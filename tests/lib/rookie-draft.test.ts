@@ -19,11 +19,11 @@ describe('rookie draft startup', () => {
 })
 
 describe('rookie timer range', () => {
-    it.each([60, 604800])('accepts %s seconds', value => {
+    it.each([60, 604800, 1209600])('accepts %s seconds', value => {
         expect(validateRookieTimerSeconds(value)).toBe(value)
     })
-    it.each([5, 30, 59, 604801, 60.5, NaN])('rejects %s before a request', async value => {
-        await expect(startRookieDraft('league', { timerSeconds: value })).rejects.toThrow('1 minute and 7 days')
+    it.each([5, 30, 59, 1209601, 60.5, NaN])('rejects %s before a request', async value => {
+        await expect(startRookieDraft('league', { timerSeconds: value })).rejects.toThrow('1 minute and 14 days')
         expect(mocks.apiPost).not.toHaveBeenCalled()
     })
 })

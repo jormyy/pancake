@@ -83,7 +83,7 @@ export type Draft = {
     scheduledAt: string | null
     roomName: string | null
     createdByMemberId: string | null
-    pickTimerSeconds: number
+    pickTimerSeconds: number | null
     timerExpiryBehavior: DraftTimerExpiryBehavior
     rounds: number | null
     startedAt: string | null
@@ -139,7 +139,7 @@ function mapDraft(data: {
     scheduled_at: string | null
     room_name: string | null
     created_by_member_id: string | null
-    pick_timer_seconds: number
+    pick_timer_seconds: number | null
     timer_expiry_behavior: string | null
     rounds: number | null
     started_at: string | null

@@ -94,6 +94,14 @@ BEGIN
   IF p_settings ? 'timezone' AND (jsonb_typeof(p_settings->'timezone')<>'string' OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=p_settings->>'timezone')) THEN
     RAISE EXCEPTION 'Choose a valid IANA timezone.' USING ERRCODE='22023';
   END IF;
+  IF p_settings ? 'rookie_pick_timer_unlimited' AND jsonb_typeof(p_settings->'rookie_pick_timer_unlimited')<>'boolean' THEN
+    RAISE EXCEPTION 'Rookie pick timer unlimited must be true or false.' USING ERRCODE='22023';
+  END IF;
+  IF p_settings ? 'rookie_pick_timer_seconds' AND (jsonb_typeof(p_settings->'rookie_pick_timer_seconds')<>'number'
+      OR (p_settings->>'rookie_pick_timer_seconds')!~'^[0-9]+$'
+      OR (p_settings->>'rookie_pick_timer_seconds')::numeric NOT BETWEEN 60 AND 1209600) THEN
+    RAISE EXCEPTION 'Rookie pick timer must be between 1 minute and 14 days.' USING ERRCODE='22023';
+  END IF;
   IF p_settings ? 'rookie_draft_order' AND (jsonb_typeof(p_settings->'rookie_draft_order')<>'string' OR p_settings->>'rookie_draft_order' NOT IN ('linear','snake')) THEN
     RAISE EXCEPTION 'Rookie draft order must be linear or snake.' USING ERRCODE='22023';
   END IF;
@@ -303,6 +311,12 @@ BEGIN
      SET future_pick_years = COALESCE(v_future_pick_years, future_pick_years),
          timezone = CASE WHEN p_settings ? 'timezone' THEN p_settings->>'timezone' ELSE timezone END,
          rookie_draft_order = CASE WHEN p_settings ? 'rookie_draft_order' THEN p_settings->>'rookie_draft_order' ELSE rookie_draft_order END,
+         rookie_pick_timer_seconds = CASE WHEN p_settings ? 'rookie_pick_timer_seconds' THEN (p_settings->>'rookie_pick_timer_seconds')::int ELSE rookie_pick_timer_seconds END,
+         rookie_pick_timer_unlimited = CASE
+           WHEN p_settings ? 'rookie_pick_timer_unlimited' THEN (p_settings->>'rookie_pick_timer_unlimited')::boolean
+           WHEN p_settings ? 'rookie_pick_timer_seconds' THEN false
+           ELSE rookie_pick_timer_unlimited
+         END,
          team_limit = CASE WHEN p_settings ? 'team_limit' THEN (p_settings->>'team_limit')::int ELSE team_limit END,
          taxi_rule = 'rookies_or_64_games',
          taxi_max_seasons = CASE WHEN p_settings ? 'taxi_max_seasons' THEN (p_settings->>'taxi_max_seasons')::int ELSE taxi_max_seasons END,

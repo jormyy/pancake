@@ -1,4 +1,5 @@
 import { FuturePickYearsSetting } from '@/components/commissioner/FuturePickYearsSetting'
+import { DraftTimerControl } from '@/components/league/DraftChips'
 import { NotificationAnnouncementComposer } from '@/components/settings/NotificationAnnouncementComposer'
 import {
     View,
@@ -288,6 +289,23 @@ export default function CommissionerSettingsScreen() {
                     </View>
 
                     <FuturePickYearsSetting disabled={!authorityReady || saving || busyAction !== null} />
+
+                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Rookie draft</Text>
+                    <View style={styles.card}>
+                        <View style={[styles.row, styles.rowStacked]}>
+                            <Text style={styles.rowLabel}>Pick timer</Text>
+                            <DraftTimerControl
+                                selectedValue={draft.rookiePickTimer ?? null}
+                                onSelect={(value) => updateField('rookiePickTimer', value)}
+                                onSelectUnlimited={() => updateField('rookiePickTimer', null)}
+                                groupLabel="Rookie pick timer"
+                                rookie
+                                allowUnlimited
+                                compact
+                            />
+                        </View>
+                        <Text style={styles.settingHint}>Used when the next rookie draft starts, including an automatic start. Unlimited has no clock, so nothing is auto-picked or skipped.</Text>
+                    </View>
 
                     <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Playoffs</Text>
                     <View style={styles.card}>

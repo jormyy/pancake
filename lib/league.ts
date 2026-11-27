@@ -28,6 +28,8 @@ export type LeagueSettingsUpdate = {
     playoff_start_week?: number
     weekly_add_limit?: number | null
     weekly_add_unlimited?: boolean
+    rookie_pick_timer_seconds?: number
+    rookie_pick_timer_unlimited?: boolean
     waiver_mode?: WaiverMode
     faab_starting_budget?: number
     trade_veto_mode?: TradeVetoMode
@@ -68,6 +70,8 @@ function leagueSettingsPayload(updates: LeagueSettingsUpdate): Json {
     if (updates.playoff_start_week != null) payload.playoff_start_week = updates.playoff_start_week
     if (updates.weekly_add_unlimited != null) payload.weekly_add_unlimited = updates.weekly_add_unlimited
     if (updates.weekly_add_limit != null) payload.weekly_add_limit = updates.weekly_add_limit
+    if (updates.rookie_pick_timer_unlimited != null) payload.rookie_pick_timer_unlimited = updates.rookie_pick_timer_unlimited
+    if (updates.rookie_pick_timer_seconds != null) payload.rookie_pick_timer_seconds = updates.rookie_pick_timer_seconds
     if (updates.waiver_mode != null) payload.waiver_mode = updates.waiver_mode
     if (updates.faab_starting_budget != null) payload.faab_starting_budget = updates.faab_starting_budget
     if (updates.trade_veto_mode != null) payload.trade_veto_mode = updates.trade_veto_mode
@@ -163,6 +167,8 @@ export async function fetchUserLeagues(userId: string) {
         deleted_at,
         deleted_by,
         weekly_add_limit,
+        rookie_pick_timer_seconds,
+        rookie_pick_timer_unlimited,
         waiver_mode,
         faab_starting_budget,
         trade_veto_mode,

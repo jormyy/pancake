@@ -10,6 +10,7 @@ import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { COMMISSIONER_SCORING_FIELDS } from '@/lib/commissioner-settings-fields'
 import { rosterLimits } from '@/lib/roster-capacity'
+import { leagueRookieTimerSeconds } from '@/lib/draft-options'
 import {
     EMPTY_COMMISSIONER_SETTINGS_DRAFT,
     playoffFit,
@@ -53,6 +54,7 @@ function remoteDraft(
         playoffWeek: String(league.playoff_start_week ?? 20),
         playoffRoundWeeks: roundInputs,
         weeklyAddLimit: String(league.weekly_add_limit ?? 0),
+        rookiePickTimer: leagueRookieTimerSeconds(league),
         waiverMode: waiverModeFromValue(league.waiver_mode),
         faabBudget: String(league.faab_starting_budget ?? 100),
         tradeVetoMode: tradeVetoModeFromValue(league.trade_veto_mode),

@@ -9,6 +9,7 @@ import {
     type Draft,
 } from '@/lib/draft'
 import type { LeagueStatus } from '@/types/database'
+import type { RookieTimerSelection } from '@/lib/draft-options'
 import {
     DraftChips,
     DraftTimerControl,
@@ -38,6 +39,9 @@ export function DraftPanel({
     onRookieRoundsChange,
     rookieTimerExpiryBehavior,
     onRookieTimerExpiryBehaviorChange,
+    rookieTimerSeconds,
+    rookieTimerSaved,
+    onRookieTimerSecondsChange,
     onStartDraft,
     onStartRookieDraft,
     onJoinDraft,
@@ -55,6 +59,9 @@ export function DraftPanel({
     onStartRookieDraft: () => void
     onJoinDraft: () => void
     onReseedRookiePicks: () => void
+    rookieTimerSeconds: RookieTimerSelection
+    rookieTimerSaved: RookieTimerSelection
+    onRookieTimerSecondsChange: (value: RookieTimerSelection) => void
     children: ReactNode
 }) {
     const { padX } = usePageMetrics()
@@ -63,12 +70,14 @@ export function DraftPanel({
     const canStartAuction = ready && !activeDraft && currentLeagueStatus === 'setup' && isCommissioner
     const canStartRookie = ready && !activeDraft && currentLeagueStatus === 'offseason' && isCommissioner
     const canStart = canStartAuction || canStartRookie
-    useUnsentFormUpdate(canStart && (draftTimerSeconds !== 60 || (canStartAuction
-        ? nominationMode !== 'user_nominated'
-        : rookieRounds !== 3 || rookieTimerExpiryBehavior !== 'auto_pick')), 'draft launch options')
+    useUnsentFormUpdate(canStart && (canStartAuction
+        ? draftTimerSeconds !== 60 || nominationMode !== 'user_nominated'
+        : rookieTimerSeconds !== rookieTimerSaved || rookieRounds !== 3 || rookieTimerExpiryBehavior !== 'auto_pick'), 'draft launch options')
     const startLabel = canStartAuction
         ? `Start auction draft, ${draftTimerSeconds} second timer, ${NOMINATION_ORDER_MODE_LABELS[nominationMode]} nomination order`
-        : `Start rookie draft, ${rookieRounds} rounds, ${draftTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
+        : rookieTimerSeconds === null
+            ? `Start rookie draft, ${rookieRounds} rounds, unlimited time per pick`
+            : `Start rookie draft, ${rookieRounds} rounds, ${rookieTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
 
     return (
         <ScrollView contentContainerStyle={[panelStyles.panelScroll, { paddingHorizontal: padX }]}>
@@ -86,13 +95,27 @@ export function DraftPanel({
                 <View style={panelStyles.panelCard}>
                     <Text style={panelStyles.panelTitle}>{canStartAuction ? 'Auction setup' : 'Rookie draft setup'}</Text>
                     <Text style={panelStyles.nominationModeLabel}>Timer</Text>
-                    <DraftTimerControl
-                        selectedValue={draftTimerSeconds}
-                        onSelect={onDraftTimerSecondsChange}
-                        groupLabel={canStartAuction ? 'Auction draft timer' : 'Rookie draft timer'}
-                        rookie={canStartRookie}
-                        onValidityChange={setTimerValid}
-                    />
+                    {canStartAuction ? (
+                        <DraftTimerControl
+                            selectedValue={draftTimerSeconds}
+                            onSelect={onDraftTimerSecondsChange}
+                            groupLabel="Auction draft timer"
+                            onValidityChange={setTimerValid}
+                        />
+                    ) : (
+                        <DraftTimerControl
+                            selectedValue={rookieTimerSeconds}
+                            onSelect={onRookieTimerSecondsChange}
+                            groupLabel="Rookie draft timer"
+                            rookie
+                            allowUnlimited
+                            onSelectUnlimited={() => onRookieTimerSecondsChange(null)}
+                            onValidityChange={setTimerValid}
+                        />
+                    )}
+                    {canStartRookie && rookieTimerSeconds !== rookieTimerSaved ? (
+                        <Text style={panelStyles.timerNote}>Starting the draft saves this pick timer for the league.</Text>
+                    ) : null}
                     {canStartAuction ? (
                         <>
                             <Text style={panelStyles.nominationModeLabel}>Nomination order</Text>
@@ -113,13 +136,19 @@ export function DraftPanel({
                                 groupLabel="Rookie draft rounds"
                                 accessibilityLabelForOption={rookieRoundChipLabel}
                             />
-                            <Text style={panelStyles.nominationModeLabel}>Timeout behavior</Text>
-                            <DraftChips
-                                options={ROOKIE_TIMER_EXPIRY_CHIPS}
-                                selectedValue={rookieTimerExpiryBehavior}
-                                onSelect={onRookieTimerExpiryBehaviorChange}
-                                groupLabel="Rookie timeout behavior"
-                            />
+                            {rookieTimerSeconds === null ? (
+                                <Text style={panelStyles.timerNote}>No pick clock. Each manager picks when ready; nothing is auto-picked or skipped.</Text>
+                            ) : (
+                                <>
+                                    <Text style={panelStyles.nominationModeLabel}>Timeout behavior</Text>
+                                    <DraftChips
+                                        options={ROOKIE_TIMER_EXPIRY_CHIPS}
+                                        selectedValue={rookieTimerExpiryBehavior}
+                                        onSelect={onRookieTimerExpiryBehaviorChange}
+                                        groupLabel="Rookie timeout behavior"
+                                    />
+                                </>
+                            )}
                         </>
                     )}
                     <Button

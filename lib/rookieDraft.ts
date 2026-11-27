@@ -49,7 +49,7 @@ export type RookieDraftState = {
         isCurrentSeason: boolean
         status: string
         isMock: boolean
-        pickTimerSeconds: number
+        pickTimerSeconds: number | null
         timerExpiryBehavior: RookieTimerExpiryBehavior
         rounds: number | null
         startedAt: string | null
@@ -116,7 +116,7 @@ export type LeaguePickItem = {
 
 export type RookieDraftStartOptions = {
     isMock?: boolean
-    timerSeconds?: number
+    timerSeconds?: number | null
     rounds?: number
     timerExpiryBehavior?: RookieTimerExpiryBehavior
 }
@@ -143,22 +143,22 @@ export async function activateRookieDraftLeague(draftId: string): Promise<boolea
 export type RookieStartWarning = {
     code: 'opening_night_unpublished' | 'opening_night_overrun' | null
     openingNightCutoff: string | null
-    estimatedFinishAt: string
+    estimatedFinishAt: string | null
     remainingPicks: number
-    timerSeconds: number
+    timerSeconds: number | null
 }
 
 export async function getRookieStartWarning(leagueId: string, options: RookieDraftStartOptions = {}) {
     const result = await sharedApiPost<{ warning: RookieStartWarning }>('/draft/rookie-start-warning', {
         leagueId,
-        timerSeconds: validateRookieTimerSeconds(options.timerSeconds ?? 60),
+        ...(options.timerSeconds != null ? { timerSeconds: validateRookieTimerSeconds(options.timerSeconds) } : {}),
         rounds: options.rounds ?? 3,
     })
     return result.warning
 }
 
 export async function startRookieDraft(leagueId: string, options: RookieDraftStartOptions = {}) {
-    validateRookieTimerSeconds(options.timerSeconds ?? 60)
+    if (options.timerSeconds != null) validateRookieTimerSeconds(options.timerSeconds)
     const result = await sharedApiPost<{ draft: { id: string; draft_type: 'snake' } }>('/draft/start-rookie', {
         leagueId,
         isMock: options.isMock === true,

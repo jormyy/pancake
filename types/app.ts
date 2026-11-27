@@ -30,6 +30,8 @@ export interface LeagueInfo {
     taxi_slots?: number
     trade_deadline?: string | null
     weekly_add_limit?: number | null
+    rookie_pick_timer_seconds?: number | null
+    rookie_pick_timer_unlimited?: boolean
     waiver_mode?: WaiverMode
     faab_starting_budget?: number
     trade_veto_mode?: TradeVetoMode

@@ -29,7 +29,10 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
-  v_remaining_seconds := COALESCE(v_draft.timer_paused_remaining_seconds, v_draft.pick_timer_seconds, CASE WHEN v_draft.draft_type = 'snake' THEN 60 ELSE 30 END);
+  v_remaining_seconds := CASE
+    WHEN v_draft.draft_type = 'snake' AND v_draft.pick_timer_seconds IS NULL THEN NULL
+    ELSE COALESCE(v_draft.timer_paused_remaining_seconds, v_draft.pick_timer_seconds, CASE WHEN v_draft.draft_type = 'snake' THEN 60 ELSE 30 END)
+  END;
 
   IF v_draft.draft_type = 'auction' THEN
     UPDATE nominations

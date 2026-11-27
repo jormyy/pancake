@@ -14,7 +14,8 @@ import {
 } from '@/lib/draft'
 import { getActiveRookieDraft, getRookieStartWarning, reseedRookieDraftPicks, startRookieDraft } from '@/lib/rookieDraft'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
-import { formatDraftDuration, normalizeDraftTimerSeconds, type DraftTimerOption, type RookieRoundOption } from '@/lib/draft-options'
+import { formatDraftDuration, normalizeDraftTimerSeconds, validateRookieTimerSeconds, type DraftTimerOption, type RookieRoundOption, type RookieTimerSelection } from '@/lib/draft-options'
+import { updateLeagueConfiguration } from '@/lib/league'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
@@ -31,7 +32,7 @@ const readActiveDraftCache = (leagueId: string) =>
 const writeActiveDraftCache = (leagueId: string, draft: Draft | null) =>
     writePersistentCache<ActiveDraftCacheEntry>(`${ACTIVE_DRAFT_CACHE_PREFIX}${leagueId}`, { draft })
 
-export function useLeagueDraftController(leagueId: string | undefined, options: { memberId?: string; authorized?: boolean; view?: { draft: Draft | null; loaded: boolean; error: string | null } } = {}) {
+export function useLeagueDraftController(leagueId: string | undefined, options: { memberId?: string; authorized?: boolean; view?: { draft: Draft | null; loaded: boolean; error: string | null }; savedRookieTimerSeconds?: RookieTimerSelection; refreshLeague?: () => Promise<void> } = {}) {
     const timezone = useLeagueTimezone()
     const { push } = useRouter()
     const activity = useBrowserReadActivity()
@@ -64,6 +65,9 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const [nominationMode, setNominationMode] = useState<NominationOrderMode>('user_nominated')
     const [draftTimerSeconds, setDraftTimerSecondsState] = useState<DraftTimerOption>(60)
     const [rookieRounds, setRookieRounds] = useState<RookieRoundOption>(3)
+    const [rookieTimerChoice, setRookieTimerChoice] = useState<{ leagueId: string | undefined; value: RookieTimerSelection } | null>(null)
+    const savedRookieTimerSeconds = options.savedRookieTimerSeconds === undefined ? 60 : options.savedRookieTimerSeconds
+    const rookieTimerSeconds = rookieTimerChoice && rookieTimerChoice.leagueId === leagueId ? rookieTimerChoice.value : savedRookieTimerSeconds
     const [rookieTimerExpiryBehavior, setRookieTimerExpiryBehavior] =
         useState<RookieTimerExpiryBehavior>('auto_pick')
     const initialCached = leagueId ? readActiveDraftCache(resourceKey) : undefined
@@ -94,6 +98,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         setActiveDraftLoading(Boolean(leagueId))
         setActiveDraftLoaded(cached !== undefined)
         setDraftLoadingOwner(null)
+        setRookieTimerChoice(null)
     }, [leagueId, resourceKey, releasePendingReads])
 
     const ownsAction = useCallback((capturedLeagueId: string, generation: number) => (
@@ -241,26 +246,41 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         if (!leagueId || !admissionRef.current()) return
         const capturedLeagueId = leagueId
         const generation = mutationGenerationRef.current
-        const selectedOptions = { isMock: false, timerSeconds: draftTimerSeconds, rounds: rookieRounds, timerExpiryBehavior: rookieTimerExpiryBehavior }
+        const selectedTimer = rookieTimerSeconds
+        const timerChanged = selectedTimer !== savedRookieTimerSeconds
+        const selectedOptions = { isMock: false, timerSeconds: null, rounds: rookieRounds, timerExpiryBehavior: rookieTimerExpiryBehavior }
         setDraftLoadingOwner(capturedLeagueId)
         try {
-            const warning = await getRookieStartWarning(capturedLeagueId, selectedOptions)
+            const warning = selectedTimer === null
+                ? { code: null, openingNightCutoff: null, estimatedFinishAt: null, remainingPicks: 0, timerSeconds: null }
+                : await getRookieStartWarning(capturedLeagueId, { ...selectedOptions, timerSeconds: selectedTimer })
             if (!ownsAction(capturedLeagueId, generation)) return
-            const warningText = warning.code === 'opening_night_unpublished'
+            const warningText = warning.timerSeconds === null
+                ? 'Picks wait for each manager. Nothing is auto-picked, skipped or timed out.'
+                : warning.code === 'opening_night_unpublished'
                 ? 'Opening night is not published yet. Its completion cutoff is unknown.'
                 : warning.code === 'opening_night_overrun'
                     ? `This draft could run past opening night. Unfinished picks will be auto-picked at ${formatLeagueDateTime(warning.openingNightCutoff!, timezone)}.`
                     : 'Unfinished picks will be auto-picked at 09:00 Eastern on opening day.'
             confirmAction(
                 'Start Rookie Draft?',
-                `${rookieRounds} rounds · ${formatDraftDuration(draftTimerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
+                warning.timerSeconds === null
+                    ? `${rookieRounds} rounds · Unlimited time per pick. ${warningText}`
+                    : `${rookieRounds} rounds · ${formatDraftDuration(warning.timerSeconds)} per pick · ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]}. ${warningText}`,
                 async () => {
                     if (!ownsAction(capturedLeagueId, generation)) return
                     setDraftLoadingOwner(capturedLeagueId)
                     try {
+                        if (timerChanged) {
+                            await updateLeagueConfiguration(capturedLeagueId, selectedTimer === null
+                                ? { rookie_pick_timer_unlimited: true }
+                                : { rookie_pick_timer_seconds: selectedTimer }, null)
+                            await options.refreshLeague?.()
+                            if (!ownsAction(capturedLeagueId, generation)) return
+                        }
                         const result = await startRookieDraft(capturedLeagueId, selectedOptions)
                         if (ownsAction(capturedLeagueId, generation)) {
-                            setDraftTimerSecondsState(60)
+                            setRookieTimerChoice(null)
                             setRookieRounds(3)
                             setRookieTimerExpiryBehavior('auto_pick')
                             openDraftRoom(result.draft.id, result.draft.draftType)
@@ -323,6 +343,9 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         retryActiveDraft: () => leagueId && fetchActiveDraft(leagueId),
         rookieRounds,
         rookieTimerExpiryBehavior,
+        rookieTimerSeconds,
+        rookieTimerSaved: savedRookieTimerSeconds,
+        setRookieTimerSeconds: (value: RookieTimerSelection) => setRookieTimerChoice({ leagueId, value: value === null ? null : validateRookieTimerSeconds(value) }),
         setDraftTimerSeconds: (value: DraftTimerOption) => setDraftTimerSecondsState(normalizeDraftTimerSeconds(value)),
         setNominationMode,
         setRookieRounds,

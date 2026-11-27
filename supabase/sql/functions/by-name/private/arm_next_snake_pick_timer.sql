@@ -15,7 +15,10 @@ DECLARE
   v_timer_expires_at timestamptz;
 BEGIN
   UPDATE snake_draft_picks
-     SET timer_expires_at = p_expires_at
+     SET timer_expires_at = CASE
+           WHEN (SELECT draft.pick_timer_seconds FROM drafts AS draft WHERE draft.id = p_draft_id) IS NULL THEN NULL
+           ELSE p_expires_at
+         END
    WHERE id = (
      SELECT id
        FROM snake_draft_picks

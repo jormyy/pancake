@@ -41,7 +41,8 @@ BEGIN
   END IF;
 
   IF v_draft.draft_type <> 'snake'::draft_type
-     OR v_draft.status <> 'in_progress'::draft_status THEN
+     OR v_draft.status <> 'in_progress'::draft_status
+     OR v_draft.pick_timer_seconds IS NULL THEN
     RETURN;
   END IF;
 

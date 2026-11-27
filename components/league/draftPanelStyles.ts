@@ -59,4 +59,8 @@ export const panelStyles = StyleSheet.create({
         ...textStyles.sectionLabel,
         marginBottom: spacing.xs,
     },
+    timerNote: {
+        ...textStyles.meta,
+        marginBottom: spacing.sm,
+    },
 })

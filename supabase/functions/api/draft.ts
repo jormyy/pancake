@@ -60,7 +60,7 @@ type AuctionDraftStartOptions = {
 }
 type RookieDraftStartOptions = {
   isMock: boolean
-  timerSeconds: number
+  timerSeconds?: number
   rounds: number
   timerExpiryBehavior: RookieTimerExpiryBehavior
 }
@@ -158,10 +158,10 @@ function rookieDraftRounds(body: Record<string, unknown>): number {
 }
 
 export function rookieDraftStartOptions(body: Record<string, unknown>): RookieDraftStartOptions {
-  if (body.timerSeconds === null) throw new ValidationError('timerSeconds must be between 60 and 604800')
+  if (body.timerSeconds === null) throw new ValidationError('timerSeconds must be between 60 and 1209600')
   return {
     isMock: optionalBooleanField(body, 'isMock') ?? false,
-    timerSeconds: optionalIntegerField(body, 'timerSeconds', { min: 60, max: 604800 }) ?? 60,
+    timerSeconds: optionalIntegerField(body, 'timerSeconds', { min: 60, max: 1209600 }) ?? undefined,
     rounds: rookieDraftRounds(body),
     timerExpiryBehavior: rookieTimerExpiryBehavior(body),
   }
@@ -359,7 +359,6 @@ export async function startRookieDraft(
   leagueId: string,
   options: RookieDraftStartOptions = {
     isMock: false,
-    timerSeconds: 60,
     rounds: ROOKIE_DRAFT_ROUNDS,
     timerExpiryBehavior: 'auto_pick',
   },

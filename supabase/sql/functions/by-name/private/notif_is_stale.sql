@@ -48,6 +48,7 @@ BEGIN
   SELECT * INTO p FROM public.snake_draft_picks WHERE id::text = p_data->>'pickId' AND draft_id = d.id;
   IF p.id IS NULL OR p.picked_at IS NOT NULL OR p.skipped_at IS NOT NULL THEN RETURN true; END IF;
   IF d.status = 'paused' THEN RETURN false; END IF;
+  IF d.pick_timer_seconds IS NULL THEN RETURN p_event = 'draft_timer_expiring'; END IF;
   SELECT timer_expires_at INTO deadline FROM public.snake_draft_picks
     WHERE draft_id = d.id AND picked_at IS NULL AND skipped_at IS NULL ORDER BY overall_pick LIMIT 1;
   RETURN deadline IS NULL OR deadline <= clock_timestamp();

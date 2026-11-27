@@ -36,7 +36,7 @@ BEGIN
   END IF;
   SELECT * INTO p FROM public.snake_draft_picks WHERE draft_id = d.id AND picked_at IS NULL AND skipped_at IS NULL
     ORDER BY overall_pick LIMIT 1;
-  IF p.id IS NULL OR p.timer_expires_at IS NULL THEN RETURN; END IF;
+  IF p.id IS NULL OR (p.timer_expires_at IS NULL AND d.pick_timer_seconds IS NOT NULL) THEN RETURN; END IF;
   PERFORM private.notif_enqueue('draft_on_clock',p.id::text,d.league_id,p.member_id,
     jsonb_build_object('draftId',d.id,'pickId',p.id,'body',format('You are on the clock for pick %s.',p.overall_pick)));
   SELECT * INTO n FROM public.snake_draft_picks WHERE draft_id = d.id AND overall_pick > p.overall_pick

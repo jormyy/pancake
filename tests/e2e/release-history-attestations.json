@@ -3858,6 +3858,13 @@
       "statementCount": 45,
       "statementsSha256": "b11216b8a4511562d2f05b3e4e81e2bde373141d01b821fed140725b8130fa18",
       "sha256": "4d56e61a218f699739c50d487de6583e0caae5e55c234cd91393bdcbe259a312"
+    },
+    {
+      "name": "official_rookie_pick_timer_setting",
+      "version": "20261229000000",
+      "statementCount": 20,
+      "statementsSha256": "7b1a82cc31603a68e73c7d3e771e3d5b742c4e5e381bd6864d4b9e2b8afaf589",
+      "sha256": "7edc8f727eb33eeda8704528e22c07de4eb1a043605bb926a1f3f9192d765843"
     }
   ]
 }

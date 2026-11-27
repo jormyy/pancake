@@ -2,6 +2,7 @@ import { DEFAULT_LEAGUE_TIMEZONE, resolveLeagueTimezone } from '@/lib/timezone'
 import type { TradeVetoMode } from '@/types/app'
 import type { LeagueSettingsUpdate, WaiverMode } from '@/lib/league'
 import type { LeagueStatus } from '@/types/database'
+import type { RookieTimerSelection } from '@/lib/draft-options'
 
 export type CommissionerSettingsDraft = {
     timezone?: string
@@ -20,6 +21,7 @@ export type CommissionerSettingsDraft = {
     playoffWeek: string
     playoffRoundWeeks: string[]
     weeklyAddLimit: string
+    rookiePickTimer?: RookieTimerSelection
     waiverMode: WaiverMode
     faabBudget: string
     tradeVetoMode: TradeVetoMode
@@ -58,6 +60,7 @@ const DRAFT_SCALAR_FIELDS = [
     'auctionBudget',
     'playoffWeek',
     'weeklyAddLimit',
+    'rookiePickTimer',
     'waiverMode',
     'faabBudget',
     'tradeVetoMode',
@@ -234,6 +237,12 @@ export function buildCommissionerSettingsChange(
         const weeklyAddLimit = integerValue('weeklyAddLimit')
         updates.weekly_add_unlimited = weeklyAddLimit === 0
         if (weeklyAddLimit > 0) updates.weekly_add_limit = weeklyAddLimit
+    }
+    if (draft.rookiePickTimer !== undefined && draft.rookiePickTimer !== baseline.rookiePickTimer) {
+        if (draft.rookiePickTimer === null) updates.rookie_pick_timer_unlimited = true
+        else if (!Number.isInteger(draft.rookiePickTimer) || draft.rookiePickTimer < 60 || draft.rookiePickTimer > 1209600) {
+            return { error: 'Rookie pick timer must be between 1 minute and 14 days.' }
+        } else updates.rookie_pick_timer_seconds = draft.rookiePickTimer
     }
     if (draft.waiverMode !== baseline.waiverMode) updates.waiver_mode = draft.waiverMode
     if (draft.faabBudget !== baseline.faabBudget) updates.faab_starting_budget = integerValue('faabBudget')

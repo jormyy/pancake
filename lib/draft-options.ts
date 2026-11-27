@@ -4,6 +4,22 @@ export const DRAFT_TIMER_MIN_SECONDS = 5
 export const DRAFT_TIMER_MAX_SECONDS = 3600
 export const ROOKIE_TIMER_MIN_SECONDS = 60
 export const ROOKIE_TIMER_MAX_SECONDS = 604800
+export const LEAGUE_ROOKIE_TIMER_MAX_SECONDS = 1209600
+const OFFICIAL_LEAGUE_ID = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'
+export type RookieTimerSelection = number | null
+
+function defaultRookieTimerSeconds(leagueId: string | undefined): number {
+    return leagueId === OFFICIAL_LEAGUE_ID ? LEAGUE_ROOKIE_TIMER_MAX_SECONDS : 60
+}
+
+export function leagueRookieTimerSeconds(league: {
+    id: string
+    rookie_pick_timer_seconds?: number | null
+    rookie_pick_timer_unlimited?: boolean
+} | null | undefined): RookieTimerSelection {
+    if (league?.rookie_pick_timer_unlimited) return null
+    return league?.rookie_pick_timer_seconds ?? defaultRookieTimerSeconds(league?.id)
+}
 
 export function normalizeDraftTimerSeconds(value: number): DraftTimerOption {
     if (!Number.isInteger(value) || value < DRAFT_TIMER_MIN_SECONDS || value > ROOKIE_TIMER_MAX_SECONDS) {
@@ -13,13 +29,15 @@ export function normalizeDraftTimerSeconds(value: number): DraftTimerOption {
 }
 
 export function validateRookieTimerSeconds(value: number): number {
-    if (!Number.isInteger(value) || value < ROOKIE_TIMER_MIN_SECONDS || value > ROOKIE_TIMER_MAX_SECONDS) {
-        throw new Error('Rookie pick timer must be between 1 minute and 7 days (60–604800 seconds).')
+    if (!Number.isInteger(value) || value < ROOKIE_TIMER_MIN_SECONDS || value > LEAGUE_ROOKIE_TIMER_MAX_SECONDS) {
+        throw new Error('Rookie pick timer must be between 1 minute and 14 days (60–1209600 seconds).')
     }
     return value
 }
 
-export function formatDraftDuration(seconds: number): string {
+export function formatDraftDuration(seconds: number | null): string {
+    if (seconds === null) return 'Unlimited'
+    if (seconds >= 1209600 && seconds % 604800 === 0) return `${seconds / 604800}w`
     if (seconds % 86400 === 0) return `${seconds / 86400}d`
     if (seconds % 3600 === 0) return `${seconds / 3600}h`
     if (seconds % 60 === 0) return `${seconds / 60}m`

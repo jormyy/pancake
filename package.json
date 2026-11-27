@@ -369,6 +369,7 @@
     "test:db:draft-timer-pause": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/draft-timer-pause.sql",
     "test:db:draft-timer-behavior": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/draft-timer-behavior.sql",
     "test:db:draft-timer-mock": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/draft-timer-mock.sql",
+    "test:db:rookie-pick-timer-setting": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/rookie-pick-timer-setting.sql",
     "test:db:draft-timer-restart": "node supabase/tests/db/draft-timer-restart.mjs",
     "test:db:limits-all-star-week": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" -X -v ON_ERROR_STOP=1 -f tests/db/limits-all-star-week.sql",
     "test:db:notif-overhaul": "deno run --no-lock --check --allow-env --allow-net=127.0.0.1 --allow-run=psql supabase/tests/db/notif-overhaul.ts",

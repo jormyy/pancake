@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() })
 
 vi.mock('@/components/commissioner/FuturePickYearsSetting', () => ({ FuturePickYearsSetting: () => null }))
 vi.mock('@/components/settings/NotificationAnnouncementComposer', () => ({ NotificationAnnouncementComposer: () => null }))
+vi.mock('@/components/league/DraftChips', () => ({ DraftTimerControl: 'DraftTimerControl' }))
 vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
     useWindowDimensions: () => ({ width: 390, height: 844 }),
@@ -79,6 +80,25 @@ it('shows the league timezone and explains its clock boundaries', async () => {
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
         const text = renderer.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
         expect(text).toContain('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.')
+    } finally {
+        await act(async () => renderer.unmount())
+    }
+})
+
+it('shows the saved rookie pick timer with Unlimited and shorter choices', async () => {
+    const updateField = vi.fn()
+    mocks.controller.mockReturnValue({
+        ...mocks.controller(), updateField,
+        draft: { ...EMPTY_COMMISSIONER_SETTINGS_DRAFT, rookiePickTimer: 1209600 },
+    })
+    let renderer!: ReturnType<typeof create>
+    await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
+    try {
+        const control = renderer.root.findByProps({ groupLabel: 'Rookie pick timer' })
+        expect(control.props).toMatchObject({ selectedValue: 1209600, rookie: true, allowUnlimited: true })
+        await act(async () => control.props.onSelectUnlimited())
+        await act(async () => control.props.onSelect(300))
+        expect(updateField.mock.calls).toEqual([['rookiePickTimer', null], ['rookiePickTimer', 300]])
     } finally {
         await act(async () => renderer.unmount())
     }

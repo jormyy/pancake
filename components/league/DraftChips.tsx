@@ -17,6 +17,7 @@ import {
     DRAFT_TIMER_MIN_SECONDS,
     ROOKIE_TIMER_MIN_SECONDS,
     ROOKIE_TIMER_MAX_SECONDS,
+    LEAGUE_ROOKIE_TIMER_MAX_SECONDS,
     formatDraftDuration,
     type DraftTimerOption,
     type RookieRoundOption,
@@ -26,6 +27,7 @@ type ChipValue = string | number
 type ChipOption<T extends ChipValue> = {
     value: T
     label: string
+    wide?: boolean
 }
 type WebKeyboardEvent = {
     key: string
@@ -170,7 +172,7 @@ export function DraftChips<T extends ChipValue>({
                     <Pressable
                         key={String(option.value)}
                         nativeID={draftChipId(idBase, option.value)}
-                        style={[styles.nominationModeChip, dense && styles.denseChip, selected && styles.nominationModeChipOn]}
+                        style={[styles.nominationModeChip, dense && styles.denseChip, dense && option.wide && styles.wideDenseChip, selected && styles.nominationModeChipOn]}
                         onPress={() => selectValue(option.value)}
                         role="radio"
                         aria-label={accessibilityLabel}
@@ -191,6 +193,7 @@ export function DraftChips<T extends ChipValue>({
     )
 }
 
+const UNLIMITED_CHIP = 'unlimited'
 const draftTimerChipLabel = (option: ChipOption<DraftTimerOption>) => `${option.value} seconds`
 export const rookieRoundChipLabel = (option: ChipOption<RookieRoundOption>) => `${option.value} rounds`
 export const mockRoomTypeChipLabel = (option: ChipOption<MockDraftRoomKind>) => `${option.label} room`
@@ -201,20 +204,25 @@ export function DraftTimerControl({
     groupLabel,
     compact = false,
     rookie = false,
+    allowUnlimited = false,
+    onSelectUnlimited,
     onValidityChange,
 }: {
-    selectedValue: DraftTimerOption
+    selectedValue: DraftTimerOption | null
     onSelect: (value: DraftTimerOption) => void
     groupLabel: string
     compact?: boolean
     rookie?: boolean
+    allowUnlimited?: boolean
+    onSelectUnlimited?: () => void
     onValidityChange?: (valid: boolean) => void
 }) {
-    const presets = rookie ? [60, 300, 3600, 86400, 604800] : [...DRAFT_TIMER_OPTIONS]
+    const presets = rookie ? [60, 300, 3600, 86400, 604800, ...(allowUnlimited ? [LEAGUE_ROOKIE_TIMER_MAX_SECONDS] : [])] : [...DRAFT_TIMER_OPTIONS]
     const minimum = rookie ? ROOKIE_TIMER_MIN_SECONDS : DRAFT_TIMER_MIN_SECONDS
-    const maximum = rookie ? ROOKIE_TIMER_MAX_SECONDS : DRAFT_TIMER_MAX_SECONDS
-    const invalidMessage = rookie ? 'Enter 1 minute through 7 days.' : 'Enter 5 through 3600 seconds.'
-    const initialUnit = rookie ? selectedValue % 86400 === 0 ? 86400 : selectedValue % 3600 === 0 ? 3600 : 60 : 1
+    const maximum = rookie ? allowUnlimited ? LEAGUE_ROOKIE_TIMER_MAX_SECONDS : ROOKIE_TIMER_MAX_SECONDS : DRAFT_TIMER_MAX_SECONDS
+    const invalidMessage = rookie ? allowUnlimited ? 'Enter 1 minute through 14 days.' : 'Enter 1 minute through 7 days.' : 'Enter 5 through 3600 seconds.'
+    const unlimited = allowUnlimited && selectedValue === null
+    const initialUnit = rookie && selectedValue !== null ? selectedValue % 86400 === 0 ? 86400 : selectedValue % 3600 === 0 ? 3600 : 60 : rookie ? 60 : 1
     const [durationUnit, setDurationUnit] = useState({ rookie, unit: initialUnit })
     if (durationUnit.rookie !== rookie) setDurationUnit({ rookie, unit: initialUnit })
     const unit = durationUnit.rookie === rookie ? durationUnit.unit : initialUnit
@@ -223,15 +231,15 @@ export function DraftTimerControl({
     unitRef.current = unit
     const [customText, setCustomText] = useState('')
     const [error, setError] = useState<string | null>(null)
-    const customSelected = !presets.includes(selectedValue)
+    const customSelected = selectedValue !== null && !presets.includes(selectedValue)
     useUnsentFormUpdate(customText !== (customSelected ? String(selectedValue / unit) : '') || unit !== initialUnit, 'draft timer input')
 
     useEffect(() => {
         setCustomText(customSelected ? String(selectedValue / unitRef.current) : '')
-        const valid = Number.isInteger(selectedValue) && selectedValue >= minimum && selectedValue <= maximum
+        const valid = unlimited || (selectedValue !== null && Number.isInteger(selectedValue) && selectedValue >= minimum && selectedValue <= maximum)
         setError(valid ? null : invalidMessage)
         onValidityChange?.(valid)
-    }, [selectedValue, customSelected, minimum, maximum, invalidMessage, onValidityChange])
+    }, [selectedValue, unlimited, customSelected, minimum, maximum, invalidMessage, onValidityChange])
 
     function commitCustom(text = customText, durationUnit = unit) {
         const seconds = Number(text) * durationUnit
@@ -249,12 +257,21 @@ export function DraftTimerControl({
         <View>
             <View style={[styles.timerControl, compact && styles.timerControlCompact]}>
                 <View style={[styles.timerPresetWrap, rookie && styles.rookieTimerPresets]}>
-                    <DraftChips
-                        options={rookie ? presets.map(value => ({ value, label: formatDraftDuration(value) })) : DRAFT_TIMER_CHIPS}
-                        selectedValue={customSelected ? -1 : selectedValue}
-                        onSelect={value => { setError(null); setCustomText(''); onValidityChange?.(true); onSelect(value) }}
+                    <DraftChips<DraftTimerOption | typeof UNLIMITED_CHIP>
+                        options={[
+                            ...(allowUnlimited ? [{ value: UNLIMITED_CHIP as typeof UNLIMITED_CHIP, label: 'Unlimited', wide: true }] : []),
+                            ...(rookie ? presets.map(value => ({ value, label: formatDraftDuration(value) })) : DRAFT_TIMER_CHIPS),
+                        ]}
+                        selectedValue={unlimited ? UNLIMITED_CHIP : customSelected || selectedValue === null ? -1 : selectedValue}
+                        onSelect={value => {
+                            setError(null)
+                            setCustomText('')
+                            onValidityChange?.(true)
+                            if (value === UNLIMITED_CHIP) onSelectUnlimited?.()
+                            else onSelect(value)
+                        }}
                         groupLabel={groupLabel}
-                        accessibilityLabelForOption={draftTimerChipLabel}
+                        accessibilityLabelForOption={option => option.value === UNLIMITED_CHIP ? 'Unlimited time per pick' : draftTimerChipLabel({ value: option.value, label: option.label })}
                         compact={compact}
                         dense={rookie}
                     />
@@ -317,7 +334,8 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    denseChip: { flexBasis: 44, flexShrink: 1, paddingHorizontal: spacing.xs },
+    denseChip: { flexBasis: 36, flexShrink: 1, paddingHorizontal: spacing.xs },
+    wideDenseChip: { flexBasis: 72, flexShrink: 0 },
     rookieTimerPresets: { flexBasis: '100%' },
     timerUnits: { flexGrow: 1, flexBasis: 180, minWidth: 0 },
     nominationModeChipOn: { borderColor: colors.primary, backgroundColor: colors.primary },

@@ -488,7 +488,7 @@ export type Database = {
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
-          pick_timer_seconds: number
+          pick_timer_seconds: number | null
           rookie_draft_order: string
           room_name: string | null
           rounds: number | null
@@ -513,7 +513,7 @@ export type Database = {
           order_seed?: string
           pause_reason?: string | null
           paused_at?: string | null
-          pick_timer_seconds?: number
+          pick_timer_seconds?: number | null
           rookie_draft_order?: string
           room_name?: string | null
           rounds?: number | null
@@ -538,7 +538,7 @@ export type Database = {
           order_seed?: string
           pause_reason?: string | null
           paused_at?: string | null
-          pick_timer_seconds?: number
+          pick_timer_seconds?: number | null
           rookie_draft_order?: string
           room_name?: string | null
           rounds?: number | null
@@ -2080,6 +2080,8 @@ export type Database = {
           playoff_start_week: number
           playoff_total_weeks: number | null
           rookie_draft_order: string
+          rookie_pick_timer_seconds: number | null
+          rookie_pick_timer_unlimited: boolean
           roster_size: number
           scoring_settings: Json
           slug: string
@@ -2116,6 +2118,8 @@ export type Database = {
           playoff_start_week?: number
           playoff_total_weeks?: number | null
           rookie_draft_order?: string
+          rookie_pick_timer_seconds?: number | null
+          rookie_pick_timer_unlimited?: boolean
           roster_size?: number
           scoring_settings?: Json
           slug: string
@@ -2152,6 +2156,8 @@ export type Database = {
           playoff_start_week?: number
           playoff_total_weeks?: number | null
           rookie_draft_order?: string
+          rookie_pick_timer_seconds?: number | null
+          rookie_pick_timer_unlimited?: boolean
           roster_size?: number
           scoring_settings?: Json
           slug?: string
@@ -6438,7 +6444,7 @@ export type Database = {
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
-          pick_timer_seconds: number
+          pick_timer_seconds: number | null
           rookie_draft_order: string
           room_name: string | null
           rounds: number | null
@@ -7732,7 +7738,7 @@ export type Database = {
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
-          pick_timer_seconds: number
+          pick_timer_seconds: number | null
           rookie_draft_order: string
           room_name: string | null
           rounds: number | null
@@ -7770,7 +7776,7 @@ export type Database = {
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
-          pick_timer_seconds: number
+          pick_timer_seconds: number | null
           rookie_draft_order: string
           room_name: string | null
           rounds: number | null

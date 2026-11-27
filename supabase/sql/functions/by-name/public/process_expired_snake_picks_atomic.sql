@@ -41,6 +41,7 @@ BEGIN
       ON draft.id = pick.draft_id
      AND draft.draft_type = 'snake'
      AND draft.status = 'in_progress'
+     AND draft.pick_timer_seconds IS NOT NULL
    WHERE pick.player_id IS NULL
      AND pick.skipped_at IS NULL
      AND pick.timer_expires_at IS NOT NULL
@@ -72,7 +73,8 @@ BEGIN
 
       IF NOT FOUND
          OR v_draft.status <> 'in_progress'::draft_status
-         OR v_draft.draft_type <> 'snake'::draft_type THEN
+         OR v_draft.draft_type <> 'snake'::draft_type
+         OR v_draft.pick_timer_seconds IS NULL THEN
         CONTINUE;
       END IF;
 

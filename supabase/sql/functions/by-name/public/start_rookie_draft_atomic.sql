@@ -2,7 +2,7 @@
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
-CREATE OR REPLACE FUNCTION public.start_rookie_draft_atomic(p_league_id uuid, p_rounds integer DEFAULT 3, p_is_mock boolean DEFAULT false, p_pick_timer_seconds integer DEFAULT 60, p_timer_expiry_behavior text DEFAULT 'auto_pick'::text)
+CREATE OR REPLACE FUNCTION public.start_rookie_draft_atomic(p_league_id uuid, p_rounds integer DEFAULT 3, p_is_mock boolean DEFAULT false, p_pick_timer_seconds integer DEFAULT NULL::integer, p_timer_expiry_behavior text DEFAULT 'auto_pick'::text)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -18,12 +18,14 @@ DECLARE
   v_pick_count int;
   v_is_mock boolean := COALESCE(p_is_mock, false);
   v_timer_expiry_behavior text := COALESCE(p_timer_expiry_behavior, 'auto_pick');
+  v_max_timer_seconds int := CASE WHEN COALESCE(p_is_mock, false) THEN 604800 ELSE 1209600 END;
+  v_pick_timer_seconds int := COALESCE(p_pick_timer_seconds, CASE WHEN COALESCE(p_is_mock, false) THEN 60 ELSE private.league_rookie_pick_timer_seconds(p_league_id) END);
 BEGIN
   IF p_rounds < 1 OR p_rounds > 3 THEN
     RAISE EXCEPTION 'Rookie draft rounds must be between 1 and 3.';
   END IF;
-  IF p_pick_timer_seconds IS NULL OR p_pick_timer_seconds < 60 OR p_pick_timer_seconds > 604800 THEN
-    RAISE EXCEPTION 'Draft timer seconds must be between 60 and 604800.'
+  IF v_pick_timer_seconds < 60 OR v_pick_timer_seconds > v_max_timer_seconds THEN
+    RAISE EXCEPTION 'Draft timer seconds must be between 60 and %.', v_max_timer_seconds
       USING ERRCODE = 'P0001';
   END IF;
   IF v_timer_expiry_behavior NOT IN ('auto_pick', 'skip_pick', 'pause_draft', 'commissioner_pick') THEN
@@ -119,7 +121,7 @@ BEGIN
     'in_progress',
     now(),
     v_is_mock,
-    p_pick_timer_seconds,
+    v_pick_timer_seconds,
     p_rounds,
     v_timer_expiry_behavior,
     v_league.rookie_draft_order
@@ -228,7 +230,7 @@ BEGIN
 
   PERFORM private.arm_next_snake_pick_timer(
     v_draft.id,
-    clock_timestamp() + make_interval(secs => p_pick_timer_seconds)
+    clock_timestamp() + make_interval(secs => v_pick_timer_seconds)
   );
 
   IF NOT v_is_mock THEN
