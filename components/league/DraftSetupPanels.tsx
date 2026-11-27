@@ -39,9 +39,9 @@ export function DraftPanel({
     onRookieRoundsChange,
     rookieTimerExpiryBehavior,
     onRookieTimerExpiryBehaviorChange,
-    rookieTimerSeconds,
-    rookieTimerSaved,
-    onRookieTimerSecondsChange,
+    officialRookieTimerSeconds,
+    officialRookieTimerSaved,
+    onOfficialRookieTimerSecondsChange,
     onStartDraft,
     onStartRookieDraft,
     onJoinDraft,
@@ -59,9 +59,9 @@ export function DraftPanel({
     onStartRookieDraft: () => void
     onJoinDraft: () => void
     onReseedRookiePicks: () => void
-    rookieTimerSeconds: RookieTimerSelection
-    rookieTimerSaved: RookieTimerSelection
-    onRookieTimerSecondsChange: (value: RookieTimerSelection) => void
+    officialRookieTimerSeconds?: RookieTimerSelection
+    officialRookieTimerSaved?: RookieTimerSelection
+    onOfficialRookieTimerSecondsChange: (value: RookieTimerSelection) => void
     children: ReactNode
 }) {
     const { padX } = usePageMetrics()
@@ -70,14 +70,17 @@ export function DraftPanel({
     const canStartAuction = ready && !activeDraft && currentLeagueStatus === 'setup' && isCommissioner
     const canStartRookie = ready && !activeDraft && currentLeagueStatus === 'offseason' && isCommissioner
     const canStart = canStartAuction || canStartRookie
-    useUnsentFormUpdate(canStart && (canStartAuction
-        ? draftTimerSeconds !== 60 || nominationMode !== 'user_nominated'
-        : rookieTimerSeconds !== rookieTimerSaved || rookieRounds !== 3 || rookieTimerExpiryBehavior !== 'auto_pick'), 'draft launch options')
+    const officialTimer = canStartRookie && officialRookieTimerSeconds !== undefined
+    const officialTimerChanged = officialTimer && officialRookieTimerSeconds !== officialRookieTimerSaved
+    const officialUnlimited = officialTimer && officialRookieTimerSeconds === null
+    useUnsentFormUpdate(canStart && ((officialTimer ? officialTimerChanged : draftTimerSeconds !== 60) || (canStartAuction
+        ? nominationMode !== 'user_nominated'
+        : rookieRounds !== 3 || rookieTimerExpiryBehavior !== 'auto_pick')), 'draft launch options')
     const startLabel = canStartAuction
         ? `Start auction draft, ${draftTimerSeconds} second timer, ${NOMINATION_ORDER_MODE_LABELS[nominationMode]} nomination order`
-        : rookieTimerSeconds === null
+        : officialUnlimited
             ? `Start rookie draft, ${rookieRounds} rounds, unlimited time per pick`
-            : `Start rookie draft, ${rookieRounds} rounds, ${rookieTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
+            : `Start rookie draft, ${rookieRounds} rounds, ${officialTimer ? officialRookieTimerSeconds : draftTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
 
     return (
         <ScrollView contentContainerStyle={[panelStyles.panelScroll, { paddingHorizontal: padX }]}>
@@ -94,28 +97,34 @@ export function DraftPanel({
             {canStart ? (
                 <View style={panelStyles.panelCard}>
                     <Text style={panelStyles.panelTitle}>{canStartAuction ? 'Auction setup' : 'Rookie draft setup'}</Text>
-                    <Text style={panelStyles.nominationModeLabel}>Timer</Text>
-                    {canStartAuction ? (
-                        <DraftTimerControl
-                            selectedValue={draftTimerSeconds}
-                            onSelect={onDraftTimerSecondsChange}
-                            groupLabel="Auction draft timer"
-                            onValidityChange={setTimerValid}
-                        />
+                    {officialTimer ? (
+                        <>
+                            <Text style={panelStyles.nominationModeLabel}>Pick timer</Text>
+                            <DraftTimerControl
+                                selectedValue={officialRookieTimerSeconds}
+                                onSelect={onOfficialRookieTimerSecondsChange}
+                                onSelectUnlimited={() => onOfficialRookieTimerSecondsChange(null)}
+                                groupLabel="Pick timer"
+                                rookie
+                                official
+                                onValidityChange={setTimerValid}
+                            />
+                            {officialTimerChanged ? (
+                                <Text style={panelStyles.timerNote}>Starting the draft saves this pick timer for the league.</Text>
+                            ) : null}
+                        </>
                     ) : (
-                        <DraftTimerControl
-                            selectedValue={rookieTimerSeconds}
-                            onSelect={onRookieTimerSecondsChange}
-                            groupLabel="Rookie draft timer"
-                            rookie
-                            allowUnlimited
-                            onSelectUnlimited={() => onRookieTimerSecondsChange(null)}
-                            onValidityChange={setTimerValid}
-                        />
+                        <>
+                            <Text style={panelStyles.nominationModeLabel}>Timer</Text>
+                            <DraftTimerControl
+                                selectedValue={draftTimerSeconds}
+                                onSelect={onDraftTimerSecondsChange}
+                                groupLabel={canStartAuction ? 'Auction draft timer' : 'Rookie draft timer'}
+                                rookie={canStartRookie}
+                                onValidityChange={setTimerValid}
+                            />
+                        </>
                     )}
-                    {canStartRookie && rookieTimerSeconds !== rookieTimerSaved ? (
-                        <Text style={panelStyles.timerNote}>Starting the draft saves this pick timer for the league.</Text>
-                    ) : null}
                     {canStartAuction ? (
                         <>
                             <Text style={panelStyles.nominationModeLabel}>Nomination order</Text>
@@ -136,7 +145,7 @@ export function DraftPanel({
                                 groupLabel="Rookie draft rounds"
                                 accessibilityLabelForOption={rookieRoundChipLabel}
                             />
-                            {rookieTimerSeconds === null ? (
+                            {officialUnlimited ? (
                                 <Text style={panelStyles.timerNote}>No pick clock. Each manager picks when ready; nothing is auto-picked or skipped.</Text>
                             ) : (
                                 <>

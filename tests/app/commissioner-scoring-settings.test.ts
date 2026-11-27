@@ -85,7 +85,7 @@ it('shows the league timezone and explains its clock boundaries', async () => {
     }
 })
 
-it('shows the saved rookie pick timer with Unlimited and shorter choices', async () => {
+it('shows the Official League pick timer with Unlimited and shorter choices', async () => {
     const updateField = vi.fn()
     mocks.controller.mockReturnValue({
         ...mocks.controller(), updateField,
@@ -94,11 +94,23 @@ it('shows the saved rookie pick timer with Unlimited and shorter choices', async
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
     try {
-        const control = renderer.root.findByProps({ groupLabel: 'Rookie pick timer' })
-        expect(control.props).toMatchObject({ selectedValue: 1209600, rookie: true, allowUnlimited: true })
+        const control = renderer.root.findByProps({ groupLabel: 'Pick timer' })
+        expect(control.props).toMatchObject({ selectedValue: 1209600, rookie: true, official: true })
         await act(async () => control.props.onSelectUnlimited())
         await act(async () => control.props.onSelect(300))
         expect(updateField.mock.calls).toEqual([['rookiePickTimer', null], ['rookiePickTimer', 300]])
+    } finally {
+        await act(async () => renderer.unmount())
+    }
+})
+
+it('shows no pick timer setting outside the Official League', async () => {
+    mocks.controller.mockReturnValue({ ...mocks.controller(), draft: { ...EMPTY_COMMISSIONER_SETTINGS_DRAFT } })
+    let renderer!: ReturnType<typeof create>
+    await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
+    try {
+        expect(renderer.root.findAllByProps({ groupLabel: 'Pick timer' })).toHaveLength(0)
+        expect(renderer.root.findAll(node => node.type === 'Text' && node.props.children === 'Rookie draft')).toHaveLength(0)
     } finally {
         await act(async () => renderer.unmount())
     }

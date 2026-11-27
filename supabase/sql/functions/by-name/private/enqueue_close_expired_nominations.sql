@@ -23,7 +23,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.drafts AS draft
     JOIN public.league_seasons AS season ON season.id = draft.league_season_id AND season.is_current
-    WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL
+    WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL AND draft.opening_night_completion
       AND (draft.status IN ('in_progress', 'paused') OR (draft.status='completed' AND EXISTS (
         SELECT 1 FROM public.snake_draft_picks AS unmade WHERE unmade.draft_id=draft.id
           AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL)))

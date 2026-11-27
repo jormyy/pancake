@@ -485,6 +485,7 @@ export type Database = {
           league_id: string
           league_season_id: string
           nomination_order_mode: string
+          opening_night_completion: boolean
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
@@ -510,6 +511,7 @@ export type Database = {
           league_id: string
           league_season_id: string
           nomination_order_mode?: string
+          opening_night_completion?: boolean
           order_seed?: string
           pause_reason?: string | null
           paused_at?: string | null
@@ -535,6 +537,7 @@ export type Database = {
           league_id?: string
           league_season_id?: string
           nomination_order_mode?: string
+          opening_night_completion?: boolean
           order_seed?: string
           pause_reason?: string | null
           paused_at?: string | null
@@ -6441,6 +6444,7 @@ export type Database = {
           league_id: string
           league_season_id: string
           nomination_order_mode: string
+          opening_night_completion: boolean
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
@@ -7735,6 +7739,7 @@ export type Database = {
           league_id: string
           league_season_id: string
           nomination_order_mode: string
+          opening_night_completion: boolean
           order_seed: string
           pause_reason: string | null
           paused_at: string | null
@@ -7773,6 +7778,7 @@ export type Database = {
           league_id: string
           league_season_id: string
           nomination_order_mode: string
+          opening_night_completion: boolean
           order_seed: string
           pause_reason: string | null
           paused_at: string | null

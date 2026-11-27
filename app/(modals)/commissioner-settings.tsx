@@ -290,22 +290,26 @@ export default function CommissionerSettingsScreen() {
 
                     <FuturePickYearsSetting disabled={!authorityReady || saving || busyAction !== null} />
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Rookie draft</Text>
-                    <View style={styles.card}>
-                        <View style={[styles.row, styles.rowStacked]}>
-                            <Text style={styles.rowLabel}>Pick timer</Text>
-                            <DraftTimerControl
-                                selectedValue={draft.rookiePickTimer ?? null}
-                                onSelect={(value) => updateField('rookiePickTimer', value)}
-                                onSelectUnlimited={() => updateField('rookiePickTimer', null)}
-                                groupLabel="Rookie pick timer"
-                                rookie
-                                allowUnlimited
-                                compact
-                            />
-                        </View>
-                        <Text style={styles.settingHint}>Used when the next rookie draft starts, including an automatic start. Unlimited has no clock, so nothing is auto-picked or skipped.</Text>
-                    </View>
+                    {draft.rookiePickTimer !== undefined ? (
+                        <>
+                            <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Rookie draft</Text>
+                            <View style={styles.card}>
+                                <View style={[styles.row, styles.rowStacked]}>
+                                    <Text style={styles.rowLabel}>Pick timer</Text>
+                                    <DraftTimerControl
+                                        selectedValue={draft.rookiePickTimer}
+                                        onSelect={(value) => updateField('rookiePickTimer', value)}
+                                        onSelectUnlimited={() => updateField('rookiePickTimer', null)}
+                                        groupLabel="Pick timer"
+                                        rookie
+                                        official
+                                        compact
+                                    />
+                                </View>
+                                <Text style={styles.settingHint}>Used when the next rookie draft starts, including an automatic start. Unlimited has no clock, so nothing is auto-picked or skipped.</Text>
+                            </View>
+                        </>
+                    ) : null}
 
                     <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Playoffs</Text>
                     <View style={styles.card}>

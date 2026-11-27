@@ -241,7 +241,7 @@ export function buildCommissionerSettingsChange(
     if (draft.rookiePickTimer !== undefined && draft.rookiePickTimer !== baseline.rookiePickTimer) {
         if (draft.rookiePickTimer === null) updates.rookie_pick_timer_unlimited = true
         else if (!Number.isInteger(draft.rookiePickTimer) || draft.rookiePickTimer < 60 || draft.rookiePickTimer > 1209600) {
-            return { error: 'Rookie pick timer must be between 1 minute and 14 days.' }
+            return { error: 'Pick timer must be between 1 minute and 2 weeks.' }
         } else updates.rookie_pick_timer_seconds = draft.rookiePickTimer
     }
     if (draft.waiverMode !== baseline.waiverMode) updates.waiver_mode = draft.waiverMode

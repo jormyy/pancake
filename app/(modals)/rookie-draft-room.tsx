@@ -24,7 +24,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
 import { showSuccess } from '@/lib/alert'
 import { countLabel, formatCountdown } from '@/lib/format'
-import { formatDraftDuration } from '@/lib/draft-options'
+import { formatDraftDuration, isOfficialRookieTimerLeague } from '@/lib/draft-options'
 
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
 import { DraftScreenHeader } from '@/components/league/draft-room/DraftScreenHeader'
@@ -339,10 +339,12 @@ export default function RookieDraftRoomScreen() {
                                             </Text>
                                         </Text>
                                     )}
-                                    <Text style={styles.bannerSub} numberOfLines={1}
-                                        accessibilityLabel={draft.pickTimerSeconds === null ? 'Pick timer: unlimited time per pick' : undefined}>
-                                        Pick timer: {formatDraftDuration(draft.pickTimerSeconds)}
-                                    </Text>
+                                    {!draft.isMock && isOfficialRookieTimerLeague(draft.leagueId) ? (
+                                        <Text style={styles.bannerSub} numberOfLines={1}
+                                            accessibilityLabel={draft.pickTimerSeconds === null ? 'Pick timer: unlimited time per pick' : undefined}>
+                                            Pick timer: {formatDraftDuration(draft.pickTimerSeconds)}
+                                        </Text>
+                                    ) : null}
                                     {upNext ? (
                                         <Text style={styles.bannerSub} numberOfLines={1}>
                                             Up next:{' '}

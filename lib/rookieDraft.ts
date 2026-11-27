@@ -1,5 +1,5 @@
 import type { DraftYear } from '@/lib/picks'
-import { validateRookieTimerSeconds } from '@/lib/draft-options'
+import { isOfficialRookieTimerLeague, OFFICIAL_ROOKIE_TIMER_MAX_SECONDS, validateRookieTimerSeconds } from '@/lib/draft-options'
 import { supabase } from '@/lib/supabase'
 import { RealtimeChannel } from '@supabase/supabase-js'
 import { apiPost as sharedApiPost } from '@/lib/shared/api'
@@ -148,17 +148,20 @@ export type RookieStartWarning = {
     timerSeconds: number | null
 }
 
+const rookieTimerMaximum = (leagueId: string, options: RookieDraftStartOptions) =>
+    !options.isMock && isOfficialRookieTimerLeague(leagueId) ? OFFICIAL_ROOKIE_TIMER_MAX_SECONDS : undefined
+
 export async function getRookieStartWarning(leagueId: string, options: RookieDraftStartOptions = {}) {
     const result = await sharedApiPost<{ warning: RookieStartWarning }>('/draft/rookie-start-warning', {
         leagueId,
-        ...(options.timerSeconds != null ? { timerSeconds: validateRookieTimerSeconds(options.timerSeconds) } : {}),
+        ...(options.timerSeconds != null ? { timerSeconds: validateRookieTimerSeconds(options.timerSeconds, rookieTimerMaximum(leagueId, options)) } : {}),
         rounds: options.rounds ?? 3,
     })
     return result.warning
 }
 
 export async function startRookieDraft(leagueId: string, options: RookieDraftStartOptions = {}) {
-    if (options.timerSeconds != null) validateRookieTimerSeconds(options.timerSeconds)
+    if (options.timerSeconds != null) validateRookieTimerSeconds(options.timerSeconds, rookieTimerMaximum(leagueId, options))
     const result = await sharedApiPost<{ draft: { id: string; draft_type: 'snake' } }>('/draft/start-rookie', {
         leagueId,
         isMock: options.isMock === true,

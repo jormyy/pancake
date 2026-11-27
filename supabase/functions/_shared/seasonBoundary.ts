@@ -153,7 +153,7 @@ async function runRookieDraftBackstop(
   const actions: string[] = []
   const { data: drafts, error: draftError } = await supabase
     .from('drafts')
-    .select('id, status, pick_timer_seconds')
+    .select('id, status, pick_timer_seconds, opening_night_completion')
     .eq('league_id', leagueId)
     .eq('league_season_id', leagueSeasonId)
     .eq('draft_type', 'snake')
@@ -177,6 +177,7 @@ async function runRookieDraftBackstop(
   }
   if (!draft || !['in_progress', 'paused'].includes(draft.status)) return actions
   if (draft.pick_timer_seconds === null) return [...actions, 'rookie-draft-unlimited-waiting']
+  if (draft.opening_night_completion === false) return [...actions, 'rookie-draft-clock-running']
 
   if (cutoff) {
     const { data: completed, error: completionError } = await supabase.rpc('process_expired_snake_picks_atomic', { p_limit: 500 })

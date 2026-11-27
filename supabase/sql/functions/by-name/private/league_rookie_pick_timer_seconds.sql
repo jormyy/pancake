@@ -8,8 +8,9 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN league.rookie_pick_timer_unlimited IS TRUE THEN NULL
-              ELSE COALESCE(league.rookie_pick_timer_seconds, private.rookie_pick_timer_default_seconds(p_league_id)) END
+  SELECT CASE WHEN NOT private.is_official_rookie_timer_league(p_league_id) THEN 60
+              WHEN league.rookie_pick_timer_unlimited IS TRUE THEN NULL
+              ELSE COALESCE(league.rookie_pick_timer_seconds, 1209600) END
     FROM (SELECT p_league_id AS id) AS requested
     LEFT JOIN public.leagues AS league ON league.id = requested.id
 $$;

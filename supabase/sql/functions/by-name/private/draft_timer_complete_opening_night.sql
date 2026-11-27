@@ -25,7 +25,7 @@ BEGIN
     SELECT draft.id
       FROM drafts AS draft
       JOIN league_seasons AS season ON season.id = draft.league_season_id AND season.is_current
-     WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL
+     WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL AND draft.opening_night_completion
        AND (draft.status IN ('in_progress', 'paused') OR (draft.status = 'completed' AND EXISTS (
          SELECT 1 FROM snake_draft_picks AS unmade WHERE unmade.draft_id=draft.id
            AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL)))
@@ -37,7 +37,7 @@ BEGIN
       v_results := '[]'::jsonb;
       IF NOT pg_try_advisory_xact_lock(hashtext(v_draft.id::text), 0) THEN CONTINUE; END IF;
       PERFORM 1 FROM drafts AS current_draft WHERE current_draft.id=v_draft.id
-        AND current_draft.pick_timer_seconds IS NOT NULL
+        AND current_draft.pick_timer_seconds IS NOT NULL AND current_draft.opening_night_completion
         AND (current_draft.status IN ('in_progress','paused') OR (current_draft.status='completed' AND EXISTS (
           SELECT 1 FROM snake_draft_picks AS unmade WHERE unmade.draft_id=current_draft.id
             AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL))) FOR UPDATE;

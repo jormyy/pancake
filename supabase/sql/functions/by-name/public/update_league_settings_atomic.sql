@@ -94,6 +94,10 @@ BEGIN
   IF p_settings ? 'timezone' AND (jsonb_typeof(p_settings->'timezone')<>'string' OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=p_settings->>'timezone')) THEN
     RAISE EXCEPTION 'Choose a valid IANA timezone.' USING ERRCODE='22023';
   END IF;
+  IF (p_settings ? 'rookie_pick_timer_unlimited' OR p_settings ? 'rookie_pick_timer_seconds')
+      AND NOT private.is_official_rookie_timer_league(p_league_id) THEN
+    RAISE EXCEPTION 'Pick timer settings are only available in the Official League.' USING ERRCODE='22023';
+  END IF;
   IF p_settings ? 'rookie_pick_timer_unlimited' AND jsonb_typeof(p_settings->'rookie_pick_timer_unlimited')<>'boolean' THEN
     RAISE EXCEPTION 'Rookie pick timer unlimited must be true or false.' USING ERRCODE='22023';
   END IF;

@@ -2858,7 +2858,7 @@
     },
     {
       "filename": "20261229000000_official_rookie_pick_timer_setting.sql",
-      "sha256": "7edc8f727eb33eeda8704528e22c07de4eb1a043605bb926a1f3f9192d765843"
+      "sha256": "16a91fa787db775bebc20a04528945685edc73e1e3705cc9d50125783fb20735"
     }
   ],
   "preMigration": {

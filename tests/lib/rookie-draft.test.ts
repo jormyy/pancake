@@ -18,12 +18,24 @@ describe('rookie draft startup', () => {
     })
 })
 
+describe('Official League pick timer range', () => {
+    const official = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'
+    it('accepts two weeks only for a real Official League draft', async () => {
+        mocks.apiPost.mockResolvedValue({ draft: { id: 'draft', draft_type: 'snake' } })
+        await startRookieDraft(official, { timerSeconds: 1209600 })
+        expect(mocks.apiPost).toHaveBeenCalledWith('/draft/start-rookie', expect.objectContaining({ leagueId: official, timerSeconds: 1209600 }))
+        await expect(startRookieDraft('league', { timerSeconds: 1209600 })).rejects.toThrow('1 minute and 7 days')
+        await expect(startRookieDraft(official, { timerSeconds: 1209600, isMock: true })).rejects.toThrow('1 minute and 7 days')
+        await expect(startRookieDraft(official, { timerSeconds: 1209601 })).rejects.toThrow('1 minute and 2 weeks')
+    })
+})
+
 describe('rookie timer range', () => {
-    it.each([60, 604800, 1209600])('accepts %s seconds', value => {
+    it.each([60, 604800])('accepts %s seconds', value => {
         expect(validateRookieTimerSeconds(value)).toBe(value)
     })
-    it.each([5, 30, 59, 1209601, 60.5, NaN])('rejects %s before a request', async value => {
-        await expect(startRookieDraft('league', { timerSeconds: value })).rejects.toThrow('1 minute and 14 days')
+    it.each([5, 30, 59, 604801, 60.5, NaN])('rejects %s before a request', async value => {
+        await expect(startRookieDraft('league', { timerSeconds: value })).rejects.toThrow('1 minute and 7 days')
         expect(mocks.apiPost).not.toHaveBeenCalled()
     })
 })

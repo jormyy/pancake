@@ -3862,9 +3862,9 @@
     {
       "name": "official_rookie_pick_timer_setting",
       "version": "20261229000000",
-      "statementCount": 20,
-      "statementsSha256": "7b1a82cc31603a68e73c7d3e771e3d5b742c4e5e381bd6864d4b9e2b8afaf589",
-      "sha256": "7edc8f727eb33eeda8704528e22c07de4eb1a043605bb926a1f3f9192d765843"
+      "statementCount": 22,
+      "statementsSha256": "a6dd83d35a5d96c22a9e222b6484f1d8efe190994411f319fb3ee4391940fde7",
+      "sha256": "16a91fa787db775bebc20a04528945685edc73e1e3705cc9d50125783fb20735"
     }
   ]
 }

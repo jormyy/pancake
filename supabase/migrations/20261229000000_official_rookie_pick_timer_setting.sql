@@ -1,28 +1,33 @@
-ALTER TABLE public.leagues
-  ADD COLUMN rookie_pick_timer_seconds integer CHECK (rookie_pick_timer_seconds IS NULL OR rookie_pick_timer_seconds BETWEEN 60 AND 1209600),
-  ADD COLUMN rookie_pick_timer_unlimited boolean NOT NULL DEFAULT false;
-
-ALTER TABLE public.drafts ALTER COLUMN pick_timer_seconds DROP NOT NULL;
-ALTER TABLE public.drafts DROP CONSTRAINT drafts_pick_timer_seconds_range;
-ALTER TABLE public.drafts ADD CONSTRAINT drafts_pick_timer_seconds_range CHECK (
-  (draft_type = 'snake' AND pick_timer_seconds BETWEEN 60 AND CASE WHEN is_mock THEN 604800 ELSE 1209600 END)
-  OR (draft_type <> 'snake' AND pick_timer_seconds BETWEEN 5 AND 3600)
-);
-ALTER TABLE public.drafts ADD CONSTRAINT drafts_pick_timer_unlimited_scope CHECK (
-  pick_timer_seconds IS NOT NULL OR (draft_type = 'snake' AND NOT is_mock)
-);
-
-CREATE OR REPLACE FUNCTION private.rookie_pick_timer_default_seconds(p_league_id uuid)
-RETURNS int
+CREATE OR REPLACE FUNCTION private.is_official_rookie_timer_league(p_league_id uuid)
+RETURNS boolean
 LANGUAGE sql
 IMMUTABLE
 PARALLEL SAFE
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN p_league_id = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'::uuid THEN 1209600 ELSE 60 END
+  SELECT p_league_id IS NOT DISTINCT FROM 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'::uuid
 $$;
 
-REVOKE ALL ON FUNCTION private.rookie_pick_timer_default_seconds(uuid) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.is_official_rookie_timer_league(uuid) FROM PUBLIC, anon, authenticated;
+
+ALTER TABLE public.leagues
+  ADD COLUMN rookie_pick_timer_seconds integer CHECK (rookie_pick_timer_seconds IS NULL OR rookie_pick_timer_seconds BETWEEN 60 AND 1209600),
+  ADD COLUMN rookie_pick_timer_unlimited boolean NOT NULL DEFAULT false;
+ALTER TABLE public.leagues ADD CONSTRAINT leagues_rookie_pick_timer_official_only CHECK (
+  id = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'::uuid OR (rookie_pick_timer_seconds IS NULL AND NOT rookie_pick_timer_unlimited)
+);
+
+ALTER TABLE public.drafts ADD COLUMN opening_night_completion boolean NOT NULL DEFAULT true;
+ALTER TABLE public.drafts ALTER COLUMN pick_timer_seconds DROP NOT NULL;
+ALTER TABLE public.drafts DROP CONSTRAINT drafts_pick_timer_seconds_range;
+ALTER TABLE public.drafts ADD CONSTRAINT drafts_pick_timer_seconds_range CHECK (
+  (draft_type = 'snake' AND pick_timer_seconds BETWEEN 60 AND CASE
+    WHEN NOT is_mock AND league_id = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'::uuid THEN 1209600 ELSE 604800 END)
+  OR (draft_type <> 'snake' AND pick_timer_seconds BETWEEN 5 AND 3600)
+);
+ALTER TABLE public.drafts ADD CONSTRAINT drafts_pick_timer_unlimited_scope CHECK (
+  pick_timer_seconds IS NOT NULL OR (draft_type = 'snake' AND NOT is_mock AND league_id = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'::uuid)
+);
 
 CREATE OR REPLACE FUNCTION private.league_rookie_pick_timer_seconds(p_league_id uuid)
 RETURNS int
@@ -30,8 +35,9 @@ LANGUAGE sql
 STABLE
 SET search_path = ''
 AS $$
-  SELECT CASE WHEN league.rookie_pick_timer_unlimited IS TRUE THEN NULL
-              ELSE COALESCE(league.rookie_pick_timer_seconds, private.rookie_pick_timer_default_seconds(p_league_id)) END
+  SELECT CASE WHEN NOT private.is_official_rookie_timer_league(p_league_id) THEN 60
+              WHEN league.rookie_pick_timer_unlimited IS TRUE THEN NULL
+              ELSE COALESCE(league.rookie_pick_timer_seconds, 1209600) END
     FROM (SELECT p_league_id AS id) AS requested
     LEFT JOIN public.leagues AS league ON league.id = requested.id
 $$;
@@ -86,8 +92,9 @@ DECLARE
   v_pick_count int;
   v_is_mock boolean := COALESCE(p_is_mock, false);
   v_timer_expiry_behavior text := COALESCE(p_timer_expiry_behavior, 'auto_pick');
-  v_max_timer_seconds int := CASE WHEN COALESCE(p_is_mock, false) THEN 604800 ELSE 1209600 END;
-  v_pick_timer_seconds int := COALESCE(p_pick_timer_seconds, CASE WHEN COALESCE(p_is_mock, false) THEN 60 ELSE private.league_rookie_pick_timer_seconds(p_league_id) END);
+  v_official_timer boolean := NOT COALESCE(p_is_mock, false) AND private.is_official_rookie_timer_league(p_league_id);
+  v_max_timer_seconds int := CASE WHEN v_official_timer THEN 1209600 ELSE 604800 END;
+  v_pick_timer_seconds int := COALESCE(p_pick_timer_seconds, CASE WHEN v_official_timer THEN private.league_rookie_pick_timer_seconds(p_league_id) ELSE 60 END);
 BEGIN
   IF p_rounds < 1 OR p_rounds > 3 THEN
     RAISE EXCEPTION 'Rookie draft rounds must be between 1 and 3.';
@@ -180,7 +187,8 @@ BEGIN
     pick_timer_seconds,
     rounds,
     timer_expiry_behavior,
-    rookie_draft_order
+    rookie_draft_order,
+    opening_night_completion
   )
   VALUES (
     p_league_id,
@@ -192,7 +200,8 @@ BEGIN
     v_pick_timer_seconds,
     p_rounds,
     v_timer_expiry_behavior,
-    v_league.rookie_draft_order
+    v_league.rookie_draft_order,
+    NOT v_official_timer
   )
   RETURNING * INTO v_draft;
 
@@ -334,13 +343,15 @@ DECLARE
   v_picks int;
   v_cutoff timestamptz;
   v_finish timestamptz;
+  v_official_timer boolean := private.is_official_rookie_timer_league(p_league_id);
+  v_max_timer_seconds int := CASE WHEN v_official_timer THEN 1209600 ELSE 604800 END;
   v_timer_seconds int := COALESCE(p_pick_timer_seconds, private.league_rookie_pick_timer_seconds(p_league_id));
 BEGIN
   IF p_rounds IS NULL OR p_rounds < 1 OR p_rounds > 3 THEN
     RAISE EXCEPTION 'Rookie draft rounds must be between 1 and 3.';
   END IF;
-  IF v_timer_seconds < 60 OR v_timer_seconds > 1209600 THEN
-    RAISE EXCEPTION 'Draft timer seconds must be between 60 and 1209600.';
+  IF v_timer_seconds < 60 OR v_timer_seconds > v_max_timer_seconds THEN
+    RAISE EXCEPTION 'Draft timer seconds must be between 60 and %.', v_max_timer_seconds;
   END IF;
   SELECT season_year INTO v_season_year FROM league_seasons WHERE league_id = p_league_id AND is_current;
   IF NOT FOUND THEN RAISE EXCEPTION 'No active season for this league'; END IF;
@@ -348,7 +359,7 @@ BEGIN
   v_cutoff := private.draft_timer_opening_night_cutoff(v_season_year);
   v_finish := clock_timestamp() + make_interval(secs => v_picks::double precision * v_timer_seconds);
   RETURN jsonb_build_object(
-    'code', CASE WHEN v_timer_seconds IS NULL THEN NULL
+    'code', CASE WHEN v_official_timer THEN NULL
                  WHEN v_cutoff IS NULL THEN 'opening_night_unpublished'
                  WHEN v_finish >= v_cutoff THEN 'opening_night_overrun' ELSE NULL END,
     'openingNightCutoff', v_cutoff,
@@ -450,6 +461,10 @@ BEGIN
 
   IF p_settings ? 'timezone' AND (jsonb_typeof(p_settings->'timezone')<>'string' OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name=p_settings->>'timezone')) THEN
     RAISE EXCEPTION 'Choose a valid IANA timezone.' USING ERRCODE='22023';
+  END IF;
+  IF (p_settings ? 'rookie_pick_timer_unlimited' OR p_settings ? 'rookie_pick_timer_seconds')
+      AND NOT private.is_official_rookie_timer_league(p_league_id) THEN
+    RAISE EXCEPTION 'Pick timer settings are only available in the Official League.' USING ERRCODE='22023';
   END IF;
   IF p_settings ? 'rookie_pick_timer_unlimited' AND jsonb_typeof(p_settings->'rookie_pick_timer_unlimited')<>'boolean' THEN
     RAISE EXCEPTION 'Rookie pick timer unlimited must be true or false.' USING ERRCODE='22023';
@@ -1309,7 +1324,7 @@ BEGIN
     SELECT draft.id
       FROM drafts AS draft
       JOIN league_seasons AS season ON season.id = draft.league_season_id AND season.is_current
-     WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL
+     WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL AND draft.opening_night_completion
        AND (draft.status IN ('in_progress', 'paused') OR (draft.status = 'completed' AND EXISTS (
          SELECT 1 FROM snake_draft_picks AS unmade WHERE unmade.draft_id=draft.id
            AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL)))
@@ -1321,7 +1336,7 @@ BEGIN
       v_results := '[]'::jsonb;
       IF NOT pg_try_advisory_xact_lock(hashtext(v_draft.id::text), 0) THEN CONTINUE; END IF;
       PERFORM 1 FROM drafts AS current_draft WHERE current_draft.id=v_draft.id
-        AND current_draft.pick_timer_seconds IS NOT NULL
+        AND current_draft.pick_timer_seconds IS NOT NULL AND current_draft.opening_night_completion
         AND (current_draft.status IN ('in_progress','paused') OR (current_draft.status='completed' AND EXISTS (
           SELECT 1 FROM snake_draft_picks AS unmade WHERE unmade.draft_id=current_draft.id
             AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL))) FOR UPDATE;
@@ -1380,7 +1395,7 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM public.drafts AS draft
     JOIN public.league_seasons AS season ON season.id = draft.league_season_id AND season.is_current
-    WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL
+    WHERE draft.draft_type = 'snake' AND NOT draft.is_mock AND draft.pick_timer_seconds IS NOT NULL AND draft.opening_night_completion
       AND (draft.status IN ('in_progress', 'paused') OR (draft.status='completed' AND EXISTS (
         SELECT 1 FROM public.snake_draft_picks AS unmade WHERE unmade.draft_id=draft.id
           AND unmade.player_id IS NULL AND unmade.skipped_at IS NOT NULL)))

@@ -37,6 +37,7 @@ vi.mock('@/lib/rookieDraft', () => ({
     startRookieDraft: mocks.startRookieDraft,
 }))
 vi.mock('@/lib/league', () => ({ updateLeagueConfiguration: mocks.updateLeagueConfiguration }))
+const OFFICIAL = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'
 vi.mock('@/lib/persistent-cache', () => ({
     readPersistentCache: vi.fn(() => null),
     writePersistentCache: vi.fn(),
@@ -206,7 +207,7 @@ it('shows the opening-night warning before any start request', async () => {
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(Probe)) })
     try {
-        await act(async () => { latest.setRookieTimerSeconds(604800) })
+        await act(async () => { latest.setDraftTimerSeconds(604800) })
         await act(async () => { await latest.handleStartRookieDraft() })
         expect(mocks.getRookieStartWarning).toHaveBeenCalledWith('league', expect.objectContaining({ timerSeconds: 604800 }))
         expect(mocks.confirmAction.mock.calls.at(-1)?.[1]).toContain('could run past opening night')
@@ -256,59 +257,83 @@ it('retains failed rookie options and clears them only after a completed start',
     let renderer!: ReactTestRenderer
     try {
         await act(async () => { renderer = create(React.createElement(Probe)) })
-        await act(async () => { latest.setRookieTimerSeconds(300); latest.setRookieRounds(2); latest.setRookieTimerExpiryBehavior('skip_pick') })
+        await act(async () => { latest.setDraftTimerSeconds(300); latest.setRookieRounds(2); latest.setRookieTimerExpiryBehavior('skip_pick') })
         await act(async () => latest.handleStartRookieDraft())
         await act(async () => confirm())
-        expect(latest.rookieTimerSeconds).toBe(300)
+        expect(latest.draftTimerSeconds).toBe(300)
         expect(latest.rookieRounds).toBe(2)
         expect(latest.rookieTimerExpiryBehavior).toBe('skip_pick')
         await act(async () => latest.handleStartRookieDraft())
         await act(async () => confirm())
-        expect(mocks.updateLeagueConfiguration).toHaveBeenLastCalledWith('league', { rookie_pick_timer_seconds: 300 }, null)
-        expect(mocks.startRookieDraft).toHaveBeenLastCalledWith('league', { isMock: false, timerSeconds: null, rounds: 2, timerExpiryBehavior: 'skip_pick' })
-        expect(latest.rookieTimerSeconds).toBe(60)
+        expect(mocks.startRookieDraft).toHaveBeenLastCalledWith('league', { isMock: false, timerSeconds: 300, rounds: 2, timerExpiryBehavior: 'skip_pick' })
+        expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
+        expect(latest.officialRookieTimerSeconds).toBeUndefined()
+        expect(latest.draftTimerSeconds).toBe(60)
         expect(latest.rookieRounds).toBe(3)
         expect(latest.rookieTimerExpiryBehavior).toBe('auto_pick')
     } finally { await act(async () => renderer?.unmount()) }
 })
 
-it('starts from the saved Unlimited timer without a clock warning or a settings write', async () => {
+it('starts the Official League from its saved Unlimited timer without a clock warning or a settings write', async () => {
     mocks.getJoinableDraft.mockResolvedValue(null)
     mocks.startRookieDraft.mockResolvedValue({ draft: { id: 'unlimited-rookie', draftType: 'snake' } })
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useLeagueDraftController>
-    const Probe = () => { latest = useLeagueDraftController('league', { savedRookieTimerSeconds: null }); return null }
+    const Probe = () => { latest = useLeagueDraftController(OFFICIAL, { officialRookieTimerSeconds: null }); return null }
     let renderer!: ReactTestRenderer
     try {
         await act(async () => { renderer = create(React.createElement(Probe)) })
-        expect(latest.rookieTimerSeconds).toBeNull()
+        expect(latest.officialRookieTimerSeconds).toBeNull()
         await act(async () => latest.handleStartRookieDraft())
         expect(mocks.getRookieStartWarning).not.toHaveBeenCalled()
         expect(mocks.confirmAction.mock.calls.at(-1)?.[1]).toContain('Unlimited time per pick')
         await act(async () => confirm())
         expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
-        expect(mocks.startRookieDraft).toHaveBeenCalledWith('league', { isMock: false, timerSeconds: null, rounds: 3, timerExpiryBehavior: 'auto_pick' })
+        expect(mocks.startRookieDraft).toHaveBeenCalledWith(OFFICIAL, { isMock: false, timerSeconds: null, rounds: 3, timerExpiryBehavior: 'auto_pick' })
     } finally { await act(async () => renderer?.unmount()) }
 })
 
-it('saves a changed rookie timer before starting so the league keeps it', async () => {
+it('saves a changed Official pick timer before starting so the league keeps it', async () => {
     mocks.getJoinableDraft.mockResolvedValue(null)
     mocks.startRookieDraft.mockResolvedValue({ draft: { id: 'saved-unlimited', draftType: 'snake' } })
     const refreshLeague = vi.fn(async () => {})
     let confirm!: () => Promise<void>
     mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
     let latest!: ReturnType<typeof useLeagueDraftController>
-    const Probe = () => { latest = useLeagueDraftController('league', { savedRookieTimerSeconds: 1209600, refreshLeague }); return null }
+    const Probe = () => { latest = useLeagueDraftController(OFFICIAL, { officialRookieTimerSeconds: 1209600, refreshLeague }); return null }
     let renderer!: ReactTestRenderer
     try {
         await act(async () => { renderer = create(React.createElement(Probe)) })
-        expect(latest.rookieTimerSeconds).toBe(1209600)
-        await act(async () => latest.setRookieTimerSeconds(null))
+        expect(latest.officialRookieTimerSeconds).toBe(1209600)
+        await act(async () => latest.setOfficialRookieTimerSeconds(null))
         await act(async () => latest.handleStartRookieDraft())
         await act(async () => confirm())
-        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith('league', { rookie_pick_timer_unlimited: true }, null)
+        expect(mocks.updateLeagueConfiguration).toHaveBeenCalledWith(OFFICIAL, { rookie_pick_timer_unlimited: true }, null)
         expect(refreshLeague).toHaveBeenCalledTimes(1)
         expect(mocks.updateLeagueConfiguration.mock.invocationCallOrder[0]).toBeLessThan(mocks.startRookieDraft.mock.invocationCallOrder[0])
+    } finally { await act(async () => renderer?.unmount()) }
+})
+
+it('starts the Official League two-week default as two weeks per pick without an opening-night cutoff', async () => {
+    mocks.getJoinableDraft.mockResolvedValue(null)
+    mocks.getRookieStartWarning.mockResolvedValue({ code: null, openingNightCutoff: '2091-10-20T23:00:00Z', estimatedFinishAt: null, remainingPicks: 6, timerSeconds: 1209600 })
+    mocks.startRookieDraft.mockResolvedValue({ draft: { id: 'official-two-weeks', draftType: 'snake' } })
+    let confirm!: () => Promise<void>
+    mocks.confirmAction.mockImplementation((_title, _message, onConfirm) => { confirm = onConfirm })
+    let latest!: ReturnType<typeof useLeagueDraftController>
+    const Probe = () => { latest = useLeagueDraftController(OFFICIAL, { officialRookieTimerSeconds: 1209600 }); return null }
+    let renderer!: ReactTestRenderer
+    try {
+        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => latest.handleStartRookieDraft())
+        expect(mocks.getRookieStartWarning).toHaveBeenCalledWith(OFFICIAL, expect.objectContaining({ timerSeconds: 1209600 }))
+        const message = mocks.confirmAction.mock.calls.at(-1)?.[1]
+        expect(message).toContain('2 weeks per pick')
+        expect(message).toContain('Opening night does not finish this draft.')
+        expect(message).not.toContain('auto-picked at')
+        await act(async () => confirm())
+        expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
+        expect(mocks.startRookieDraft).toHaveBeenCalledWith(OFFICIAL, { isMock: false, timerSeconds: null, rounds: 3, timerExpiryBehavior: 'auto_pick' })
     } finally { await act(async () => renderer?.unmount()) }
 })

@@ -58,6 +58,7 @@ type AuctionDraftStartOptions = {
   timerSeconds: number
   budgetPerTeam: number | null
 }
+const OFFICIAL_ROOKIE_TIMER_LEAGUE_ID = 'faab8d8f-6a60-4bbc-8f5d-44050b652cdd'
 type RookieDraftStartOptions = {
   isMock: boolean
   timerSeconds?: number
@@ -157,11 +158,14 @@ function rookieDraftRounds(body: Record<string, unknown>): number {
   return optionalIntegerField(body, 'rounds', { min: 1, max: MAX_ROOKIE_DRAFT_ROUNDS }) ?? ROOKIE_DRAFT_ROUNDS
 }
 
-export function rookieDraftStartOptions(body: Record<string, unknown>): RookieDraftStartOptions {
-  if (body.timerSeconds === null) throw new ValidationError('timerSeconds must be between 60 and 1209600')
+export function rookieDraftStartOptions(body: Record<string, unknown>, leagueId?: string): RookieDraftStartOptions {
+  const isMock = optionalBooleanField(body, 'isMock') ?? false
+  const officialTimer = !isMock && leagueId === OFFICIAL_ROOKIE_TIMER_LEAGUE_ID
+  const max = officialTimer ? 1209600 : 604800
+  if (body.timerSeconds === null) throw new ValidationError(`timerSeconds must be between 60 and ${max}`)
   return {
-    isMock: optionalBooleanField(body, 'isMock') ?? false,
-    timerSeconds: optionalIntegerField(body, 'timerSeconds', { min: 60, max: 1209600 }) ?? undefined,
+    isMock,
+    timerSeconds: optionalIntegerField(body, 'timerSeconds', { min: 60, max }) ?? (officialTimer ? undefined : 60),
     rounds: rookieDraftRounds(body),
     timerExpiryBehavior: rookieTimerExpiryBehavior(body),
   }
@@ -363,7 +367,7 @@ export async function startRookieDraft(
     timerExpiryBehavior: 'auto_pick',
   },
 ): Promise<unknown> {
-  options = rookieDraftStartOptions({ ...options })
+  options = rookieDraftStartOptions({ ...options }, leagueId)
   if (options.isMock) {
     throw new ValidationError('Mock drafts must be created and started from a mock draft room')
   }
@@ -631,7 +635,7 @@ export async function handleDraftRoute(req: Request, path: string): Promise<Resp
     const userId = await requireUser(req)
     const leagueId = uuidField(body, 'leagueId')
     await requireCommissioner(userId, leagueId)
-    const options = rookieDraftStartOptions(body)
+    const options = rookieDraftStartOptions(body, leagueId)
     const warning = await rookieStartWarning(leagueId, options)
     if (path === '/draft/rookie-start-warning') return json({ ok: true, warning })
     return json({ ok: true, warning, draft: await startRookieDraft(leagueId, options) })

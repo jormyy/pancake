@@ -104,9 +104,9 @@ function LeagueScreen() {
                     onRookieRoundsChange={screen.setRookieRounds}
                     rookieTimerExpiryBehavior={screen.rookieTimerExpiryBehavior}
                     onRookieTimerExpiryBehaviorChange={screen.setRookieTimerExpiryBehavior}
-                    rookieTimerSeconds={screen.rookieTimerSeconds}
-                    rookieTimerSaved={screen.rookieTimerSaved}
-                    onRookieTimerSecondsChange={screen.setRookieTimerSeconds}
+                    officialRookieTimerSeconds={screen.officialRookieTimerSeconds}
+                    officialRookieTimerSaved={screen.officialRookieTimerSaved}
+                    onOfficialRookieTimerSecondsChange={screen.setOfficialRookieTimerSeconds}
                     onStartRookieDraft={screen.handleStartRookieDraft}
                 >
                     <MockRoomsPanel

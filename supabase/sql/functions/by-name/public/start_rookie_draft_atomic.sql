@@ -18,8 +18,9 @@ DECLARE
   v_pick_count int;
   v_is_mock boolean := COALESCE(p_is_mock, false);
   v_timer_expiry_behavior text := COALESCE(p_timer_expiry_behavior, 'auto_pick');
-  v_max_timer_seconds int := CASE WHEN COALESCE(p_is_mock, false) THEN 604800 ELSE 1209600 END;
-  v_pick_timer_seconds int := COALESCE(p_pick_timer_seconds, CASE WHEN COALESCE(p_is_mock, false) THEN 60 ELSE private.league_rookie_pick_timer_seconds(p_league_id) END);
+  v_official_timer boolean := NOT COALESCE(p_is_mock, false) AND private.is_official_rookie_timer_league(p_league_id);
+  v_max_timer_seconds int := CASE WHEN v_official_timer THEN 1209600 ELSE 604800 END;
+  v_pick_timer_seconds int := COALESCE(p_pick_timer_seconds, CASE WHEN v_official_timer THEN private.league_rookie_pick_timer_seconds(p_league_id) ELSE 60 END);
 BEGIN
   IF p_rounds < 1 OR p_rounds > 3 THEN
     RAISE EXCEPTION 'Rookie draft rounds must be between 1 and 3.';
@@ -112,7 +113,8 @@ BEGIN
     pick_timer_seconds,
     rounds,
     timer_expiry_behavior,
-    rookie_draft_order
+    rookie_draft_order,
+    opening_night_completion
   )
   VALUES (
     p_league_id,
@@ -124,7 +126,8 @@ BEGIN
     v_pick_timer_seconds,
     p_rounds,
     v_timer_expiry_behavior,
-    v_league.rookie_draft_order
+    v_league.rookie_draft_order,
+    NOT v_official_timer
   )
   RETURNING * INTO v_draft;
 

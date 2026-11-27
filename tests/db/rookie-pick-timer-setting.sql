@@ -56,6 +56,8 @@ DECLARE
   v_pick uuid;
   v_seconds numeric;
   v_rejected boolean;
+  v_window_start timestamptz;
+  v_window_end timestamptz;
 BEGIN
   INSERT INTO players(first_name,last_name,position,eligible_positions,years_exp,nba_draft_number,nba_id,draft_status,draft_year,draft_round,draft_overall_pick)
     SELECT 'Pick timer',gen_random_uuid()::text,'PG',ARRAY['PG'],0,n,'pick-timer-'||n,'drafted',2090,1,n FROM generate_series(1,8)n;
@@ -63,10 +65,20 @@ BEGIN
   v_members := pg_temp.seed(v_official,'Renamed Club');
   PERFORM pg_temp.assert_true(private.league_rookie_pick_timer_seconds(v_official)=v_two_weeks,'Renamed Official League resolves two weeks by id');
   PERFORM pg_temp.assert_true((draft_timer_start_warning(v_official,2)->>'timerSeconds')::int=v_two_weeks,'Official start warning reports two weeks');
+  PERFORM pg_temp.assert_true((draft_timer_start_warning(v_official,2)->>'code') IS NULL,'Official start warning has no opening-night cutoff');
+  v_window_start := clock_timestamp();
   v_draft := (start_rookie_draft_atomic(v_official,2)->>'id')::uuid;
-  PERFORM pg_temp.assert_true((SELECT pick_timer_seconds=v_two_weeks FROM drafts WHERE id=v_draft),'Official League omitted timer stores two weeks');
-  v_seconds := (SELECT extract(epoch FROM timer_expires_at-clock_timestamp()) FROM snake_draft_picks WHERE draft_id=v_draft AND overall_pick=1);
-  PERFORM pg_temp.assert_true(v_seconds BETWEEN v_two_weeks-5 AND v_two_weeks,'Two-week deadline is armed on the first pick');
+  v_window_end := clock_timestamp();
+  PERFORM pg_temp.assert_true((SELECT pick_timer_seconds=v_two_weeks AND NOT opening_night_completion FROM drafts WHERE id=v_draft),'Official League omitted timer stores two weeks without the opening-night finish');
+  PERFORM pg_temp.assert_true((SELECT timer_expires_at BETWEEN v_window_start+make_interval(secs=>v_two_weeks) AND v_window_end+make_interval(secs=>v_two_weeks)
+    FROM snake_draft_picks WHERE draft_id=v_draft AND overall_pick=1),'First deadline is exactly two weeks after the clock starts');
+  PERFORM pg_temp.assert_true((SELECT count(*)=1 FROM snake_draft_picks WHERE draft_id=v_draft AND timer_expires_at IS NOT NULL),'Only the first pick has a deadline');
+  INSERT INTO nba_games(nba_game_id,season_year,game_date,week_number,game_time,home_team,away_team,status)
+    VALUES('0029100001',2091,current_date-1,1,now()-interval '1 day','BOS','NYK','Final');
+  PERFORM pg_temp.assert_true(private.draft_timer_opening_night_cutoff(2091) < clock_timestamp(),'Opening night has passed for the test season');
+  PERFORM pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM private.draft_timer_complete_opening_night(500) WHERE draft_id=v_draft),'Opening night does not finish a new Official draft');
+  DELETE FROM nba_games WHERE nba_game_id='0029100001';
+  PERFORM pg_temp.assert_true((SELECT status='in_progress' FROM drafts WHERE id=v_draft),'New Official draft stays open after opening night');
   PERFORM pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM process_expired_snake_pick_atomic(v_draft) WHERE picked),'Client expiry before two weeks does nothing');
   PERFORM pg_temp.assert_true(NOT EXISTS(SELECT 1 FROM process_expired_snake_picks_atomic(500) WHERE draft_id=v_draft),'Scheduled worker before two weeks does nothing');
   PERFORM pg_temp.assert_true((SELECT count(*)=0 FROM snake_draft_picks WHERE draft_id=v_draft AND player_id IS NOT NULL),'Two-week board unchanged before its deadline');
@@ -74,6 +86,24 @@ BEGIN
   PERFORM pg_temp.assert_true(EXISTS(SELECT 1 FROM process_expired_snake_picks_atomic(500) WHERE draft_id=v_draft AND picked),'Two-week pick follows its timeout behavior after the deadline');
   v_seconds := (SELECT extract(epoch FROM timer_expires_at-clock_timestamp()) FROM snake_draft_picks WHERE draft_id=v_draft AND overall_pick=2);
   PERFORM pg_temp.assert_true(v_seconds BETWEEN v_two_weeks-5 AND v_two_weeks,'Next manager gets a full new two-week clock');
+
+  PERFORM pg_temp.seed(v_official,'Renamed Club');
+  v_draft := (start_rookie_draft_atomic(v_official,1,false,NULL,'skip_pick')->>'id')::uuid;
+  UPDATE snake_draft_picks SET timer_expires_at=clock_timestamp()-interval '1 second' WHERE draft_id=v_draft AND overall_pick=1;
+  PERFORM process_expired_snake_picks_atomic(500);
+  PERFORM pg_temp.assert_true((SELECT player_id IS NULL AND skipped_at IS NOT NULL FROM snake_draft_picks WHERE draft_id=v_draft AND overall_pick=1),'Two-week skip behavior skips the expired pick');
+  v_seconds := (SELECT extract(epoch FROM timer_expires_at-clock_timestamp()) FROM snake_draft_picks WHERE draft_id=v_draft AND overall_pick=2);
+  PERFORM pg_temp.assert_true(v_seconds BETWEEN v_two_weeks-5 AND v_two_weeks,'After a skip the next manager gets a full two-week clock');
+
+  PERFORM pg_temp.seed(v_official,'Renamed Club');
+  v_draft := (start_rookie_draft_atomic(v_official,1,false,60)->>'id')::uuid;
+  UPDATE drafts SET opening_night_completion=true WHERE id=v_draft;
+  INSERT INTO nba_games(nba_game_id,season_year,game_date,week_number,game_time,home_team,away_team,status)
+    VALUES('0029100001',2091,current_date-1,1,now()-interval '1 day','BOS','NYK','Final');
+  PERFORM private.draft_timer_complete_opening_night(500);
+  DELETE FROM nba_games WHERE nba_game_id='0029100001';
+  PERFORM pg_temp.assert_true((SELECT status='completed' FROM drafts WHERE id=v_draft),'An existing timed Official draft keeps the opening-night finish');
+  PERFORM pg_temp.assert_true((SELECT column_default='true' FROM information_schema.columns WHERE table_schema='public' AND table_name='drafts' AND column_name='opening_night_completion'),'Existing drafts keep the opening-night finish by default');
 
   v_members := pg_temp.seed(v_official,'Renamed Club');
   PERFORM pg_temp.as_user((SELECT user_id FROM league_members WHERE id=v_members[2]));
@@ -145,6 +175,43 @@ BEGIN
 
   v_members := pg_temp.seed(v_control,'OFFICIAL LEAGUE');
   PERFORM pg_temp.assert_true((draft_timer_start_warning(v_control,1)->>'timerSeconds')::int=60,'Other league warning keeps one minute');
+  FOREACH v_after IN ARRAY ARRAY['{"rookie_pick_timer_unlimited":true}','{"rookie_pick_timer_seconds":300}']::jsonb[] LOOP
+    v_rejected := false;
+    BEGIN
+      PERFORM pg_temp.save_timer(v_control,v_after);
+    EXCEPTION WHEN invalid_parameter_value THEN v_rejected := SQLERRM LIKE '%only available in the Official League%';
+    END;
+    PERFORM pg_temp.assert_true(v_rejected,'A league named OFFICIAL LEAGUE cannot save '||v_after::text);
+  END LOOP;
+  BEGIN
+    UPDATE leagues SET rookie_pick_timer_unlimited=true WHERE id=v_control;
+    RAISE EXCEPTION 'Another league stored Unlimited';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  FOREACH v_seconds IN ARRAY ARRAY[604801,1209600] LOOP
+    v_rejected := false;
+    BEGIN
+      PERFORM start_rookie_draft_atomic(v_control,1,false,v_seconds::int);
+    EXCEPTION WHEN raise_exception THEN v_rejected := SQLERRM LIKE '%between 60 and 604800%';
+    END;
+    PERFORM pg_temp.assert_true(v_rejected,'Other league keeps the seven-day maximum: '||v_seconds);
+  END LOOP;
+  BEGIN
+    INSERT INTO drafts(league_id,league_season_id,draft_type,is_mock,pick_timer_seconds)
+      VALUES(v_control,(SELECT id FROM league_seasons WHERE league_id=v_control),'snake',false,NULL);
+    RAISE EXCEPTION 'Another league stored an Unlimited draft';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  v_control_draft := (start_rookie_draft_atomic(v_control,1,false,300)->>'id')::uuid;
+  PERFORM pg_temp.assert_true((SELECT pick_timer_seconds=300 AND opening_night_completion FROM drafts WHERE id=v_control_draft),'Other league keeps its per-start custom timer and opening-night finish');
+  PERFORM pg_temp.assert_true((SELECT extract(epoch FROM timer_expires_at-clock_timestamp()) BETWEEN 295 AND 300
+    FROM snake_draft_picks WHERE draft_id=v_control_draft AND overall_pick=1),'Other league arms its custom deadline');
+  INSERT INTO nba_games(nba_game_id,season_year,game_date,week_number,game_time,home_team,away_team,status)
+    VALUES('0029100001',2091,current_date-1,1,now()-interval '1 day','BOS','NYK','Final');
+  PERFORM private.draft_timer_complete_opening_night(500);
+  DELETE FROM nba_games WHERE nba_game_id='0029100001';
+  PERFORM pg_temp.assert_true((SELECT status='completed' FROM drafts WHERE id=v_control_draft),'Other league still finishes at opening night');
+  PERFORM pg_temp.seed(v_control,'OFFICIAL LEAGUE');
   v_control_draft := (start_rookie_draft_atomic(v_control,1)->>'id')::uuid;
   PERFORM pg_temp.assert_true((SELECT pick_timer_seconds=60 FROM drafts WHERE id=v_control_draft),'A league named OFFICIAL LEAGUE keeps the one-minute default');
   PERFORM pg_temp.assert_true(EXISTS(SELECT 1 FROM snake_draft_picks WHERE draft_id=v_control_draft AND timer_expires_at IS NOT NULL),'Other league arms its one-minute deadline');
@@ -159,6 +226,13 @@ BEGIN
   EXCEPTION WHEN raise_exception THEN v_rejected := true;
   END;
   PERFORM pg_temp.assert_true(v_rejected,'Mock rookie drafts keep the seven-day maximum');
+  v_rejected := false;
+  BEGIN
+    PERFORM start_rookie_draft_atomic(v_official,1,true,v_two_weeks);
+  EXCEPTION WHEN raise_exception THEN v_rejected := true;
+  END;
+  PERFORM pg_temp.assert_true(v_rejected,'Official League mocks keep the seven-day maximum');
+  PERFORM pg_temp.assert_true((SELECT opening_night_completion FROM drafts WHERE id=v_draft),'Official League mocks are unchanged');
 
   BEGIN
     INSERT INTO drafts(league_id,league_season_id,draft_type,is_mock,pick_timer_seconds)

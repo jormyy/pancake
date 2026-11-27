@@ -6,7 +6,7 @@ import { parseLeagueTab, type LeagueSection } from '@/lib/league/tabs'
 
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
 import { useLeagueDraftController } from '@/hooks/use-league-draft-controller'
-import { leagueRookieTimerSeconds } from '@/lib/draft-options'
+import { officialRookieTimerSeconds } from '@/lib/draft-options'
 import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
 import { shareInviteMessage } from '@/lib/invite-share'
 
@@ -18,7 +18,7 @@ export function useLeagueScreenState() {
     const [tab, setTab] = useState<LeagueSection>(() => parseLeagueTab(params.tab))
     const [sharing, setSharing] = useState(false)
     const tabResources = useLeagueTabResources(currentLeague?.id, current?.id, tab, membershipValidated)
-    const draft = useLeagueDraftController(currentLeague?.id, { memberId: current?.id, authorized: membershipValidated, view: useMemo(() => ({ draft: tabResources.activeDraft, loaded: tabResources.activeDraftLoaded, error: tabResources.activeDraftError }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]), savedRookieTimerSeconds: leagueRookieTimerSeconds(currentLeague), refreshLeague })
+    const draft = useLeagueDraftController(currentLeague?.id, { memberId: current?.id, authorized: membershipValidated, view: useMemo(() => ({ draft: tabResources.activeDraft, loaded: tabResources.activeDraftLoaded, error: tabResources.activeDraftError }), [tabResources.activeDraft, tabResources.activeDraftLoaded, tabResources.activeDraftError]), officialRookieTimerSeconds: officialRookieTimerSeconds(currentLeague), refreshLeague })
     const mockRooms = useMockRoomsController({
         leagueId: currentLeague?.id,
         memberId: current?.id,
@@ -105,9 +105,9 @@ export function useLeagueScreenState() {
         setNominationMode: draft.setNominationMode,
         setRookieRounds: draft.setRookieRounds,
         setRookieTimerExpiryBehavior: draft.setRookieTimerExpiryBehavior,
-        rookieTimerSeconds: draft.rookieTimerSeconds,
-        rookieTimerSaved: draft.rookieTimerSaved,
-        setRookieTimerSeconds: draft.setRookieTimerSeconds,
+        officialRookieTimerSeconds: draft.officialRookieTimerSeconds,
+        officialRookieTimerSaved: draft.officialRookieTimerSaved,
+        setOfficialRookieTimerSeconds: draft.setOfficialRookieTimerSeconds,
         setRoomDraftType: mockRooms.setRoomDraftType,
         setRoomName: mockRooms.setRoomName,
         setRoomScheduledAt: mockRooms.setRoomScheduledAt,
