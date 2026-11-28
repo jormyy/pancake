@@ -55,7 +55,7 @@ for (let round = 1; round <= 5; round += 1) {
         assert.equal(await ok(`SELECT count(*) FILTER(WHERE status='accepted')||':'||count(*) FILTER(WHERE status='withdrawn') FROM trades WHERE id IN(${list(offers)});`), '1:1')
         const winnerIndex = results.findIndex(result => result.code === 0)
         const winner = offers[winnerIndex], cancelled = offers[1 - winnerIndex]
-        assert.equal(await ok(`SELECT count(*) FROM notification_outbox WHERE data->>'tradeId'=${quote(cancelled)} AND event_type='trade_withdrawn' AND title='Trade Cancelled';`), '2')
+        assert.equal(await ok(`SELECT count(*) FROM notification_outbox WHERE data->>'tradeId'=${quote(cancelled)} AND event_type='trade_withdrawn' AND title='Trade cancelled';`), '2')
         const retry = await query(`SET ROLE service_role; SELECT public.accept_trade_atomic(${quote(cancelled)},${quote(members[2 - winnerIndex])});`)
         assert.notEqual(retry.code, 0)
         assert.match(retry.error, /no longer pending/)

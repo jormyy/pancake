@@ -1785,8 +1785,6 @@ BEGIN
       PERFORM private.notif_enqueue('matchup_close',candidate.id::text,member.league_id,p_member_id,
         jsonb_build_object('matchupId',candidate.id,'title','Close matchup',
           'copy',CASE
-            WHEN candidate.home_points IS NULL OR candidate.away_points IS NULL
-              THEN format('Your matchup is close in week %s.',candidate.week_number)
             WHEN candidate.home_points = candidate.away_points
               THEN format('You are tied %s–%s in week %s.',CASE WHEN candidate.home_member_id=p_member_id THEN candidate.home_points ELSE candidate.away_points END,CASE WHEN candidate.home_member_id=p_member_id THEN candidate.away_points ELSE candidate.home_points END,candidate.week_number)
             WHEN (candidate.home_member_id=p_member_id AND candidate.home_points>candidate.away_points)
