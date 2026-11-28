@@ -206,7 +206,8 @@ BEGIN
   )
   INSERT INTO notification_outbox(dedupe_key, member_id, event_type, title, body, data, category)
   SELECT 'trade_claim_cancelled:' || id, member_id, 'trade_claim_cancelled', 'Waiver claim cancelled',
-    failure_reason, jsonb_build_object('claimId', id), 'trade'
+    'Your waiver claim was cancelled: ' || rtrim(lower(left(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available'), 1)) || substr(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available'), 2), '.') || '.',
+    jsonb_build_object('claimId', id), 'trade'
   FROM changed_claims
   ON CONFLICT (dedupe_key) DO NOTHING;
 

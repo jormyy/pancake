@@ -188,6 +188,7 @@
     "private.notif_lineup_candidates_scoped(timestamp with time zone,uuid,uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_lineup_candidates(timestamp with time zone)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_matchup_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.notif_name(text,text)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_pick_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_player_games(uuid,date)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.notif_player_trigger()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},

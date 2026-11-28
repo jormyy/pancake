@@ -12,7 +12,7 @@ BEGIN
   END IF;
   FOR m IN SELECT id FROM public.league_members WHERE league_id=NEW.league_id AND id<>NEW.author_member_id LOOP
     PERFORM private.notif_enqueue('commissioner_announcement',NEW.id::text,NEW.league_id,m.id,
-      jsonb_build_object('announcementId',NEW.id,'body',NEW.body));
+      jsonb_build_object('announcementId',NEW.id,'body',NEW.body,'title','Commissioner announcement'));
   END LOOP;
   RETURN NEW;
 END;

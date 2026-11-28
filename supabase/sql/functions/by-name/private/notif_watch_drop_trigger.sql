@@ -11,7 +11,8 @@ BEGIN
     WHERE w.league_id=NEW.league_id AND w.player_id=NEW.player_id AND w.member_id IS DISTINCT FROM NEW.dropped_by_member_id
   LOOP
     PERFORM private.notif_enqueue('watched_player_dropped',NEW.id::text,NEW.league_id,watcher.member_id,
-      jsonb_build_object('playerId',NEW.player_id,'waiverLogId',NEW.id));
+      jsonb_build_object('playerId',NEW.player_id,'waiverLogId',NEW.id,'title','Watched player dropped',
+        'copy','A watched player was dropped to waivers.'));
   END LOOP;
   RETURN NEW;
 END;
