@@ -9,6 +9,18 @@ AS $$
   END;
 $$;
 
+CREATE OR REPLACE FUNCTION private.notif_reason(p_reason text)
+RETURNS text
+LANGUAGE sql IMMUTABLE SET search_path = ''
+AS $$
+  SELECT CASE
+    WHEN btrim(COALESCE(p_reason,'')) = '' THEN NULL
+    WHEN lower(split_part(btrim(p_reason),' ',1)) IN ('a','an','another','the','this','that','your','you','only','not','no','invalid','player','players','roster','drop','claimed','claim','waiver','waivers','lineup','every','each','cannot','could','failed','unknown','too','pending','current','league','trade','taxi','draft','selected')
+      THEN lower(left(btrim(p_reason),1)) || substr(btrim(p_reason),2)
+    ELSE p_reason
+  END;
+$$;
+
 CREATE OR REPLACE FUNCTION private.notif_enqueue(p_event text, p_occurrence text, p_league_id uuid, p_member_id uuid, p_data jsonb DEFAULT '{}'::jsonb)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
@@ -386,7 +398,7 @@ BEGIN
   )
   INSERT INTO notification_outbox(dedupe_key, member_id, event_type, title, body, data, category)
   SELECT 'trade_claim_cancelled:' || id, member_id, 'trade_claim_cancelled', 'Waiver claim cancelled',
-    'Your waiver claim was cancelled: ' || rtrim(lower(left(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available'), 1)) || substr(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available'), 2), '.') || '.',
+    'Your waiver claim was cancelled: ' || rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available')), '.') || '.',
     jsonb_build_object('claimId', id), 'trade'
   FROM changed_claims
   ON CONFLICT (dedupe_key) DO NOTHING;
@@ -731,7 +743,7 @@ BEGIN
       )
       INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
       SELECT 'trade_claim_cancelled:'||id,member_id,'trade_claim_cancelled','Waiver claim cancelled',
-        'Your waiver claim was cancelled: '||rtrim(lower(left(COALESCE(NULLIF(BTRIM(failure_reason),''),'the player is no longer available'),1))||substr(COALESCE(NULLIF(BTRIM(failure_reason),''),'the player is no longer available'),2),'.')||'.',
+        'Your waiver claim was cancelled: '||rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(failure_reason),''),'the player is no longer available')),'.')||'.',
         jsonb_build_object('claimId',id),'trade'
       FROM changed_claims
       ON CONFLICT (dedupe_key) DO NOTHING;
@@ -1365,7 +1377,7 @@ BEGIN
         'body',COALESCE(NEW.failure_reason,'Your waiver claim succeeded.'),
         'title',CASE WHEN NEW.status = 'succeeded' THEN 'Waiver claim won' ELSE 'Waiver claim lost' END,
         'copy',CASE WHEN NEW.status = 'succeeded' THEN 'You won a player on waivers.'
-          WHEN NULLIF(BTRIM(NEW.failure_reason), '') IS NOT NULL THEN format('Your waiver claim failed: %s',rtrim(lower(left(NEW.failure_reason,1))||substr(NEW.failure_reason,2),'.')||'.')
+          WHEN NULLIF(BTRIM(NEW.failure_reason), '') IS NOT NULL THEN format('Your waiver claim failed: %s',rtrim(private.notif_reason(NEW.failure_reason),'.')||'.')
           ELSE 'You did not get the player you claimed.' END));
     IF NOT EXISTS (SELECT 1 FROM public.waiver_claims pending WHERE pending.league_id = NEW.league_id
       AND pending.league_season_id = NEW.league_season_id AND pending.member_id = NEW.member_id
@@ -1869,3 +1881,4 @@ $$;
 
 
 REVOKE ALL ON FUNCTION private.notif_name(text,text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION private.notif_reason(text) FROM PUBLIC;

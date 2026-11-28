@@ -18,7 +18,7 @@ BEGIN
         'body',COALESCE(NEW.failure_reason,'Your waiver claim succeeded.'),
         'title',CASE WHEN NEW.status = 'succeeded' THEN 'Waiver claim won' ELSE 'Waiver claim lost' END,
         'copy',CASE WHEN NEW.status = 'succeeded' THEN 'You won a player on waivers.'
-          WHEN NULLIF(BTRIM(NEW.failure_reason), '') IS NOT NULL THEN format('Your waiver claim failed: %s',rtrim(lower(left(NEW.failure_reason,1))||substr(NEW.failure_reason,2),'.')||'.')
+          WHEN NULLIF(BTRIM(NEW.failure_reason), '') IS NOT NULL THEN format('Your waiver claim failed: %s',rtrim(private.notif_reason(NEW.failure_reason),'.')||'.')
           ELSE 'You did not get the player you claimed.' END));
     IF NOT EXISTS (SELECT 1 FROM public.waiver_claims pending WHERE pending.league_id = NEW.league_id
       AND pending.league_season_id = NEW.league_season_id AND pending.member_id = NEW.member_id
