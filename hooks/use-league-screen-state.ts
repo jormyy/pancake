@@ -112,6 +112,7 @@ export function useLeagueScreenState() {
         seasons: tabResources.seasons,
         trades: tabResources.trades,
         tradeCounts: tabResources.tradeCounts,
+        tradeSeasons: tabResources.tradeSeasons,
         standings: tabResources.standings,
         tab,
         tabErr: tabResources.tabError,

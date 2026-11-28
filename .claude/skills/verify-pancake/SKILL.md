@@ -127,6 +127,7 @@ Update this map when behavior changes, using `/maintain-verification-skill` when
 Use the installed Playwright WebKit browser for desktop and iPhone-sized web verification.
 Login creates a touch context at mobile widths; its control actions use taps.
 At desktop width, login creates a desktop context and control actions use clicks.
+Login keeps the current viewport, so run `viewport 1440 1000` before `login`; `observe` must report `inputMode: mouse`.
 This path proves WebKit, not physical iOS Safari or an installed PWA.
 Install the lockfile's browsers with `npx playwright install webkit chromium` if the browser executables are missing.
 
@@ -155,6 +156,8 @@ Only a Unix socket is accepted; generated app endpoints remain on loopback.
 Keep each run's source copy and evidence on that host, and copy public proof files back after cleanup.
 
 After a source edit, run `node tools/verify/run.mjs rebuild "$EVIDENCE"` to refresh this owned instance.
+Rebuild starts with doctor, so a rebuild that stopped after export fails doctor with `Release manifest does not match the complete export`; read `enrich.log`, fix the cause, then relaunch.
+Enrichment asserts the exact Trade History season counts, so remove any extra seasons a journey added before rebuilding.
 This copies app code, exports the current revision, reapplies enrichment, and repeats doctor.
 It retains the isolated database and does not copy environment files.
 Run `node tools/verify/run.mjs webkit "$EVIDENCE"` again to replace only this run's browser context.

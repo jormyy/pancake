@@ -9,7 +9,7 @@ import { LeagueTradeHistory } from '@/components/league/LeagueTradeHistory'
 import { SegmentedControl, usePageMetrics } from '@/components/ui'
 import { ScreenStatusScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { colors, componentTokens, layout, spacing, textStyles, table } from '@/constants/tokens'
-import type { CompletedTradeHistory, HistoryStanding, ManagerTradeCount, SeasonHistory } from '@/lib/league-history'
+import type { CompletedTradeHistory, HistoryStanding, ManagerTradeCount, SeasonHistory, TradeSeason } from '@/lib/league-history'
 
 type HistoryView = 'winners' | 'trades'
 
@@ -26,12 +26,13 @@ function recordLabel(team: HistoryStanding) {
     return `${team.wins}-${team.losses}-${team.ties}`
 }
 
-export function LeagueHistory({ seasons, onRefresh, refreshing = false, trades, tradeCounts }: {
+export function LeagueHistory({ seasons, onRefresh, refreshing = false, trades, tradeCounts, tradeSeasons }: {
     seasons: SeasonHistory[]
     onRefresh: () => void
     refreshing?: boolean
-    trades: CompletedTradeHistory[]
-    tradeCounts: ManagerTradeCount[]
+    trades?: CompletedTradeHistory[]
+    tradeCounts?: ManagerTradeCount[]
+    tradeSeasons?: TradeSeason[]
 }) {
     const { padX } = usePageMetrics()
     const [view, setView] = useState<HistoryView>('winners')
@@ -49,7 +50,7 @@ export function LeagueHistory({ seasons, onRefresh, refreshing = false, trades, 
                     accessibilityLabel="History views" idBase="history-view" controlledPanelId="history-view-panel" />
                 <View nativeID="history-view-panel" role="group" accessibilityLabel={view === 'winners' ? 'Winners' : 'Trade History'} style={styles.panel}>
                     {view === 'trades' ? (
-                        <LeagueTradeHistory trades={trades} tradeCounts={tradeCounts} />
+                        <LeagueTradeHistory trades={trades} tradeCounts={tradeCounts} tradeSeasons={tradeSeasons} />
                     ) : !ordered.length ? (
                         <EmptyState icon="emoji-events" message="No completed seasons yet." description="Your league's completed Pancake seasons appear here." />
                     ) : selected ? (

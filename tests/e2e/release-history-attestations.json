@@ -3888,6 +3888,13 @@
       "sha256": "521f5ac6a407a5615ae4896636710197db9bc7519064962c5a6f58c13a2ba712"
     },
     {
+      "name": "league_history_seasons",
+      "version": "20261231000200",
+      "statementCount": 3,
+      "statementsSha256": "fd66e0d84e187df6308c107927a91ca1da1746dc8d774fd6404588e02436e9a2",
+      "sha256": "bd3ffd2b2e5e17ea3578ddf31fcd1e41270f375813a4f34cef07daedbf7c50db"
+    },
+    {
       "name": "notification_copy",
       "version": "20261231120000",
       "statementCount": 28,
