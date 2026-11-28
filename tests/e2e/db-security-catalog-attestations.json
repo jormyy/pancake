@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231000100",
+  "candidateVersion": "20261231120000",
   "common": {
     "functions": [
       {
@@ -738,7 +738,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "3050d3b4b8ae4776c8dc673e4e3a1c66cbb75cc899cca5777581c9d122fa4942",
+          "bodySha256": "c91c65719fe77a786163e539bac7b8240a7b324b3397d79c9e6e4ae1a02d6ab4",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -2871,6 +2871,10 @@
     {
       "filename": "20261231000100_player_search_averages.sql",
       "sha256": "521f5ac6a407a5615ae4896636710197db9bc7519064962c5a6f58c13a2ba712"
+    },
+    {
+      "filename": "20261231120000_notification_copy.sql",
+      "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
     }
   ],
   "preMigration": {
