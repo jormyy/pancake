@@ -76,6 +76,8 @@ It adds the owner-only `private.fantasy_points_rows`, which scores a list of sta
 `20261231000100_player_search_averages.sql` follows it, for 819 migrations.
 It redefines `public.view_player_search` in place with the same signature. It filters the averages to the requested season before the player join and carries them as one value until the page is cut. The rows stay the same. It needs no Edge or frontend release.
 Run `npm run test:db:live-score-basis-parity` on a private stack. The `test:db` sweep also runs `live-score-view.sql` and `view-player-search-parity.sql`.
+`20261231120000_notification_copy.sql` follows it, for 820 migrations.
+It rewrites the notification titles and bodies in place with the same signatures, triggers, recipients and data, and adds the pure helpers `private.notif_name` and `private.notif_reason`. It reads no new tables and needs no Edge or frontend release.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.

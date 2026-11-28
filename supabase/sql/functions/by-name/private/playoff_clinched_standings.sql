@@ -65,7 +65,7 @@ BEGIN
     LOOP
       PERFORM private.notif_enqueue('playoff_clinched', season.id::text, season.league_id, clincher.member_id,
         jsonb_build_object('leagueSeasonId', season.id, 'seasonYear', season.season_year,
-          'playoffEntrants', entrants, 'phase', 'qualification', 'body', 'Your team has clinched a playoff spot.'));
+          'playoffEntrants', entrants, 'phase', 'qualification', 'body', 'Your team has clinched a playoff spot.', 'title', 'Playoff spot clinched'));
     END LOOP;
   END LOOP;
   RETURN NULL;

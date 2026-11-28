@@ -441,7 +441,7 @@ BEGIN
 
       PERFORM private.assert_accepted_trade_capacity(v_claim.league_id,v_claim.league_season_id,v_claim.member_id);
       IF v_to_taxi THEN
-        UPDATE public.notification_outbox SET body='Your waiver claim succeeded. Placed on taxi.',
+        UPDATE public.notification_outbox SET body='You won a player on waivers. Added to your taxi squad.',
           data=data || jsonb_build_object('destination','taxi','body','Your waiver claim succeeded. Placed on taxi.')
         WHERE dedupe_key='waiver_claim_won:' || v_claim.id::text || ':' || v_claim.member_id::text;
       END IF;

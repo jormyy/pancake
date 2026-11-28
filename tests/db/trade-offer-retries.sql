@@ -158,9 +158,9 @@ BEGIN
     IF EXISTS (
       SELECT 1 FROM notification_outbox WHERE data @> jsonb_build_object('tradeId',v_first)
         AND (event_type <> CASE WHEN v_counter THEN 'trade_countered' WHEN v_action LIKE 'edit%' THEN 'trade_edited' ELSE 'trade_offered' END
-          OR title <> CASE WHEN v_counter THEN CASE WHEN v_multi THEN 'Multi-Team Trade Countered' ELSE 'Trade Countered' END
-            WHEN v_action LIKE 'edit%' THEN CASE WHEN v_multi THEN 'Multi-Team Trade Edited' ELSE 'Trade Edited' END
-            ELSE CASE WHEN v_multi THEN 'New Multi-Team Trade' ELSE 'New Trade Offer' END END
+          OR title <> CASE WHEN v_counter THEN CASE WHEN v_multi THEN 'Multi-team trade countered' ELSE 'Trade countered' END
+            WHEN v_action LIKE 'edit%' THEN CASE WHEN v_multi THEN 'Multi-team trade edited' ELSE 'Trade edited' END
+            ELSE CASE WHEN v_multi THEN 'New multi-team trade' ELSE 'New trade offer' END END
           OR member_id NOT IN (SELECT member_id FROM trade_participants WHERE trade_id=v_first AND NOT is_initiator))
     ) THEN RAISE EXCEPTION '% incorrect notification kind/title/recipient',v_action; END IF;
     SELECT count(*) INTO v_activity_count FROM public.league_activity WHERE related_trade_id=v_first;

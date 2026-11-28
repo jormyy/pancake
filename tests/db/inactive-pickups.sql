@@ -281,7 +281,7 @@ BEGIN
     AND v_result.failure_reason='Drop player is no longer on this roster.',p_slot||' uses the existing invalid-drop result');
   PERFORM pg_temp.check_rules(pg_temp.pickup_snapshot(f.league_id,v_claim)=v_before,p_slot||' failed processing preserves all roster and claim selections');
   PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM notification_outbox WHERE data->>'claimId'=v_claim::text AND event_type='waiver_claim_lost'
-    AND body='Drop player is no longer on this roster.'),p_slot||' sends the existing invalid-drop notification');
+    AND body='Your waiver claim failed: drop player is no longer on this roster.'),p_slot||' sends the existing invalid-drop notification');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM roster_players WHERE league_id=f.league_id AND player_id=v_incoming)
     AND NOT EXISTS(SELECT 1 FROM roster_transactions WHERE related_claim_id=v_claim),p_slot||' never awards or drops another player');
 END;

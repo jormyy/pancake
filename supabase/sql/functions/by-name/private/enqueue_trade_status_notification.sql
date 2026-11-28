@@ -11,33 +11,25 @@ AS $$
 DECLARE
   v_event_type text;
   v_title text;
-  v_body text;
 BEGIN
   IF OLD.status = 'accepted'::public.trade_status AND NEW.status = 'completed'::public.trade_status THEN
     v_event_type := 'trade_completed';
-    v_title := 'Trade Completed';
-    v_body := 'Assets have moved. Check your roster.';
+    v_title := 'Trade completed';
   ELSIF OLD.status = 'pending'::public.trade_status AND NEW.status = 'rejected'::public.trade_status THEN
     v_event_type := 'trade_rejected';
-    v_title := 'Trade Rejected';
-    v_body := 'Your trade offer was declined.';
+    v_title := 'Trade rejected';
   ELSIF OLD.status = 'pending'::public.trade_status AND NEW.status = 'withdrawn'::public.trade_status THEN
     v_event_type := 'trade_withdrawn';
-    v_title := 'Trade Withdrawn';
+    v_title := 'Trade withdrawn';
     IF NEW.completion_failure_reason IN ('A player in this offer was traded','An asset in this offer was traded') THEN
-      v_title := 'Trade Cancelled';
-      v_body := NEW.completion_failure_reason;
-      ELSE
-      v_body := 'A trade offer sent to you has been withdrawn.';
+      v_title := 'Trade cancelled';
     END IF;
   ELSIF OLD.status = 'pending'::public.trade_status AND NEW.status = 'expired'::public.trade_status THEN
     v_event_type := 'trade_expired';
-    v_title := 'Trade Expired';
-    v_body := 'One of your pending trade offers expired.';
+    v_title := 'Trade expired';
   ELSIF OLD.status = 'accepted'::public.trade_status AND NEW.status = 'vetoed'::public.trade_status THEN
     v_event_type := 'trade_vetoed';
-    v_title := 'Trade Vetoed';
-    v_body := 'An accepted trade was vetoed before completion.';
+    v_title := 'Trade vetoed';
   ELSE
     RETURN NEW;
   END IF;
@@ -56,7 +48,16 @@ BEGIN
     recipient.member_id,
     v_event_type,
     v_title,
-    v_body,
+    CASE v_event_type
+      WHEN 'trade_completed' THEN 'Assets have moved. Check your roster.'
+      WHEN 'trade_rejected' THEN 'Your trade offer was declined.'
+      WHEN 'trade_withdrawn' THEN
+        CASE WHEN NEW.completion_failure_reason IN ('A player in this offer was traded','An asset in this offer was traded')
+          THEN format('Your trade was cancelled: %s', rtrim(lower(left(NEW.completion_failure_reason,1)) || substr(NEW.completion_failure_reason,2), '.') || '.')
+          ELSE 'A trade offer sent to you has been withdrawn.' END
+      WHEN 'trade_expired' THEN 'One of your pending trade offers expired.'
+      ELSE 'An accepted trade was vetoed before completion.'
+    END,
     jsonb_build_object('tradeId', NEW.id, 'leagueId', NEW.league_id),
     'trade'
   FROM (

@@ -33,7 +33,7 @@ BEGIN
   PERFORM public.accept_trade_atomic(a,f.member_ids[2]);
   PERFORM pg_temp.check_rules((SELECT status='accepted' FROM trades WHERE id=a),'first overlapping offer accepts during review');
   PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM trades WHERE id IN(b,c) AND status='withdrawn' AND completion_failure_reason='A player in this offer was traded'),'all overlapping offers cancel with player reason');
-  PERFORM pg_temp.check_rules((SELECT count(*)=4 FROM notification_outbox WHERE data->>'tradeId' IN(b::text,c::text) AND event_type='trade_withdrawn' AND title='Trade Cancelled' AND body='A player in this offer was traded'),'both sides receive each cancellation notification');
+  PERFORM pg_temp.check_rules((SELECT count(*)=4 FROM notification_outbox WHERE data->>'tradeId' IN(b::text,c::text) AND event_type='trade_withdrawn' AND title='Trade cancelled' AND body='Your trade was cancelled: a player in this offer was traded.'),'both sides receive each cancellation notification');
   PERFORM pg_temp.reject_rules(format('SELECT public.accept_trade_atomic(%L,%L)',b,f.member_ids[3]),'%no longer pending%','cancelled second accept fails cleanly');
   PERFORM pg_temp.check_rules(private.is_reserved_trade_asset(f.league_id,f.season_id,f.member_ids[1],p[1]),'accepted review player stays reserved');
   PERFORM pg_temp.reject_rules(format('SELECT private.assert_trade_assets_acceptance_ready(%L,%L,%L)',b,f.league_id,f.season_id),'Locked by trade %','acceptance readiness rejects assets in an accepted review trade');
@@ -52,7 +52,7 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM trades WHERE id IN(a,b) AND status='pending'),'a pick appears in two pending offers');
   PERFORM public.accept_trade_atomic(a,f.member_ids[2]);
   PERFORM pg_temp.check_rules((SELECT status='withdrawn' AND completion_failure_reason='An asset in this offer was traded' FROM trades WHERE id=b),'pick overlap cancels with asset wording');
-  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=b::text AND title='Trade Cancelled' AND body='An asset in this offer was traded'),'pick cancellation notifies both sides');
+  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=b::text AND title='Trade cancelled' AND body='Your trade was cancelled: an asset in this offer was traded.'),'pick cancellation notifies both sides');
   PERFORM pg_temp.reject_rules(format('UPDATE draft_picks SET current_owner_id=%L WHERE id=%L',f.member_ids[3],pick),'Locked by trade %','accepted review pick stays locked');
   UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=a;
   PERFORM public.complete_accepted_trade_atomic(a);
@@ -127,7 +127,7 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM trades WHERE id IN(a,b) AND status='pending'),'a pending roster plan does not reserve an asset for trading');
   PERFORM public.accept_trade_atomic(b,f.member_ids[3]);
   PERFORM pg_temp.check_rules((SELECT status='withdrawn' AND completion_failure_reason='A player in this offer was traded' FROM trades WHERE id=a),'acceptance cancels pending plans containing the traded asset');
-  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=a::text AND title='Trade Cancelled'),'cancelled plan notifies both sides');
+  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=a::text AND title='Trade cancelled'),'cancelled plan notifies both sides');
   PERFORM pg_temp.check_rules((SELECT member_id=f.member_ids[1] FROM roster_players WHERE league_season_id=f.season_id AND player_id=p[1]),'review cancellation applies no planned drop');
 END;
 $$;

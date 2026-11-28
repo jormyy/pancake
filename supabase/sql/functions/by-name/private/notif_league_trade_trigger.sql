@@ -13,7 +13,8 @@ BEGIN
   FOR m IN SELECT id FROM public.league_members member WHERE league_id = NEW.league_id
     AND NOT EXISTS (SELECT 1 FROM public.trade_participants participant WHERE participant.trade_id = NEW.id AND participant.member_id = member.id)
   LOOP
-    PERFORM private.notif_enqueue('league_trade',NEW.id::text,NEW.league_id,m.id,jsonb_build_object('tradeId',NEW.id));
+    PERFORM private.notif_enqueue('league_trade',NEW.id::text,NEW.league_id,m.id,
+      jsonb_build_object('tradeId',NEW.id,'title','League trade','copy','A trade was completed in your league. Open the trade for details.'));
   END LOOP;
   RETURN NEW;
 END;

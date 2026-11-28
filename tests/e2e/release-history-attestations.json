@@ -3886,6 +3886,13 @@
       "statementCount": 4,
       "statementsSha256": "50ca9d55e7e41878e9baa359e4d784ffaf1ed0ce2e23fc12d53ba5081ecf1008",
       "sha256": "521f5ac6a407a5615ae4896636710197db9bc7519064962c5a6f58c13a2ba712"
+    },
+    {
+      "name": "notification_copy",
+      "version": "20261231120000",
+      "statementCount": 28,
+      "statementsSha256": "ca8625d7c71a1cf37b2504431a0a9a4989f14cbdf214d4139fdf4820d6d737ac",
+      "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
     }
   ]
 }
