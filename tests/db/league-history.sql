@@ -7,7 +7,80 @@ CREATE TEMP TABLE deep_history_fixture AS SELECT * FROM pg_temp.rules_fixture(16
 CREATE TEMP TABLE other_history_fixture AS SELECT * FROM pg_temp.rules_fixture(2, 9403);
 CREATE TEMP TABLE history_seasons(year int, id uuid);
 CREATE TEMP TABLE history_trade_ids(label text PRIMARY KEY, id uuid);
-GRANT SELECT ON history_fixture, empty_history_fixture, deep_history_fixture, other_history_fixture, history_seasons, history_trade_ids TO authenticated;
+CREATE TEMP TABLE history_duplicate_check(result jsonb);
+GRANT SELECT ON history_fixture, empty_history_fixture, deep_history_fixture, other_history_fixture, history_seasons, history_trade_ids, history_duplicate_check TO authenticated;
+
+CREATE FUNCTION pg_temp.history_winners_20261230(p_league_id uuid)
+RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $winners$
+  WITH completed AS (
+    SELECT season.*, final.winner_member_id AS champion_id,
+      CASE WHEN final.winner_member_id = final.home_member_id THEN final.away_member_id ELSE final.home_member_id END AS runner_up_id
+    FROM public.league_seasons season
+    CROSS JOIN LATERAL (
+      SELECT matchup.* FROM public.matchups matchup
+      WHERE matchup.league_season_id = season.id AND matchup.matchup_type = 'playoff_final'
+        AND matchup.is_finalized AND NOT matchup.is_voided AND matchup.winner_member_id IS NOT NULL
+      ORDER BY matchup.week_number DESC, matchup.id LIMIT 1
+    ) final
+    WHERE season.league_id = p_league_id
+  ), records AS (
+    SELECT season.id AS season_id, participant.member_id, COALESCE(member.team_name, 'Team') AS team_name,
+      COALESCE(saved.wins, 0) AS wins, COALESCE(saved.losses, 0) AS losses, COALESCE(saved.ties, 0) AS ties,
+      COALESCE(saved.points_for, 0) AS points_for, COALESCE(saved.points_against, 0) AS points_against,
+      COALESCE(saved.max_possible_points, 0) AS max_points,
+      array_position(COALESCE(season.playoff_bracket_seed_ids, season.playoff_seed_member_ids), participant.member_id) AS seed,
+      season.champion_id, season.runner_up_id, cardinality(season.playoff_round_weeks) AS round_count, playoff.matchup_type AS playoff_type, playoff.playoff_round
+    FROM completed season
+    CROSS JOIN LATERAL (
+      SELECT standing.member_id FROM public.standings standing WHERE standing.league_season_id = season.id
+      UNION SELECT matchup.home_member_id FROM public.matchups matchup WHERE matchup.league_season_id = season.id AND NOT matchup.is_voided
+      UNION SELECT matchup.away_member_id FROM public.matchups matchup WHERE matchup.league_season_id = season.id AND NOT matchup.is_voided
+    ) participant
+    JOIN public.league_members member ON member.id = participant.member_id AND member.league_id = p_league_id
+    LEFT JOIN LATERAL (
+      SELECT standing.* FROM public.standings standing
+      WHERE standing.league_season_id = season.id AND standing.member_id = participant.member_id
+      ORDER BY standing.week_number DESC LIMIT 1
+    ) saved ON true
+    LEFT JOIN LATERAL (
+      SELECT matchup.matchup_type, COALESCE(matchup.playoff_round,
+        CASE matchup.matchup_type WHEN 'playoff_final' THEN 3 WHEN 'playoff_semifinal' THEN 2 ELSE 1 END) AS playoff_round
+      FROM public.matchups matchup
+      WHERE matchup.league_season_id = season.id AND matchup.matchup_type <> 'regular_season'
+        AND matchup.is_finalized AND NOT matchup.is_voided AND participant.member_id IN (matchup.home_member_id, matchup.away_member_id)
+      ORDER BY matchup.week_number DESC, matchup.id LIMIT 1
+    ) playoff ON true
+  ), regular_ranked AS (
+    SELECT records.*, row_number() OVER (PARTITION BY season_id ORDER BY
+      (wins + 0.5 * ties) / GREATEST(wins + losses + ties, 1) DESC,
+      points_for / GREATEST(wins + losses + ties, 1) DESC, max_points DESC, points_against,
+      seed NULLS LAST, team_name COLLATE "en-US-x-icu", member_id) AS regular_rank
+    FROM records
+  ), ranked AS (
+    SELECT regular_ranked.*, row_number() OVER (PARTITION BY season_id ORDER BY
+      CASE member_id WHEN champion_id THEN 0 WHEN runner_up_id THEN 1 ELSE 2 END,
+      playoff_round DESC NULLS LAST, regular_rank) AS final_rank
+    FROM regular_ranked
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', season.id, 'year', season.season_year,
+    'champion', jsonb_build_object('memberId', season.champion_id, 'teamName', COALESCE(champion.team_name, 'Team')),
+    'standings', (SELECT jsonb_agg(jsonb_build_object(
+      'memberId', team.member_id, 'teamName', team.team_name, 'finalRank', team.final_rank,
+      'regularSeasonRank', team.regular_rank, 'wins', team.wins, 'losses', team.losses, 'ties', team.ties,
+      'pointsFor', team.points_for, 'pointsAgainst', team.points_against,
+      'playoffResult', CASE team.member_id WHEN season.champion_id THEN 'Champion' WHEN season.runner_up_id THEN 'Runner-up'
+        ELSE CASE team.playoff_type WHEN 'playoff_semifinal' THEN 'Semifinal' WHEN 'playoff_quarterfinal' THEN
+          CASE WHEN team.round_count IS NULL OR team.playoff_round = team.round_count - 2 THEN 'Quarterfinal' ELSE 'Round ' || team.playoff_round END
+          ELSE CASE WHEN team.playoff_round IS NULL THEN 'Did not qualify' ELSE 'Round ' || team.playoff_round END END END
+    ) ORDER BY team.final_rank) FROM ranked team WHERE team.season_id = season.id),
+    'stats', jsonb_build_object('teams', (SELECT count(*) FROM ranked team WHERE team.season_id = season.id),
+      'games', (SELECT count(*) FROM public.matchups matchup WHERE matchup.league_season_id = season.id
+        AND matchup.matchup_type = 'regular_season' AND matchup.is_finalized AND NOT matchup.is_voided),
+      'pointsFor', (SELECT COALESCE(sum(team.points_for), 0) FROM ranked team WHERE team.season_id = season.id))
+  ) ORDER BY season.season_year DESC, season.id), '[]'::jsonb)
+  FROM completed season LEFT JOIN public.league_members champion ON champion.id = season.champion_id;
+$winners$;
 
 DO $$
 DECLARE f record; season uuid; year int;
@@ -59,6 +132,7 @@ DO $$
 DECLARE
   f record; other_f record;
   two_team uuid := gen_random_uuid(); three_team uuid := gen_random_uuid(); other_trade uuid := gen_random_uuid();
+  past_trade uuid := gen_random_uuid(); orphan_trade uuid := gen_random_uuid();
   player_one uuid := gen_random_uuid(); player_two uuid := gen_random_uuid(); player_three uuid := gen_random_uuid();
   player_four uuid := gen_random_uuid(); player_five uuid := gen_random_uuid(); player_six uuid := gen_random_uuid();
   player_seven uuid := gen_random_uuid(); player_eight uuid := gen_random_uuid();
@@ -114,7 +188,37 @@ BEGIN
       timestamptz '9400-02-01 12:00+00', timestamptz '9400-02-01 13:00+00');
   INSERT INTO public.trade_items(trade_id, league_id, side, player_id, from_member_id, to_member_id)
   VALUES(other_trade, other_f.league_id, 'proposer', player_six, other_f.member_ids[1], other_f.member_ids[2]);
-  INSERT INTO history_trade_ids VALUES('two', two_team), ('three', three_team), ('other', other_trade);
+  INSERT INTO public.trades(id, league_id, league_season_id, proposer_member_id, recipient_member_id, status, accepted_at, completed_at)
+  VALUES(past_trade, f.league_id, (SELECT id FROM history_seasons WHERE year = 9399), f.member_ids[3], f.member_ids[4], 'completed',
+      timestamptz '9399-01-01 12:00+00', timestamptz '9399-01-01 13:00+00');
+  INSERT INTO public.trade_participants(trade_id, league_id, member_id, sort_order, is_initiator, accepted_at, proposed_at) VALUES
+    (past_trade, f.league_id, f.member_ids[3], 0, true, now(), now()),
+    (past_trade, f.league_id, f.member_ids[4], 1, false, now(), now());
+  INSERT INTO public.trade_items(trade_id, league_id, side, player_id, from_member_id, to_member_id)
+  VALUES(past_trade, f.league_id, 'proposer', player_five, f.member_ids[3], f.member_ids[4]);
+  INSERT INTO public.trades(id, league_id, league_season_id, proposer_member_id, recipient_member_id, status, accepted_at, completed_at)
+  VALUES(orphan_trade, f.league_id, (SELECT id FROM history_seasons WHERE year = 9399), f.member_ids[4], f.member_ids[5], 'completed',
+      timestamptz '9399-01-02 12:00+00', timestamptz '9399-01-02 13:00+00');
+  INSERT INTO history_trade_ids VALUES('two', two_team), ('three', three_team), ('other', other_trade), ('past', past_trade), ('orphan', orphan_trade);
+END;
+$$;
+
+DO $$
+DECLARE f record; captured jsonb;
+BEGIN
+  SELECT * INTO f FROM history_fixture;
+  BEGIN
+    ALTER TABLE public.trade_participants DROP CONSTRAINT trade_participants_pkey CASCADE;
+    INSERT INTO public.trade_participants(trade_id, league_id, member_id, sort_order, is_initiator, accepted_at, proposed_at)
+    SELECT trade_id, league_id, member_id, sort_order, is_initiator, accepted_at, proposed_at
+    FROM public.trade_participants
+    WHERE trade_id = (SELECT id FROM history_trade_ids WHERE label = 'two') AND member_id = f.member_ids[1];
+    PERFORM set_config('request.jwt.claim.sub', f.user_ids[2]::text, true);
+    captured := public.view_league_history(f.league_id, f.member_ids[2]);
+    RAISE SQLSTATE '22000' USING MESSAGE = 'restore participant key';
+  EXCEPTION WHEN SQLSTATE '22000' THEN
+    INSERT INTO history_duplicate_check(result) VALUES(captured);
+  END;
 END;
 $$;
 SET LOCAL session_replication_role = origin;
@@ -142,28 +246,67 @@ BEGIN
     'regular season records and points exclude playoff games and earlier cumulative snapshots');
   PERFORM pg_temp.check_rules(latest->'stats' = '{"teams":5,"games":4,"pointsFor":780}'::jsonb, 'season stats include all regular season teams and games');
   PERFORM pg_temp.check_rules(public.view_league(f.league_id, f.member_ids[2], '{"tab":"seasons"}')->'seasons' = result->'seasons', 'league screen reads the same history');
-  PERFORM pg_temp.check_rules(jsonb_array_length(result->'trades') = 2, 'only completed trades in this league are listed');
+  PERFORM pg_temp.check_rules(pg_temp.history_winners_20261230(f.league_id) = result->'seasons', 'Winners output is unchanged from the 20261230 definition');
+  PERFORM pg_temp.check_rules(jsonb_array_length(result->'trades') = 4, 'only completed trades in this league are listed');
   PERFORM pg_temp.check_rules(result->'trades'->0->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'three')
-    AND result->'trades'->1->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'two'), 'completed trades are newest first');
+    AND result->'trades'->1->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'two')
+    AND result->'trades'->2->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'orphan')
+    AND result->'trades'->3->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'past'), 'completed trades are newest first across seasons');
   PERFORM pg_temp.check_rules(jsonb_array_length(result->'trades'->0->'participants') = 3
-    AND jsonb_array_length(result->'trades'->1->'participants') = 2, 'participant rows list each team once');
+    AND jsonb_array_length(result->'trades'->1->'participants') = 2
+    AND jsonb_array_length(result->'trades'->2->'participants') = 0
+    AND jsonb_array_length(result->'trades'->3->'participants') = 2, 'participant rows list each team once and missing managers stay empty');
   PERFORM pg_temp.check_rules((SELECT array_agg(asset->>'label' ORDER BY asset->>'label')
     FROM jsonb_array_elements(result->'trades'->1->'participants') team, jsonb_array_elements(team->'received') asset
     WHERE team->>'memberId' = f.member_ids[2]::text) = ARRAY['9401 Round 1 (orig. Rules team 2)', 'Same Name', 'Same Name', 'Trade Player One']::text[],
     'distinct same-name players both appear once and duplicate item rows collapse');
   PERFORM pg_temp.check_rules((SELECT jsonb_object_agg(team->>'memberId', (team->>'count')::int)
     FROM jsonb_array_elements(result->'tradeCounts') team) = jsonb_build_object(
-      f.member_ids[1]::text, 2, f.member_ids[2]::text, 2, f.member_ids[3]::text, 1,
-      f.member_ids[4]::text, 0, f.member_ids[5]::text, 0), 'trade counts use distinct completed trades and include zero managers');
+      f.member_ids[1]::text, 2, f.member_ids[2]::text, 2, f.member_ids[3]::text, 2,
+      f.member_ids[4]::text, 1, f.member_ids[5]::text, 0), 'trade counts use distinct completed trades despite duplicate participant rows and include zero managers');
   PERFORM pg_temp.check_rules(jsonb_array_length(result->'tradeCounts') = 5
     AND (result->'tradeCounts'->0->>'count')::int = 2 AND (result->'tradeCounts'->1->>'count')::int = 2
     AND (result->'tradeCounts'->4->>'count')::int = 0, 'trade counter sorts by count and lists every manager');
+  PERFORM pg_temp.check_rules((SELECT (team->>'count')::int = 2
+    FROM history_duplicate_check duplicate, jsonb_array_elements(duplicate.result->'tradeCounts') team
+    WHERE team->>'memberId' = f.member_ids[1]::text), 'a repeated participant row still counts one trade');
+  PERFORM pg_temp.check_rules(jsonb_array_length(result->'tradeSeasons') = 3
+    AND (result->'tradeSeasons'->0->>'id') = f.season_id::text
+    AND (result->'tradeSeasons'->0->>'year')::int = 9400 AND (result->'tradeSeasons'->0->>'isCurrent')::boolean
+    AND (result->'tradeSeasons'->0->>'count')::int = 2 AND (result->'tradeSeasons'->0->>'withoutManagers')::int = 0,
+    'trade seasons include the current season with no final and its completed trades');
+  PERFORM pg_temp.check_rules((result->'tradeSeasons'->1->>'year')::int = 9399
+    AND NOT (result->'tradeSeasons'->1->>'isCurrent')::boolean
+    AND (result->'tradeSeasons'->1->>'count')::int = 2 AND (result->'tradeSeasons'->1->>'withoutManagers')::int = 1,
+    'a season lists its completed trades and the trades without any manager record');
+  PERFORM pg_temp.check_rules((result->'tradeSeasons'->2->>'year')::int = 9398
+    AND (result->'tradeSeasons'->2->>'count')::int = 0 AND (result->'tradeSeasons'->2->>'withoutManagers')::int = 0,
+    'seasons with no trades still appear with a zero count');
+  PERFORM pg_temp.check_rules(jsonb_array_length(result->'seasons') = 2
+    AND result::text NOT LIKE '%' || (SELECT id::text FROM history_trade_ids WHERE label = 'other') || '%',
+    'Winners stays unchanged and other leagues stay out of trade history');
+  PERFORM pg_temp.check_rules((SELECT count(*) FROM jsonb_array_elements(result->'trades') trade
+    WHERE trade->>'seasonId' = f.season_id::text) = 2
+    AND (SELECT trade->>'seasonId' FROM jsonb_array_elements(result->'trades') trade
+      WHERE trade->>'id' = (SELECT id::text FROM history_trade_ids WHERE label = 'past')) = (SELECT id::text FROM history_seasons WHERE year = 9399),
+    'every trade carries its stored season');
+  PERFORM pg_temp.check_rules((SELECT (team->'seasonCounts'->>f.season_id::text)::int = 2
+      AND (team->'seasonCounts'->>(SELECT id::text FROM history_seasons WHERE year = 9399))::int = 0
+      AND (team->'seasonCounts'->>(SELECT id::text FROM history_seasons WHERE year = 9398))::int = 0
+    FROM jsonb_array_elements(result->'tradeCounts') team WHERE team->>'memberId' = f.member_ids[1]::text)
+    AND (SELECT (team->'seasonCounts'->>(SELECT id::text FROM history_seasons WHERE year = 9399))::int = 1
+    FROM jsonb_array_elements(result->'tradeCounts') team WHERE team->>'memberId' = f.member_ids[3]::text),
+    'each manager carries a per-season trade map');
   PERFORM pg_temp.check_rules(result::text NOT LIKE '%' || (SELECT id::text FROM history_trade_ids WHERE label = 'other') || '%',
     'completed trades from other leagues stay out of this history');
   PERFORM pg_temp.reject_rules(format('SELECT public.view_league_history(%L,%L)', f.league_id, f.member_ids[1]),
     'This screen is not available.', 'members cannot impersonate another manager');
   PERFORM set_config('request.jwt.claim.sub', empty_f.user_ids[1]::text, true);
   PERFORM pg_temp.check_rules(public.view_league_history(empty_f.league_id, empty_f.member_ids[1])->'seasons' = '[]'::jsonb, 'league without completed seasons returns an empty list');
+  PERFORM pg_temp.check_rules(jsonb_array_length(public.view_league_history(empty_f.league_id, empty_f.member_ids[1])->'tradeSeasons') = 1
+    AND ((public.view_league_history(empty_f.league_id, empty_f.member_ids[1])->'tradeSeasons'->0->>'year')::int = 9401)
+    AND ((public.view_league_history(empty_f.league_id, empty_f.member_ids[1])->'tradeSeasons'->0->>'count')::int = 0),
+    'league without completed seasons still lists its season with a zero trade count');
   PERFORM pg_temp.reject_rules(format('SELECT public.view_league_history(%L,%L)', f.league_id, f.member_ids[2]),
     'This screen is not available.', 'non-members cannot read history');
   SELECT * INTO deep_f FROM deep_history_fixture;

@@ -1,6 +1,10 @@
+-- Canonical SQL source for public.view_league_history.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
 CREATE OR REPLACE FUNCTION public.view_league_history(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
-DECLARE context jsonb; seasons jsonb; trades jsonb; trade_counts jsonb;
+DECLARE context jsonb; seasons jsonb; trades jsonb; trade_counts jsonb; trade_seasons jsonb;
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
   WITH completed AS (
@@ -73,7 +77,7 @@ BEGIN
   INTO seasons FROM completed season LEFT JOIN public.league_members champion ON champion.id = season.champion_id;
 
   WITH completed AS (
-    SELECT trade.id, trade.completed_at
+    SELECT trade.id, trade.completed_at, trade.league_season_id
     FROM public.trades trade
     WHERE trade.league_id = p_league_id AND trade.status = 'completed' AND trade.completed_at IS NOT NULL
   ), participant_ids AS (
@@ -106,39 +110,80 @@ BEGIN
     GROUP BY item.trade_id, item.to_member_id, item.faab_amount
   )
   SELECT COALESCE(jsonb_agg(jsonb_build_object(
-    'id', trade.id, 'completedAt', trade.completed_at,
-    'participants', (SELECT jsonb_agg(jsonb_build_object(
+    'id', trade.id, 'seasonId', trade.league_season_id, 'completedAt', trade.completed_at,
+    'participants', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'memberId', roster.member_id, 'teamName', COALESCE(member.team_name, 'Team'),
       'received', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', asset.kind, 'label', asset.label) ORDER BY asset.label)
         FROM assets asset WHERE asset.trade_id = trade.id AND asset.to_member_id = roster.member_id), '[]'::jsonb))
       ORDER BY roster.sort_order, COALESCE(member.team_name, 'Team') COLLATE "en-US-x-icu", roster.member_id)
       FROM participants roster
       JOIN public.league_members member ON member.id = roster.member_id
-      WHERE roster.trade_id = trade.id)
+      WHERE roster.trade_id = trade.id), '[]'::jsonb)
   ) ORDER BY trade.completed_at DESC, trade.id DESC), '[]'::jsonb)
   INTO trades FROM completed trade;
 
   WITH completed AS (
-    SELECT trade.id
+    SELECT trade.id, trade.league_season_id
+    FROM public.trades trade
+    WHERE trade.league_id = p_league_id AND trade.status = 'completed' AND trade.completed_at IS NOT NULL
+  ), counted AS (
+    SELECT trade.league_season_id AS season_id, count(*) AS trade_count
+    FROM completed trade
+    GROUP BY trade.league_season_id
+  ), unattributed AS (
+    SELECT trade.league_season_id AS season_id, count(*) AS trade_count
+    FROM completed trade
+    WHERE NOT EXISTS (
+      SELECT 1
+      FROM public.trade_participants participant
+      JOIN public.league_members member ON member.id = participant.member_id AND member.league_id = p_league_id
+      WHERE participant.trade_id = trade.id AND participant.league_id = p_league_id
+    )
+    GROUP BY trade.league_season_id
+  )
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'id', season.id, 'year', season.season_year, 'isCurrent', season.is_current,
+    'count', COALESCE(counted.trade_count, 0),
+    'withoutManagers', COALESCE(unattributed.trade_count, 0)
+  ) ORDER BY season.season_year DESC, season.id), '[]'::jsonb)
+  INTO trade_seasons
+  FROM public.league_seasons season
+  LEFT JOIN counted ON counted.season_id = season.id
+  LEFT JOIN unattributed ON unattributed.season_id = season.id
+  WHERE season.league_id = p_league_id;
+
+  WITH completed AS (
+    SELECT trade.id, trade.league_season_id
     FROM public.trades trade
     WHERE trade.league_id = p_league_id AND trade.status = 'completed' AND trade.completed_at IS NOT NULL
   ), participant_ids AS (
-    SELECT participant.trade_id, participant.member_id
+    SELECT DISTINCT participant.trade_id, participant.member_id
     FROM completed trade
     JOIN public.trade_participants participant ON participant.trade_id = trade.id AND participant.league_id = p_league_id
+    JOIN public.league_members member ON member.id = participant.member_id AND member.league_id = p_league_id
   ), counted AS (
     SELECT participant.member_id, count(*) AS trade_count
     FROM participant_ids participant
-    JOIN public.league_members member ON member.id = participant.member_id AND member.league_id = p_league_id
     GROUP BY participant.member_id
+  ), season_counts AS (
+    SELECT participant.member_id, trade.league_season_id AS season_id, count(*) AS trade_count
+    FROM participant_ids participant
+    JOIN completed trade ON trade.id = participant.trade_id
+    GROUP BY participant.member_id, trade.league_season_id
   )
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId', member.id, 'teamName', COALESCE(member.team_name, 'Team'), 'count', COALESCE(counted.trade_count, 0))
-    ORDER BY COALESCE(counted.trade_count, 0) DESC, COALESCE(member.team_name, 'Team') COLLATE "en-US-x-icu", member.id), '[]'::jsonb)
+  SELECT COALESCE(jsonb_agg(jsonb_build_object(
+    'memberId', member.id, 'teamName', COALESCE(member.team_name, 'Team'),
+    'count', COALESCE(counted.trade_count, 0),
+    'seasonCounts', (SELECT COALESCE(jsonb_object_agg(season.id::text, COALESCE(per_season.trade_count, 0) ORDER BY season.season_year DESC, season.id), '{}'::jsonb)
+      FROM public.league_seasons season
+      LEFT JOIN season_counts per_season ON per_season.season_id = season.id AND per_season.member_id = member.id
+      WHERE season.league_id = p_league_id)
+  ) ORDER BY COALESCE(counted.trade_count, 0) DESC, COALESCE(member.team_name, 'Team') COLLATE "en-US-x-icu", member.id), '[]'::jsonb)
   INTO trade_counts
   FROM public.league_members member
   LEFT JOIN counted ON counted.member_id = member.id
   WHERE member.league_id = p_league_id;
 
-  RETURN jsonb_build_object('context', context, 'seasons', seasons, 'trades', trades, 'tradeCounts', trade_counts);
+  RETURN jsonb_build_object('context', context, 'seasons', seasons, 'tradeSeasons', trade_seasons, 'trades', trades, 'tradeCounts', trade_counts);
 END;
 $$;

@@ -125,19 +125,42 @@ await checked(admin.from('matchups').insert([
   { league_id: state.leagueId, league_season_id: pastSeasonId, week_number: 3, end_week_number: 3, matchup_type: 'playoff_final', playoff_round: 1, playoff_position: 1, home_member_id: me.id, away_member_id: other.id, home_points: 100, away_points: 130, winner_member_id: other.id, is_finalized: true, finalized_at: new Date().toISOString() },
 ]))
 execFileSync('psql', [env.SUPABASE_DB_URL, '-X', '-v', 'ON_ERROR_STOP=1', '-c', `SELECT private.rebuild_regular_standings('${state.leagueId}', '${pastSeasonId}');`], { stdio: ['ignore', 'ignore', 'pipe'] })
+const pastTradeId = randomUUID()
+execFileSync('psql', [env.SUPABASE_DB_URL, '-X', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+  input: `BEGIN;
+    SET LOCAL session_replication_role = replica;
+    INSERT INTO public.trades(id, league_id, league_season_id, proposer_member_id, recipient_member_id, status, accepted_at, completed_at)
+    VALUES('${pastTradeId}', '${state.leagueId}', '${pastSeasonId}', '${me.id}', '${other.id}', 'completed', now() - interval '2 days', now() - interval '2 days');
+    INSERT INTO public.trade_participants(trade_id, league_id, member_id, sort_order, is_initiator, accepted_at, proposed_at) VALUES
+      ('${pastTradeId}', '${state.leagueId}', '${me.id}', 0, true, now() - interval '2 days', now() - interval '2 days'),
+      ('${pastTradeId}', '${state.leagueId}', '${other.id}', 1, false, now() - interval '2 days', now() - interval '2 days');
+    INSERT INTO public.trade_items(trade_id, league_id, side, player_id, from_member_id, to_member_id)
+    VALUES('${pastTradeId}', '${state.leagueId}', 'proposer', '${players[34].id}', '${me.id}', '${other.id}');
+    COMMIT;`,
+  stdio: ['pipe', 'ignore', 'pipe'],
+})
 const history = JSON.parse(execFileSync('psql', [env.SUPABASE_DB_URL, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { input: `BEGIN; SET LOCAL "request.jwt.claim.sub" = '${me.user_id}'; SELECT public.view_league_history('${state.leagueId}', '${me.id}'); ROLLBACK;`, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }))
 assert.equal(history.seasons.length, 1)
 assert.equal(history.seasons[0].id, pastSeasonId)
 assert.equal(history.seasons[0].champion.memberId, other.id)
 assert.deepEqual(history.seasons[0].stats, { teams: members.length, games: 2, pointsFor: 420 })
-assert.equal(history.trades.length, 2, 'Trade history must list exactly the two seeded completed trades before enrichment')
+assert.equal(history.trades.length, 3, 'Trade history must list the seeded completed trades from both seasons before enrichment')
 assert.equal(history.trades[0].id, threeTeamTradeId, 'Trade history must lead with the newest completed trade')
 const tradeCounts = Object.fromEntries(history.tradeCounts.map(row => [row.memberId, row.count]))
 assert.equal(history.tradeCounts.length, members.length, 'Trade counter must list every manager')
-assert.equal(tradeCounts[me.id], 2)
-assert.equal(tradeCounts[other.id], 2)
+assert.equal(tradeCounts[me.id], 3)
+assert.equal(tradeCounts[other.id], 3)
 assert.equal(tradeCounts[third.id], 1)
 assert.ok(history.tradeCounts.every(row => row.count === 0 || [me.id, other.id, third.id].includes(row.memberId)), 'Only trade participants may have a count')
-const fixture = { sentTradeId: sentTrade.id, receivedTradeId, completedTradeId, threeTeamTradeId, otherTradeId, noStatsPlayerId: noStats.id, noStatsPlayerName: noStats.display_name, proposerTeamName: me.team_name, recipientTeamName: other.team_name, leagueId: state.leagueId, seasonId: season.id, memberId: me.id, otherMemberId: other.id, currentWeek: week.week_number, today, benchPlayerId: players[7].id, benchPlayerName: players[7].display_name, freePlayerId: players[51].id, completedPastSeason: true, pastSeasonId, pastSeasonYear, history: history.seasons[0], tradeHistory: { seededCompletedTrades: 2, completedTrades: 4, members: members.length, counts: { [me.team_name]: 4, [other.team_name]: 4, [third.team_name]: 2 }, zeroCount: members.length - 3, note: 'enrich.mjs adds one completed two-team pick trade and one completed three-team trade after launch' }, counts: { members: members.length, activePerTeam: 14, irPerTeam: 1, taxiPerTeam: 1, pendingTrades: 2, pendingWaivers: 1 } }
+const tradeSeasons = Object.fromEntries(history.tradeSeasons.map(row => [row.id, row]))
+assert.equal(history.tradeSeasons.length, 2, 'Trade history must list both league seasons')
+assert.equal(tradeSeasons[season.id].count, 2)
+assert.equal(tradeSeasons[season.id].isCurrent, true)
+assert.equal(tradeSeasons[pastSeasonId].count, 1)
+assert.equal(tradeSeasons[pastSeasonId].isCurrent, false)
+assert.ok(history.trades.every(trade => trade.seasonId === season.id || trade.seasonId === pastSeasonId), 'Every trade must carry its stored season')
+const myCounts = history.tradeCounts.find(row => row.memberId === me.id)
+assert.deepEqual(myCounts.seasonCounts, { [season.id]: 2, [pastSeasonId]: 1 })
+const fixture = { sentTradeId: sentTrade.id, receivedTradeId, completedTradeId, threeTeamTradeId, pastTradeId, otherTradeId, noStatsPlayerId: noStats.id, noStatsPlayerName: noStats.display_name, proposerTeamName: me.team_name, recipientTeamName: other.team_name, leagueId: state.leagueId, seasonId: season.id, memberId: me.id, otherMemberId: other.id, currentWeek: week.week_number, today, benchPlayerId: players[7].id, benchPlayerName: players[7].display_name, freePlayerId: players[51].id, completedPastSeason: true, pastSeasonId, pastSeasonYear, history: history.seasons[0], tradeHistory: { seededCompletedTrades: 3, completedTrades: 5, members: members.length, seasonCounts: { [season.season_year]: 4, [pastSeasonYear]: 1 }, counts: { [me.team_name]: 5, [other.team_name]: 5, [third.team_name]: 2 }, zeroCount: members.length - 3, note: 'enrich.mjs adds one completed two-team pick trade and one completed three-team trade in the current season after launch' }, counts: { members: members.length, activePerTeam: 14, irPerTeam: 1, taxiPerTeam: 1, pendingTrades: 2, pendingWaivers: 1 } }
 await writeFile(path.join(dir, 'fixture.json'), JSON.stringify(fixture, null, 2) + '\n')
 console.log('Seeded active league, current matchup, starters, bench, IR, taxi, waivers, pending trade, completed seasons, and trade history.')

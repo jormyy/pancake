@@ -2873,6 +2873,10 @@
       "sha256": "521f5ac6a407a5615ae4896636710197db9bc7519064962c5a6f58c13a2ba712"
     },
     {
+      "filename": "20261231000200_league_history_seasons.sql",
+      "sha256": "bd3ffd2b2e5e17ea3578ddf31fcd1e41270f375813a4f34cef07daedbf7c50db"
+    },
+    {
       "filename": "20261231120000_notification_copy.sql",
       "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
     }
