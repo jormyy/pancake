@@ -3900,6 +3900,20 @@
       "statementCount": 28,
       "statementsSha256": "ca8625d7c71a1cf37b2504431a0a9a4989f14cbdf214d4139fdf4820d6d737ac",
       "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
+    },
+    {
+      "name": "draft_room_nomination_order",
+      "version": "20261231130000",
+      "statementCount": 4,
+      "statementsSha256": "c9219c6e429756191e5f1f51c0d858c21ab350d15dba2e425c5a5d683a92e921",
+      "sha256": "ab8e2cac76defa1293a04b0b576626f406d59ddfa090516de83f299399e9ae6e"
+    },
+    {
+      "name": "trade_cards_materialized",
+      "version": "20261231140000",
+      "statementCount": 4,
+      "statementsSha256": "584de588da35532931c2b533642fe0d2c939eba6c85a6ccb6445ef7938002fab",
+      "sha256": "9868a611f68b3249ab0320490093ebf77fc2580a274f9404d9afe16c611d9d5f"
     }
   ]
 }

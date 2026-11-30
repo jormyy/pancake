@@ -2,6 +2,9 @@ import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
 import { screenScope } from '@/lib/cache/screen-scope'
+import { resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
+import { readScreenView } from '@/lib/cache/screen-cache'
+import { readsAllowed } from '@/lib/lifecycle'
 import { StatCell } from '@/components/ui/StatCell'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
@@ -267,6 +270,16 @@ export default function RosterScreen() {
         ? screenScope('roster', leagueId, current.id, {}, user.id) : null)
     const refreshRosterView = rosterView.refresh
     const data = useMemo(() => rosterView.data ? rosterViewData(rosterView.data) : null, [rosterView.data])
+    const lineupPrefetched = useRef(false)
+    useEffect(() => {
+        if (!data || lineupPrefetched.current || typeof window === 'undefined' || !user?.id || !current?.id || !leagueId) return
+        lineupPrefetched.current = true
+        const date = todayLeague(resolveLeagueTimezone(currentLeague?.timezone))
+        const run = () => { if (readsAllowed()) void readScreenView(screenScope('lineup', leagueId, current.id, { date }, user.id)).catch(() => {}) }
+        const idle = window.requestIdleCallback
+        if (typeof idle === 'function') idle(run, { timeout: 2000 })
+        else setTimeout(run, 400)
+    }, [data, user?.id, current?.id, leagueId, currentLeague?.timezone])
     const { loading, refreshing, error } = rosterView
     const refresh = useCallback(async () => { await refreshRosterView(true) }, [refreshRosterView])
 

@@ -28,7 +28,7 @@ BEGIN
       THEN cached.revaluation ELSE '{}'::jsonb END)
       value("modelVersion" text,"inputVersion" text,"createdAt" text,analysis jsonb)
     WHERE value."modelVersion"='onenumber-trade-curve-v6'
-  ), participants AS (
+  ), participants AS MATERIALIZED (
     SELECT participant.trade_id,COALESCE(jsonb_agg(jsonb_build_object('memberId',participant.member_id,
       'teamName',COALESCE(member.team_name,'Unknown'),'sortOrder',participant.sort_order,
       'isInitiator',participant.is_initiator,'acceptedAt',participant.accepted_at,
@@ -61,7 +61,7 @@ BEGIN
         AND fantasy.player_id=player.id AND fantasy.season_year=current_year
       OFFSET 0
     ) source_fantasy ON true
-  ), items AS (
+  ), items AS MATERIALIZED (
     SELECT item.trade_id, COALESCE(jsonb_agg(CASE WHEN item.player_id IS NOT NULL THEN jsonb_build_object('kind', 'player',
       'tradeValue', player.trade_value,
       'playerId', player.id, 'playerName', COALESCE(player.display_name, 'Unknown'), 'position', player.position,

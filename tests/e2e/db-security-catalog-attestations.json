@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231120000",
+  "candidateVersion": "20261231140000",
   "common": {
     "functions": [
       {
@@ -2879,6 +2879,14 @@
     {
       "filename": "20261231120000_notification_copy.sql",
       "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
+    },
+    {
+      "filename": "20261231130000_draft_room_nomination_order.sql",
+      "sha256": "ab8e2cac76defa1293a04b0b576626f406d59ddfa090516de83f299399e9ae6e"
+    },
+    {
+      "filename": "20261231140000_trade_cards_materialized.sql",
+      "sha256": "9868a611f68b3249ab0320490093ebf77fc2580a274f9404d9afe16c611d9d5f"
     }
   ],
   "preMigration": {

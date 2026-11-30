@@ -7,12 +7,17 @@ const ACTIVITY_PAGE = 20
 
 export function prefetchLeagueViews(leagueId: string, memberId: string) {
     if (!sessionOwner()) return
+    const scopes = []
     for (const tab of PREFETCH_TABS) {
         try {
-            const scope = screenScope('league', leagueId, memberId, { tab, limit: ACTIVITY_PAGE })
-            void readScreenView(scope).catch(() => {})
+            scopes.push(screenScope('league', leagueId, memberId, { tab, limit: ACTIVITY_PAGE }))
         } catch {
             return
         }
     }
+    void (async () => {
+        for (const scope of scopes) {
+            await readScreenView(scope).catch(() => {})
+        }
+    })()
 }

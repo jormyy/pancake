@@ -13,8 +13,8 @@ vi.mock('react-native', () => ({
 }))
 
 
+const { BOOT_SHELL_ID } = await import('@/constants/boot-shell-ids')
 const {
-    BOOT_SHELL_ID,
     BOOT_SHELL_MARK,
     BOOT_SHELL_READY_ATTR,
     BOOT_SHELL_SCRIPT,
