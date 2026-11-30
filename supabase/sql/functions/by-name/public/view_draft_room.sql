@@ -9,7 +9,7 @@ CREATE OR REPLACE FUNCTION public.view_draft_room(p_league_id uuid, p_member_id 
  SET search_path TO ''
 AS $function$
 DECLARE context jsonb; draft public.drafts%ROWTYPE; orders jsonb; budgets jsonb; nominations jsonb; picks jsonb;
-  open_nomination jsonb; active_bids jsonb; current_member uuid; prospects jsonb; search_results jsonb; class_year int; class_status jsonb;
+  open_nomination jsonb; active_bids jsonb; current_member uuid; prospects jsonb; search_results jsonb; class_year int; class_status jsonb; picked_ids uuid[];
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
   SELECT * INTO draft FROM public.drafts WHERE id = (p_params->>'draftId')::uuid AND league_id = p_league_id;
@@ -76,14 +76,26 @@ BEGIN
   ELSE
     prospects := '[]'::jsonb;
   END IF;
+  IF draft.nomination_order_mode IS NULL OR draft.nomination_order_mode = 'alphabetical' THEN
+    SELECT array_agg(p.id ORDER BY p.last_name, p.display_name, p.id) INTO picked_ids
+      FROM (SELECT p2.id, p2.last_name, p2.display_name
+        FROM public.players p2 WHERE NOT EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = draft.id AND player_id = p2.id)
+          AND (COALESCE(p_params->>'query', '') = '' OR p2.display_name ILIKE '%' || (p_params->>'query') || '%')
+        ORDER BY p2.last_name, p2.display_name, p2.id LIMIT 20) p;
+  ELSE
+    SELECT array_agg(p.id ORDER BY p.dynasty_rank NULLS LAST, p.last_name, p.display_name, p.id) INTO picked_ids
+      FROM (SELECT p2.id, p2.dynasty_rank, p2.last_name, p2.display_name
+        FROM public.players p2 WHERE NOT EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = draft.id AND player_id = p2.id)
+          AND (COALESCE(p_params->>'query', '') = '' OR p2.display_name ILIKE '%' || (p_params->>'query') || '%')
+        ORDER BY p2.dynasty_rank NULLS LAST, p2.last_name, p2.display_name, p2.id LIMIT 20) p;
+  END IF;
   SELECT COALESCE(jsonb_agg(to_jsonb(player) || jsonb_build_object('age', (SELECT age FROM public.dynasty_rankings
-    WHERE player_id = player.id AND source = 'hashtagbasketball.com' AND age IS NOT NULL ORDER BY fetched_at DESC NULLS LAST LIMIT 1)) ORDER BY ordinal), '[]') INTO search_results
+    WHERE player_id = player.id AND source = 'hashtagbasketball.com' AND age IS NOT NULL ORDER BY fetched_at DESC NULLS LAST LIMIT 1)) ORDER BY player.ordinal), '[]') INTO search_results
     FROM (SELECT p.id, p.display_name, p.nba_team, p.position, p.nba_id, p.injury_status, p.years_exp,
       p.career_regular_season_games, p.dynasty_rank, p.dynasty_rank_source, p.dynasty_rank_fetched_at,
-      row_number() OVER (ORDER BY CASE WHEN draft.nomination_order_mode <> 'alphabetical' THEN p.dynasty_rank END NULLS LAST, p.last_name, p.display_name, p.id) AS ordinal
-      FROM public.players p WHERE NOT EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = draft.id AND player_id = p.id)
-        AND (COALESCE(p_params->>'query', '') = '' OR p.display_name ILIKE '%' || (p_params->>'query') || '%')
-      ORDER BY ordinal LIMIT 20) player;
+      picked.ordinal
+      FROM unnest(picked_ids) WITH ORDINALITY AS picked(id, ordinal)
+      JOIN public.players p ON p.id = picked.id) player;
   RETURN jsonb_build_object('context', context, 'draft', jsonb_build_object('id', draft.id, 'leagueId', draft.league_id,
     'leagueSeasonId', draft.league_season_id, 'seasonYear', (SELECT season_year FROM public.league_seasons WHERE id = draft.league_season_id),
     'isCurrentSeason', COALESCE((SELECT is_current FROM public.league_seasons WHERE id = draft.league_season_id), false),

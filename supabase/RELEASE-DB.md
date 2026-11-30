@@ -81,6 +81,11 @@ It redefines `public.view_league_history` in place again, adding `tradeSeasons`,
 `20261231120000_notification_copy.sql` follows it, for 821 migrations.
 It rewrites the notification titles and bodies in place with the same signatures, triggers, recipients and data, and adds the pure helpers `private.notif_name` and `private.notif_reason`. It reads no new tables and needs no Edge or frontend release.
 The two touch different functions. A History-only release applies the prefix through `20261231000200` from a work copy without `20261231120000`, which stays pending.
+`20261231130000_draft_room_nomination_order.sql` follows it, for 822 migrations.
+It redefines `public.view_draft_room` in place with the same signature. The nomination search sorts by the draft's order mode and takes 20 players, instead of numbering the whole catalogue first. The players and their order stay the same. It needs no Edge or frontend release.
+`20261231140000_trade_cards_materialized.sql` follows it, for 823 migrations.
+It redefines `public.get_trade_cards` in place with the same signature, so the participant and item lists are built once per call instead of once per trade. The cards stay the same. It needs no Edge or frontend release.
+Both run in a transaction with `lock_timeout`.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.
