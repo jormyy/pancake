@@ -27,6 +27,11 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const scopeRef = useRef(scope)
     scopeRef.current = scope
     const initial = scope ? cachedScreenView<T>(scope) : undefined
+    const primed = useRef<string | null>(null)
+    if (scope && key && autoLoad && admitted && online && !initial && primed.current !== key) {
+        primed.current = key
+        void readScreenView<T>(scope, { checkVersion: false }).catch(() => {})
+    }
     const [state, setState] = useState({ key, generation, data: initial?.value, loading: Boolean(scope && !initial), error: null as Error | null })
     const owns = state.key === key && state.generation === generation
     const data = owns ? state.data : initial?.value
