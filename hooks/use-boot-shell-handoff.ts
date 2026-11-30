@@ -32,9 +32,9 @@ export function useBootShellHandoff(): void {
         }
         const pathname = typeof window === 'undefined' ? '' : (window.location?.pathname ?? '')
         const selector = readySelector[pathname]
-        if (!card || card.hidden || !selector || !document.body || typeof MutationObserver === 'undefined' || document.querySelector(selector)) { remove(); return }
+        if (!card || card.hidden || card.dataset?.cached !== '1' || !selector || !document.body || typeof MutationObserver === 'undefined' || document.querySelector(selector)) { remove(); return }
         const observer = new MutationObserver(() => {
-            if (!document.querySelector(selector)) return
+            if (window.location?.pathname === pathname && !document.querySelector(selector)) return
             observer.disconnect()
             remove()
         })

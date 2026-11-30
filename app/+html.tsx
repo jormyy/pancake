@@ -115,6 +115,7 @@ const BOOT_HOME_SCRIPT = process.env.NODE_ENV === 'production' ? `
       }
     }
     root.appendChild(card);
+    root.setAttribute('data-cached', '1');
     root.hidden = false;
   } catch (error) {}
 })();` : ''
