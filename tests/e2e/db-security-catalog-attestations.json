@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231140000",
+  "candidateVersion": "20261231150000",
   "common": {
     "functions": [
       {
@@ -2887,6 +2887,10 @@
     {
       "filename": "20261231140000_trade_cards_materialized.sql",
       "sha256": "9868a611f68b3249ab0320490093ebf77fc2580a274f9404d9afe16c611d9d5f"
+    },
+    {
+      "filename": "20261231150000_season_version_capture_distinct.sql",
+      "sha256": "f52b3b6a6bd37f84dc5b5995c4262d4def986dd82a1444b299ccda91e145478d"
     }
   ],
   "preMigration": {
