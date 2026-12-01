@@ -1,12 +1,13 @@
 // ESPN-style stat sorting: the Players list sorts the ENTIRE filtered pool
 // server-side by the chosen stat column, then paginates. These are the columns
 // a manager can sort by (every visible stat column on the desktop table).
-export type PlayerSearchSortMode = 'dynasty' | 'fpts' | 'min' | 'pts' | 'reb' | 'ast' | 'stl' | 'blk' | 'tpm' | 'to' | 'gp'
+export type PlayerSearchSortMode = 'dynasty' | 'age' | 'fpts' | 'min' | 'pts' | 'reb' | 'ast' | 'stl' | 'blk' | 'tpm' | 'to' | 'gp'
 export type PlayerSearchSortDir = 'asc' | 'desc'
 
 export const PLAYER_SEARCH_SORT_OPTIONS: { key: PlayerSearchSortMode; label: string }[] = [
     { key: 'fpts', label: 'Fantasy Pts' },
     { key: 'dynasty', label: 'Dynasty rank' },
+    { key: 'age', label: 'Age' },
     { key: 'min', label: 'Minutes' },
     { key: 'pts', label: 'Points' },
     { key: 'reb', label: 'Rebounds' },
@@ -17,6 +18,16 @@ export const PLAYER_SEARCH_SORT_OPTIONS: { key: PlayerSearchSortMode; label: str
     { key: 'to', label: 'Turnovers' },
     { key: 'gp', label: 'Games Played' },
 ]
+
+export function defaultPlayerSortDir(mode: PlayerSearchSortMode): PlayerSearchSortDir {
+    return mode === 'age' ? 'asc' : 'desc'
+}
+
+export function playerSortDirLabel(mode: PlayerSearchSortMode, dir: PlayerSearchSortDir): string {
+    if (mode === 'dynasty') return 'Best rank first'
+    if (mode === 'age') return dir === 'asc' ? 'Youngest first ↑' : 'Oldest first ↓'
+    return dir === 'asc' ? 'Lowest first ↑' : 'Highest first ↓'
+}
 
 export const STAT_COLUMN_SORT: Record<string, PlayerSearchSortMode> = {
     FP: 'fpts',
