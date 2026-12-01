@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20261231140000_trade_cards_materialized.sql",
-    "sha256": "0c99cf4c0da081f7e5b9374873fd0fd5c74574d5d76472f10fa5e111ca035a6b"
+    "through": "20261231150000_season_version_capture_distinct.sql",
+    "sha256": "073bb7315415da74e2616fbfadcb940743819a2b89eab74877e79df9b0dcee8f"
   }
 }

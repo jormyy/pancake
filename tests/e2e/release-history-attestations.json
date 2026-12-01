@@ -3914,6 +3914,13 @@
       "statementCount": 4,
       "statementsSha256": "584de588da35532931c2b533642fe0d2c939eba6c85a6ccb6445ef7938002fab",
       "sha256": "9868a611f68b3249ab0320490093ebf77fc2580a274f9404d9afe16c611d9d5f"
+    },
+    {
+      "name": "season_version_capture_distinct",
+      "version": "20261231150000",
+      "statementCount": 4,
+      "statementsSha256": "261d38fd918f2f1297a99e39bde360fa152f0bdaa0542793468fbe55051f22d7",
+      "sha256": "f52b3b6a6bd37f84dc5b5995c4262d4def986dd82a1444b299ccda91e145478d"
     }
   ]
 }
