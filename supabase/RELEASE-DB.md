@@ -88,6 +88,8 @@ It redefines `public.get_trade_cards` in place with the same signature, so the p
 Both run in a transaction with `lock_timeout`.
 `20261231150000_season_version_capture_distinct.sql` follows them, for 824 migrations.
 It redefines `private.league_version_capture` in place. The season sweep now joins `league_seasons` once per changed season instead of once per changed row. The same leagues get the same version entries. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
+`20261231160000_player_search_age_sort.sql` follows it, for 825 migrations.
+It redefines `public.view_player_search` in place with the same signature and adds the `age` sort: youngest first for `asc`, oldest first for `desc`, unknown birthdates last both ways. Other sorts are unchanged. Apply it before the frontend merge; it runs in a transaction with `lock_timeout` and needs no Edge release.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.

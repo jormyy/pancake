@@ -35,7 +35,7 @@ import { NBA_TEAM_OPTIONS } from '@/constants/nba'
 
 import { usePlayerSearch, useVisiblePlayerRows, SORT_OPTIONS } from '@/hooks/use-player-search'
 import { useAuth } from '@/hooks/use-auth'
-import { STAT_COLUMN_SORT, type PlayerSearchSortMode } from '@/lib/player-search-sort'
+import { STAT_COLUMN_SORT, defaultPlayerSortDir, playerSortDirLabel, type PlayerSearchSortMode } from '@/lib/player-search-sort'
 import {
     PLAYER_AVAILABILITY_FILTERS,
     PLAYER_CLASS_FILTERS,
@@ -303,7 +303,7 @@ function PlayerSearchSection() {
                 options={SORT_OPTIONS}
                 onChange={(value) => {
                     search.sort.setMode(value)
-                    search.sort.setDir('desc')
+                    search.sort.setDir(defaultPlayerSortDir(value))
                 }}
             />
             {search.availabilityFilter.value !== 'mine' ? <FilterSelect
@@ -385,7 +385,7 @@ function PlayerSearchSection() {
                         onPress={() => search.sort.setDir((dir) => dir === 'asc' ? 'desc' : 'asc')}
                         accessibilityRole="button"
                     >
-                        <Text style={styles.sortDirText}>{search.sort.mode === 'dynasty' ? 'Best rank first' : search.sort.dir === 'asc' ? 'Lowest first ↑' : 'Highest first ↓'}</Text>
+                        <Text style={styles.sortDirText}>{playerSortDirLabel(search.sort.mode, search.sort.dir)}</Text>
                     </Pressable>
                 </View>
                 <View style={localStyles.sheetActions}>
