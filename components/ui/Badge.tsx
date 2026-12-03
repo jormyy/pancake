@@ -24,6 +24,28 @@ type Props = {
     maxWidth?: number
 }
 
+const SOLID_BG_CACHE = new Map<string, ViewStyle>()
+const SOFT_BG_CACHE = new Map<string, StyleProp<ViewStyle>>()
+const FG_COLOR_CACHE = new Map<string, TextStyle>()
+
+function solidBg(color: string): ViewStyle {
+    let v = SOLID_BG_CACHE.get(color)
+    if (!v) { v = { backgroundColor: color }; SOLID_BG_CACHE.set(color, v) }
+    return v
+}
+
+function softBg(color: string): StyleProp<ViewStyle> {
+    let v = SOFT_BG_CACHE.get(color)
+    if (!v) { v = [StyleSheet.absoluteFill, { backgroundColor: color, opacity: componentTokens.badge.tintOpacity }]; SOFT_BG_CACHE.set(color, v) }
+    return v
+}
+
+function fgStyle(color: string): TextStyle {
+    let v = FG_COLOR_CACHE.get(color)
+    if (!v) { v = { color }; FG_COLOR_CACHE.set(color, v) }
+    return v
+}
+
 export function Badge({
     label,
     accessibilityLabel,
@@ -48,7 +70,7 @@ export function Badge({
                 inline && styles.inline,
                 size === 'compact' && styles.compact,
                 inline && String(label ?? '').length === 1 && styles.inlineCircle,
-                variant === 'solid' && { backgroundColor: color },
+                variant === 'solid' && solidBg(color),
                 size === 'count' && styles.count,
                 size === 'status' && componentTokens.badge.status,
                 size === 'small' && componentTokens.badge.small,
@@ -60,9 +82,9 @@ export function Badge({
         >
 
             {variant === 'soft' ? (
-                <View style={[StyleSheet.absoluteFill, { backgroundColor: color, opacity: componentTokens.badge.tintOpacity }]} />
+                <View style={softBg(color)} />
             ) : null}
-            <Text style={[styles.text, inline && styles.inlineText, size === 'compact' && styles.compactText, (size === 'count' || size === 'small') && styles.countText, { color: fg }, textStyle]} numberOfLines={size === 'ownership' ? 1 : undefined}>
+            <Text style={[styles.text, inline && styles.inlineText, size === 'compact' && styles.compactText, (size === 'count' || size === 'small') && styles.countText, fgStyle(fg), textStyle]} numberOfLines={size === 'ownership' ? 1 : undefined}>
                 {label}
             </Text>
         </View>

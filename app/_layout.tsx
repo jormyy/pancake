@@ -24,23 +24,25 @@ export const unstable_settings = {
     anchor: '(tabs)',
 }
 
+const NAV_THEME = {
+    ...DefaultTheme,
+    colors: {
+        ...DefaultTheme.colors,
+        background: colors.bgScreen,
+        card: colors.bgCard,
+        text: colors.textPrimary,
+        border: colors.borderLight,
+        primary: colors.primary,
+    },
+}
+
+const STACK_STYLE = { flex: 1 } as const
+
 export default function RootLayout() {
     useFonts(criticalFonts)
 
-    const navTheme = {
-        ...DefaultTheme,
-        colors: {
-            ...DefaultTheme.colors,
-            background: colors.bgScreen,
-            card: colors.bgCard,
-            text: colors.textPrimary,
-            border: colors.borderLight,
-            primary: colors.primary,
-        },
-    }
-
     return (
-        <ThemeProvider value={navTheme}>
+        <ThemeProvider value={NAV_THEME}>
             <FeedbackProvider>
                 <AuthProvider>
                     <RootContent />
@@ -74,7 +76,7 @@ function RootContent() {
     const webChrome = !!session && !inAuthGroup
 
     const stack = (
-        <View style={{ flex: 1 }}>
+        <View style={STACK_STYLE}>
             <LeagueAccessNotice />
             <OfflineMutationNotice />
             <Stack>
