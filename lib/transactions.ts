@@ -39,43 +39,79 @@ function batchKey(row: TransactionRow) {
     return row.occurredAt.slice(0, 19)
 }
 
-function organizeBatch(batch: TransactionRow[]): TransactionRow[] {
-    if (batch.length < 2) return batch
-    const adds = new Map(batch.filter(row => ADD_TYPES.has(row.transactionType) && row.playerId).map(row => [row.playerId!, row]))
-    const bids = new Map<string, number>()
-    const kept = batch.filter(row => {
-        if (!row.isSystem || !WIN_EVENTS.has(row.transactionType) || !row.playerId || !adds.has(row.playerId)) return true
-        const bid = row.transactionType === 'faab_bid_won' ? /\$(\d+)/.exec(row.body ?? '')?.[1] : undefined
-        if (bid !== undefined) bids.set(row.playerId, Number(bid))
-        return false
-    }).map(row => row.playerId && ADD_TYPES.has(row.transactionType) && bids.has(row.playerId) ? { ...row, bidAmount: bids.get(row.playerId) } : row)
+const BID_RE = /\$(\d+)/
+
+function rowRank(type: string): number {
+    if (ADD_TYPES.has(type) || WIN_EVENTS.has(type)) return 0
+    return DROP_TYPES.has(type) ? 1 : 2
+}
+
+function organizeBatch(batch: TransactionRow[], out: TransactionRow[]): void {
+    const len = batch.length
+    if (len === 0) return
+    if (len === 1) { out.push(batch[0]); return }
+    const adds = new Set<string>()
+    for (let i = 0; i < len; i++) {
+        const row = batch[i]
+        if (row.playerId && ADD_TYPES.has(row.transactionType)) adds.add(row.playerId)
+    }
+    let bids: Map<string, number> | null = null
+    const kept: TransactionRow[] = []
+    for (let i = 0; i < len; i++) {
+        const row = batch[i]
+        if (row.isSystem && row.playerId && WIN_EVENTS.has(row.transactionType) && adds.has(row.playerId)) {
+            if (row.transactionType === 'faab_bid_won' && row.body) {
+                const match = BID_RE.exec(row.body)
+                if (match) (bids ??= new Map()).set(row.playerId, Number(match[1]))
+            }
+            continue
+        }
+        kept.push(row)
+    }
+    if (bids) {
+        for (let i = 0; i < kept.length; i++) {
+            const row = kept[i]
+            if (row.playerId && ADD_TYPES.has(row.transactionType)) {
+                const amount = bids.get(row.playerId)
+                if (amount !== undefined) kept[i] = { ...row, bidAmount: amount }
+            }
+        }
+    }
     const teamOrder = new Map<string, number>()
-    for (const row of kept) {
+    for (let i = 0; i < kept.length; i++) {
+        const row = kept[i]
         const team = row.memberId ?? row.targetMemberId ?? ''
         if (!teamOrder.has(team)) teamOrder.set(team, teamOrder.size)
     }
-    const rank = (row: TransactionRow) => ADD_TYPES.has(row.transactionType) || WIN_EVENTS.has(row.transactionType) ? 0 : DROP_TYPES.has(row.transactionType) ? 1 : 2
-    return kept.map((row, index) => ({ row, index })).sort((a, b) => {
-        const lostA = LOST_EVENTS.has(a.row.transactionType) ? 1 : 0
-        const lostB = LOST_EVENTS.has(b.row.transactionType) ? 1 : 0
+    kept.sort((a, b) => {
+        const lostA = LOST_EVENTS.has(a.transactionType) ? 1 : 0
+        const lostB = LOST_EVENTS.has(b.transactionType) ? 1 : 0
         if (lostA !== lostB) return lostA - lostB
-        const teamA = teamOrder.get(a.row.memberId ?? a.row.targetMemberId ?? '') ?? 0
-        const teamB = teamOrder.get(b.row.memberId ?? b.row.targetMemberId ?? '') ?? 0
-        return teamA - teamB || rank(a.row) - rank(b.row) || a.index - b.index
-    }).map(entry => entry.row)
+        const teamA = teamOrder.get(a.memberId ?? a.targetMemberId ?? '') ?? 0
+        const teamB = teamOrder.get(b.memberId ?? b.targetMemberId ?? '') ?? 0
+        return teamA - teamB || rowRank(a.transactionType) - rowRank(b.transactionType)
+    })
+    for (let i = 0; i < kept.length; i++) out.push(kept[i])
 }
 
 export function organizeActivity(rows: TransactionRow[]): TransactionRow[] {
+    const n = rows.length
+    if (n < 2) return rows.slice()
     const result: TransactionRow[] = []
-    let batch: TransactionRow[] = []
-    for (const row of rows) {
-        if (batch.length > 0 && batchKey(batch[0]) !== batchKey(row)) {
-            result.push(...organizeBatch(batch))
-            batch = []
+    let batch: TransactionRow[] = [rows[0]]
+    let currentKey = batchKey(rows[0])
+    for (let i = 1; i < n; i++) {
+        const row = rows[i]
+        const key = batchKey(row)
+        if (key !== currentKey) {
+            organizeBatch(batch, result)
+            batch = [row]
+            currentKey = key
+        } else {
+            batch.push(row)
         }
-        batch.push(row)
     }
-    result.push(...organizeBatch(batch))
+    organizeBatch(batch, result)
     return result
 }
 
