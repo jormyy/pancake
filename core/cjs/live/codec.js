@@ -1,5 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
+exports.isValidLiveLine = isValidLiveLine;
 exports.liveLineStats = liveLineStats;
 function isDigits(s) {
     if (typeof s !== 'string' || s.length === 0)
@@ -11,17 +12,21 @@ function isDigits(s) {
     }
     return true;
 }
-function liveLineStats(row) {
+function isValidLiveLine(row) {
     if (row.length !== 15 || !isDigits(row[0]))
-        return null;
+        return false;
     for (let i = 1; i < 15; i++) {
         const v = row[i];
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647)
-            return null;
+            return false;
     }
     const dnp = row[14];
-    if (dnp !== 0 && dnp !== 1)
+    return dnp === 0 || dnp === 1;
+}
+function liveLineStats(row) {
+    if (!isValidLiveLine(row))
         return null;
+    const dnp = row[14];
     const pts = row[1], reb = row[2], ast = row[3], stl = row[4], blk = row[5];
     const doubles = (pts >= 10 ? 1 : 0) + (reb >= 10 ? 1 : 0) + (ast >= 10 ? 1 : 0) + (stl >= 10 ? 1 : 0) + (blk >= 10 ? 1 : 0);
     return {

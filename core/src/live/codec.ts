@@ -9,14 +9,19 @@ function isDigits(s: string): boolean {
     return true
 }
 
-export function liveLineStats(row: LiveLine): PublicLiveStats | null {
-    if (row.length !== 15 || !isDigits(row[0])) return null
+export function isValidLiveLine(row: LiveLine): boolean {
+    if (row.length !== 15 || !isDigits(row[0])) return false
     for (let i = 1; i < 15; i++) {
         const v = row[i] as number
-        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647) return null
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647) return false
     }
     const dnp = row[14]
-    if (dnp !== 0 && dnp !== 1) return null
+    return dnp === 0 || dnp === 1
+}
+
+export function liveLineStats(row: LiveLine): PublicLiveStats | null {
+    if (!isValidLiveLine(row)) return null
+    const dnp = row[14]
     const pts = row[1], reb = row[2], ast = row[3], stl = row[4], blk = row[5]
     const doubles = (pts >= 10 ? 1 : 0) + (reb >= 10 ? 1 : 0) + (ast >= 10 ? 1 : 0) + (stl >= 10 ? 1 : 0) + (blk >= 10 ? 1 : 0)
     return {
