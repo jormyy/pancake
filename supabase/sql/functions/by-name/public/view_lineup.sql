@@ -51,23 +51,27 @@ BEGIN
     COALESCE(jsonb_agg(p.data ORDER BY p.id) FILTER (WHERE p.is_on_ir AND NOT EXISTS (SELECT 1 FROM occupied o WHERE o.id = p.id)), '[]'),
     COALESCE(jsonb_agg(p.data ORDER BY p.id) FILTER (WHERE p.is_on_taxi AND NOT EXISTS (SELECT 1 FROM occupied o WHERE o.id = p.id)), '[]')
   INTO starters, bench, ir, taxi FROM players p;
-  WITH dates AS (
-    SELECT generate_series(CASE WHEN week.week_number = 1 THEN date_trunc('week', week.week_start::timestamp)::date ELSE week.week_start END,
-      week.week_end, interval '1 day')::date AS day FROM public.season_weeks week
-      WHERE week.season_year = (context->>'seasonYear')::integer AND week.week_number = (context->>'weekNumber')::integer
-    UNION
-    SELECT DISTINCT game.game_date FROM public.nba_games game
-      WHERE game.season_year = (context->>'seasonYear')::integer AND game.week_number = (context->>'weekNumber')::integer
-        AND NOT EXISTS (SELECT 1 FROM public.season_weeks week WHERE week.season_year = (context->>'seasonYear')::integer
-          AND week.week_number = (context->>'weekNumber')::integer)
-  )
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('date', day, 'dayLabel', substring('SMTWTFS', extract(dow FROM day)::integer + 1, 1),
-    'dateNum', extract(day FROM day), 'isToday', day = (now() AT TIME ZONE COALESCE(context->'league'->>'timezone', 'America/Los_Angeles'))::date,
-    'hasGames', EXISTS (SELECT 1 FROM public.nba_games g WHERE g.season_year = (context->>'seasonYear')::integer AND g.game_date = day),
-    'playingTeams', COALESCE((SELECT jsonb_agg(team ORDER BY game_id, side) FROM (
-      SELECT g.id AS game_id, 0 AS side, g.home_team AS team FROM public.nba_games g WHERE g.game_date = day AND g.season_year = (context->>'seasonYear')::integer
-      UNION ALL SELECT g.id, 1, g.away_team FROM public.nba_games g WHERE g.game_date = day AND g.season_year = (context->>'seasonYear')::integer
-    ) teams), '[]')) ORDER BY day), '[]') INTO days FROM dates;
+  IF COALESCE((p_params->>'skipShared')::boolean, false) THEN
+    days := '[]'::jsonb;
+  ELSE
+    WITH dates AS (
+      SELECT generate_series(CASE WHEN week.week_number = 1 THEN date_trunc('week', week.week_start::timestamp)::date ELSE week.week_start END,
+        week.week_end, interval '1 day')::date AS day FROM public.season_weeks week
+        WHERE week.season_year = (context->>'seasonYear')::integer AND week.week_number = (context->>'weekNumber')::integer
+      UNION
+      SELECT DISTINCT game.game_date FROM public.nba_games game
+        WHERE game.season_year = (context->>'seasonYear')::integer AND game.week_number = (context->>'weekNumber')::integer
+          AND NOT EXISTS (SELECT 1 FROM public.season_weeks week WHERE week.season_year = (context->>'seasonYear')::integer
+            AND week.week_number = (context->>'weekNumber')::integer)
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('date', day, 'dayLabel', substring('SMTWTFS', extract(dow FROM day)::integer + 1, 1),
+      'dateNum', extract(day FROM day), 'isToday', day = (now() AT TIME ZONE COALESCE(context->'league'->>'timezone', 'America/Los_Angeles'))::date,
+      'hasGames', EXISTS (SELECT 1 FROM public.nba_games g WHERE g.season_year = (context->>'seasonYear')::integer AND g.game_date = day),
+      'playingTeams', COALESCE((SELECT jsonb_agg(team ORDER BY game_id, side) FROM (
+        SELECT g.id AS game_id, 0 AS side, g.home_team AS team FROM public.nba_games g WHERE g.game_date = day AND g.season_year = (context->>'seasonYear')::integer
+        UNION ALL SELECT g.id, 1, g.away_team FROM public.nba_games g WHERE g.game_date = day AND g.season_year = (context->>'seasonYear')::integer
+      ) teams), '[]')) ORDER BY day), '[]') INTO days FROM dates;
+  END IF;
   game_day := public.view_game_day(p_league_id, p_member_id, p_params || jsonb_build_object('date', selected, 'playerIds',
     COALESCE((SELECT jsonb_agg(DISTINCT id) FROM (
       SELECT item->'player'->>'playerId' AS id FROM jsonb_array_elements(starters) item
@@ -75,7 +79,7 @@ BEGIN
   RETURN jsonb_build_object('lockedAssets', '[]'::jsonb, 'context', context, 'date', selected, 'starters', starters, 'bench', bench, 'ir', ir, 'taxi', taxi,
     'benchSlots', COALESCE((SELECT slot_count FROM public.lineup_slot_templates WHERE league_id = p_league_id AND slot_type = 'BE'), 0),
     'weekDays', days, 'games', game_day->'games', 'startedTeams', game_day->'startedTeams', 'teamMatchups', game_day->'teamMatchups', 'liveStats', game_day->'liveStats',
-    'optimizer', (SELECT to_jsonb(settings) FROM public.lineup_optimizer_settings settings
-      WHERE settings.member_id = p_member_id AND settings.league_season_id = (context->>'seasonId')::uuid));
+    'optimizer', CASE WHEN COALESCE((p_params->>'skipShared')::boolean, false) THEN NULL ELSE (SELECT to_jsonb(settings) FROM public.lineup_optimizer_settings settings
+      WHERE settings.member_id = p_member_id AND settings.league_season_id = (context->>'seasonId')::uuid) END);
 END;
 $$;
