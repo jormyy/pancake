@@ -244,29 +244,41 @@ export function analyzeDynastyTrade(context: DynastyEngineContext, strategy: Dyn
     }
   }
 
-  const sourceMap = new Map<string, DynastyAssetResult['sources'][number]>()
-  const missingSet = new Set<string>()
-  const assumptionSet = new Set<string>()
+  let sourceMap: Map<string, DynastyAssetResult['sources'][number]> | null = null
+  let missingSet: Set<string> | null = null
+  let assumptionSet: Set<string> | null = null
   let confidenceSum = 0
   for (let i = 0; i < assets.length; i++) {
     const asset = assets[i]
     confidenceSum += asset.confidence
-    for (let j = 0; j < asset.sources.length; j++) {
-      const src = asset.sources[j]
-      sourceMap.set(`${src.name}:${src.fetchedAt}`, src)
+    if (asset.sources.length) {
+      if (!sourceMap) sourceMap = new Map()
+      for (let j = 0; j < asset.sources.length; j++) {
+        const src = asset.sources[j]
+        sourceMap.set(`${src.name}:${src.fetchedAt}`, src)
+      }
     }
-    for (let j = 0; j < asset.missingInputs.length; j++) missingSet.add(asset.missingInputs[j])
-    for (let j = 0; j < asset.assumptions.length; j++) assumptionSet.add(asset.assumptions[j])
+    if (asset.missingInputs.length) {
+      if (!missingSet) missingSet = new Set()
+      for (let j = 0; j < asset.missingInputs.length; j++) missingSet.add(asset.missingInputs[j])
+    }
+    if (asset.assumptions.length) {
+      if (!assumptionSet) assumptionSet = new Set()
+      for (let j = 0; j < asset.assumptions.length; j++) assumptionSet.add(asset.assumptions[j])
+    }
   }
-  assumptionSet.add(`Player and pick totals use 1000 × (source value / 1000)^${TRADE_SCORING.exponent}. FAAB retains its existing value.`)
-  assumptionSet.add('Open roster spots add no value; excess players cost their lowest curved values.')
-  assumptionSet.add(`Fair means the adjusted package totals differ by at most ${TRADE_SCORING.fairnessTolerance * 100}% of the larger total.`)
+  const baseAssumptions = [
+    `Player and pick totals use 1000 × (source value / 1000)^${TRADE_SCORING.exponent}. FAAB retains its existing value.`,
+    'Open roster spots add no value; excess players cost their lowest curved values.',
+    `Fair means the adjusted package totals differ by at most ${TRADE_SCORING.fairnessTolerance * 100}% of the larger total.`,
+  ]
+  if (assumptionSet) for (let i = 0; i < baseAssumptions.length; i++) assumptionSet.add(baseAssumptions[i])
 
   return {
     strategy, teams, assets,
-    sources: [...sourceMap.values()],
+    sources: sourceMap ? [...sourceMap.values()] : [],
     confidence: assets.length ? decimal(decimal(confidenceSum) / assets.length) : 0,
-    missingInputs: [...missingSet],
-    assumptions: [...assumptionSet],
+    missingInputs: missingSet ? [...missingSet] : [],
+    assumptions: assumptionSet ? [...assumptionSet] : baseAssumptions,
   }
 }
