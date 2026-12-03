@@ -63,7 +63,7 @@ function isDigits(s: string): boolean {
     return true
 }
 
-export function isValidLiveLine(row: LiveLine): boolean {
+function isValidLiveLine(row: LiveLine): boolean {
     if (row.length !== 15 || !isDigits(row[0])) return false
     for (let i = 1; i < 15; i++) {
         const v = row[i] as number
