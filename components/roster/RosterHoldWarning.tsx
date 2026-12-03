@@ -1,20 +1,20 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui/Button'
-import { radii, spacing, textStyles, uiColors } from '@/constants/tokens'
+import { colors, radii, spacing, textStyles } from '@/constants/tokens'
 import type { RosterHoldConflict } from '@/lib/waivers'
 
 export function RosterHoldWarning({
     conflicts,
     onPickDrop,
-    onWithdraw,
-    withdrawingTradeId = null,
+    onUndoAcceptance,
+    undoingTradeId = null,
     notice = null,
     testID = 'roster-hold-warning',
 }: {
     conflicts: RosterHoldConflict[]
     onPickDrop?: () => void
-    onWithdraw?: (tradeId: string, partnerTeamNames: string[]) => void
-    withdrawingTradeId?: string | null
+    onUndoAcceptance?: (conflict: RosterHoldConflict) => void
+    undoingTradeId?: string | null
     notice?: string | null
     testID?: string
 }) {
@@ -36,12 +36,12 @@ export function RosterHoldWarning({
                                     <Button title="Pick a drop" size="sm" variant="secondary" onPress={onPickDrop}
                                         accessibilityLabel="Pick a drop for this pickup" />
                                 ) : null}
-                                {conflict.canWithdraw && onWithdraw ? (
-                                    <Button title="Withdraw acceptance" size="sm" variant="secondary"
-                                        onPress={() => onWithdraw(conflict.tradeId, conflict.partnerTeamNames)}
-                                        loading={withdrawingTradeId === conflict.tradeId}
-                                        disabled={withdrawingTradeId !== null}
-                                        accessibilityLabel={`Withdraw acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
+                                {conflict.canWithdraw && onUndoAcceptance ? (
+                                    <Button title="Undo acceptance" size="sm" variant="secondary"
+                                        onPress={() => onUndoAcceptance(conflict)}
+                                        loading={undoingTradeId === conflict.tradeId}
+                                        disabled={undoingTradeId !== null}
+                                        accessibilityLabel={`Undo acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
                                 ) : null}
                             </View>
                         </View>
@@ -56,23 +56,23 @@ const styles = StyleSheet.create({
     stack: { gap: spacing.md },
     noticeCard: {
         padding: spacing.lg,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
-    noticeText: { ...textStyles.body, color: uiColors.successText },
+    noticeText: { ...textStyles.body, color: colors.successText },
     card: {
         padding: spacing.lg,
-        backgroundColor: uiColors.warningSurface,
+        backgroundColor: colors.warningLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.warningBorder,
+        borderColor: colors.warningBorder,
         gap: spacing.md,
     },
     conflict: { gap: spacing.sm },
-    message: { ...textStyles.body, color: uiColors.warningText },
+    message: { ...textStyles.body, color: colors.warningDark },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 })

@@ -77,6 +77,7 @@ BEGIN
     target_member_id,
     related_trade_id,
     event_type,
+    visibility,
     title,
     body,
     metadata
@@ -88,6 +89,7 @@ BEGIN
     v_trade.recipient_member_id,
     v_trade.id,
     'trade_completion_failed',
+    'league',
     'Accepted trade expired',
     v_reason,
     jsonb_build_object('reason', v_reason, 'terminal', true)
@@ -106,18 +108,21 @@ BEGIN
     format('trade_terminal_failure:%s:%s', v_trade.id, recipient.member_id),
     recipient.member_id,
     'trade_completion_failed',
-    'Accepted Trade Expired',
-    'An accepted trade could not be completed. Check the trade activity for details.',
+    'Accepted trade expired',
+    CASE
+      WHEN v_reason IN ('The season rolled over before this offer was accepted.',
+                        'The selected drop player left this roster in another transaction.')
+        AND v_reason !~* '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+        AND v_reason !~* '(error|exception|violat|duplicate key|permission denied|does not exist|syntax)'
+        THEN format('Your accepted trade could not be completed: %s', lower(left(v_reason,1)) || substr(v_reason,2))
+      ELSE 'Your accepted trade could not be completed.'
+    END,
     jsonb_build_object('tradeId', v_trade.id, 'reason', v_reason),
     'trade'
   FROM (
     SELECT participant.member_id
       FROM trade_participants AS participant
      WHERE participant.trade_id = v_trade.id
-    UNION
-    SELECT v_trade.proposer_member_id
-    UNION
-    SELECT v_trade.recipient_member_id
   ) AS recipient
   ON CONFLICT (dedupe_key) DO NOTHING;
 END;

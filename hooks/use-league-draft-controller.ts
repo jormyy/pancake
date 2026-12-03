@@ -21,9 +21,6 @@ import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cach
 
 const OPEN_DRAFT_STATUSES = new Set(['pending', 'in_progress', 'paused'])
 
-// Persistent cache so draft-status-gated panels (Auctions, Draft Board)
-// render instantly on revisit while the fresh status fetch updates in place.
-// null is a valid cached status (no joinable draft), hence the wrapper.
 const ACTIVE_DRAFT_CACHE_PREFIX = 'pancake:active-draft:v1:'
 type ActiveDraftCacheEntry = { draft: Draft | null }
 const readActiveDraftCache = (leagueId: string) =>
@@ -70,9 +67,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const [draftOwnerKey, setDraftOwnerKey] = useState(resourceKey)
     const [activeDraft, setActiveDraft] = useState<Draft | null>(initialCached?.draft ?? null)
     const [activeDraftLoading, setActiveDraftLoading] = useState(true)
-    // True once the first status fetch for this league has resolved (or the
-    // persistent cache answered), so panels can render immediately and never
-    // flash loading UI on later refreshes.
+
     const [activeDraftLoaded, setActiveDraftLoaded] = useState(initialCached !== undefined)
     const [activeDraftError, setActiveDraftError] = useState<string | null>(null)
 

@@ -49,6 +49,21 @@ beforeEach(() => {
     mocks.eq.mockResolvedValue({ error: null })
 })
 
+it.each([
+    ['/', false, false],
+    ['/league', false, true],
+    ['/profile', true, false],
+    ['/notification-settings', true, false],
+])('links Profile from the desktop sidebar on %s', async (pathname, profileActive, leagueActive) => {
+    mocks.pathname = pathname
+    await mount()
+    const link = (label: string) => screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityLabel === label)
+    expect(link('Profile')).toHaveLength(1)
+    expect(link('Profile')[0].parent!.props.href).toBe('/profile')
+    expect(link('Profile')[0].props.accessibilityState.selected).toBe(profileActive)
+    expect(link('League')[0].props.accessibilityState.selected).toBe(leagueActive)
+})
+
 it.each([1440, 390])('reserves the league switch geometry before identity resolves at width %s', async width => {
     mocks.width = width
     mocks.pathname = '/'
@@ -92,14 +107,14 @@ it.each([
     expect(screen.root.findAllByProps({ children: detail })).toHaveLength(1)
     expect(screen.root.findAllByProps({ 'aria-busy': true })).toHaveLength(0)
 })
-it.each(['/profile', '/player/player-a', '/propose-trade'])('hides the global top bar on the pushed route %s', async pathname => {
+it.each(['/profile', '/player/player-a', '/propose-trade'])('keeps the global top bar on the pushed route %s', async pathname => {
     mocks.width = 390
     mocks.pathname = '/'
     await mount()
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Open menu' })).toHaveLength(1)
     mocks.pathname = pathname
     await act(async () => screen.update(React.createElement(WebAppShell, null, null)))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Open menu' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Open menu' })).toHaveLength(1)
     expect(screen.root.findAllByProps({ 'aria-label': 'Primary' })).toHaveLength(1)
 })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllMocks() })

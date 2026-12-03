@@ -18,7 +18,7 @@ import { updateProfile, uploadAvatar, signOut } from '@/lib/auth'
 import { updateTeamName } from '@/lib/league'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { useLeagueContext } from '@/contexts/league-context'
-import { colors, controlSize, fontSize, layout, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors, controlSize, layout, radii, spacing, textStyles } from '@/constants/tokens'
 import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
@@ -52,7 +52,7 @@ export default function ProfileScreen() {
     const [avatarOwners, setAvatarOwners] = useState<Set<string>>(() => new Set())
     const pickingAvatarOwnersRef = useRef(new Set<string>())
     const avatarUploading = avatarOwners.has(user?.id ?? '')
-    // Read after mount: the prerendered page cannot know this device's choice.
+
     const [theme, setTheme] = useState<ThemePreference>(DEFAULT_THEME)
     useEffect(() => { setTheme(readThemePreference()) }, [])
     const preferenceUserId = user?.id
@@ -74,7 +74,6 @@ export default function ProfileScreen() {
         if (!editing) setDisplayName(profileLoaded ? profile?.display_name ?? '' : '')
     }, [editing, profile?.display_name, profileLoaded])
 
-    // Sync team name from context whenever it changes
     useEffect(() => {
         setTeamDraft({ owner: teamOwner, value: current?.team_name ?? '' })
     }, [current?.team_name, teamOwner])
@@ -223,7 +222,8 @@ export default function ProfileScreen() {
                     onRetry={() => { void retryProfile() }}
                 />
             ) : null}
-            <ScrollView aria-busy={!contentVisible} aria-hidden={!contentVisible} pointerEvents={contentVisible ? 'auto' : 'none'} accessibilityState={{ busy: !contentVisible }} style={[styles.scroll, !contentVisible && styles.pendingContent]} contentContainerStyle={[styles.scrollContent, styles.formColumn, { paddingHorizontal: padX }]}>
+            <View style={styles.scroll} aria-busy={!contentVisible} accessibilityState={{ busy: !contentVisible }}>
+            <ScrollView aria-hidden={!contentVisible} pointerEvents={contentVisible ? 'auto' : 'none'} style={[styles.scroll, !contentVisible && styles.pendingContent]} contentContainerStyle={[styles.scrollContent, styles.formColumn, { paddingHorizontal: padX }]}>
                 <View style={styles.identity}>
                     <Pressable
                         onPress={handlePickAvatar}
@@ -246,10 +246,10 @@ export default function ProfileScreen() {
                         </View>
                     </Pressable>
                     <View style={styles.identityText}>
-                        <Text style={[textStyles.pageTitle, { minHeight: textStyles.pageTitle.lineHeight }]}>
+                        <Text style={[textStyles.pageTitle, { minHeight: textStyles.pageTitle.lineHeight }]} numberOfLines={1}>
                             {profile?.display_name ?? ''}
                         </Text>
-                        <Text style={[textStyles.meta, { minHeight: textStyles.meta.lineHeight }]}>{profile?.username ? `@${profile.username}` : ''}</Text>
+                        <Text style={[textStyles.meta, { minHeight: textStyles.meta.lineHeight }]} numberOfLines={1}>{profile?.username ? `@${profile.username}` : ''}</Text>
                     </View>
                 </View>
 
@@ -298,7 +298,6 @@ export default function ProfileScreen() {
                     <SettingsRow label="Notification settings" onPress={() => router.push('/(modals)/notification-settings')} />
                 </SettingsGroup>
 
-                {/* Native screens are light only, so Appearance is a web setting. */}
                 {Platform.OS === 'web' ? (
                     <SettingsGroup title="Appearance">
                         <View style={styles.themeRow}>
@@ -322,6 +321,7 @@ export default function ProfileScreen() {
                     <SettingsRow label="Sign out" tone="danger" chevron={false} onPress={handleSignOut} />
                 </SettingsGroup>
             </ScrollView>
+            </View>
         </Page>
     )
 }
@@ -330,11 +330,11 @@ const styles = StyleSheet.create({
     formColumn: { width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
     scroll: { flex: 1 },
     pendingContent: { opacity: 0 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['3xl'], gap: spacing.lg },
+    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg },
     identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
     identityText: { flex: 1, minWidth: 0, gap: spacing.xxs },
     themeRow: { padding: spacing.md },
-    avatarWrapper: { position: 'relative' },
+    avatarWrapper: { position: 'relative', flexShrink: 0 },
     avatarBadge: {
         position: 'absolute',
         bottom: spacing.none,
@@ -348,11 +348,11 @@ const styles = StyleSheet.create({
         borderWidth: 2,
         borderColor: colors.bgScreen,
     },
-    // 16px keeps iOS Safari from zooming the page when the field is focused.
     input: {
         flex: 1.4,
         minWidth: 0,
-        fontSize: fontSize.lg,
+        minHeight: controlSize.minTouch,
+        fontSize: controlSize.field.fontSize,
         color: colors.textPrimary,
         textAlign: 'right',
         borderBottomWidth: 1.5,

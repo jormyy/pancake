@@ -1,3 +1,4 @@
+import { lazy, Suspense, useEffect } from 'react'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -5,37 +6,55 @@ import type { RosterView } from '@/lib/cache/view-types'
 import { ScreenStatusOverlay, ScreenStatusProvider } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { View, Text, StyleSheet } from 'react-native'
-import { colors, fontSize, spacing } from '@/constants/tokens'
+import { colors, spacing, typeScale } from '@/constants/tokens'
 import { ErrorBanner, Page, PageHeader, SegmentedControl } from '@/components/ui'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { StandingsTable } from '@/components/league/LeagueStandings'
-import { LeaguePlayoffs } from '@/components/league/LeaguePlayoffs'
-import { LeagueHistory } from '@/components/league/LeagueHistory'
-import { ActivityFeed } from '@/components/league/LeagueActivityFeed'
-import { DraftPanel } from '@/components/league/DraftSetupPanels'
-import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
-import { SettingsPanel } from '@/components/league/SettingsPanel'
+import { LeagueMoreCard } from '@/components/league/LeagueMoreCard'
+import { LeagueTabSkeleton } from '@/components/league/LeagueTabSkeleton'
+import { prefetchLeagueViews } from '@/components/league/prefetchLeagueViews'
 import { useLeagueScreenState } from '@/hooks/use-league-screen-state'
-import { LeagueSchedule } from '@/components/league/LeagueSchedule'
-import { PicksBankList } from '@/components/league/LeaguePicksBank'
-import { LEAGUE_TABS } from '@/lib/league/tabs'
+import { LEAGUE_TABS, type LeagueSection } from '@/lib/league/tabs'
+
+const LeaguePlayoffs = lazy(() => import('@/components/league/LeaguePlayoffs').then(m => ({ default: m.LeaguePlayoffs })))
+const LeagueHistory = lazy(() => import('@/components/league/LeagueHistory').then(m => ({ default: m.LeagueHistory })))
+const ActivityFeed = lazy(() => import('@/components/league/LeagueActivityFeed').then(m => ({ default: m.ActivityFeed })))
+const DraftPanel = lazy(() => import('@/components/league/DraftSetupPanels').then(m => ({ default: m.DraftPanel })))
+const MockRoomsPanel = lazy(() => import('@/components/league/MockRoomsPanel').then(m => ({ default: m.MockRoomsPanel })))
+const SettingsPanel = lazy(() => import('@/components/league/SettingsPanel').then(m => ({ default: m.SettingsPanel })))
+const LeagueSchedule = lazy(() => import('@/components/league/LeagueSchedule').then(m => ({ default: m.LeagueSchedule })))
+const PicksBankList = lazy(() => import('@/components/league/LeaguePicksBank').then(m => ({ default: m.PicksBankList })))
 
 const LEAGUE_TAB_LABELS = Object.fromEntries(
     LEAGUE_TABS.map((tab) => [tab.key, tab.label]),
 ) as Record<(typeof LEAGUE_TABS)[number]['key'], string>
 
+const PRIMARY_TABS: readonly { value: LeagueSection; label: string }[] = [
+    { value: 'results', label: 'Standings' },
+    { value: 'schedule', label: 'Schedule' },
+    { value: 'bracket', label: 'Playoffs' },
+]
+
+function isPrimarySection(tab: LeagueSection) {
+    return PRIMARY_TABS.some((option) => option.value === tab)
+}
 
 function LeagueScreen() {
     const screen = useLeagueScreenState()
     const lockView = useScreenView<RosterView>(screen.tab === 'picks' && screen.current && screen.currentLeague && sessionOwner()
         ? screenScope('roster', screen.currentLeague.id, screen.current.id, {}, sessionOwner()!) : null)
+    const leagueId = screen.currentLeague?.id
+    const memberId = screen.current?.id
+    useEffect(() => {
+        if (leagueId && memberId) prefetchLeagueViews(leagueId, memberId)
+    }, [leagueId, memberId])
+    const primary = isPrimarySection(screen.tab)
     const activePanelId = `league-panel-${screen.tab}`
     const activeTabId = `league-tab-${screen.tab}`
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
 
     if (!screen.current) {
-        // No placeholder shell while the league context loads — the screen
-        // stays blank and the real UI appears fully formed, with no reflow.
+
         if (screen.leagueLoading) {
             return <View style={styles.container} />
         }
@@ -43,13 +62,6 @@ function LeagueScreen() {
     }
 
     function renderTabContent() {
-        // Tab panels render only once their data is known, so content appears
-        // fully formed instead of loading in pieces that shift the layout.
-        if (!screen.isTabLoaded) return null
-        if (screen.tab === 'draft' && !screen.activeDraftLoaded) {
-            return null
-        }
-
         if (screen.tab === 'results') {
             return (
                 <StandingsTable
@@ -60,6 +72,7 @@ function LeagueScreen() {
                     myMemberId={screen.current?.id}
                     onSelectTeam={screen.openTeamRoster}
                     onOpenBracket={screen.openBracket}
+                    footer={<LeagueMoreCard activeTab={screen.tab} onSelect={screen.handleTabChange} />}
                 />
             )
         }
@@ -67,7 +80,7 @@ function LeagueScreen() {
         if (screen.tab === 'bracket') return <LeaguePlayoffs key={screen.currentLeague?.id} standings={screen.standings} playoffEntrants={screen.currentLeague?.playoff_entrants} />
 
         if (screen.tab === 'seasons') {
-            return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} onRefresh={screen.retryCurrentTab} refreshing={screen.isTabRefreshing} />
+            return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} trades={screen.trades} tradeCounts={screen.tradeCounts} tradeSeasons={screen.tradeSeasons} onRefresh={screen.retryCurrentTab} refreshing={screen.isTabRefreshing} />
         }
 
         if (screen.tab === 'draft') {
@@ -165,34 +178,36 @@ function LeagueScreen() {
         )
     }
 
-    // The league switcher already names the league and team, so the page
-    // leads with its sections.
     return (
         <Page title="League">
             <PageHeader
-                tabs={(
+                title={primary ? undefined : activeTabLabel}
+                showTitle={!primary}
+                onBack={primary ? undefined : () => screen.handleTabChange('results')}
+                backLabel="League sections"
+                tabs={primary ? (
                     <SegmentedControl
                         variant="tabs"
-                        scrollable
+                        equalWidth
                         value={screen.tab}
                         onChange={screen.handleTabChange}
-                        options={LEAGUE_TABS.map((tab) => ({ label: tab.label, value: tab.key }))}
+                        options={PRIMARY_TABS.map((tab) => ({ label: tab.label, value: tab.value }))}
                         accessibilityLabel="League sections"
                         idBase="league-tab"
                         controlledPanelId={activePanelId}
                         style={styles.tabs}
                     />
-                )}
+                ) : undefined}
             />
             <View
                 nativeID={activePanelId}
                 style={styles.panel}
                 role="tabpanel"
                 aria-label={`${activeTabLabel} league section`}
-                aria-labelledby={activeTabId}
+                aria-labelledby={primary ? activeTabId : undefined}
                 accessibilityLabel={`${activeTabLabel} league section`}
             >
-                <DeferredContent ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading}>{renderTabContent()}</DeferredContent>
+                <DeferredContent key={screen.tab} ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading} fallback={<LeagueTabSkeleton label={activeTabLabel} />}><Suspense fallback={<LeagueTabSkeleton label={activeTabLabel} />}>{renderTabContent()}</Suspense></DeferredContent>
             </View>
             <ScreenStatusOverlay>
                 {screen.tab !== 'draft' && screen.isTabLoaded && !screen.isOnline ? (
@@ -214,7 +229,7 @@ function LeagueScreen() {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
-    freshness: { color: colors.textSecondary, fontSize: fontSize.sm, padding: spacing.md },
+    freshness: { ...typeScale.small, color: colors.textSecondary, padding: spacing.md },
     panel: { flex: 1, minHeight: 0 },
     tabs: { flexWrap: 'nowrap' },
 })

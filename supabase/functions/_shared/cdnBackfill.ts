@@ -12,12 +12,12 @@ import {
   markBackfillGameCompleted,
   markBackfillGameFailed,
   markBackfillGameMissing,
+  mustFetchAllPages,
   mustSupabase,
   syncBackfillLedgerProgress,
   updateBackfillJob,
 } from './backfillJobs.ts'
 import { fetchCdnGameOrMiss as fetchGameOrMiss, type CdnGame } from './cdnGameFetch.ts'
-
 
 const NBA_CDN_BASE_URL = Deno.env.get('NBA_CDN_BASE_URL') ?? 'https://cdn.nba.com/static/json'
 const CDN_CHUNK = 30
@@ -29,7 +29,6 @@ type DbGame = {
   week_number: number
 }
 
-/** Returns true when the next chunk was queued with this run's claim. */
 export async function runCDNChunk(run: BackfillRun, offset: number): Promise<boolean> {
   const { jobId, seasonYear } = run
   const allGames = await loadFinalCdnGames(seasonYear)
@@ -61,8 +60,7 @@ export async function runCDNChunk(run: BackfillRun, offset: number): Promise<boo
       }
 
       await assertGameUnambiguous(dbGame.id)
-      // Each side is recorded before the box's own import, as sync-stats does, so the ESPN release sweep
-      // never reads one of this box's memberships without it.
+
       validateBoxScorePlayers(game, gameId)
       const playerIds = await recordBoxSides(game, gameId)
       const players = await resolveBoxScorePlayers(game, gameId, playerIds)
@@ -94,7 +92,6 @@ export async function runCDNChunk(run: BackfillRun, offset: number): Promise<boo
   return !isDone
 }
 
-/** Returns true when the next chunk was queued with this run's claim. */
 export async function runCDNEnumChunk(run: BackfillRun, offset: number): Promise<boolean> {
   const allGameIds = buildCandidateGameIds(run.seasonYear)
   const terminal = await loadBackfillTerminalGameKeys(run.jobId, 'cdn-enum')
@@ -103,7 +100,6 @@ export async function runCDNEnumChunk(run: BackfillRun, offset: number): Promise
   const counts = { completed: 0, failed: 0, missing: 0 }
   let attempted = 0
 
-  // Keep explicit retries even if an earlier missing tail ends ordinary discovery.
   const retryIds = allGameIds.filter((id) => retry.has(id))
   for (const gameId of retryIds.slice(0, CDN_CHUNK)) {
     const outcome = await processCdnEnumGame(run, gameId)
@@ -117,8 +113,6 @@ export async function runCDNEnumChunk(run: BackfillRun, offset: number): Promise
     return await finishCdnEnumChunk(run, offset, 0, false, counts)
   }
 
-  // Reconstruct the missing tail from the ledger across chunks and failed continuations.
-  // Reading existing attempts uses no provider request or chunk budget.
   let consecutiveMisses = 0
   for (let index = 0; index < allGameIds.length; index++) {
     const gameId = allGameIds[index]
@@ -197,26 +191,15 @@ async function finishCdnEnumChunk(
 }
 
 async function loadFinalCdnGames(seasonYear: number): Promise<DbGame[]> {
-  const games: DbGame[] = []
-  let page = 0
-  while (true) {
-    const rows = await mustSupabase(
-      'load final CDN games',
-      supabase
-        .from('nba_games')
-        .select('id, nba_game_id, week_number')
-        .eq('season_year', seasonYear)
-        .eq('status', 'Final')
-        .like('nba_game_id', '002%')
-        .order('game_date', { ascending: true })
-        .range(page * 1000, (page + 1) * 1000 - 1),
-    )
-    if (!rows?.length) break
-    games.push(...rows as DbGame[])
-    if (rows.length < 1000) break
-    page++
-  }
-  return games
+  return await mustFetchAllPages('load final CDN games', (from, to) => supabase
+    .from('nba_games')
+    .select('id, nba_game_id, week_number')
+    .eq('season_year', seasonYear)
+    .eq('status', 'Final')
+    .like('nba_game_id', '002%')
+    .order('game_date', { ascending: true })
+    .order('id')
+    .range(from, to)) as DbGame[]
 }
 
 async function fetchCdnGame(gameId: string): Promise<CdnGame | null> {

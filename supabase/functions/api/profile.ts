@@ -39,7 +39,6 @@ function missingCredentialRpc(error: RpcError): boolean {
   return error.code === 'PGRST202'
 }
 
-// Enough for a phone, tablet, and a few desktop browsers; older rows are dropped.
 const MAX_WEB_PUSH_SUBSCRIPTIONS_PER_USER = 10
 
 function webPushEndpoint(body: Record<string, unknown>): string {
@@ -51,7 +50,7 @@ function webPushEndpoint(body: Record<string, unknown>): string {
 }
 
 function webPushKey(body: Record<string, unknown>, key: 'p256dh' | 'auth'): string {
-  // Browsers emit unpadded base64url; normalise stray padding before validation.
+
   return stringField(body, key).trim().replace(/=+$/g, '')
 }
 
@@ -100,7 +99,7 @@ async function subscribeWebPush(userId: string, body: Record<string, unknown>) {
     .order('updated_at', { ascending: false })
     .order('endpoint')
     .range(MAX_WEB_PUSH_SUBSCRIPTIONS_PER_USER, MAX_WEB_PUSH_SUBSCRIPTIONS_PER_USER + 50)
-  // Registration is committed. Preserve its acknowledgement even if quota cleanup needs a later retry.
+
   if (staleError) console.error('Web push quota lookup failed', staleError)
   else if (stale?.length) {
     const { error: pruneError } = await pruneWebPushSubscriptions(stale)

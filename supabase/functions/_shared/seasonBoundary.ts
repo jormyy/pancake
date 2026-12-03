@@ -1,9 +1,10 @@
 import { supabase } from './supabase.ts'
 import { toETDate } from './date.ts'
+import { gameAvailable, gamePhase } from './gamePhase.ts'
 import { isRegularSeasonGameId } from './gameId.ts'
 import { generateMatchups } from './matchupGeneration.ts'
 import { runBounded } from './runBounded.ts'
-import { fetchAllPages } from './scoreShared.ts'
+import { fetchAllPages } from './fetchAllPages.ts'
 import { syncScores } from './syncScores.ts'
 
 const BOUNDARY_GRACE_HOURS = 48
@@ -27,8 +28,6 @@ type BoundaryLeagueReport = {
   error?: string
 }
 
-// A league that fails every day would otherwise be invisible: runSeasonBoundary
-// catches per league and the invocation used to be recorded as a success.
 export function summarizeBoundaryFailures(reports: BoundaryLeagueReport[]): string | null {
   const failed = reports.filter((report) => report.error)
   if (failed.length === 0) return null
@@ -79,9 +78,7 @@ async function seasonCorrectionWindow(
     .from('nba_games').select('nba_game_id, game_date, status, game_status_text')
     .eq('season_year', season.season_year).gte('game_date', firstDate).lte('game_date', week.week_end)
     .order('id').range(from, to))
-  const dates = games.filter(game => isRegularSeasonGameId(game.nba_game_id)
-    && ['Scheduled', 'InProgress', 'Final'].includes(game.status)
-    && !/postpon|cancel|suspend|(^|[^a-z])ppd([^a-z]|$)/i.test(game.game_status_text ?? ''))
+  const dates = games.filter(game => isRegularSeasonGameId(game.nba_game_id) && gameAvailable(game))
     .map(game => game.game_date).sort()
   const lastDate = dates.at(-1) ?? week.week_end
   const elapsed = Date.parse(toETDate(referenceDate)) - Date.parse(lastDate) > 86_400_000
@@ -287,9 +284,7 @@ async function processLeagueBoundary(
     .order('id')
     .range(from, to))
   if (matchups.length === 0 && playoffStartWeek > 1) {
-    // A manually-advanced league can reach 'active' (rookie draft completed)
-    // before any tick saw it in 'offseason', leaving a season with no
-    // schedule at all. Backfill instead of silently never scoring.
+
     return await ensureSeasonMatchups(leagueId, leagueSeasonId, playoffStartWeek)
   }
   const regular = matchups.filter((m) =>
@@ -314,8 +309,7 @@ async function processLeagueBoundary(
   }
 
   if (leagueStatus === 'active') {
-    // A commissioner-generated bracket leaves the league on 'active'; converge
-    // so rollover's status gate holds regardless of who generated the bracket.
+
     await setLeagueStatusPlayoffs(leagueId)
     actions.push('status-playoffs')
   }
@@ -412,12 +406,6 @@ async function applyBoundaryAfterGrace(
   return data
 }
 
-// Season-boundary automation: per current league season, generate the playoff
-// bracket once the regular season finalizes, advance the bracket round by
-// round, roll the season over after the final, and generate the next season's
-// matchups so scoring resumes. Every step is idempotent and safe to re-run;
-// commissioner buttons remain as manual overrides and a league the
-// commissioner already advanced is left untouched.
 export async function runSeasonBoundary(
   referenceDate = new Date(),
   leagueId?: string,
@@ -459,9 +447,7 @@ export async function runSeasonBoundary(
         const actions = status === 'drafting'
           ? await activateDraftingLeague(season.league_id, season.id, playoffStartWeek, referenceDate)
           : status === 'offseason'
-          // A commissioner who advanced the season manually leaves the new
-          // season without matchups (advanceSeason never generated them).
-          // Backfill only when none exist; everything else is left untouched.
+
           ? [
             ...await ensureSeasonMatchups(season.league_id, season.id, playoffStartWeek),
             ...await runRookieDraftBackstop(season.league_id, season.id, referenceDate),
@@ -504,8 +490,8 @@ async function refreshUnavailableRegularSeason(
     .from('nba_games').select('nba_game_id,status,game_status_text,stats_synced_at')
     .eq('season_year', season.season_year).in('week_number', weekNumbers).order('id').range(from, to))
   const regularGames = games.filter((game) => isRegularSeasonGameId(game.nba_game_id))
-  const unavailable = (game: typeof regularGames[number]) => /postpon|cancel|suspend|(^|[^a-z])ppd([^a-z]|$)/i.test(game.game_status_text ?? '')
-  if (!regularGames.some(unavailable) || regularGames.some((game) => !unavailable(game) && (game.status !== 'Final' || !game.stats_synced_at))) return false
+  const phases = regularGames.map(gamePhase)
+  if (!phases.includes('unavailable') || phases.some((phase) => phase !== 'unavailable' && phase !== 'settled')) return false
   await syncScores(leagueId, referenceDate, { recoverStats: false })
   return true
 }

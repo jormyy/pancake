@@ -5,14 +5,14 @@ import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
 import { slotColor } from '@/constants/positions'
-import { alpha, borderWidth, colors, componentTokens, controlSize, fontSize, fontWeight, radii, spacing, textStyles, uiColors, tracking } from '@/constants/tokens'
+import { alpha, borderWidth, colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { PosTag } from '@/components/PosTag'
 import { TeamLogo } from '@/components/TeamLogo'
 import { InjuryTag } from '@/components/InjuryTag'
 import { InjuryBadge } from '@/components/Badge'
-import { formatPoints, playerHeadshotUrl } from '@/lib/format'
+import { formatAvgPoints, formatPoints, playerHeadshotUrl } from '@/lib/format'
 import type { StatColumn } from '@/lib/score-breakdown'
-import { LivePulse, MotionPressable, MotionView } from '@/components/Motion'
+import { MotionPressable, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
 import { LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
@@ -22,6 +22,7 @@ const FPTS_W = componentTokens.matchupRow.pointsWidth
 const STAT_COL_W = componentTokens.matchupRow.statWidth
 const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
+const COMPACT_SCORE_W = componentTokens.matchupRow.statWidth
 const STABLE_PLACEHOLDER = '—'
 
 export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string }
@@ -30,7 +31,6 @@ function statColumnsWidth(columns: StatColumn[]): number {
     return columns.reduce((total, column) => total + (column.wide ? STAT_COL_WIDE_W : STAT_COL_W), 0)
 }
 
-/** Narrowest lineup that fits box-score columns on both sides of every row. */
 export function statLineupWidth(columns: StatColumn[]): number {
     const side = FPTS_W + spacing.sm + statColumnsWidth(columns) + NAME_MIN_W + spacing.sm
     return 2 * side + SLOT_W + 2 * spacing.md
@@ -43,7 +43,6 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
-/** "Q3 5:23" → "Q3", "OT1 2:00" → "OT", "2OT 1:04" → "2OT", "Halftime" → "Half"; null when unreadable. */
 export function gamePeriodLabel(statusText: string | null | undefined): string | null {
     const text = statusText?.trim() ?? ''
     if (/^half/i.test(text)) return 'Half'
@@ -57,7 +56,6 @@ export function gamePeriodLabel(statusText: string | null | undefined): string |
     return null
 }
 
-/** The player's team first, then Final, the live period, or the tip time. */
 function matchupParts(team: string | null | undefined, matchup: MatchupGame | undefined, timezone?: string) {
     if (!team || !matchup) return null
     const time = matchup.gameTime ? formatLeagueClock(matchup.gameTime, matchup.timezone ?? timezone) : null
@@ -66,15 +64,12 @@ function matchupParts(team: string | null | undefined, matchup: MatchupGame | un
     return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix }
 }
 
-/** "TOR vs OKC Q3" at home, "TOR @ OKC Q3" away — read aloud, and used to fit the line. */
 function matchupLine(parts: ReturnType<typeof matchupParts>): string {
     return parts ? [parts.team, parts.joiner, parts.opponent, parts.suffix].filter(Boolean).join(' ') : ''
 }
 
 const GAME_LOGO_SIZE = 14
 
-
-// The name and game lines stack beside the headshot, which is as tall as both together.
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
 
@@ -96,24 +91,23 @@ function LineupAvatar({ player }: { player: LineupPlayer }) {
     )
 }
 
-// G and F only restate PG/SG and SF/PF; rows keep the space for the game line.
 function specificPositions(positions: string[] | null | undefined): string[] {
     const list = positions ?? []
     const specific = list.filter((pos) => pos !== 'G' && pos !== 'F' && pos !== 'UTIL')
     return specific.length > 0 ? specific : list
 }
 
-function LiveTag({ dotOnly = false }: { dotOnly?: boolean }) {
+function LiveTag() {
     return (
         <View style={styles.liveBadgeRow} accessibilityLabel="Live">
-            <LivePulse color={uiColors.successTextLive} size={5} />
-            {dotOnly ? null : <Text style={styles.lockedBadge}>LIVE</Text>}
+            <Text style={styles.lockedBadge}>LIVE</Text>
         </View>
     )
 }
 
 function FantasyScore({
     value,
+    projection,
     isLive,
     isFinal,
     side,
@@ -121,23 +115,27 @@ function FantasyScore({
     dense = false,
 }: {
     value: number | null
+
+    projection?: number
     isLive: boolean
     isFinal: boolean
     side: 'left' | 'right'
     compact?: boolean
     dense?: boolean
 }) {
-    const displayValue = value == null ? '-' : formatPoints(value)
+    const projected = value == null && projection != null
+    const displayValue = value != null ? formatPoints(value) : projected ? formatAvgPoints(projection) : '-'
     return (
         <Text
             style={[
                 styles.fptsNum,
                 compact && styles.fptsNumCompact,
                 dense && styles.fptsNumDense,
-                side === 'right' && styles.fptsRight,
+                side === 'left' && styles.fptsLeft,
                 side === 'left' && compact && styles.fptsLeftCompact,
                 side === 'right' && compact && styles.fptsRightCompact,
                 value == null && styles.fptsPlaceholder,
+                projected && styles.fptsProjected,
                 value != null && isLive && styles.fptsLive,
                 value != null && isFinal && styles.fptsFinal,
             ]}
@@ -173,7 +171,6 @@ function StatCells({ columns, stats, isLive }: { columns: StatColumn[]; stats?: 
     )
 }
 
-/** Column labels that line up with the stat cells of the rows below. */
 export function MatchupColumnHeader({ columns }: { columns: StatColumn[] }) {
     const labels = (
         <View style={styles.statCells}>
@@ -187,22 +184,20 @@ export function MatchupColumnHeader({ columns }: { columns: StatColumn[] }) {
     return (
         <View style={[styles.matchupRow, styles.columnHeader]} aria-hidden>
             <View style={styles.rowSideLeft}>
-                <Text style={[styles.columnLabel, styles.columnLabelFpts]}>FP</Text>
-                {labels}
                 <View style={styles.playerBlockSpacer} />
+                {labels}
+                <Text style={[styles.columnLabel, styles.columnLabelFpts, styles.columnLabelLeft]}>FP</Text>
             </View>
             <View style={{ width: SLOT_W }} />
             <View style={styles.rowSideRight}>
-                <View style={styles.playerBlockSpacer} />
+                <Text style={[styles.columnLabel, styles.columnLabelFpts]}>FP</Text>
                 {labels}
-                <Text style={[styles.columnLabel, styles.columnLabelFpts, styles.columnLabelRight]}>FP</Text>
+                <View style={styles.playerBlockSpacer} />
             </View>
         </View>
     )
 }
 
-// One half of a head-to-head row. The left half (mine) mirrors the right half
-// (opponent) so both names sit next to the slot chip and points sit outside.
 function PlayerSide({
     side,
     player,
@@ -220,6 +215,7 @@ function PlayerSide({
     statColumns,
     onOpenPlayer,
     onOpenDetails,
+    projection,
 }: {
     side: 'left' | 'right'
     player: LineupPlayer | null
@@ -237,20 +233,22 @@ function PlayerSide({
     statColumns: StatColumn[] | null
     onOpenPlayer?: () => void
     onOpenDetails?: () => void
+
+    projection?: number
 }) {
-    // The team logo shares the name's line, so it takes part of the name's character budget.
+
     const displayName = player ? matchupName(player.displayName, player.nbaTeam ? LOGO_CHARS : 0) : ''
     const nameRef = useFittedText(displayName)
     const gameParts = player ? matchupParts(player.nbaTeam, matchup, timezone) : null
     const detail = matchupLine(gameParts)
     const detailRef = useFittedText(gameParts?.suffix ?? '', true, 1)
     const left = side === 'left'
-    const align = left ? 'flex-end' : 'flex-start'
+    const align = left ? 'flex-start' : 'flex-end'
     const mirror = (items: ReactNode[]) => (left ? items : [...items].reverse())
 
     let block: ReactNode
     if (!player) {
-        // One line only, so the fixed-height block centres "Empty" in the row.
+
         block = (
             <>
                 <View style={[styles.nameRow, compact && styles.nameRowCompact, { justifyContent: align }]}>
@@ -263,7 +261,7 @@ function PlayerSide({
     } else {
         const playedToday = stats != null && !stats.didNotPlay
         const injury = player.injuryStatus ?? null
-        // A ruled-out player's team can be live without him, so the tag would mislead.
+
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
         const gameTextStyle = [styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
         const badge = <InjuryBadge key="injury" status={injury} />
@@ -284,16 +282,16 @@ function PlayerSide({
         const text = (
             <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
                 <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
-                    {/* The badge mirrors to the outer edge; the team logo always follows the name. */}
+
                     {left ? [badge, name, logo] : [name, logo, badge]}
                 </View>
-                {/* With no game the second line is blank, so drop it and let the name centre in the row. */}
+
                 {detail || hasGame || !compact ? (
                     <View style={[styles.detailRow, { justifyContent: align }]}>
                         {mirror([
-                            isLive && !sittingOut ? <LiveTag key="live" dotOnly={compact} /> : null,
+                            isLive && !sittingOut && !compact ? <LiveTag key="live" /> : null,
                             ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
-                            // "@ [opponent logo] Final" as a row, so the logo centres on the text like the one by the name.
+
                             gameParts ? (
                                 <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, { justifyContent: align }]}>
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
@@ -313,16 +311,16 @@ function PlayerSide({
             </View>
         )
         block = <View style={[styles.playerContent, { justifyContent: align }]}>
-            {mirror([text, <LineupAvatar key="avatar" player={player} />])}
+            {mirror([<LineupAvatar key="avatar" player={player} />, text])}
         </View>
     }
 
-    // No score until the player's game has begun (or they have no game); a DNP in a started game is 0.
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
         <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
             accessibilityRole="button" accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
-            <FantasyScore value={player && gameStarted ? fpts ?? 0 : null} isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
+            <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
+                isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
         </MotionPressable>
     )
     const body = (
@@ -333,7 +331,7 @@ function PlayerSide({
         </MotionPressable>
     )
     const cells = statColumns ? <StatCells key="cells" columns={statColumns} stats={player ? stats : undefined} isLive={isLive} /> : null
-    return <>{left ? [score, cells, body] : [body, cells, score]}</>
+    return <>{left ? [body, cells, score] : [score, cells, body]}</>
 }
 
 type MatchupRowProps = {
@@ -344,6 +342,7 @@ type MatchupRowProps = {
     playingTeams: Set<string>
     liveStats: Map<string, LiveStatLine>
     liveTeams: Set<string>
+    onCourt?: Set<string>
     scoringSettings: Record<string, number>
     teamMatchups: Map<string, MatchupGame>
     timezone?: string
@@ -354,6 +353,7 @@ type MatchupRowProps = {
     statColumns?: StatColumn[] | null
     onOpenPlayer?: (player: LineupPlayer) => void
     onOpenDetails?: (row: { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }) => void
+    projections?: Map<string, number>
 }
 
 function MatchupRowImpl({
@@ -374,20 +374,24 @@ function MatchupRowImpl({
     statColumns = null,
     onOpenDetails,
     onOpenPlayer,
+    projections,
 }: MatchupRowProps) {
     const chipColor = slotColor(slotType)
-    // Starter and IR labels are heavier than bench and taxi so starters read first.
+
     const strongSlot = slotType !== 'BE' && slotType !== 'TX'
     const myStats = myPlayer ? liveStats.get(myPlayer.playerId) : undefined
     const oppStats = oppPlayer ? liveStats.get(oppPlayer.playerId) : undefined
-    // IR and taxi players don't score, so their rows skip the LIVE tag (and keep room for the team).
+
     const reserveSlot = slotType === 'IR' || slotType === 'TX'
+    const starterSlot = !reserveSlot && slotType !== 'BE'
     const myIsLive = !reserveSlot && myPlayer?.nbaTeam ? liveTeams.has(myPlayer.nbaTeam) : false
     const oppIsLive = !reserveSlot && oppPlayer?.nbaTeam ? liveTeams.has(oppPlayer.nbaTeam) : false
     const myIsFinal = !reserveSlot && myPlayer?.nbaTeam ? teamMatchups.get(myPlayer.nbaTeam)?.status === 'Final' : false
     const oppIsFinal = !reserveSlot && oppPlayer?.nbaTeam ? teamMatchups.get(oppPlayer.nbaTeam)?.status === 'Final' : false
     const myFpts = myStats && !myStats.didNotPlay ? computeLiveFantasyPoints(myStats, scoringSettings) : null
     const oppFpts = oppStats && !oppStats.didNotPlay ? computeLiveFantasyPoints(oppStats, scoringSettings) : null
+    const myActive = myIsLive && !myStats?.didNotPlay
+    const oppActive = oppIsLive && !oppStats?.didNotPlay
     const openDetails = onOpenDetails && (myPlayer || oppPlayer)
         ? () => onOpenDetails({ myPlayer, oppPlayer, slotType })
         : undefined
@@ -401,7 +405,7 @@ function MatchupRowImpl({
                     dense && styles.matchupRowDense,
                 ]}
             >
-            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact]}>
+            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft]}>
                 <PlayerSide
                     side="left"
                     player={myPlayer}
@@ -419,6 +423,7 @@ function MatchupRowImpl({
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
                     onOpenPlayer={myPlayer && onOpenPlayer ? () => onOpenPlayer(myPlayer) : undefined}
+                    projection={!reserveSlot && myPlayer ? projections?.get(myPlayer.playerId) : undefined}
                 />
             </View>
 
@@ -437,7 +442,7 @@ function MatchupRowImpl({
                 </Text>
             </View>
 
-            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact]}>
+            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight]}>
                 <PlayerSide
                     side="right"
                     player={oppPlayer}
@@ -455,6 +460,7 @@ function MatchupRowImpl({
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
                     onOpenPlayer={oppPlayer && onOpenPlayer ? () => onOpenPlayer(oppPlayer) : undefined}
+                    projection={!reserveSlot && oppPlayer ? projections?.get(oppPlayer.playerId) : undefined}
                 />
             </View>
             </View>
@@ -475,7 +481,7 @@ const styles = StyleSheet.create({
     },
     matchupRowCompact: {
         paddingVertical: spacing.none,
-        gap: spacing.xxs,
+        gap: spacing.md,
     },
     matchupRowDense: {
         paddingVertical: spacing.xxs,
@@ -491,17 +497,21 @@ const styles = StyleSheet.create({
     },
     rowSideLeft: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', paddingLeft: spacing.sm },
     rowSideRight: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', paddingRight: spacing.sm },
-    // Scores sit on the outer edges, so they get a little more room than the centre.
-    rowSideLeftCompact: { paddingLeft: spacing.xs, paddingRight: spacing.xxs },
-    rowSideRightCompact: { paddingLeft: spacing.xxs, paddingRight: spacing.xs },
-    // Sized to the score itself (three digits) so names get the spare width.
+    sideActive: { alignSelf: 'stretch', backgroundColor: colors.primaryLight },
+    sideActiveLeft: { borderLeftWidth: borderWidth.accent, borderLeftColor: colors.primary, paddingLeft: spacing.md - borderWidth.accent, paddingRight: spacing.sm, marginRight: -spacing.sm },
+    starterActiveLeft: { paddingRight: spacing.md, marginRight: -spacing.md },
+    sideActiveRight: { borderRightWidth: borderWidth.accent, borderRightColor: colors.primary, paddingRight: spacing.md - borderWidth.accent, paddingLeft: spacing.sm, marginLeft: -spacing.sm },
+    starterActiveRight: { paddingLeft: spacing.md, marginLeft: -spacing.md },
+    rowSideLeftCompact: { paddingLeft: spacing.md, paddingRight: spacing.none },
+    rowSideRightCompact: { paddingLeft: spacing.none, paddingRight: spacing.md },
+
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center' },
+    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch, marginHorizontal: (COMPACT_SCORE_W - controlSize.minTouch) / 2, zIndex: 1 },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },
     fptsNum: {
-        fontSize: fontSize['2md'],
+        ...typeScale.number,
         fontWeight: fontWeight.medium,
         color: colors.textMuted,
         width: FPTS_W,
@@ -510,37 +520,38 @@ const styles = StyleSheet.create({
         marginRight: spacing.sm,
         fontVariant: ['tabular-nums'] as const,
     },
-    fptsNumCompact: { width: 34, fontSize: fontSize.xs },
-    fptsNumDense: { width: 40, fontSize: fontSize.md },
-    fptsRight: { textAlign: 'right', marginRight: spacing.none, marginLeft: spacing.sm },
-    fptsLeftCompact: { marginRight: spacing.none },
-    fptsRightCompact: { marginLeft: spacing.none },
+    fptsNumCompact: { ...typeScale.caption, width: COMPACT_SCORE_W },
+    fptsNumDense: { ...typeScale.body, width: 40 },
+    fptsLeft: { textAlign: 'right', marginRight: spacing.none, marginLeft: spacing.sm },
+    fptsLeftCompact: { marginLeft: spacing.none },
+    fptsRightCompact: { marginRight: spacing.none },
     fptsPlaceholder: { color: colors.textPlaceholder },
-    // Only finished games are bold; live and upcoming scores stay light.
+    fptsProjected: { fontWeight: fontWeight.medium },
+
     fptsFinal: { color: colors.textPrimary, fontWeight: fontWeight.extrabold },
     fptsLive: { color: colors.primaryDark },
-    sideName: { fontSize: fontSize['2sm'], fontWeight: fontWeight.bold, color: colors.textPrimary, flexShrink: 1 },
-    emptySlotText: { fontSize: fontSize['2sm'], fontWeight: fontWeight.medium, color: colors.textPlaceholder },
-    sideNameCompact: { ...textStyles.rowTitle, fontSize: fontSize['2xs'], fontWeight: fontWeight.bold, flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
-    sideNameDense: { fontSize: fontSize.xs },
+    sideName: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary, flexShrink: 1 },
+    emptySlotText: { ...typeScale.small, fontWeight: fontWeight.medium, color: colors.textPlaceholder },
+    sideNameCompact: { ...textStyles.rowTitle, ...typeScale.micro, fontWeight: fontWeight.bold, flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
+    sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
     playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
-    // The headshot moved out of the name line, so the line only needs the text's height.
+
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: componentTokens.matchupRow.nameLineHeight, maxWidth: '100%' },
     nameRowCompact: { maxWidth: '100%', minWidth: 0, height: componentTokens.matchupRow.compactNameLineHeight, gap: spacing.xxs, flexShrink: 1 },
     gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    // "vs"/"@" and the logo never shrink; only the time gives up space.
+
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
-    statSummary: { ...textStyles.meta, fontSize: fontSize['2xs'], lineHeight: textStyles.tableHeader.lineHeight },
+    statSummary: { ...textStyles.meta, ...typeScale.micro },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
-    sideMeta: { ...textStyles.meta, fontSize: fontSize.xs },
+    sideMeta: { ...textStyles.meta, ...typeScale.caption },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
     detailTextStats: { color: colors.textMuted },
-    lockedBadge: { fontSize: fontSize['2xs'], fontWeight: fontWeight.bold, color: uiColors.successTextLive, letterSpacing: tracking.normal },
+    lockedBadge: { ...typeScale.micro, fontWeight: fontWeight.bold, color: colors.successLive },
     liveBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
     statLineLive: { color: colors.primaryDark, fontWeight: fontWeight.semibold },
     slotChipCenter: {
@@ -557,11 +568,11 @@ const styles = StyleSheet.create({
         height: controlSize.minTouch,
         borderRadius: radii.md,
     },
-    slotChipText: { fontSize: fontSize.xs, fontWeight: fontWeight.extrabold, letterSpacing: tracking.tight },
+    slotChipText: { ...typeScale.caption, fontWeight: fontWeight.extrabold },
     slotChipTextStrong: { fontWeight: fontWeight.black },
     statCells: { flexDirection: 'row', alignItems: 'center', flexShrink: 0 },
     statCell: {
-        fontSize: fontSize.sm,
+        ...typeScale.small,
         fontWeight: fontWeight.semibold,
         color: colors.textSecondary,
         textAlign: 'center',
@@ -570,8 +581,8 @@ const styles = StyleSheet.create({
     statCellEmpty: { color: colors.textDisabled, fontWeight: fontWeight.regular },
     statCellLive: { color: colors.primaryDark },
     columnHeader: { paddingVertical: spacing.xs, borderBottomWidth: 1, borderBottomColor: colors.separator },
-    columnLabel: { ...textStyles.sectionLabel, fontSize: fontSize['2xs'], textAlign: 'center' },
+    columnLabel: { ...textStyles.sectionLabel, ...typeScale.micro, textAlign: 'center' },
     columnLabelFpts: { width: FPTS_W, marginRight: spacing.sm, textAlign: 'left' },
-    columnLabelRight: { marginRight: spacing.none, marginLeft: spacing.sm, textAlign: 'right' },
+    columnLabelLeft: { marginRight: spacing.none, marginLeft: spacing.sm, textAlign: 'right' },
     playerBlockSpacer: { flex: 1, minWidth: NAME_MIN_W },
 })

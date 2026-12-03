@@ -3,7 +3,7 @@ import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindow
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { useReducedMotion } from '@/components/Motion'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { breakpoints, colors, elevation, fontSize, fontWeight, radii, scrim, spacing } from '@/constants/tokens'
+import { breakpoints, colors, controlSize, elevation, fontWeight, radii, scrim, spacing, typeScale } from '@/constants/tokens'
 import { Button } from './Button'
 import { focusableDialogElements, trapDialogTabFocus, type DialogKeyboardEvent } from './dialogFocus'
 import { scheduleWebFocusRecovery } from './webFocus'
@@ -40,8 +40,6 @@ type FeedbackApi = {
 
 const FeedbackContext = createContext<FeedbackApi | null>(null)
 
-// Module-level bridge so non-React code (lib/alert.ts) can reach the mounted
-// provider. Falls back to native dialogs when no provider is mounted.
 export const feedbackBridge: { api: FeedbackApi | null } = { api: null }
 
 const VARIANT_META: Record<ToastVariant, { icon: ComponentIcon; color: string; bg: string }> = {
@@ -56,8 +54,7 @@ let toastSeq = 1
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
     const insets = useSafeAreaInsets()
-    // Confirms follow the shared pop-up rule: up from the bottom on phones,
-    // a centered window on wider screens.
+
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
     const [toasts, setToasts] = useState<Toast[]>([])
     const reduced = useReducedMotion()
@@ -160,12 +157,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         const focusDialog = () => {
             const dialog = document.getElementById(dialogContainerId)
             if (!(dialog instanceof HTMLElement)) return
-            // Once focus is inside the dialog (user tabbed to Confirm, or a
-            // recovery already landed), leave it alone — the delayed retries
-            // only exist to win against RN Modal's own focus juggling.
+
             if (dialog.contains(document.activeElement)) return
-            // Cancel renders first in the actions row, so initial focus lands
-            // on the safe action instead of the dialog container div.
+
             const firstAction = focusableDialogElements(dialog)[0]
             if (firstAction) firstAction.focus()
             else dialog.focus()
@@ -197,7 +191,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                                 {t.title ? <Text style={styles.toastTitle}>{t.title}</Text> : null}
                                 <Text style={styles.toastMessage}>{t.message}</Text>
                             </View>
-                            <Pressable onPress={() => dismiss(t.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel="Dismiss">
+                            <Pressable onPress={() => dismiss(t.id)} style={styles.toastDismiss} accessibilityRole="button" accessibilityLabel="Dismiss">
                                 <MaterialIcons name="close" size={18} color={colors.textMuted} />
                             </Pressable>
                         </ToastView>
@@ -258,7 +252,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     )
 }
 
-
 function ToastView({ toast, onExited, children }: { toast: Toast; onExited: () => void; children: ReactNode }) {
     const reduced = useReducedMotion()
     const [opacity] = useState(() => new Animated.Value(reduced ? 1 : 0))
@@ -280,8 +273,8 @@ const styles = StyleSheet.create({
     toastHost: {
         position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute',
         pointerEvents: 'box-none',
-        left: 0,
-        right: 0,
+        left: spacing.none,
+        right: spacing.none,
         alignItems: 'center',
         gap: spacing.md,
         zIndex: 9999,
@@ -303,9 +296,10 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         ...(elevation('lg') as object),
     },
-    toastBody: { flex: 1, gap: 1 },
-    toastTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    toastMessage: { fontSize: fontSize.sm, color: colors.textSecondary, lineHeight: 18 },
+    toastBody: { flex: 1, gap: spacing.xxs },
+    toastDismiss: { minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', margin: -spacing.md },
+    toastTitle: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
+    toastMessage: { ...typeScale.small, color: colors.textSecondary },
 
     dialogScrim: {
         flex: 1,
@@ -320,19 +314,19 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         borderRadius: radii['2xl'],
         borderCurve: 'continuous',
-        padding: spacing['3xl'],
+        padding: spacing['2xl'],
         gap: spacing.md,
-        // Focus lands here only as a fallback; it isn't a control, so no ring.
+
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
         ...(elevation('xl') as object),
     },
-    dialogScrimBottom: { justifyContent: 'flex-end', padding: 0 },
+    dialogScrimBottom: { justifyContent: 'flex-end', padding: spacing.none },
     dialogBottom: {
         maxWidth: undefined,
         paddingTop: spacing.sm,
         paddingHorizontal: spacing.xl,
-        borderBottomLeftRadius: 0,
-        borderBottomRightRadius: 0,
+        borderBottomLeftRadius: radii.none,
+        borderBottomRightRadius: radii.none,
         borderTopLeftRadius: radii['3xl'],
         borderTopRightRadius: radii['3xl'],
     },
@@ -344,8 +338,8 @@ const styles = StyleSheet.create({
         backgroundColor: colors.border,
         marginBottom: spacing.md,
     },
-    dialogTitle: { fontSize: fontSize.xl, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    dialogMessage: { fontSize: fontSize.md, color: colors.textSecondary, lineHeight: 21 },
+    dialogTitle: { ...typeScale.heading, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
+    dialogMessage: { ...typeScale.body, color: colors.textSecondary },
     dialogActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
     dialogBtn: { flex: 1 },
 })

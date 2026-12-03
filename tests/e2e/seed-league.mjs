@@ -29,6 +29,8 @@ const expectedSlotDetail = () => Object.entries(EXPECTED_LINEUP_SLOTS)
   .join(', ')
 
 const seedPlayerFixtures = async (admin) => {
+  const { data: seasonYear, error: seasonError } = await admin.rpc('current_season_year_et')
+  if (seasonError) throw new Error(`season year lookup: ${seasonError.message}`)
   const positions = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F']
   const teams = ['ATL', 'BOS', 'CHI', 'DAL', 'DEN', 'GSW', 'LAL', 'MIA']
   const players = Array.from({ length: 80 }, (_, index) => {
@@ -47,6 +49,10 @@ const seedPlayerFixtures = async (admin) => {
       injury_status: null,
       years_exp: index < 20 ? 0 : 3,
       nba_draft_number: index < 20 ? n : null,
+      draft_status: index < 20 ? 'drafted' : null,
+      draft_year: index < 20 ? seasonYear - 1 : null,
+      draft_round: index < 20 ? 1 : null,
+      draft_overall_pick: index < 20 ? n : null,
     }
   })
 
@@ -303,13 +309,11 @@ const seedLatencyFixtures = async (admin, leagueId, members) => {
       member_id: member.id,
     }))
   }).flat()
-  const [{ error: orderError }, { error: budgetError }, { error: pickError }] = await Promise.all([
-    admin.from('draft_orders').insert(orderRows),
-    admin.from('draft_budgets').insert(budgetRows),
-    admin.from('snake_draft_picks').insert(pickRows),
-  ])
+  const { error: orderError } = await admin.from('draft_orders').insert(orderRows)
   if (orderError) throw new Error(`latency fixture draft orders: ${orderError.message}`)
+  const { error: budgetError } = await admin.from('draft_budgets').insert(budgetRows)
   if (budgetError) throw new Error(`latency fixture draft budgets: ${budgetError.message}`)
+  const { error: pickError } = await admin.from('snake_draft_picks').insert(pickRows)
   if (pickError) throw new Error(`latency fixture rookie picks: ${pickError.message}`)
 
   return { matchups: matchupCount, drafts: drafts.length, draftOrders: orderRows.length, rookiePicks: pickRows.length, seasonYear: season.season_year }

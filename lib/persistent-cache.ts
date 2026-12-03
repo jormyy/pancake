@@ -58,7 +58,6 @@ function removeStorageKey(storage: Storage | null, key: string): void {
     try {
         storage.removeItem(key)
     } catch {
-        // Best effort only.
     }
 }
 
@@ -71,8 +70,6 @@ function cacheKeys(storage: Storage, forPruning = false): string[] {
     return keys
 }
 
-// savedAt per key, kept in memory so pruning doesn't have to JSON.parse every
-// stored envelope on each write (writes happen on hot interaction paths).
 const savedAtIndex = new Map<string, number>()
 
 function envelopeSavedAt(storage: Storage, key: string): number {
@@ -137,8 +134,7 @@ export function readPersistentCache<T>(key: string): T | null {
 }
 
 export function writePersistentCache<T>(key: string, value: T): void {
-    // Nothing is saved while signed out; a response from a previous session is
-    // already discarded at the request boundary (lib/session-fetch.ts).
+
     if (sessionOwner() === null) return
     const envelope: CacheEnvelope<T> = { version: 1, savedAt: Date.now(), value }
     const storage = localStorageForCache()
@@ -154,7 +150,7 @@ export function writePersistentCache<T>(key: string, value: T): void {
         savedAtIndex.set(key, envelope.savedAt)
         pruneStorage(storage)
     } catch {
-        // A quota failure can be recoverable after evicting the oldest entry.
+
         try {
             const oldest = cacheKeys(storage, true).filter((candidate) => !isStartupKey(candidate)).sort(
                 (a, b) => envelopeSavedAt(storage, a) - envelopeSavedAt(storage, b),
@@ -183,7 +179,6 @@ export function clearPersistentCaches(): void {
     try {
         if (storage) for (const key of cacheKeys(storage)) storage.removeItem(key)
     } catch {
-        // Best effort only.
     }
     clearSessionCaches(true)
 }

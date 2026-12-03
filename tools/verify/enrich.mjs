@@ -14,7 +14,7 @@ requireLocal(env.E2E_SUPABASE_URL)
 requireLocal(env.SUPABASE_DB_URL, 'postgresql:')
 const admin = createClient(env.E2E_SUPABASE_URL, env.E2E_PANCAKE_SUPABASE_SECRET_KEY, { auth: { persistSession: false } })
 const checked = async operation => { const { data, error } = await operation; if (error) throw new Error(error.message); return data }
-const members = await checked(admin.from('league_members').select('id,team_name').eq('league_id', fixture.leagueId))
+const members = await checked(admin.from('league_members').select('id,team_name,user_id').eq('league_id', fixture.leagueId))
 const third = members.find(member => member.id !== fixture.memberId && member.id !== fixture.otherMemberId)
 const fourth = members.find(member => ![fixture.memberId, fixture.otherMemberId, third.id].includes(member.id))
 const seeds = [fixture.memberId, fixture.otherMemberId, third.id, fourth.id]
@@ -117,7 +117,7 @@ if (rookieDraft) {
   fixture.rookieDraftId = rookieDraft.id
   fixture.rookies = []
   for (const number of [1, 2]) {
-    const rookie = await checked(admin.from('players').upsert({ sportsdata_id: `verify-rookie-${number}`, first_name: 'Sweep', last_name: `Rookie ${number}`, position: 'PG', eligible_positions: ['PG'], nba_team: 'BOS', years_exp: 0, nba_draft_number: number, career_regular_season_games: 0 }, { onConflict: 'sportsdata_id' }).select('id,display_name').single())
+    const rookie = await checked(admin.from('players').upsert({ sportsdata_id: `verify-rookie-${number}`, first_name: 'Sweep', last_name: `Rookie ${number}`, position: 'PG', eligible_positions: ['PG'], nba_team: 'BOS', years_exp: 0, nba_draft_number: 58 + number, career_regular_season_games: 0, nba_id: `VERIFYROOKIE${number}`, draft_status: 'drafted', draft_year: rookieYear, draft_round: 2, draft_overall_pick: 58 + number }, { onConflict: 'sportsdata_id' }).select('id,display_name').single())
     fixture.rookies.push(rookie)
   }
 }
@@ -126,5 +126,15 @@ fixture.thirdTeamName = third.team_name
 fixture.playerGames = games
 fixture.newsUrl = `${run.url}/verification-news.html`
 fixture.bracketSeedMemberIds = seeds
+const viewer = members.find(member => member.id === fixture.memberId)
+const tradeHistory = JSON.parse(execFileSync('psql', [env.SUPABASE_DB_URL, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-f', '-'], {
+  input: `BEGIN; SET LOCAL "request.jwt.claim.sub" = '${viewer.user_id}'; SELECT public.view_league_history('${fixture.leagueId}', '${fixture.memberId}'); ROLLBACK;`,
+  encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'],
+}))
+assert.equal(tradeHistory.trades.length, fixture.tradeHistory.completedTrades, 'Trade history count must match fixture.json')
+assert.deepEqual(Object.fromEntries(tradeHistory.tradeSeasons.map(row => [row.year, row.count])), fixture.tradeHistory.seasonCounts, 'Per-season trade counts must match fixture.json')
+const allSeasonCounts = Object.fromEntries(tradeHistory.tradeCounts.map(row => [row.teamName, row.count]))
+for (const [teamName, count] of Object.entries(fixture.tradeHistory.counts)) assert.equal(allSeasonCounts[teamName], count)
+assert.ok(tradeHistory.tradeCounts.filter(row => !Object.hasOwn(fixture.tradeHistory.counts, row.teamName)).every(row => row.count === 0), 'Every other manager must stay at zero')
 await writeFile(path.join(dir, 'fixture.json'), JSON.stringify(fixture, null, 2) + '\n')
 console.log('Seeded a third roster, two statistics seasons, and local player news.')

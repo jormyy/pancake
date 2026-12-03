@@ -26,7 +26,7 @@ type TradeListInput = {
     picks: TradePickItem[]
     tradesLoading: boolean
     tradesSettled?: boolean
-    /** A failed trades load: the error banner owns the message, so no empty rows. */
+
     tradesError?: boolean
     myBlockItems: TradeBlockItem[]
     blockLoading: boolean
@@ -145,4 +145,18 @@ export function buildTradeList(input: TradeListInput): TradeListItem[] {
         result.push({ _type: 'empty', key: 'trade-history', message: 'No completed trades yet.' })
     }
     return result
+}
+
+export type TradeCardEdges = { first: boolean[]; last: boolean[] }
+
+export function tradeCardEdges(items: TradeListItem[]): TradeCardEdges {
+    const grouped = items.some((item) => item._type === 'header')
+    const first: boolean[] = []
+    const last: boolean[] = []
+    items.forEach((item, index) => {
+        first.push(grouped ? item._type === 'header' : true)
+        const next = items[index + 1]
+        last.push(!grouped || !next || next._type === 'header')
+    })
+    return { first, last }
 }

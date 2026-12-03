@@ -49,10 +49,6 @@ export function LeagueProvider({ children }: PropsWithChildren) {
     }))
     const currentId = selection.userId === userId ? selection.membershipId : persistedMembershipId
 
-    // Derive current from memberships so it always reflects fresh data.
-    // Memoize on [memberships, currentId] so the reference is stable across
-    // unrelated parent re-renders — otherwise every consumer effect that depends
-    // on `current` refires on each render.
     const current = useMemo(
         () => userId ? memberships.find((m) => m.id === currentId)
             ?? (currentId && !membershipValidated ? null : memberships[0] ?? null) : null,
@@ -95,7 +91,6 @@ export function LeagueProvider({ children }: PropsWithChildren) {
         else removePersistentCache(selectedLeagueCacheKey(userId))
     }, [currentId, loading, membershipError, memberships, userId, membershipValidated])
 
-    // Memoize context value so consumers don't tear / re-render on every parent tick.
     const value = useMemo<LeagueContextType>(
         () => ({ memberships, current, currentLeague, isCommissioner, setCurrent, loading, refresh, membershipStatus, membershipValidated, membershipError, online }),
         [memberships, current, currentLeague, isCommissioner, setCurrent, loading, refresh, membershipStatus, membershipValidated, membershipError, online],

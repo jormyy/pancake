@@ -6,11 +6,23 @@ vi.mock('react-native', () => ({
 
 describe('design system source guards', () => {
 
-    it('keeps the spacing and radius ramps on the half-grid', async () => {
-        const { foundation, radii, spacing } = await import('../constants/tokens')
+    it('keeps the spacing and radius ramps mathematical, contiguous, and hierarchical', async () => {
+        const tokens = await import('../constants/tokens')
+        const { foundation, radii, spacing, spaceHierarchy } = tokens
 
-        for (const value of Object.values(spacing)) {
-            expect(value % foundation.halfGrid).toBe(0)
+        expect('uiColors' in tokens).toBe(false)
+        expect(Object.keys(spacing)).toEqual(['none', 'xxs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl', '3xl', '4xl', '5xl'])
+
+        const spacingValues = Object.values(spacing)
+        for (let i = 0; i < spacingValues.length; i += 1) {
+            expect(spacingValues[i] % foundation.halfGrid).toBe(0)
+            if (i > 0) expect(spacingValues[i]).toBeGreaterThan(spacingValues[i - 1])
+            if (spacingValues[i] >= spacing.xl) expect(spacingValues[i] % foundation.grid).toBe(0)
+        }
+
+        const hierarchyValues = Object.values(spaceHierarchy)
+        for (let i = 1; i < hierarchyValues.length; i += 1) {
+            expect(hierarchyValues[i]).toBeGreaterThan(hierarchyValues[i - 1])
         }
 
         for (const [name, value] of Object.entries(radii)) {
@@ -52,8 +64,8 @@ describe('theme variables', () => {
         expect(darkStart).toBeGreaterThan(0)
         expect(systemStart).toBeGreaterThan(darkStart)
         expect(css.slice(0, darkStart)).toContain('--pancake-bg-screen:#F7F1E8;')
-        expect(css.slice(0, darkStart)).not.toContain('--pancake-bg-screen:#121614;')
-        expect(css.slice(darkStart, systemStart)).toContain('--pancake-bg-screen:#121614;')
-        expect(css.slice(systemStart)).toContain('--pancake-bg-screen:#121614;')
+        expect(css.slice(0, darkStart)).not.toContain('--pancake-bg-screen:#111113;')
+        expect(css.slice(darkStart, systemStart)).toContain('--pancake-bg-screen:#111113;')
+        expect(css.slice(systemStart)).toContain('--pancake-bg-screen:#111113;')
     })
 })

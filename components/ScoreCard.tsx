@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Platform, Pressable, View, Text, StyleSheet } from 'react-native'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import type { Matchup } from '@/lib/scoring'
-import { alpha, componentTokens, borderWidth, colors, controlSize, fontSize, fontWeight, radii, shadows, spacing, textStyles, uiColors } from '@/constants/tokens'
+import { alpha, componentTokens, borderWidth, colors, controlSize, fontWeight, radii, shadows, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { formatPoints } from '@/lib/format'
 
 export function ScoreCard({ matchup, compact = false, children, onPreviousMatchup, onNextMatchup }: {
@@ -19,20 +19,20 @@ export function ScoreCard({ matchup, compact = false, children, onPreviousMatchu
     const oppWinning = oppPts > myPts
 
     let statusLabel = 'In Progress'
-    let statusTint: string = uiColors.brandAccent
+    let statusTint: string = colors.primary
     let statusText: string = colors.primaryDark
     if (matchup.isFinalized) {
         if (matchup.iWon === true) {
             statusLabel = 'Win'
-            statusTint = uiColors.accentSuccess
+            statusTint = colors.success
             statusText = colors.successDark
         } else if (matchup.iWon === false) {
             statusLabel = 'Loss'
-            statusTint = uiColors.accentDanger
+            statusTint = colors.danger
             statusText = colors.dangerDark
         } else {
             statusLabel = 'Tie'
-            statusTint = uiColors.neutralTint
+            statusTint = colors.textMuted
             statusText = colors.textMuted
         }
     }
@@ -64,23 +64,23 @@ export function ScoreCard({ matchup, compact = false, children, onPreviousMatchu
                     <MaterialIcons name="arrow-back" size={controlSize.icon.lg} color={colors.textMuted} />
                 </Pressable> : null}
                 <View testID="matchup-team-left" style={styles.side}>
-                    <Text style={[styles.teamName, compact && styles.teamNameCompact]}>{matchup.myTeamName}</Text>
-                    <Text style={styles.record}>{`${matchup.myWins ?? 0}-${matchup.myLosses ?? 0}`}</Text>
+                    <Text style={[styles.teamName, compact && styles.teamNameCompact]} numberOfLines={1}>{matchup.myTeamName}</Text>
+                    <Text style={styles.record} numberOfLines={1}>{`${matchup.myWins ?? 0}-${matchup.myLosses ?? 0}`}</Text>
                 </View>
 
                 <View testID="matchup-team-right" style={[styles.side, styles.sideRight]}>
-                    <Text style={[styles.teamName, compact && styles.teamNameCompact, styles.teamNameRight]}>{matchup.opponentTeamName}</Text>
-                    <Text style={styles.record}>{`${matchup.opponentWins ?? 0}-${matchup.opponentLosses ?? 0}`}</Text>
+                    <Text style={[styles.teamName, compact && styles.teamNameCompact, styles.teamNameRight]} numberOfLines={1}>{matchup.opponentTeamName}</Text>
+                    <Text style={styles.record} numberOfLines={1}>{`${matchup.opponentWins ?? 0}-${matchup.opponentLosses ?? 0}`}</Text>
                 </View>
                 {onNextMatchup ? <Pressable accessibilityRole="button" accessibilityLabel="Next matchup" onPress={onNextMatchup} style={styles.navigation}>
                     <MaterialIcons name="arrow-forward" size={controlSize.icon.lg} color={colors.textMuted} />
                 </Pressable> : null}
             </View>
             <View style={[styles.scores, compact && styles.scoresCompact]}>
-                <Text style={[styles.score, styles.side, compact && styles.scoreCompact, iWinning ? styles.scoreWin : styles.scoreLose]}>
+                <Text numberOfLines={1} style={[styles.score, styles.side, compact && styles.scoreCompact, iWinning ? styles.scoreWin : styles.scoreLose]}>
                     {formatPoints(matchup.myPoints)}
                 </Text>
-                <Text style={[styles.score, styles.side, styles.teamNameRight, compact && styles.scoreCompact, oppWinning ? styles.scoreWin : styles.scoreLose]}>
+                <Text numberOfLines={1} style={[styles.score, styles.side, styles.teamNameRight, compact && styles.scoreCompact, oppWinning ? styles.scoreWin : styles.scoreLose]}>
                     {formatPoints(matchup.opponentPoints)}
                 </Text>
             </View>
@@ -129,7 +129,9 @@ const styles = StyleSheet.create({
         paddingBottom: spacing.xs,
     },
     week: {
-        fontSize: fontSize['2xs'],
+        ...typeScale.micro,
+        flexShrink: 1,
+        minWidth: 0,
         fontWeight: fontWeight.extrabold,
         color: colors.primaryDark,
         letterSpacing: textStyles.sectionLabel.letterSpacing,
@@ -146,6 +148,7 @@ const styles = StyleSheet.create({
         paddingTop: spacing.xxs,
     },
     navigation: {
+        flexShrink: 0,
         width: controlSize.minTouch,
         minHeight: controlSize.minTouch,
         alignItems: 'center',
@@ -167,27 +170,26 @@ const styles = StyleSheet.create({
     side: { flex: 1, minWidth: 0, gap: spacing.xxs },
     sideRight: { alignItems: 'flex-end' },
     teamName: {
+        ...typeScale.small,
         flexGrow: 1,
+        minWidth: 0,
         width: '100%',
-        fontSize: fontSize['2sm'],
         color: colors.textMuted,
         fontWeight: fontWeight.semibold,
     },
     teamNameCompact: {
-        fontSize: fontSize.xs,
-        lineHeight: textStyles.sectionLabel.lineHeight,
+        ...typeScale.caption,
     },
     teamNameRight: { textAlign: 'right' },
     compactMeta: {
+        ...typeScale.micro,
         marginTop: spacing.none,
-        fontSize: fontSize['2xs'],
-        lineHeight: textStyles.tableHeader.lineHeight,
         color: colors.textPlaceholder,
         fontWeight: fontWeight.semibold,
     },
     textRight: { textAlign: 'right' },
     record: {
-        fontSize: fontSize.xs,
+        ...typeScale.caption,
         color: colors.textPlaceholder,
         fontWeight: fontWeight.semibold,
         marginTop: spacing.xxs,

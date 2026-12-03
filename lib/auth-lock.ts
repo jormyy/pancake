@@ -1,17 +1,15 @@
 import { NavigatorLockAcquireTimeoutError } from '@supabase/supabase-js'
 
-/** The SDK caches initialization forever, including an acquisition rejection. */
 export function createAuthClientLock(): typeof authNavigatorLock {
     let firstRequest = true
     return (name, acquireTimeout, fn) => {
-        // The client constructor calls initialize synchronously before exposing the client.
+
         const timeout = firstRequest ? -1 : acquireTimeout
         firstRequest = false
         return authNavigatorLock(name, timeout, fn)
     }
 }
 
-/** Time out before admitting logout, without queuing a late logout behind startup. */
 export async function waitForAuthInitialization(initialization: Promise<{ error: Error | null }>): Promise<{ error: unknown }> {
     let timer: ReturnType<typeof setTimeout> | undefined
     try {
@@ -27,7 +25,6 @@ export async function waitForAuthInitialization(initialization: Promise<{ error:
     }
 }
 
-/** A timed-out waiter must not revoke a lock whose owner can still be running. */
 export async function authNavigatorLock<R>(
     name: string,
     acquireTimeout: number,
@@ -67,8 +64,7 @@ export async function authNavigatorLock<R>(
             },
         )
     } catch (error) {
-        // Browsers also cancel pending locks during navigation. Preserve that error;
-        // only our own deadline can turn an acquisition cancellation into a timeout.
+
         if (!acquired && timedOut && error instanceof Error && error.name === 'AbortError') {
             throw new NavigatorLockAcquireTimeoutError(`Auth lock "${name}" timed out after ${acquireTimeout}ms`)
         }

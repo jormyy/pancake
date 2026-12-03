@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { STAT_COLUMN_SORT, PLAYER_SEARCH_SORT_OPTIONS, readPlayerSort, savePlayerSort, compareDynastyPlayers } from '@/lib/player-search-sort'
+import { STAT_COLUMN_SORT, PLAYER_SEARCH_SORT_OPTIONS, readPlayerSort, savePlayerSort, compareDynastyPlayers, defaultPlayerSortDir, playerSortDirLabel } from '@/lib/player-search-sort'
 
 describe('sort column maps', () => {
     it('maps each desktop table header label to a sort mode', () => {
@@ -30,4 +30,24 @@ it('orders mixed ranks before season averages and keeps ties deterministic', () 
     ]
     expect([...rows].sort(compareDynastyPlayers).map(row => row.id)).toEqual(['1', '2', '3', '4', '5', '6'])
     expect([...rows].reverse().sort(compareDynastyPlayers).map(row => row.id)).toEqual(['1', '2', '3', '4', '5', '6'])
+})
+
+describe('age sort', () => {
+    it('sits right after dynasty rank in the sort menu', () => {
+        const keys = PLAYER_SEARCH_SORT_OPTIONS.map(option => option.key)
+        expect(keys[keys.indexOf('dynasty') + 1]).toBe('age')
+    })
+
+    it('starts youngest first while every other sort keeps starting highest first', () => {
+        expect(defaultPlayerSortDir('age')).toBe('asc')
+        for (const option of PLAYER_SEARCH_SORT_OPTIONS.filter(option => option.key !== 'age')) expect(defaultPlayerSortDir(option.key)).toBe('desc')
+    })
+
+    it('names the age direction on the direction button', () => {
+        expect(playerSortDirLabel('age', 'asc')).toBe('Youngest first ↑')
+        expect(playerSortDirLabel('age', 'desc')).toBe('Oldest first ↓')
+        expect(playerSortDirLabel('pts', 'desc')).toBe('Highest first ↓')
+        expect(playerSortDirLabel('pts', 'asc')).toBe('Lowest first ↑')
+        expect(playerSortDirLabel('dynasty', 'desc')).toBe('Best rank first')
+    })
 })

@@ -39,5 +39,30 @@ BEGIN
   PERFORM pg_temp.check_rules(detected, 'parity assertion detects a deliberately corrupted cached average');
 END;
 $$;
+DO $$
+DECLARE f record; ids uuid[] := ARRAY[gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), gen_random_uuid()];
+  youngest uuid[]; oldest uuid[];
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2, public.current_season_year_et());
+  INSERT INTO public.players(id, first_name, last_name, position, eligible_positions, nba_team, birthdate)
+    VALUES(ids[1], 'Age', 'Middle', 'PG', ARRAY['PG'], 'VST', '2000-06-01'),
+      (ids[2], 'Age', 'Unknown A', 'PG', ARRAY['PG'], 'VST', NULL),
+      (ids[3], 'Age', 'Oldest', 'SG', ARRAY['SG'], 'VST', '1988-01-15'),
+      (ids[4], 'Age', 'Youngest', 'PG', ARRAY['PG'], 'VST', '2005-03-02'),
+      (ids[5], 'Age', 'Unknown B', 'SG', ARRAY['SG'], 'VST', NULL),
+      (ids[6], 'Age', 'Center', 'C', ARRAY['C'], 'VST', '2006-01-01');
+  PERFORM set_config('request.jwt.claim.sub', f.user_ids[1]::text, true);
+  SELECT array_agg(id ORDER BY page, ord) INTO youngest FROM (
+    SELECT 1 AS page, r.ordinality AS ord, r.id FROM public.view_player_search(p_league_id := f.league_id, p_position := 'G', p_include_player_ids := ids, p_sort_by := 'age', p_sort_dir := 'asc', p_limit := 2, p_offset := 0) WITH ORDINALITY AS r
+    UNION ALL
+    SELECT 2, r.ordinality, r.id FROM public.view_player_search(p_league_id := f.league_id, p_position := 'G', p_include_player_ids := ids, p_sort_by := 'age', p_sort_dir := 'asc', p_limit := 2, p_offset := 2) WITH ORDINALITY AS r
+    UNION ALL
+    SELECT 3, r.ordinality, r.id FROM public.view_player_search(p_league_id := f.league_id, p_position := 'G', p_include_player_ids := ids, p_sort_by := 'age', p_sort_dir := 'asc', p_limit := 2, p_offset := 4) WITH ORDINALITY AS r
+  ) pages;
+  PERFORM pg_temp.check_rules(youngest = ARRAY[ids[4], ids[1], ids[3], ids[2], ids[5]], 'age sort youngest first across filtered pages with missing ages last');
+  SELECT array_agg(r.id ORDER BY r.ordinality) INTO oldest FROM public.view_player_search(p_league_id := f.league_id, p_position := 'G', p_include_player_ids := ids, p_sort_by := 'age', p_sort_dir := 'desc', p_limit := 10) WITH ORDINALITY AS r;
+  PERFORM pg_temp.check_rules(oldest = ARRAY[ids[3], ids[1], ids[4], ids[2], ids[5]], 'age sort oldest first with missing ages last');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;

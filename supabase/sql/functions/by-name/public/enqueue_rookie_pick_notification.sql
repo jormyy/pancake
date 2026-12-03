@@ -7,8 +7,8 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeo
 BEGIN
   PERFORM private.enqueue_notifications(jsonb_build_array(jsonb_build_object(
     'dedupe_key','rookie-pick:'||p_pick_id::text||':'||p_member_id::text,
-    'member_id',p_member_id,'event_type','rookie_draft_pick','title','Rookie Draft Pick Made',
-    'body','A player has been added to your roster.',
+    'member_id',p_member_id,'event_type','rookie_draft_pick','title','Rookie pick made',
+    'body','You drafted a player.',
     'data',jsonb_build_object('draftId',p_draft_id,'playerId',p_player_id,'pickId',p_pick_id),'category','draft')));
 END;
 $$;

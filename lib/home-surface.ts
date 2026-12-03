@@ -1,10 +1,6 @@
 import type { LiveStatLine, NBAGameRow } from '@/lib/games'
 import { onSessionCachesCleared, sessionOwner } from '@/lib/session-cache-registry'
 
-// Which surface the Home play area shows. Kept pure so the precedence is
-// testable: a loaded matchup, then the live-draft card (the manager must get
-// to the draft room even when the matchup refresh failed), then loading, then
-// a failed load. A confirmed empty answer also survives a background read.
 type HomeSurface = 'draft' | 'matchup' | 'loading' | 'error' | 'empty'
 
 export function resolveHomeSurface(input: {
@@ -22,7 +18,6 @@ export function resolveHomeSurface(input: {
     return 'loading'
 }
 
-
 export function getGameDisplayState(
     games: readonly { home_team: string; away_team: string; status: string }[],
     freshness: 'fresh' | 'refreshing' | 'failed' | 'offline',
@@ -34,7 +29,6 @@ export function getGameDisplayState(
             .flatMap(game => [game.home_team, game.away_team])),
     }
 }
-
 
 type GameDisplay = {
     todaysGames: NBAGameRow[]

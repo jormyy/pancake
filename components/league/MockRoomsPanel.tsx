@@ -11,7 +11,7 @@ import type {
     MockDraftRoomKind,
     MockDraftRoomStatus,
 } from '@/lib/mockDraftRooms'
-import { controlSize, colors, fontSize, radii, spacing, textStyles } from '@/constants/tokens'
+import { controlSize, colors, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { countLabel } from '@/lib/format'
 import {
     DraftChips,
@@ -139,7 +139,7 @@ function RoomAction({
               : 'Start Room'
         return (
             <Pressable
-                style={[buttonStyle, (draftLoading || !canStart) && styles.draftButtonDisabled]}
+                style={[buttonStyle, styles.startButton, (draftLoading || !canStart) && styles.draftButtonDisabled]}
                 onPress={() => onStart(room)}
                 disabled={draftLoading || !canStart}
                 role="button"
@@ -194,7 +194,7 @@ function RoomCard({
     onDelete: (room: MockDraftRoom) => void
 }) {
     const timezone = useLeagueTimezone()
-    // Live rooms cannot be deleted mid-session; abandoned ones expire daily.
+
     const deletable = room.isCreator && room.roomStatus !== 'live'
     const action = (
         <View style={styles.roomActionRow}>
@@ -496,6 +496,7 @@ const styles = StyleSheet.create({
     embedded: { gap: spacing.md },
     mockHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     draftButtonDisabled: { opacity: 0.5 },
+    startButton: { minWidth: layout.gameCard.width },
     textInput: {
         height: controlSize.minTouch,
         borderWidth: 1,
@@ -503,8 +504,7 @@ const styles = StyleSheet.create({
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
         paddingHorizontal: spacing.lg,
-        // 16px keeps iOS Safari from zooming the page when the field is focused.
-        fontSize: fontSize.lg,
+        fontSize: controlSize.field.fontSize,
         color: colors.textPrimary,
         backgroundColor: colors.bgScreen,
     },
@@ -562,5 +562,5 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     mockRoomsEmptyTitle: { ...textStyles.rowTitle },
-    mockRoomsEmptyTitleCompact: { fontSize: fontSize.sm },
+    mockRoomsEmptyTitleCompact: { ...typeScale.small },
 })

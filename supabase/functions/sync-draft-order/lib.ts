@@ -1,4 +1,5 @@
 import { supabase } from '../_shared/supabase.ts'
+import { fetchAllPages } from '../_shared/fetchAllPages.ts'
 import { errorMessage } from '../_shared/responses.ts'
 import { fetchWithRetry } from '../_shared/retry.ts'
 import { resolvePlayerImports } from '../_shared/playerImports.ts'
@@ -16,6 +17,7 @@ type NBADraftPick = {
   roundNumber: number
   roundPick: number
   teamName: string
+  personId?: string | null
 }
 
 const HTTP_HEADERS = {
@@ -46,7 +48,6 @@ export function defaultDraftOrderSeasonYear(now = new Date()): number {
   return currentSeasonYear(now)
 }
 
-/** The most recent June draft class in US Eastern time: this year's from June on, last year's before June. */
 function latestDraftClassYear(now = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric' }).formatToParts(now)
   const year = Number(parts.find((part) => part.type === 'year')?.value)
@@ -56,17 +57,25 @@ function latestDraftClassYear(now = new Date()): number {
 }
 
 export async function syncDraftOrder(seasonYear: number, now = new Date()) {
-  // A board replaces every current rookie draft number, so only the latest class may replace it. A past board
-  // would turn veterans back into rookies and clear the current class; it is refused, not reinterpreted.
+
   const latestClass = latestDraftClassYear(now)
   if (seasonYear !== latestClass) {
     throw new Error(`Refusing the ${seasonYear} draft board: only the latest draft class (${latestClass}) can replace the rookie board`)
   }
   console.log(`[sync-draft-order] Fetching ${seasonYear} NBA draft order`)
-  const { source, picks } = await fetchDraftOrder(seasonYear)
-  if (picks.length < MIN_COMPLETE_DRAFT_PICKS) {
-    throw new Error(`Refusing to sync incomplete draft board: ${picks.length} picks found`)
+  let fetched: { source: DraftOrderSource; picks: NBADraftPick[] }
+  try {
+    fetched = await fetchDraftOrder(seasonYear)
+    if (fetched.picks.length < MIN_COMPLETE_DRAFT_PICKS) {
+      throw new Error(`Refusing to sync incomplete draft board: ${fetched.picks.length} picks found`)
+    }
+  } catch (error) {
+    await recordDraftClassImport(seasonYear, null, [], errorMessage(error))
+      .catch((recordError) => console.error('[sync-draft-order] Could not record the failed import', errorMessage(recordError)))
+    throw error
   }
+  const { source, picks } = fetched
+  await recordDraftClassImport(seasonYear, source, picks, null)
 
   const imported = await resolvePlayerImports('nba_draft', picks.map((pick) => ({
     display_name: pick.playerName, nba_draft_number: pick.overallPick,
@@ -87,11 +96,29 @@ export async function syncDraftOrder(seasonYear: number, now = new Date()) {
   return result
 }
 
+async function recordDraftClassImport(
+  draftYear: number,
+  source: DraftOrderSource | null,
+  picks: NBADraftPick[],
+  failure: string | null,
+): Promise<void> {
+  const { error } = await supabase.rpc('record_nba_draft_class_import', {
+    p_draft_year: draftYear,
+    p_source: source ?? 'unavailable',
+    p_picks: picks.map((pick) => ({
+      overallPick: pick.overallPick,
+      round: pick.roundNumber,
+      playerName: pick.playerName,
+      personId: pick.personId ?? null,
+    })),
+    p_error: failure ?? undefined,
+  })
+  if (error) throw new Error(`Could not store the ${draftYear} official draft board: ${error.message}`)
+}
+
 async function fetchDraftOrder(seasonYear: number): Promise<{ source: DraftOrderSource; picks: NBADraftPick[] }> {
   const errors: string[] = []
 
-  // This function runs from Supabase cloud IPs, where stats.nba.com commonly
-  // stalls. Prefer NBA.com's public draft-order pages for the scheduled path.
   try {
     const picks = await fetchNbaComDraftOrder(seasonYear)
     if (picks.length >= MIN_COMPLETE_DRAFT_PICKS) return { source: 'nba.com', picks }
@@ -145,6 +172,7 @@ async function fetchStatsDraftOrder(seasonYear: number): Promise<NBADraftPick[]>
     roundPick: headers.indexOf('ROUND_PICK'),
     teamName: headers.indexOf('TEAM_NAME'),
   }
+  const personIdIndex = headers.indexOf('PERSON_ID')
   if (Object.values(idx).some((i) => i < 0)) {
     throw new Error('NBA Stats draft history response is missing required columns')
   }
@@ -160,6 +188,7 @@ async function fetchStatsDraftOrder(seasonYear: number): Promise<NBADraftPick[]>
       roundNumber: Number(row[idx.round]),
       roundPick: Number(row[idx.roundPick]),
       teamName: String(row[idx.teamName] ?? ''),
+      personId: personIdIndex >= 0 && row[personIdIndex] != null ? String(row[personIdIndex]) : null,
     }
   }))
 }
@@ -195,8 +224,7 @@ async function fetchNbaComDraftOrder(seasonYear: number): Promise<NBADraftPick[]
 }
 
 function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-  // Per-attempt timeout for headers, plus an overall deadline that also covers
-  // the body read (same shape as cdnGet).
+
   return fetchWithRetry(url, { ...init, signal: AbortSignal.timeout(45_000) }, { attemptTimeoutMs: 20_000 })
 }
 
@@ -217,6 +245,7 @@ function parseDraftPicksFromArticleText(articleText: string): NBADraftPick[] {
   for (const line of lines) {
     const match = line.match(/^([+-]?\d+)\.\s+(.+)$/)
     if (!match) {
+      if (/^(?:[-*•#(]\s*)?(?:19|20)\d{2}\s+\D/.test(line)) continue
       if (/^(?:[-*•#(]\s*)?[+-]?\s*\d+(?:$|[.)\s:–—-])/.test(line)) throw new Error('Unrecognized numbered NBA draft entry')
       continue
     }
@@ -310,22 +339,23 @@ function validateDraftPicks(picks: NBADraftPick[]): NBADraftPick[] {
 }
 
 async function verifySyncedDraftBoard(picks: NBADraftPick[]): Promise<void> {
-  const { data, error } = await supabase
+  const data = await fetchAllPages((from, to) => supabase
     .from('players')
     .select('nba_draft_number')
     .eq('years_exp', 0)
     .not('nba_draft_number', 'is', null)
     .order('nba_draft_number', { ascending: true })
-  if (error) throw error
+    .order('id')
+    .range(from, to))
 
   const expected = new Set(picks.map((pick) => pick.overallPick))
-  const actual = new Set((data ?? []).map((player) => Number(player.nba_draft_number)))
+  const actual = new Set(data.map((player) => Number(player.nba_draft_number)))
   const missing = [...expected].filter((pick) => !actual.has(pick))
   const extras = [...actual].filter((pick) => !expected.has(pick))
-  if (missing.length > 0 || extras.length > 0 || (data ?? []).length !== picks.length) {
+  if (missing.length > 0 || extras.length > 0 || data.length !== picks.length) {
     throw new Error(
       `Verification failed after sync. missing=[${missing.join(',')}], extras=[${extras.join(',')}], ` +
-      `rows=${(data ?? []).length}, expected=${picks.length}`,
+      `rows=${data.length}, expected=${picks.length}`,
     )
   }
 }

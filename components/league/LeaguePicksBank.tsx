@@ -2,16 +2,16 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { Card } from '@/components/ui/Card'
-import { pickLabel, draftYear } from '@/lib/picks'
+import { pickLabel } from '@/lib/picks'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { View, Text, StyleSheet } from 'react-native'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { LeaguePickItem } from '@/lib/rookieDraft'
-import { colors, fontSize, fontWeight, layout, spacing, srOnly, table, textStyles } from '@/constants/tokens'
+import { SectionBand } from '@/components/ui/SectionBand'
+import { colors, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
 import { countLabel } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { EmptyState } from '@/components/EmptyState'
-import { SectionHeader } from '@/components/SectionHeader'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
 import { tableStyles } from '@/components/league/leagueTableStyles'
 import { useWebViewport } from '@/hooks/use-web-viewport'
@@ -57,7 +57,7 @@ type PicksBankItem =
     | { type: 'pick'; pick: LeaguePickItem; id: string }
 
 function PicksBankYearHeader({ year }: { year: number }) {
-    return <SectionHeader label={String(draftYear(year))} decorative />
+    return <SectionBand label={String(year)} decorative />
 }
 
 function pickRowLabel(pick: LeaguePickItem, isMine: boolean) {
@@ -101,8 +101,9 @@ function PicksBankRow({
             <View style={[styles.pickLabel, compact && styles.picksBankRoundCompact]}>
             <Text
                 style={[styles.picksBankRound, mine && tableStyles.textMe]}
+                numberOfLines={1}
             >
-                {compact ? `${draftYear(pick.seasonYear)} R${pick.round}` : `R${pick.round}`}
+                {compact ? `${pick.seasonYear} R${pick.round}` : `R${pick.round}`}
             </Text>
             <LockedAssetNotice locks={locks} />
             </View>
@@ -128,10 +129,6 @@ function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean })
     )
 }
 
-// Deterministic pick order: year asc → round asc → owner name → original team
-// name → id. Without the name/id tiebreakers, picks sharing a year+round (a
-// team holding multiple same-round picks via trades) come back in arbitrary,
-// run-to-run order from Postgres and the list visibly shuffles.
 function comparePicks(a: LeaguePickItem, b: LeaguePickItem): number {
     return (
         a.seasonYear - b.seasonYear ||
@@ -189,8 +186,6 @@ function PicksLedgerHeader({
         return { ...option, badge: loading ? undefined : badge, reserveBadge: true, accessibilityLabel }
     })
 
-    // The filter counts already say how many picks there are, so the header is
-    // just the filters; the summary stays available to screen readers.
     return (
         <>
             <View
@@ -362,7 +357,7 @@ export function PicksBankList({
     })
     const originalPicks = myMemberId ? picks.filter((pick) => pick.originalOwnerMemberId === myMemberId) : []
     const retainedPicks = originalPicks.filter((pick) => pick.currentOwnerMemberId === myMemberId)
-    const years = originalPicks.map((pick) => draftYear(pick.seasonYear))
+    const years = originalPicks.map((pick) => pick.seasonYear)
     const firstYear = Math.min(...years)
     const lastYear = Math.max(...years)
     const yearRange = firstYear === lastYear ? String(firstYear) : `${firstYear}–${lastYear}`
@@ -422,7 +417,7 @@ export function PicksBankList({
                                         pick={item.pick}
                                         locks={[...readAssetLocks(item.pick), ...locks.filter(lock => lock.assetKind === 'pick' && lock.assetId === item.pick.id)]}
                                         isMine={item.pick.currentOwnerMemberId === myMemberId}
-                                        // Every row in "Mine" is yours; tint only where it tells rows apart.
+
                                         highlightMine={activeFilter !== 'mine'}
                                         compact={compactRows}
                                         landscapeDense={landscapeDenseRows}
@@ -456,7 +451,7 @@ const styles = StyleSheet.create({
     column: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
     picksBankHeaderRound: { width: 56 },
     picksBankHeaderFrom: { flex: 1, marginLeft: spacing.lg },
-    // Owner takes only the width its name needs (at most 45%); From gets the rest.
+
     picksBankHeaderOwner: { flexShrink: 0, marginLeft: spacing.md, textAlign: 'right' },
     picksBankRow: {
         minHeight: table.rowHeightCompact,
@@ -468,8 +463,8 @@ const styles = StyleSheet.create({
         minHeight: 28,
         paddingVertical: spacing.xs,
     },
-    pickLabel: { width: 56, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    picksBankRound: { flexShrink: 1, fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textSecondary },
+    pickLabel: { width: 56, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+    picksBankRound: { ...typeScale.row, flexShrink: 1, fontWeight: fontWeight.bold, color: colors.textSecondary },
     picksBankRoundCompact: { width: 88 },
     picksBankFromWrap: {
         flex: 1,
@@ -479,13 +474,13 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: spacing.sm,
     },
-    picksBankFrom: { flex: 1, minWidth: 0, fontSize: fontSize.sm, color: colors.textSecondary },
-    picksBankOwner: { flexShrink: 1, maxWidth: '45%', marginLeft: spacing.md, textAlign: 'right', fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textPrimary },
+    picksBankFrom: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textSecondary },
+    picksBankOwner: { ...typeScale.small, flexShrink: 1, maxWidth: '45%', marginLeft: spacing.md, textAlign: 'right', fontWeight: fontWeight.semibold, color: colors.textPrimary },
     pickSummary: { ...textStyles.body, marginTop: spacing.md },
     picksLedgerIntro: {
-        paddingTop: spacing.lg,
+        paddingTop: spacing.md,
         paddingBottom: spacing.md,
     },
     picksBankScroll: { flex: 1 },
-    picksBankContent: { paddingTop: spacing.md, paddingBottom: spacing['3xl'] },
+    picksBankContent: { paddingTop: spacing.md, paddingBottom: spacing.md },
 })

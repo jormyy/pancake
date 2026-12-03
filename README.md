@@ -19,22 +19,14 @@ Read the [architecture](docs/architecture.md) before you change a data path.
 
 ## Local development
 
-You need Node 22.12 or later in the Node 22 line, npm, Docker, and the Supabase CLI.
-Run these commands from the repository root:
+Requires Node 22.12+, npm, Docker, and the Supabase CLI.
 
 ```sh
-npm ci
-cp .env.example .env
-supabase start
-supabase status -o env
+npm ci && cp .env.example .env
+supabase start && supabase status -o env
 ```
 
-Set the three public app variables in `.env` from the local stack.
-Set `EXPO_PUBLIC_API_URL` to the local API URL plus `/functions/v1/api`.
-Set `PANCAKE_SUPABASE_SECRET_KEY` to the local service key.
-Internal jobs need the same `PANCAKE_EDGE_INTERNAL_TOKEN` in Edge and database settings.
-
-Run each process in its own terminal:
+Copy the local URLs and keys into `.env` (`EXPO_PUBLIC_API_URL` = local API URL + `/functions/v1/api`, `PANCAKE_SUPABASE_SECRET_KEY` = service key, plus a matching `PANCAKE_EDGE_INTERNAL_TOKEN`). Then run:
 
 ```sh
 supabase functions serve --env-file .env
@@ -43,18 +35,7 @@ npm start
 
 ## Verification
 
-Use [verify-pancake](.claude/skills/verify-pancake/SKILL.md) for isolated local browser verification.
-Start with `npm run verify:launch` and follow the generated evidence path.
-Run `npm run check:gate` before you open a pull request.
-CI runs the same command on every pull request head, and a red gate blocks the merge.
-Run focused checks while developing:
-
-```sh
-npm test
-npm run test:db
-```
-
-The [verification guide](docs/verification.md) covers isolated stacks, database recipes, browser checks, and the rules for evidence.
+Run `npm run check:gate` before opening a PR, `npm test` / `npm run test:db` while developing, and `npm run verify:launch` for isolated browser verification. See the [verification guide](docs/verification.md) and [verify-pancake](.claude/skills/verify-pancake/SKILL.md).
 
 ## Releases
 
@@ -78,6 +59,7 @@ Follow the [release guide](scripts/release/README.md) and the [database runbook]
 
 The `pancake` CLI reads public data from every league.
 It needs no account or token.
+The same data is readable without tools from the [public league pages](https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/web).
 
 ```sh
 npm install -g ./packages/pancake-cli

@@ -1,7 +1,6 @@
 import { StyleSheet } from 'react-native'
-import { controlSize, colors, fontSize, fontWeight, layout, radii, spacing, textStyles } from '@/constants/tokens'
+import { controlSize, colors, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 
-// Buttons, cards, and scroll containers shared across the league draft panels.
 export const panelStyles = StyleSheet.create({
     draftButton: {
         backgroundColor: colors.primary,
@@ -11,8 +10,9 @@ export const panelStyles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
         justifyContent: 'center',
         alignItems: 'center',
+        flexShrink: 0,
     },
-    draftButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.md },
+    draftButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
     secondaryDraftButton: {
         backgroundColor: colors.bgSubtle,
         borderRadius: radii.lg,
@@ -23,19 +23,19 @@ export const panelStyles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
         justifyContent: 'center',
         alignItems: 'center',
+        flexShrink: 0,
     },
-    secondaryDraftButtonText: { color: colors.textSecondary, fontWeight: fontWeight.bold, fontSize: fontSize.md },
-    // Left-aligned readable column under the page tabs. Panels add the page's
-    // side padding from usePageMetrics().
+    secondaryDraftButtonText: { ...typeScale.row, color: colors.textSecondary, fontWeight: fontWeight.bold },
+
     panelScroll: {
-        paddingTop: spacing.lg,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.xl,
+        paddingTop: spacing.md,
+        paddingBottom: spacing.md,
+        gap: spacing.md,
         width: '100%',
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
         alignSelf: 'center',
     },
-    panelScrollCompactLandscape: { paddingBottom: spacing['6xl'] },
+    panelScrollCompactLandscape: { paddingBottom: spacing['5xl'] },
     panelCard: {
         backgroundColor: colors.bgCard,
         borderWidth: 1,
@@ -50,7 +50,7 @@ export const panelStyles = StyleSheet.create({
         gap: spacing.sm,
     },
     panelTitle: {
-        fontSize: fontSize.lg,
+        ...typeScale.title,
         fontWeight: fontWeight.bold,
         color: colors.textPrimary,
     },

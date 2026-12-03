@@ -3,15 +3,13 @@ import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { Badge } from '@/components/ui/Badge'
 import { StatCell } from '@/components/ui/StatCell'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { View, Text, StyleSheet, Pressable } from 'react-native'
+import { View, Text, StyleSheet, Pressable, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { memo } from 'react'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, uiColors } from '@/constants/tokens'
-
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { blockedActionProps } from '@/lib/a11y'
@@ -49,7 +47,7 @@ function PlayerSearchItemImpl({
     showCompactStats?: boolean
     statMode?: 'season' | 'projection' | 'window'
     animate?: boolean
-    /** Why a free-agent add is unavailable right now (weekly add limit). The button stays pressable so the tap explains it; claims are gated by the claim modal. */
+
     addBlockedReason?: string | null
     onAdd: (player: PlayerRow) => void
     onPress: (player: PlayerRow) => void
@@ -75,8 +73,8 @@ function PlayerSearchItemImpl({
     const statusBadge = currentMemberId && (!isFA || showStats) ? (
         <Badge size="ownership" variant="solid"
             color={showStats ? colors.transparent : isMe ? colors.successLight : isWaiver ? colors.infoLight : colors.bgMuted}
-            textColor={isMe ? colors.successDark : isWaiver ? uiColors.waiverText : colors.textMuted}
-            style={[styles.statusBadge, !showStats && styles.statusBadgeNarrow]}
+            textColor={isMe ? colors.successDark : isWaiver ? colors.infoDark : colors.textMuted}
+            style={variantStyle(badgeStyles, showStats ? 'wide' : 'narrow', () => showStats ? styles.statusBadge : [styles.statusBadge, styles.statusBadgeNarrow])}
             label={isMe ? 'Mine' : isOther ? owned!.teamName : isWaiver ? `W · ${claimProcessWeekdayLabel(waiverClearsAt, new Date(), timezone)}` : 'FA'}
         />
     ) : null
@@ -99,14 +97,14 @@ function PlayerSearchItemImpl({
     const content = (
         <>
             <Pressable
-                style={[styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense]}
+                style={variantStyle(cardStyles, `${showStats ? 1 : 0}${denseProjectionRow ? 1 : 0}`, () => [styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense])}
                 onPress={() => onPress(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${item.display_name}`}
             >
                 <PendingMutationBadge rowId={item.id} />
-                <PlayerRowContent compact={!showStats} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
+                <PlayerRowContent showTags compact={!showStats} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
                     age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? statusBadge : undefined} stats={summary} />
 
             </Pressable>
@@ -120,12 +118,13 @@ function PlayerSearchItemImpl({
                         accessibilityLabel={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
                         {...blockedActionProps(blockedReason, isAdding || addDisabled)}
                     >
-                        <View style={[styles.addBtn, isWaiver && styles.addBtnWaiver, blockedReason ? styles.addBtnBlocked : null]}>
-                            <MaterialIcons
-                                name="schedule"
-                                size={controlSize.icon.md}
-                                color={blockedReason ? colors.textPlaceholder : isWaiver ? uiColors.waiverText : colors.primaryDark}
-                            />
+                        <View style={variantStyle(addButtonStyles, `${isWaiver ? 1 : 0}${blockedReason ? 1 : 0}`, () => [styles.addBtn, isWaiver && styles.addBtnWaiver, blockedReason ? styles.addBtnBlocked : null])}>
+                            <Text
+                                numberOfLines={1}
+                                style={variantStyle(addLabelStyles, `${isWaiver ? 1 : 0}${blockedReason ? 1 : 0}`, () => [styles.addBtnText, isWaiver && styles.addBtnTextWaiver, blockedReason ? styles.addBtnTextBlocked : null])}
+                            >
+                                {claimPending ? 'View' : isWaiver ? 'Claim' : 'Add'}
+                            </Text>
                         </View>
                     </MotionPressable>
                 ) : null}
@@ -167,8 +166,7 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
     }
 
     return [
-        // No fallback to avg_points: rendering plain points as "FP" showed a
-        // wrong number that exactly duplicated the PTS column. Null renders "—".
+
         { label: 'FP', value: item.avg_fantasy_points, highlight: true },
         { label: 'MIN', value: item.avg_minutes_played },
         { label: 'PTS', value: item.avg_points },
@@ -184,6 +182,20 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
 
 const ADD_COL_W = componentTokens.playerRow.actionWidth
 
+const cardStyles = new Map<string, StyleProp<ViewStyle>>()
+const addButtonStyles = new Map<string, StyleProp<ViewStyle>>()
+const addLabelStyles = new Map<string, StyleProp<TextStyle>>()
+const badgeStyles = new Map<string, StyleProp<ViewStyle>>()
+
+function variantStyle<T>(cache: Map<string, StyleProp<T>>, key: string, build: () => StyleProp<T>): StyleProp<T> {
+    let style = cache.get(key)
+    if (!style) {
+        style = build()
+        cache.set(key, style)
+    }
+    return style
+}
+
 const styles = StyleSheet.create({
     playerRow: {
         flexDirection: 'row',
@@ -193,23 +205,28 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: colors.separator,
     },
-    addCol: { width: ADD_COL_W, alignItems: 'center' },
+    addCol: { width: ADD_COL_W, alignItems: 'center', flexShrink: 0 },
     addTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
     addBtn: {
-        width: spacing['4xl'],
-        height: spacing['4xl'],
-        borderRadius: radii.full,
+        width: ADD_COL_W,
+        minHeight: spacing['3xl'] + spacing.md,
+        borderRadius: radii.md,
         borderCurve: 'continuous' as const,
         backgroundColor: colors.primaryLight,
         borderWidth: 1,
         borderColor: colors.primaryBorder,
         alignItems: 'center',
         justifyContent: 'center',
+        paddingHorizontal: spacing.xxs,
     },
     addBtnWaiver: { backgroundColor: colors.infoLight, borderColor: colors.info, borderWidth: 1 },
     addBtnBlocked: { backgroundColor: colors.bgMuted, borderColor: colors.borderLight },
+    addBtnText: { ...typeScale.caption, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
+    addBtnTextWaiver: { color: colors.infoDark },
+    addBtnTextBlocked: { color: colors.textPlaceholder },
     playerCard: {
         flex: 1,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
         paddingRight: spacing.lg,

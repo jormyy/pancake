@@ -28,9 +28,9 @@ BEGIN
       ELSE 'trade_offered'
     END;
     v_title := CASE
-      WHEN v_event_type = 'trade_countered' THEN CASE WHEN v_trade.is_multi_team THEN 'Multi-Team Trade Countered' ELSE 'Trade Countered' END
-      WHEN v_event_type = 'trade_edited' THEN CASE WHEN v_trade.is_multi_team THEN 'Multi-Team Trade Edited' ELSE 'Trade Edited' END
-      ELSE CASE WHEN v_trade.is_multi_team THEN 'New Multi-Team Trade' ELSE 'New Trade Offer' END
+      WHEN v_event_type = 'trade_countered' THEN CASE WHEN v_trade.is_multi_team THEN 'Multi-team trade countered' ELSE 'Trade countered' END
+      WHEN v_event_type = 'trade_edited' THEN CASE WHEN v_trade.is_multi_team THEN 'Multi-team trade edited' ELSE 'Trade edited' END
+      ELSE CASE WHEN v_trade.is_multi_team THEN 'New multi-team trade' ELSE 'New trade offer' END
     END;
     v_body := CASE
       WHEN v_event_type = 'trade_countered' THEN CASE WHEN v_trade.is_multi_team THEN 'A multi-team counteroffer is waiting for your review.' ELSE 'A trade offer was countered and is waiting for your review.' END
@@ -56,9 +56,9 @@ BEGIN
 
   v_event_type := CASE WHEN v_all_accepted THEN 'trade_accepted' ELSE 'trade_participant_accepted' END;
   v_title := CASE
-    WHEN v_all_accepted AND v_trade.is_multi_team THEN 'Multi-Team Trade Accepted'
-    WHEN v_all_accepted THEN 'Trade Accepted'
-    ELSE 'Trade Participant Accepted'
+    WHEN v_all_accepted AND v_trade.is_multi_team THEN 'Multi-team trade accepted'
+    WHEN v_all_accepted THEN 'Trade accepted'
+    ELSE 'Trade participant accepted'
   END;
   v_body := CASE
     WHEN v_all_accepted AND v_trade.is_multi_team THEN 'Every participant accepted the multi-team trade. Completion will follow your league veto settings.'

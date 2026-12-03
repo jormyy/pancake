@@ -4,7 +4,7 @@ import { colors, componentTokens, radii, spacing, textStyles } from '@/constants
 export const compactBadgeTokens = {
     minHeight: textStyles.tableHeader.lineHeight,
     paddingHorizontal: spacing.xxs,
-    paddingVertical: 0,
+    paddingVertical: spacing.none,
     fontSize: 9,
     lineHeight: textStyles.tableHeader.lineHeight,
 }
@@ -14,9 +14,7 @@ type Variant = 'solid' | 'soft'
 type Props = {
     label: string | number | undefined
     accessibilityLabel?: string
-    /** Background color (solid) or tint color (soft — 13% opacity bg) */
     color?: string
-    /** Text color override (defaults to white for solid, color for soft) */
     textColor?: string
     variant?: Variant
     inline?: boolean
@@ -26,7 +24,28 @@ type Props = {
     maxWidth?: number
 }
 
-/** Small pill badge for status, injury, role, etc. */
+const SOLID_BG_CACHE = new Map<string, ViewStyle>()
+const SOFT_BG_CACHE = new Map<string, StyleProp<ViewStyle>>()
+const FG_COLOR_CACHE = new Map<string, TextStyle>()
+
+function solidBg(color: string): ViewStyle {
+    let v = SOLID_BG_CACHE.get(color)
+    if (!v) { v = { backgroundColor: color }; SOLID_BG_CACHE.set(color, v) }
+    return v
+}
+
+function softBg(color: string): StyleProp<ViewStyle> {
+    let v = SOFT_BG_CACHE.get(color)
+    if (!v) { v = [StyleSheet.absoluteFill, { backgroundColor: color, opacity: componentTokens.badge.tintOpacity }]; SOFT_BG_CACHE.set(color, v) }
+    return v
+}
+
+function fgStyle(color: string): TextStyle {
+    let v = FG_COLOR_CACHE.get(color)
+    if (!v) { v = { color }; FG_COLOR_CACHE.set(color, v) }
+    return v
+}
+
 export function Badge({
     label,
     accessibilityLabel,
@@ -51,7 +70,7 @@ export function Badge({
                 inline && styles.inline,
                 size === 'compact' && styles.compact,
                 inline && String(label ?? '').length === 1 && styles.inlineCircle,
-                variant === 'solid' && { backgroundColor: color },
+                variant === 'solid' && solidBg(color),
                 size === 'count' && styles.count,
                 size === 'status' && componentTokens.badge.status,
                 size === 'small' && componentTokens.badge.small,
@@ -61,12 +80,11 @@ export function Badge({
                 style,
             ]}
         >
-            {/* Soft tint via an opacity layer so any color works — including the
-                CSS-var semantic tokens on web, which hex concatenation breaks. */}
+
             {variant === 'soft' ? (
-                <View style={[StyleSheet.absoluteFill, { backgroundColor: color, opacity: componentTokens.badge.tintOpacity }]} />
+                <View style={softBg(color)} />
             ) : null}
-            <Text style={[styles.text, inline && styles.inlineText, size === 'compact' && styles.compactText, (size === 'count' || size === 'small') && styles.countText, { color: fg }, textStyle]}>
+            <Text style={[styles.text, inline && styles.inlineText, size === 'compact' && styles.compactText, (size === 'count' || size === 'small') && styles.countText, fgStyle(fg), textStyle]} numberOfLines={size === 'ownership' ? 1 : undefined}>
                 {label}
             </Text>
         </View>
@@ -82,7 +100,7 @@ const styles = StyleSheet.create({
     compact: { minHeight: compactBadgeTokens.minHeight, paddingHorizontal: compactBadgeTokens.paddingHorizontal, paddingVertical: compactBadgeTokens.paddingVertical, justifyContent: 'center', alignItems: 'center', flexShrink: 0 },
     compactText: { fontSize: compactBadgeTokens.fontSize, lineHeight: compactBadgeTokens.lineHeight },
     inline: { ...componentTokens.badge.inline, justifyContent: 'center', flexShrink: 0 },
-    inlineCircle: { minWidth: componentTokens.badge.inline.minHeight, paddingHorizontal: 0, borderRadius: radii.full, alignItems: 'center' },
+    inlineCircle: { minWidth: componentTokens.badge.inline.minHeight, paddingHorizontal: spacing.none, borderRadius: radii.full, alignItems: 'center' },
     ownership: { minHeight: componentTokens.badge.ownership.minHeight, paddingHorizontal: componentTokens.badge.ownership.paddingHorizontal, paddingVertical: componentTokens.badge.ownership.paddingVertical, borderRadius: componentTokens.badge.ownership.borderRadius, justifyContent: 'center', alignItems: 'center', flexShrink: 0 },
     count: { ...componentTokens.badge.count, justifyContent: 'center', alignItems: 'center' },
     countText: { ...componentTokens.badge.countLabel },

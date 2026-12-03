@@ -1,7 +1,7 @@
 import { ScrollViewStyleReset } from 'expo-router/html'
 import { usePathname } from 'expo-router'
 import { type PropsWithChildren } from 'react'
-import { colors, fontFamily, shadows, webChrome, fontSize, lineHeight, radii, spacing } from '@/constants/tokens'
+import { borderWidth, colors, controlSize, fontFamily, fontWeight, shadows, webChrome, radii, spacing, typeScale } from '@/constants/tokens'
 import { Asset } from 'expo-asset'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { FontDisplay, useFonts } from 'expo-font'
@@ -11,13 +11,115 @@ import { THEME_BOOT_SCRIPT } from '@/lib/theme-preference'
 import { AUTH_SCAFFOLD_CSS } from '@/components/auth/authScaffoldCss'
 import { AuthDocumentForm } from '@/components/auth/AuthDocumentForm'
 
-// Root HTML document for the web build. Adds the PWA manifest, theme color,
-// Apple install metadata, and registers the offline-shell service worker.
-// Native is unaffected (this file is web-only).
+const cssFont = (family: string) => family.replaceAll("'", '"')
+const BOOT_HOME_SCRIPT = process.env.NODE_ENV === 'production' ? `
+(function () {
+  try {
+    var path = location.pathname;
+    var home = path === '/' || path === '/index.html';
+    var roster = path === '/roster' || path === '/roster.html';
+    var playersRoute = path === '/players' || path === '/players.html';
+    var tradesRoute = path === '/trades' || path === '/trades.html';
+    var playerRoute = path.indexOf('/player/') === 0;
+    var playerId = playerRoute ? decodeURIComponent(path.slice(8).split('/')[0]) : null;
+    if (!home && !roster && !playersRoute && !tradesRoute && !playerRoute) return;
+    var store = window.localStorage;
+    var root = document.getElementById('pancake-boot-home');
+    if (!store || !root) return;
+    var authKey = null;
+    for (var i = 0; i < store.length; i++) { var name = store.key(i) || ''; if (/^sb-.*-auth-token$/.test(name)) { authKey = name; break; } }
+    if (!authKey) return;
+    var auth = JSON.parse(store.getItem(authKey) || 'null') || {};
+    var uid = auth.user && auth.user.id;
+    if (!uid) return;
+    var read = function (key) { try { return JSON.parse(store.getItem(key) || 'null'); } catch (error) { return null; } };
+    var selected = read('pancake:selected-league:v1:' + uid);
+    var memberId = selected && selected.value;
+    var screen = home ? 'home' : roster ? 'roster' : playersRoute ? 'players' : tradesRoute ? 'trades' : 'player';
+    var best = null;
+    for (var j = 0; j < store.length; j++) {
+      var key = store.key(j) || '';
+      if (key.indexOf('pancake:screen-view:v1:') !== 0) continue;
+      var entry = read(key);
+      if (!entry || entry.schema !== 1 || !entry.scope || entry.scope.screen !== screen || entry.scope.accountId !== uid) continue;
+      if (memberId && entry.scope.memberId !== memberId) continue;
+      if (!entry.value) continue;
+      if (home && !(entry.value.matchup && entry.value.matchup.myTeamName)) continue;
+      if (roster && !(entry.value.roster && entry.value.roster.length)) continue;
+      if (playersRoute && !(entry.value.players && entry.value.players.length)) continue;
+      if (tradesRoute && !Array.isArray(entry.value.trades)) continue;
+      if (playerRoute && (!entry.value.player || !entry.value.player.display_name || !entry.scope.params || entry.scope.params.playerId !== playerId)) continue;
+      if (Date.now() - Number(entry.savedAt || 0) > 604800000) continue;
+      if (!best || Number(entry.savedAt) > Number(best.savedAt)) best = entry;
+    }
+    if (!best) {
+      var labels = home ? 'Home' : roster ? 'Roster' : playersRoute ? 'Players' : tradesRoute ? 'Trades' : 'Player';
+      var shell = document.createElement('div'); shell.className = 'pbs-home-card';
+      var skeletonHeading = document.createElement('div'); skeletonHeading.className = 'pbs-home-week';
+      skeletonHeading.textContent = labels;
+      shell.appendChild(skeletonHeading);
+      for (var p = 0; p < 3; p++) {
+        var bar = document.createElement('div'); bar.className = 'pbs-home-skel' + (p === 2 ? ' short' : '');
+        shell.appendChild(bar);
+      }
+      root.appendChild(shell);
+      root.hidden = false;
+      return;
+    }
+    var card = document.createElement('div'); card.className = 'pbs-home-card';
+    var heading = document.createElement('div'); heading.className = 'pbs-home-week';
+    var line = function (label, detail) {
+      var row = document.createElement('div'); row.className = 'pbs-home-row';
+      var teamName = document.createElement('div'); teamName.className = 'pbs-home-team'; teamName.textContent = String(label || '');
+      var total = document.createElement('div'); total.className = 'pbs-home-score'; total.textContent = String(detail || '');
+      row.appendChild(teamName); row.appendChild(total);
+      return row;
+    };
+    if (home) {
+      var matchup = best.value.matchup;
+      var score = function (value) { return typeof value === 'number' && isFinite(value) ? String(Math.round(value)) : '\\u2014'; };
+      heading.textContent = matchup.weekNumber ? 'Week ' + matchup.weekNumber : 'Matchup';
+      card.appendChild(heading);
+      card.appendChild(line(matchup.myTeamName, score(matchup.myPoints)));
+      card.appendChild(line(matchup.opponentTeamName, score(matchup.opponentPoints)));
+    } else if (playerRoute) {
+      var detail = best.value.player;
+      heading.textContent = [detail.nba_team, detail.position].filter(Boolean).join(' \u00b7 ') || 'Player';
+      card.appendChild(heading);
+      card.appendChild(line(detail.display_name, typeof best.value.avgFantasyPoints === 'number' ? Math.round(best.value.avgFantasyPoints) + ' FP' : ''));
+    } else if (tradesRoute) {
+      var trades = best.value.trades || [];
+      var pending = Number(best.value.pendingIncomingCount || 0);
+      heading.textContent = 'Trades \u00b7 ' + (pending ? pending + ' pending' : trades.length + ' recent');
+      card.appendChild(heading);
+      for (var w = 0; w < Math.min(trades.length, 6); w++) {
+        var trade = trades[w];
+        card.appendChild(line(String(trade.proposerTeamName || '') + ' \u21c4 ' + String(trade.recipientTeamName || ''), String(trade.status || '')));
+      }
+    } else if (playersRoute) {
+      var list = best.value.players;
+      heading.textContent = 'Players \u00b7 ' + list.length + ' available';
+      card.appendChild(heading);
+      for (var q = 0; q < Math.min(list.length, 6); q++) {
+        var entryRow = list[q];
+        card.appendChild(line(entryRow.display_name, [entryRow.nba_team, entryRow.position].filter(Boolean).join(' \u00b7 ')));
+      }
+    } else {
+      var active = best.value.roster.filter(function (item) { return item && item.players && !item.is_on_ir && !item.is_on_taxi; });
+      heading.textContent = 'Roster \\u00b7 ' + active.length + ' active';
+      card.appendChild(heading);
+      for (var k = 0; k < Math.min(active.length, 6); k++) {
+        var player = active[k].players;
+        var detail = [player.nba_team, player.position].filter(Boolean).join(' \\u00b7 ');
+        card.appendChild(line(player.display_name, detail));
+      }
+    }
+    root.appendChild(card);
+    root.setAttribute('data-cached', '1');
+    root.hidden = false;
+  } catch (error) {}
+})();` : ''
 
-// Dev is excluded: Metro serves unhashed bundles, so the service worker's
-// stale-while-revalidate would replay outdated module graphs after every edit
-// ("Requiring unknown module"). Registration is a production-build concern only.
 const SW_REGISTER = process.env.NODE_ENV === 'production' ? `
 if (window.isSecureContext) {
   (function () {
@@ -52,14 +154,15 @@ if (window.isSecureContext) {
       var notice = document.getElementById('pancake-update-notice') || document.createElement('div');
       notice.id = 'pancake-update-notice';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;bottom:${spacing['6xl'] * 2}px;left:${spacing.xl}px;right:${spacing.xl}px;z-index:10000;padding:${spacing.xl}px;border-radius:${radii.xl}px;background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font:${fontSize['2md']}px system-ui';
+      notice.style.cssText = 'position:fixed;bottom:${spacing['5xl'] * 2}px;left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
       notice.textContent = held() ? 'An update is ready. Finish your current work, then reload.' :
         navigator.onLine === false ? 'Reconnect to update this screen.' :
         retry ? 'Update could not finish. Reload to retry.' : assetMissed ? 'Updating…' : 'An update is ready. Reload to continue.';
       var button = document.createElement('button');
       button.textContent = 'Reload';
       button.disabled = held();
-      button.style.cssText = 'margin-left:${spacing.lg}px;padding:${spacing.md}px ${spacing.lg}px;font:inherit';
+      button.style.cssText = 'margin-left:auto;flex-shrink:0;min-height:${controlSize.minTouch}px;min-width:${controlSize.minTouch}px;padding:${spacing.none}px ${spacing.lg}px;border:${spacing.none}px;border-radius:${radii.md}px;background:${colors.primary};color:${colors.textWhite};font-family:${cssFont(fontFamily.displayMedium)};font-weight:${fontWeight.bold};font-size:${typeScale.small.fontSize}px;cursor:pointer';
+      button.style.opacity = button.disabled ? '0.5' : '';
       button.addEventListener('click', function () { reloadScreen(); });
       notice.appendChild(button);
       document.body.appendChild(notice);
@@ -148,7 +251,7 @@ if (window.isSecureContext) {
     window.addEventListener('pancake-pwa-hold-change', function () {
       requestActivation();
       var button = document.getElementById('pancake-update-notice')?.querySelector('button');
-      if (button) button.disabled = held();
+      if (button) { button.disabled = held(); button.style.opacity = button.disabled ? '0.5' : ''; }
       tryReload(false);
     });
     window.addEventListener('online', function () { checkForUpdate(true); requestActivation(); tryReload(false); });
@@ -209,10 +312,6 @@ if ('serviceWorker' in navigator) {
 }
 `
 
-// Inlined at build time by Expo's static export; fall back to the production
-// project so the preconnect never renders an empty href.
-// Focus rings are for keyboard users. A mouse or finger tap marks the page so
-// the ring stays hidden; the next key press brings it back.
 const POINTER_FOCUS_SCRIPT = `
 (function () {
   var root = document.documentElement;
@@ -223,7 +322,7 @@ const POINTER_FOCUS_SCRIPT = `
 })();
 `
 const FOCUS_CSS = 'input:focus,textarea:focus{outline:none;}html[data-pointer] :focus{outline:none;}'
-const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${lineHeight.body}px}.pbs-side .pbs-league-meta{line-height:${lineHeight.meta}px}.pbs-brand-title{font-family:${fontFamily.display}}`
+const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${typeScale.body.lineHeight}px}.pbs-side .pbs-league-meta{line-height:${typeScale.small.lineHeight}px}.pbs-brand-title{font-family:${fontFamily.display}}`
 const documentFonts = {
     ...criticalFonts,
     ...Object.fromEntries(Object.entries(MaterialIcons.font).map(([name, uri]) => [name, { uri, display: FontDisplay.BLOCK }])),
@@ -232,6 +331,7 @@ const documentFonts = {
 const SUPABASE_ORIGIN = process.env.EXPO_PUBLIC_SUPABASE_URL
     ? new URL(process.env.EXPO_PUBLIC_SUPABASE_URL).origin
     : 'https://ceeytbfmwsnzalxlkalc.supabase.co'
+const PUBLIC_PAGES = `${SUPABASE_ORIGIN}/functions/v1/api/public/web`
 
 export default function Root({ children }: PropsWithChildren) {
     useFonts(documentFonts)
@@ -250,25 +350,20 @@ export default function Root({ children }: PropsWithChildren) {
                     <link key={name} rel="preload" href={Asset.fromModule(source.uri).uri} as="font" type="font/woff2" crossOrigin="anonymous" />
                 ))}
                 <meta name="pancake-release" content="pancake-build" />
-                {/* Warm up the Supabase connection (DNS + TLS) before the first
-                    auth/data request fires from the JS bundle. */}
+
                 <link rel="preconnect" href={SUPABASE_ORIGIN} crossOrigin="anonymous" />
                 <meta
                     name="description"
                     content="Dynasty fantasy basketball — drafts, lineups, trades, waivers, and live scoring."
                 />
 
-                {/* PWA — theme-color matches the app surface in each theme so the
-                    installed status bar blends with the header; the body background
-                    prevents a white flash before first paint. */}
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <meta name="color-scheme" content="light dark" />
                 <meta name="theme-color" content={webChrome.themeColor} />
-                {/* Applies the saved Appearance choice before first paint. */}
+
                 <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
                 <style dangerouslySetInnerHTML={{ __html: webChrome.rootBackgroundCss }} />
-                {/* Paints the real app chrome from static HTML, before the JS
-                    bundle mounts React. Removed by WebAppShell on mount. */}
+
                 <style dangerouslySetInnerHTML={{ __html: BOOT_SHELL_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: SHELL_GEOMETRY_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: AUTH_SCAFFOLD_CSS }} />
@@ -280,13 +375,24 @@ export default function Root({ children }: PropsWithChildren) {
                 <meta name="apple-mobile-web-app-capable" content="yes" />
                 <meta name="apple-mobile-web-app-status-bar-style" content="default" />
                 <meta name="apple-mobile-web-app-title" content="Pancake" />
+                <link rel="alternate" type="text/markdown" title="Pancake public league data" href={PUBLIC_PAGES} />
 
                 <ScrollViewStyleReset />
                 <script dangerouslySetInnerHTML={{ __html: SW_REGISTER }} />
             </head>
             <body>
+                <noscript>
+                    <h1>Pancake public league data</h1>
+                    <p>Every Pancake league is public. Read it without signing in, JavaScript or tools.</p>
+                    <ul>
+                        <li><a href={PUBLIC_PAGES}>Browse public leagues</a></li>
+                        <li>Find a league by name: open {PUBLIC_PAGES}/leagues?query=NAME with NAME replaced by the full name or any part of it.</li>
+                        <li><a href="/llms.txt">llms.txt</a> and the <a href="/agents.md">agent guide</a></li>
+                    </ul>
+                </noscript>
                 <div dangerouslySetInnerHTML={{ __html: BOOT_SHELL_HTML }} />
                 <script dangerouslySetInnerHTML={{ __html: BOOT_SHELL_SCRIPT }} />
+                <script dangerouslySetInnerHTML={{ __html: BOOT_HOME_SCRIPT }} />
                 <AuthDocumentForm pathname={pathname} />
                 {children}
             </body>

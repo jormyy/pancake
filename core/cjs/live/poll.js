@@ -15,51 +15,95 @@ async function fetchLiveSnapshot(url, signal) {
         throw new Error('Live snapshot is too large');
     return { body: JSON.parse(body), ageMs: Math.max(0, Number(response.headers.get('age') ?? 0) * 1000), cache: response.headers.get('x-vercel-cache') ?? '' };
 }
+function isTeamCode(team) {
+    if (typeof team !== 'string')
+        return false;
+    const len = team.length;
+    if (len < 2 || len > 4)
+        return false;
+    for (let i = 0; i < len; i++) {
+        const c = team.charCodeAt(i);
+        if (c < 65 || c > 90)
+            return false;
+    }
+    return true;
+}
 function readLiveSnapshot(value, date, now) {
     if (!value || typeof value !== 'object')
         return null;
     const source = value;
-    if (source.version !== 1 || source.date !== date || !['public', 'database'].includes(source.mode)
+    const mode = source.mode;
+    if (source.version !== 1 || source.date !== date || (mode !== 'public' && mode !== 'database')
         || !Number.isFinite(source.capturedAt) || source.capturedAt > now + 5000 || source.capturedAt < now - 120000
         || !Array.isArray(source.games) || source.games.length > 15)
         return null;
-    if (source.mode === 'database')
+    if (mode === 'database')
         return source.games.length ? null : { version: 1, mode: 'database', date, capturedAt: source.capturedAt, games: [] };
     const games = [];
     const ids = new Set();
-    const duplicates = new Set();
-    for (const game of source.games) {
-        if (!game || typeof game.id !== 'string' || duplicates.has(game.id) || !['Scheduled', 'InProgress', 'Final'].includes(game.status)
-            || ![null, 'string'].includes(game.nbaId === null ? null : typeof game.nbaId)
-            || ![null, 'string'].includes(game.espnId === null ? null : typeof game.espnId)
-            || game.completionPending !== undefined && typeof game.completionPending !== 'boolean'
-            || !['nba', 'espn'].includes(game.source ?? 'nba') || !Number.isFinite(game.updatedAt))
+    let duplicates = null;
+    const srcGames = source.games;
+    for (let g = 0; g < srcGames.length; g++) {
+        const game = srcGames[g];
+        if (!game || typeof game.id !== 'string' || (duplicates && duplicates.has(game.id)))
             continue;
-        const teams = [game.home, game.away];
+        const st = game.status;
+        if (st !== 'Scheduled' && st !== 'InProgress' && st !== 'Final')
+            continue;
+        if (game.nbaId !== null && typeof game.nbaId !== 'string')
+            continue;
+        if (game.espnId !== null && typeof game.espnId !== 'string')
+            continue;
+        if (game.completionPending !== undefined && typeof game.completionPending !== 'boolean')
+            continue;
+        const src = game.source;
+        if (src !== undefined && src !== 'nba' && src !== 'espn')
+            continue;
+        if (!Number.isFinite(game.updatedAt))
+            continue;
+        const home = game.home, away = game.away;
+        if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
+            || !Number.isFinite(home.score) || !Number.isFinite(away.score)
+            || !Array.isArray(home.players) || home.players.length > 50
+            || !Array.isArray(away.players) || away.players.length > 50)
+            continue;
         const playerIds = new Set();
-        if (teams.some(team => !team || !/^[A-Z]{2,4}$/.test(team.team) || !Number.isFinite(team.score)
-            || !Array.isArray(team.players) || team.players.length > 50) || game.home.team === game.away.team)
-            continue;
         let valid = true;
-        for (const team of teams)
-            for (const row of team.players) {
-                if (!Array.isArray(row) || !(0, codec_1.liveLineStats)(row) || playerIds.has(row[0])) {
+        const hp = home.players;
+        for (let i = 0; i < hp.length; i++) {
+            const row = hp[i];
+            if (!Array.isArray(row) || !(0, codec_1.isValidLiveLine)(row) || playerIds.has(row[0])) {
+                valid = false;
+                break;
+            }
+            playerIds.add(row[0]);
+        }
+        if (valid) {
+            const ap = away.players;
+            for (let i = 0; i < ap.length; i++) {
+                const row = ap[i];
+                if (!Array.isArray(row) || !(0, codec_1.isValidLiveLine)(row) || playerIds.has(row[0])) {
                     valid = false;
                     break;
                 }
                 playerIds.add(row[0]);
             }
+        }
         if (!valid)
             continue;
         if (ids.has(game.id)) {
-            games.splice(games.findIndex(previous => previous.id === game.id), 1);
-            duplicates.add(game.id);
+            for (let k = 0; k < games.length; k++)
+                if (games[k].id === game.id) {
+                    games.splice(k, 1);
+                    break;
+                }
+            (duplicates ??= new Set()).add(game.id);
             continue;
         }
         ids.add(game.id);
         games.push(game);
     }
-    return source.games.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games };
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games };
 }
 function createLivePoller(options) {
     const now = options.now ?? Date.now;

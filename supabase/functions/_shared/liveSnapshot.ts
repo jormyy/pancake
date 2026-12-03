@@ -20,6 +20,7 @@ type PublicLiveGame = {
     clock?: string
     home: { team: string; score: number; players: LiveLine[] }
     away: { team: string; score: number; players: LiveLine[] }
+    onCourt?: string[]
 }
 
 export type LiveSnapshot = { version: 1; mode: 'public' | 'database'; date: string; capturedAt: number; games: PublicLiveGame[] }
@@ -29,17 +30,62 @@ type PublicLiveStats = StatLine & {
     fouls: number
 }
 
-function liveLineStats(row: LiveLine): PublicLiveStats | null {
-    if (row.length !== 15 || !/^\d+$/.test(row[0]) || row.slice(1).some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 2147483647)) return null
-    if (![0,1].includes(row[14])) return null
-    const doubles = [row[1],row[2],row[3],row[4],row[5]].filter(value => value >= 10).length
-    return { points: row[1], rebounds: row[2], assists: row[3], steals: row[4], blocks: row[5], turnovers: row[6],
-        threePointersMade: row[7], fieldGoalsMade: row[8], fieldGoalsAttempted: row[9],
-        freeThrowsMade: row[10], freeThrowsAttempted: row[11],
-        fouls: row[12], minutesPlayed: row[13], didNotPlay: row[14] === 1,
-        doubleDouble: doubles >= 2, tripleDouble: doubles >= 3 }
+type IndexedGame = {
+    game: PublicLiveGame
+    gameDate: string
+    homePlayers: Map<string, LiveLine | null> | null
+    awayPlayers: Map<string, LiveLine | null> | null
+    onCourtSet: Set<string> | null
 }
 
+function indexPlayers(players: LiveLine[]): Map<string, LiveLine | null> {
+    const map = new Map<string, LiveLine | null>()
+    for (let i = 0; i < players.length; i++) {
+        const row = players[i]
+        const id = row[0]
+        map.set(id, map.has(id) ? null : row)
+    }
+    return map
+}
+
+function addTeamEntry(map: Map<string, IndexedGame[]>, key: string, entry: IndexedGame) {
+    let list = map.get(key)
+    if (!list) { list = []; map.set(key, list) }
+    list.push(entry)
+}
+
+function isDigits(s: string): boolean {
+    if (typeof s !== 'string' || s.length === 0) return false
+    for (let i = 0; i < s.length; i++) {
+        const c = s.charCodeAt(i)
+        if (c < 48 || c > 57) return false
+    }
+    return true
+}
+
+function isValidLiveLine(row: LiveLine): boolean {
+    if (row.length !== 15 || !isDigits(row[0])) return false
+    for (let i = 1; i < 15; i++) {
+        const v = row[i] as number
+        if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 2147483647) return false
+    }
+    const dnp = row[14]
+    return dnp === 0 || dnp === 1
+}
+
+function liveLineStats(row: LiveLine): PublicLiveStats | null {
+    if (!isValidLiveLine(row)) return null
+    const dnp = row[14]
+    const pts = row[1], reb = row[2], ast = row[3], stl = row[4], blk = row[5]
+    const doubles = (pts >= 10 ? 1 : 0) + (reb >= 10 ? 1 : 0) + (ast >= 10 ? 1 : 0) + (stl >= 10 ? 1 : 0) + (blk >= 10 ? 1 : 0)
+    return {
+        points: pts, rebounds: reb, assists: ast, steals: stl, blocks: blk, turnovers: row[6],
+        threePointersMade: row[7], fieldGoalsMade: row[8], fieldGoalsAttempted: row[9],
+        freeThrowsMade: row[10], freeThrowsAttempted: row[11],
+        fouls: row[12], minutesPlayed: row[13], didNotPlay: dnp === 1,
+        doubleDouble: doubles >= 2, tripleDouble: doubles >= 3,
+    }
+}
 
 
 
@@ -53,39 +99,69 @@ export async function fetchLiveSnapshot(url: string, signal: AbortSignal): Promi
     return { body: JSON.parse(body), ageMs: Math.max(0, Number(response.headers.get('age') ?? 0) * 1000), cache: response.headers.get('x-vercel-cache') ?? '' }
 }
 
+function isTeamCode(team: unknown): team is string {
+    if (typeof team !== 'string') return false
+    const len = team.length
+    if (len < 2 || len > 4) return false
+    for (let i = 0; i < len; i++) {
+        const c = team.charCodeAt(i)
+        if (c < 65 || c > 90) return false
+    }
+    return true
+}
+
 export function readLiveSnapshot(value: unknown, date: string, now: number): LiveSnapshot | null {
     if (!value || typeof value !== 'object') return null
     const source = value as LiveSnapshot
-    if (source.version !== 1 || source.date !== date || !['public', 'database'].includes(source.mode)
+    const mode = source.mode
+    if (source.version !== 1 || source.date !== date || (mode !== 'public' && mode !== 'database')
         || !Number.isFinite(source.capturedAt) || source.capturedAt > now + 5000 || source.capturedAt < now - 120000
         || !Array.isArray(source.games) || source.games.length > 15) return null
-    if (source.mode === 'database') return source.games.length ? null : { version: 1, mode: 'database', date, capturedAt: source.capturedAt, games: [] }
+    if (mode === 'database') return source.games.length ? null : { version: 1, mode: 'database', date, capturedAt: source.capturedAt, games: [] }
     const games: PublicLiveGame[] = []
     const ids = new Set<string>()
-    const duplicates = new Set<string>()
-    for (const game of source.games) {
-        if (!game || typeof game.id !== 'string' || duplicates.has(game.id) || !['Scheduled', 'InProgress', 'Final'].includes(game.status)
-            || ![null, 'string'].includes(game.nbaId === null ? null : typeof game.nbaId)
-            || ![null, 'string'].includes(game.espnId === null ? null : typeof game.espnId)
-            || game.completionPending !== undefined && typeof game.completionPending !== 'boolean'
-            || !['nba', 'espn'].includes(game.source ?? 'nba') || !Number.isFinite(game.updatedAt)) continue
-        const teams = [game.home, game.away]
+    let duplicates: Set<string> | null = null
+    const srcGames = source.games
+    for (let g = 0; g < srcGames.length; g++) {
+        const game = srcGames[g]
+        if (!game || typeof game.id !== 'string' || (duplicates && duplicates.has(game.id))) continue
+        const st = game.status
+        if (st !== 'Scheduled' && st !== 'InProgress' && st !== 'Final') continue
+        if (game.nbaId !== null && typeof game.nbaId !== 'string') continue
+        if (game.espnId !== null && typeof game.espnId !== 'string') continue
+        if (game.completionPending !== undefined && typeof game.completionPending !== 'boolean') continue
+        const src = game.source
+        if (src !== undefined && src !== 'nba' && src !== 'espn') continue
+        if (!Number.isFinite(game.updatedAt)) continue
+        const home = game.home, away = game.away
+        if (!home || !away || !isTeamCode(home.team) || !isTeamCode(away.team) || home.team === away.team
+            || !Number.isFinite(home.score) || !Number.isFinite(away.score)
+            || !Array.isArray(home.players) || home.players.length > 50
+            || !Array.isArray(away.players) || away.players.length > 50) continue
         const playerIds = new Set<string>()
-        if (teams.some(team => !team || !/^[A-Z]{2,4}$/.test(team.team) || !Number.isFinite(team.score)
-            || !Array.isArray(team.players) || team.players.length > 50) || game.home.team === game.away.team) continue
         let valid = true
-        for (const team of teams) for (const row of team.players) {
-            if (!Array.isArray(row) || !liveLineStats(row as LiveLine) || playerIds.has(row[0])) { valid = false; break }
+        const hp = home.players
+        for (let i = 0; i < hp.length; i++) {
+            const row = hp[i]
+            if (!Array.isArray(row) || !isValidLiveLine(row as LiveLine) || playerIds.has(row[0])) { valid = false; break }
             playerIds.add(row[0])
+        }
+        if (valid) {
+            const ap = away.players
+            for (let i = 0; i < ap.length; i++) {
+                const row = ap[i]
+                if (!Array.isArray(row) || !isValidLiveLine(row as LiveLine) || playerIds.has(row[0])) { valid = false; break }
+                playerIds.add(row[0])
+            }
         }
         if (!valid) continue
         if (ids.has(game.id)) {
-            games.splice(games.findIndex(previous => previous.id === game.id),1)
-            duplicates.add(game.id)
+            for (let k = 0; k < games.length; k++) if (games[k].id === game.id) { games.splice(k, 1); break }
+            (duplicates ??= new Set()).add(game.id)
             continue
         }
         ids.add(game.id)
         games.push(game)
     }
-    return source.games.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games }
+    return srcGames.length && !games.length ? null : { version: 1, mode: 'public', date, capturedAt: source.capturedAt, games }
 }

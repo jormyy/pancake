@@ -1,12 +1,11 @@
 import { Pressable, StyleSheet, Text } from 'react-native'
-import { colors, fontSize, fontWeight, spacing } from '@/constants/tokens'
+import { colors, fontWeight, spacing, typeScale, controlSize } from '@/constants/tokens'
 
 type Props = {
     message?: string
     onRetry: () => void
 }
 
-/** Tap-to-retry load-failure banner shared by the tab screens. */
 export function ErrorBanner({ message = 'Failed to load. Tap to retry.', onRetry }: Props) {
     return (
         <Pressable
@@ -26,12 +25,12 @@ const styles = StyleSheet.create({
         backgroundColor: colors.dangerLight,
         paddingHorizontal: spacing.xl,
         paddingVertical: spacing.md,
-        minHeight: 44,
+        minHeight: controlSize.minTouch,
         alignItems: 'center',
         justifyContent: 'center',
     },
     text: {
-        fontSize: fontSize.sm,
+        ...typeScale.small,
         fontWeight: fontWeight.semibold,
         color: colors.dangerDark,
         textAlign: 'center',

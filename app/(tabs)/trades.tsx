@@ -12,17 +12,19 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { isTradingClosed } from '@/lib/league'
 import { type Trade } from '@/lib/trades'
-import { colors, controlSize, fontSize, layout, spacing, textStyles } from '@/constants/tokens'
+import { colors, layout, spacing, typeScale } from '@/constants/tokens'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
-import { Button, ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
+import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { tradeCardModel } from '@/components/trades/TradeCard'
+import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
 import { normalizeTradeTab, TRADE_TABS, type TradeTabKey } from '@/lib/trade-ui-model'
 import {
     TradeBlockListingRow,
     TradeBlockPickRow,
     TradeBlockPlayerRow,
     TradeEmptyRow,
+    TradeCardFrame,
     TradeOfferRow,
     TradeSectionRow,
 } from '@/components/trades/TradeListRow'
@@ -40,6 +42,7 @@ import { rosterLimits } from '@/lib/roster-capacity'
 import { useAuth } from '@/hooks/use-auth'
 import {
     buildTradeScreenModel,
+    tradeCardEdges,
     tradeListItemType,
     tradeListKey,
     tradeScreenResource,
@@ -51,9 +54,6 @@ export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFa
 
 const TradeAnalyzer = lazy(() => import('@/components/trades/TradeAnalyzer'))
 const STATIC_TRADE_LIMIT = 10
-
-const SPLIT_LIST_WIDTH = 440
-const SPLIT_MIN_WIDTH = 960
 
 function blockColumns(usableWidth: number) {
     if (usableWidth >= 1080) return 3
@@ -76,7 +76,7 @@ function TradesScreen() {
     const leagueId = currentLeague?.id ?? ''
     const myTeamName = current?.team_name ?? ''
     const tradingClosed = isTradingClosed(currentLeague)
-    const { compact, padX, usableWidth } = usePageMetrics()
+    const { padX, usableWidth } = usePageMetrics()
     const tab = normalizeTradeTab(params.tab ?? readScreenSection(user?.id, myMemberId, 'trades'))
     const openTradeId = Array.isArray(params.tradeId) ? params.tradeId[0] : params.tradeId
     const setOpenTradeId = useCallback((tradeId: string | null) => setParams({ tradeId: tradeId ?? undefined }), [setParams])
@@ -111,6 +111,7 @@ function TradesScreen() {
         refresh: load,
         loadMore: loadMoreOffers,
         updateRosterPlan,
+        clearMyAcceptance,
     } = useTradesFeed(myMemberId, leagueId, online && tab === 'offers' && focused, { autoLoad: true, accountId: user?.id ?? null })
     const {
         trades: historyTrades,
@@ -130,6 +131,7 @@ function TradesScreen() {
         leagueId,
         onAction: load,
         onRosterPlanSaved: updateRosterPlan,
+        onAcceptanceUndone: clearMyAcceptance,
         enabled: !decisionsDisabled,
         tradeVetoMode: currentLeague?.trade_veto_mode,
         tradeVetoWindowHours: currentLeague?.trade_veto_window_hours,
@@ -181,23 +183,22 @@ function TradesScreen() {
         blockRoster,
         leagueBlockItems: blockItems,
     }), [offersHaveData, historyHasData, blockHasData, blockError, blockItems, blockLoading, blockRoster, historyError, historyLoading, historyTrades, loading, myMemberId, picksList, tab, trades, tradesError])
-    const { listData } = screenModel
+    const { listData, incomingTrades, vetoableTrades, outgoingTrades } = screenModel
     const pendingInboxCount = usePendingTradeCount()
     const tradeTab = tab === 'offers' || tab === 'history'
-    const split = tradeTab && usableWidth >= SPLIT_MIN_WIDTH
     const gridColumns = tab === 'block' ? blockColumns(usableWidth) : 1
     const listTrades = useMemo(
         () => listData.flatMap((item) => (item._type === 'trade' ? [item.trade] : [])),
         [listData],
     )
     const staticTradeList = tradeTab && listTrades.length <= STATIC_TRADE_LIMIT && !(tab === 'offers' ? offersHaveMore : historyHasMore)
-    const openTrade = (openTradeId ? listTrades.find((trade) => trade.id === openTradeId) : null)
-        ?? (split ? listTrades[0] ?? null : null)
+    const openTrade = openTradeId ? listTrades.find((trade) => trade.id === openTradeId) ?? null : null
     const openTradeDetails = useCallback((trade: Trade) => setOpenTradeId(trade.id), [setOpenTradeId])
-    const renderItem = useCallback(({ item }: { item: TradeListItem }) => {
+    const cardEdges = useMemo(() => tradeCardEdges(listData), [listData])
+    const renderRow = useCallback((item: TradeListItem) => {
         switch (item._type) {
             case 'header':
-                return <TradeSectionRow item={item} />
+                return <TradeSectionRow item={item} standalone={gridColumns > 1} />
             case 'empty':
                 return <TradeEmptyRow item={item} />
             case 'blockItem':
@@ -219,15 +220,21 @@ function TradesScreen() {
                     isCommissioner={isCommissioner} acting={tradeActions.busyTradeId !== null} decisionsDisabled={decisionsDisabled}
                     onAccept={openTradeDetails} onReject={tradeActions.reject}
                     onVeto={tradeActions.veto} onWithdraw={tradeActions.withdraw}
-                    onWithdrawAcceptance={tradeActions.retractAcceptance}
+                    onUndoAcceptance={tradeActions.undoAcceptance}
                     holdReady={holdReady}
-                    onAnalyze={openAnalyzer} selected={split && item.trade.id === openTrade?.id} brief={split}
+                    onAnalyze={openAnalyzer}
+                    embedded={gridColumns === 1}
                     onOpen={openTradeDetails} />
         }
     }, [blockAvgMap, blockAvgStatsMap, blockBusyId, decisionsDisabled, currentLeague?.trade_veto_mode, gridColumns, handleListPick, handleListPlayer,
         handleRemoveBlockItem, handleSaveBlockNote, isCommissioner, listedPickIds, listedPlayerIds, myMemberId, myTeamName,
-        openAnalyzer, openTrade?.id, openTradeDetails, split, tab, tradeActions.busyTradeId, tradeActions.reject,
-        holdReady, tradeActions.retractAcceptance, tradeActions.veto, tradeActions.withdraw])
+        openAnalyzer, openTradeDetails, tab, tradeActions.busyTradeId, tradeActions.reject,
+        holdReady, tradeActions.undoAcceptance, tradeActions.veto, tradeActions.withdraw])
+    const renderItem = useCallback(({ item, index }: { item: TradeListItem; index: number }) => {
+        const row = renderRow(item)
+        if (gridColumns > 1) return row
+        return <TradeCardFrame first={cardEdges.first[index] ?? false} last={cardEdges.last[index] ?? false}>{row}</TradeCardFrame>
+    }, [cardEdges, gridColumns, renderRow])
 
     const activeTabLoading = tab === 'block' ? !blockDisplayReady || (picksLoading && picks === null)
         : tab === 'history' ? historyLoading && !historyHasData
@@ -240,8 +247,8 @@ function TradesScreen() {
                 : tradesError
     useLayoutEffect(() => {
         const listReady = tab === 'history' ? historyHasData : tab === 'offers' && offersHaveData
-        if (listReady && openTradeId && !split && !activeTabLoading && !activeError && !openTrade) setOpenTradeId(null)
-    }, [activeError, activeTabLoading, historyHasData, offersHaveData, openTrade, openTradeId, setOpenTradeId, split, tab])
+        if (listReady && openTradeId && !activeTabLoading && !activeError && !openTrade) setOpenTradeId(null)
+    }, [activeError, activeTabLoading, historyHasData, offersHaveData, openTrade, openTradeId, setOpenTradeId, tab])
     const activeActionError = activeResource === 'block' ? blockActionError
         : activeResource === 'trades' ? offersLoadMoreError
             : null
@@ -258,25 +265,28 @@ function TradesScreen() {
         setAnalyzerTrade(null)
         setParams({ tab: next, tradeId: undefined })
     }
-    const header = (disabled: boolean, onPropose: () => void) => (
-        <PageHeader
-            tabs={<TradeTabs options={tabOptions} tab={ownedAnalyzerTrade ? 'analyzer' : tab} setTab={changeTab} />}
-            actions={(
-                <Button
-                    title={compact ? undefined : !online ? 'Offline' : disabled ? 'Locked' : 'Propose'}
-                    icon={disabled ? 'lock' : 'add'}
-                    size="inline"
-                    style={{ minWidth: controlSize.minTouch }}
-                    onPress={onPropose}
-                    disabled={disabled}
-                    accessibilityLabel={!online ? 'Reconnect to propose a trade' : disabled ? 'Trades unavailable' : 'Propose trade'}
-                />
-            )}
-        />
+    const proposeTrade = () => push('/(modals)/propose-trade')
+    const needsCount = incomingTrades.length + vetoableTrades.length + outgoingTrades.length
+    const offersEmpty = tab === 'offers' && !activeTabLoading && !tradesError && needsCount === 0
+    const needsKnown = tab === 'offers' && (offersHaveData || (online && !tradesError && !activeTabLoading))
+    const tradeTabs = (
+        <SegmentedControl<TradeTabKey> variant="tabs" equalWidth options={tabOptions} value={tab} onChange={changeTab}
+            idBase="trade-section" accessibilityLabel="Trade sections" />
     )
+    const needsCard = needsKnown ? (
+        <TradeNeedsCard
+            incoming={incomingTrades.length}
+            awaitingVote={vetoableTrades.length}
+            outgoing={outgoingTrades.length}
+            proposeDisabled={!online || tradingClosed}
+            proposeLabel={!online ? 'Offline' : tradingClosed ? 'Locked' : 'Propose trade'}
+            onPropose={proposeTrade}
+        />
+    ) : null
+    const needsHeader = needsCard ? <View style={styles.needsHeader}>{needsCard}</View> : null
 
     if (memberships.length === 0 && leagueLoading) {
-        return <Page title="Trades">{header(true, () => {})}</Page>
+        return <Page title="Trades"><PageHeader tabs={tradeTabs} /></Page>
     }
     if (memberships.length === 0) return <NoLeagueState />
 
@@ -296,18 +306,19 @@ function TradesScreen() {
         onReject: () => tradeActions.reject(openTrade.id),
         onVeto: () => tradeActions.veto(openTrade.id),
         onWithdraw: () => tradeActions.withdraw(openTrade.id),
-        onWithdrawAcceptance: () => tradeActions.retractAcceptance(openTrade.id),
+        onUndoAcceptance: () => tradeActions.undoAcceptance(openTrade),
     } : null
     const list = (
         <FlashList onScroll={statusScroll.onScroll} scrollEventThrottle={16} data={listData} keyExtractor={tradeListKey} getItemType={tradeListItemType}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
+            ListHeaderComponent={needsHeader ?? undefined}
             overrideItemLayout={(itemLayout, item, _index, maxColumns) => {
                 if (item._type === 'header' || item._type === 'empty') itemLayout.span = maxColumns
             }}
-            ItemSeparatorComponent={tradeTab ? CardGap : undefined}
+            ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
-            contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingBottom: spacing['3xl'] })}
+            contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
             onEndReached={tab === 'history' && historyHasMore
                 ? loadMoreHistory
                 : tab === 'offers' && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
@@ -324,7 +335,7 @@ function TradesScreen() {
             </Text> : null}
     </ScreenStatusOverlay>
 
-    if (!split && tradeContext && detailActions) return <Page title="Trade details">
+    if (tradeContext && detailActions) return <Page title="Trade details">
         <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={() => setOpenTradeId(null)} backLabel="Back to trades" />
         <ScrollView contentContainerStyle={styles.tradeDetails}>
             <TradeDetailsPanel context={tradeContext} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
@@ -334,61 +345,39 @@ function TradesScreen() {
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>
 
-    if (ownedAnalyzerTrade || tab === 'analyzer') return <Page title="Trade analysis">
-        {header(!online || tradingClosed, () => push('/(modals)/propose-trade'))}
+    if (ownedAnalyzerTrade) return <Page title="Trade value">
+        <PageHeader title="Trade value" showTitle onBack={() => setAnalyzerTrade(null)} backLabel="Back to trades" />
         <Suspense fallback={<View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />}>
-            <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}`} prefillTrade={ownedAnalyzerTrade} />
+            <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
         </Suspense>
         {resourceStatus}
     </Page>
 
     return <Page title="Trades">
-        {header(!online || tradingClosed, () => push('/(modals)/propose-trade'))}
+        <PageHeader tabs={tradeTabs} />
         {!activeError && activeActionError ? <ErrorBanner message={`${activeActionError.replace(/[.!]?\s*$/, '.')} Tap to refresh.`}
             onRetry={() => { void retryActiveResource() }} /> : null}
         <DeferredContent ready={!activeTabLoading}>
         {activeTabLoading ? <View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />
-                    : split ? (
-                        <View style={styles.split}>
-                            <View style={styles.splitList}>{list}</View>
-                            <ScrollView style={styles.splitDetail} contentContainerStyle={styles.splitDetailContent}>
-                                {tradeContext && detailActions ? (
-                                    <TradeDetailsPanel context={tradeContext} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null}
-                                        onAnalyze={() => openAnalyzer(tradeContext.trade)} />
-                                ) : (
-                                    <Text style={styles.detailHint}>Select a trade to see every asset and note.</Text>
-                                )}
-                            </ScrollView>
-                        </View>
-                    )
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
-                        <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: spacing['3xl'] }}>
-                            {listData.map((item, index) => <View key={tradeListKey(item, index)}>
-                                {index > 0 && tradeTab ? <CardGap /> : null}
-                                {renderItem({ item })}
+                        <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
+                            {needsHeader}
+                            {(offersEmpty ? [] : listData).map((item, index) => <View key={tradeListKey(item, index)}>
+                                {renderItem({ item, index })}
                             </View>)}
                         </ScrollView>
                     ) : list}
         </DeferredContent>
         {resourceStatus}
+        {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>
 }
 
-function TradeTabs({ options, tab, setTab }: { options: SegmentOption<TradeTabKey>[]; tab: TradeTabKey; setTab: (tab: TradeTabKey) => void }) {
-    return <SegmentedControl variant="tabs" scrollable options={options} value={tab} onChange={setTab}
-            idBase="trade-section" style={styles.tabOptions} accessibilityLabel="Trade sections" />
-}
-
 const styles = StyleSheet.create({
-    freshness: { color: colors.textSecondary, fontSize: fontSize.sm, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm },
-    tabOptions: { flexWrap: 'nowrap' },
+    freshness: { ...typeScale.small, color: colors.textSecondary, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm },
+    needsHeader: { paddingBottom: spacing.md },
     cardGap: { height: spacing.md },
-    tradeDetails: { padding: spacing.lg, paddingBottom: spacing['3xl'] },
-    split: { flex: 1, minHeight: 0, flexDirection: 'row' },
-    splitList: { width: SPLIT_LIST_WIDTH, flexShrink: 0 },
-    splitDetail: { flex: 1, borderLeftWidth: 1, borderLeftColor: colors.borderLight },
-    splitDetailContent: { maxWidth: layout.formMaxWidth, padding: spacing['3xl'] },
-    detailHint: { ...textStyles.meta, paddingTop: spacing['4xl'], textAlign: 'center' },
+    tradeDetails: { padding: spacing.lg, paddingBottom: spacing['2xl'] },
     loading: { flex: 1, minHeight: layout.loadingMinHeight },
 })
 

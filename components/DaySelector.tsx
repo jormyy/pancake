@@ -1,21 +1,16 @@
 import { View, Text, StyleSheet, Platform } from 'react-native'
 import { WeekDay } from '@/lib/lineup'
 import { useLeagueDay } from '@/hooks/use-league-day'
-import { colors, componentTokens, controlSize, fontSize, fontWeight, radii, spacing, tints, uiColors } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, tints, typeScale } from '@/constants/tokens'
 import { MotionPressable } from '@/components/Motion'
+import { dateFormatter } from '@/lib/date-format'
 
-// react-native-web forwards aria-* props to the DOM, but React Native's prop
-// types don't model aria-current — spread this constant on the selected day so
-// assistive tech hears the selection (accessibilityState.selected is not
-// mapped to aria for role=button on web).
 const ARIA_CURRENT_DATE = Platform.OS === 'web' ? ({ 'aria-current': 'date' } as const) : undefined
 
+const fullWeekday = dateFormatter('en-US', { weekday: 'long', month: 'long', day: 'numeric' })
+
 function accessibleDayLabel(day: WeekDay) {
-    const fullDate = new Date(`${day.date}T12:00:00`).toLocaleDateString('en-US', {
-        weekday: 'long',
-        month: 'long',
-        day: 'numeric',
-    })
+    const fullDate = fullWeekday.format(new Date(`${day.date}T12:00:00`))
     return day.hasGames ? fullDate : `${fullDate}, no games`
 }
 
@@ -88,14 +83,14 @@ const styles = StyleSheet.create({
     cellSelected: { backgroundColor: colors.primary },
     cellToday: { backgroundColor: colors.primaryLight },
     cellNoGames: { opacity: 0.4 },
-    label: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textMuted },
-    labelCompact: { fontSize: fontSize['2xs'], lineHeight: fontSize.xs },
+    label: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textMuted },
+    labelCompact: { ...typeScale.micro },
     labelSelected: { color: colors.textWhite },
-    labelFaint: { color: uiColors.textFaint },
-    num: { fontSize: fontSize.lg, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-    numCompact: { fontSize: fontSize.md, lineHeight: fontSize.lg },
+    labelFaint: { color: colors.textFaint },
+    num: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
+    numCompact: { ...typeScale.body },
     numSelected: { color: colors.textWhite },
-    numFaint: { color: uiColors.textFaint },
+    numFaint: { color: colors.textFaint },
     dot: { width: componentTokens.daySelector.dotSize, height: componentTokens.daySelector.dotSize, borderRadius: componentTokens.daySelector.dotRadius, borderCurve: 'continuous' as const, backgroundColor: colors.primary, marginTop: componentTokens.daySelector.indicatorOffset },
     dotSelected: { backgroundColor: tints.selectedIndicatorStrong },
     dash: { width: spacing.lg, height: spacing.xxs, borderRadius: componentTokens.daySelector.dashRadius, backgroundColor: colors.border, marginTop: spacing.xxs },

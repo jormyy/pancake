@@ -7,12 +7,10 @@ import type { LiveStatLine } from '@/lib/games'
 import type { StatColumn } from '@/lib/score-breakdown'
 import { formatPoints } from '@/lib/format'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { borderWidth, colors, fontSize, fontWeight, radii, spacing, srOnly, textStyles } from '@/constants/tokens'
+import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
-// The section bands and AUTO control label the lineup on screen; this heading
-// keeps the page outline intact for screen readers.
 function LineupHeading() {
     return (
         <Text style={srOnly} role="heading" aria-level={2} accessibilityRole="header">
@@ -27,6 +25,7 @@ export function MatchupLineupView({
     playingTeams,
     liveStats,
     liveTeams,
+    onCourt,
     scoringSettings,
     teamMatchups,
     timezone,
@@ -39,25 +38,29 @@ export function MatchupLineupView({
     daySelector,
     footer,
     hideSlotCounts = false,
+    projections,
 }: {
     myLineup: Required<LineupMoveData>
     oppLineup: Required<LineupMoveData>
     playingTeams: Set<string>
     liveStats: Map<string, LiveStatLine>
     liveTeams: Set<string>
+    onCourt?: Set<string>
     scoringSettings: Record<string, number>
     teamMatchups: Map<string, MatchupGame>
     timezone?: string
     statColumns: StatColumn[] | null
     onOpenDetails: (row: DetailsRow) => void
     onOpenPlayer: (player: LineupPlayer) => void
-    /** League slot counts; every slot shows, filled or empty, so open room is visible. */
+
     capacity: { bench: number; ir: number; taxi: number }
     compact: boolean
     dense: boolean
     daySelector?: ReactNode
     hideSlotCounts?: boolean
     footer?: ReactNode
+
+    projections?: Map<string, number>
 }) {
     const noStarters = !myLineup.starters.some((slot) => slot.player) && !oppLineup.starters.some((slot) => slot.player)
     const maxBench = Math.max(myLineup.bench.length, oppLineup.bench.length, capacity.bench)
@@ -93,8 +96,7 @@ export function MatchupLineupView({
                     oppPlayer: oppLineup.bench[i] ?? null,
                     slotType: 'BE',
                     slotIndex: i,
-                    // Rows past my bench size still show my empty side; only rows past
-                    // the league's bench size belong to the opponent alone.
+
                     isExtraOppRow: i >= Math.max(myLineup.bench.length, capacity.bench),
                 })),
             },
@@ -140,7 +142,7 @@ export function MatchupLineupView({
             <View style={styles.lineupRowsContent}>
                 {sections.map((section) => (
                     <View key={section.key} style={styles.lineupSection}>
-                        {/* Slot counts describe your own lineup; another team's matchup is view-only, so they are hidden. */}
+
                         <SectionBand label={section.label}
                             variant="matchup"
                             labelStyle={{ color: section.color }}
@@ -161,6 +163,7 @@ export function MatchupLineupView({
                                         playingTeams={playingTeams}
                                         liveStats={liveStats}
                                         liveTeams={liveTeams}
+                                        onCourt={onCourt}
                                         scoringSettings={scoringSettings}
                                         teamMatchups={teamMatchups}
                                         timezone={timezone}
@@ -171,17 +174,18 @@ export function MatchupLineupView({
                                         statColumns={statColumns}
                                         onOpenDetails={onOpenDetails}
                                         onOpenPlayer={onOpenPlayer}
+                                        projections={projections}
                                     />
                                 ))}
                             </>
                         )}
                         {section.key === 'starters' ? (
                             <View testID="matchup-daily-total" style={styles.dailyTotal}>
-                                <Text testID="matchup-daily-total-left" style={styles.dailyTotalScore}>
+                                <Text testID="matchup-daily-total-left" style={styles.dailyTotalScore} numberOfLines={1}>
                                     {formatPoints(matchupDailyTotal(myLineup.starters, liveStats, scoringSettings) ?? 0)}
                                 </Text>
-                                <Text style={styles.dailyTotalLabel}>Daily Total</Text>
-                                <Text testID="matchup-daily-total-right" style={styles.dailyTotalScore}>
+                                <Text style={styles.dailyTotalLabel} numberOfLines={1}>Daily Total</Text>
+                                <Text testID="matchup-daily-total-right" style={styles.dailyTotalScore} numberOfLines={1}>
                                     {formatPoints(matchupDailyTotal(oppLineup.starters, liveStats, scoringSettings) ?? 0)}
                                 </Text>
                             </View>
@@ -205,7 +209,7 @@ const styles = StyleSheet.create({
         marginBottom: spacing.md,
     },
     lineupSectionCount: {
-        fontSize: fontSize.xs,
+        ...typeScale.caption,
         fontWeight: fontWeight.extrabold,
         color: colors.textMuted,
     },
@@ -223,12 +227,14 @@ const styles = StyleSheet.create({
     dailyTotalScore: {
         ...textStyles.compactScore,
         flex: 1,
+        minWidth: 0,
         textAlign: 'center',
         color: colors.textPrimary,
     },
     dailyTotalLabel: {
         ...textStyles.rowTitle,
         color: colors.textSecondary,
+        flexShrink: 0,
         marginHorizontal: spacing.md,
     },
     lineupFooter: {

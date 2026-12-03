@@ -18,3 +18,36 @@ export type SeasonHistory = {
     standings: HistoryStanding[]
     stats: { teams: number; games: number; pointsFor: number }
 }
+
+export type TradeSeason = {
+    id: string
+    year: number
+    isCurrent: boolean
+    count: number
+    withoutManagers: number
+}
+
+type HistoryTradeAsset = {
+    kind: 'player' | 'pick' | 'faab'
+    label: string
+}
+
+type HistoryTradeParticipant = {
+    memberId: string
+    teamName: string
+    received: HistoryTradeAsset[]
+}
+
+export type CompletedTradeHistory = {
+    id: string
+    seasonId?: string
+    completedAt: string
+    participants: HistoryTradeParticipant[]
+}
+
+export type ManagerTradeCount = {
+    memberId: string
+    teamName: string
+    count: number
+    seasonCounts?: Record<string, number>
+}

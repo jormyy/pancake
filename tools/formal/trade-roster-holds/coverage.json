@@ -1,5 +1,5 @@
 {
-  "syncCommit": "00630c58456dd0e8b14b1e811df5955eeeed876e",
+  "syncCommit": "aaa5ef1bdf696507662ab2b63a733e2593639856",
   "tlc": {
     "version": "1.7.4",
     "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20261215140000_dynasty_rank_owner.sql",
-    "sha256": "2ccd6fb1bf36e42498230433eb212c05cb286ccf135c4ffb9a983d4a5ef69565"
+    "through": "20261231180000_perf_views_and_redundant_indexes.sql",
+    "sha256": "3a02b536fcafc79fbe550d06ca32e4d5e1bb961fbc684727fc3c1c31c4c5aef5"
   }
 }

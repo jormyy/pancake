@@ -1,21 +1,19 @@
 import { StyleSheet } from 'react-native'
-import { colors, componentTokens, controlSize, fontFamily, fontSize, fontWeight, layout, radii, spacing, table, textStyles } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
-// Shared chrome for the Players screen: stat-table header, search input, and
-// sort control.
 export const playerListStyles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
     contentWrap: { flex: 1, width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center' },
     filterCountDot: {
         minWidth: 20,
         height: 20,
-        paddingHorizontal: 6,
+        paddingHorizontal: spacing.sm,
         borderRadius: radii.full,
         backgroundColor: colors.primary,
         alignItems: 'center',
         justifyContent: 'center',
     },
-    filterCountDotText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textWhite },
+    filterCountDotText: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textWhite },
     sortDirButton: {
         minHeight: controlSize.minTouch,
         alignSelf: 'flex-end',
@@ -27,11 +25,11 @@ export const playerListStyles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
     },
     sortDirText: {
-        fontSize: fontSize.sm,
+        ...typeScale.small,
         fontWeight: fontWeight.bold,
         color: colors.textSecondary,
     },
-    // Each width mirrors PlayerSearchItem's row geometry so columns line up.
+
     tableHeader: {
         paddingLeft: spacing.sm,
         borderTopWidth: 1,

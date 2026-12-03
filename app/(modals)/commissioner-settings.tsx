@@ -7,11 +7,12 @@ import {
     Pressable,
     ScrollView,
     useWindowDimensions,
+    type ViewStyle,
 } from 'react-native'
 import { Stack } from 'expo-router'
 import type { ReactNode } from 'react'
 import type { TradeVetoMode, WaiverMode } from '@/lib/league'
-import { colors } from '@/constants/tokens'
+import { colors, controlSize, spacing } from '@/constants/tokens'
 import {
     ARCHIVE_LEAGUE_DESCRIPTION,
     type CommissionerAction,
@@ -46,10 +47,9 @@ export default function CommissionerSettingsScreen() {
         tradeVetoThresholdPercent, tradeDeadline, playoffRoundWeeks,
     } = draft
 
-    // Save stays in reach at the top while the long form scrolls under it.
     const saveAction = loadState === 'ready' || loadState === 'loading' ? (
                 <Pressable
-                    style={[styles.headerSave, (saving || !authorityReady || loadState !== 'ready') && styles.headerSaveDisabled]}
+                    style={[styles.headerSave, saveStyles.stable, (saving || !authorityReady || loadState !== 'ready') && styles.headerSaveDisabled]}
                     onPress={save}
                     disabled={saving || !authorityReady || loadState !== 'ready'}
                     role="button"
@@ -58,7 +58,7 @@ export default function CommissionerSettingsScreen() {
                     accessibilityLabel="Save league settings"
                     accessibilityState={{ disabled: saving || !authorityReady || loadState !== 'ready', busy: saving }}
                 >
-                    <Text style={styles.headerSaveText}>{saving ? 'Saving…' : 'Save'}</Text>
+                    <Text style={styles.headerSaveText} numberOfLines={1}>{saving ? 'Saving…' : 'Save'}</Text>
                 </Pressable>
     ) : null
     const frame = (children: ReactNode) => (
@@ -68,24 +68,22 @@ export default function CommissionerSettingsScreen() {
     )
 
     if ((!hasDraft && loadState !== 'ready') || loadState === 'unauthorized') {
-        // While loading, only the header (identical to the loaded chrome)
-        // renders — no placeholder card that would swap for the settings form.
+
         return <>
             <Stack.Screen options={{ title: 'League Settings', presentation: 'modal', headerShown: false }} />
-            {frame(<>
+            {frame(<View style={styles.loadingFrame} aria-busy={loadState === 'loading'} accessibilityState={{ busy: loadState === 'loading' }}>
                 {loadState === 'error' ? <ErrorBanner message={`${loadError ?? 'Could not load league settings.'} Tap to retry.`} onRetry={retryLoad} /> : null}
                 {loadState === 'unauthorized' || loadState === 'error' ? (
                     <EmptyState fullScreen={false}
                         message={loadState === 'unauthorized' ? 'Commissioner access required' : 'Settings unavailable'}
                         description={loadState === 'unauthorized' ? 'Only league commissioners can manage these settings.' : 'League controls will appear when the current configuration is ready.'} />
                 ) : null}
-            </>)}
+            </View>)}
         </>
     }
 
     function renderAction(action: CommissionerAction, grid = false) {
-        // primaryDark is the accent text color in both themes; primary is a
-        // fill color and drops to about 3:1 as text on dark surfaces.
+
         const color = action.intent === 'danger' ? colors.danger : colors.primaryDark
         const accessibilityLabel = action.description ? `${action.label}. ${action.description}` : action.label
         const button = (
@@ -466,3 +464,7 @@ export default function CommissionerSettingsScreen() {
 }
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
+
+const saveStyles: { stable: ViewStyle } = {
+    stable: { flexShrink: 0, minWidth: controlSize.minTouch + spacing['5xl'] },
+}

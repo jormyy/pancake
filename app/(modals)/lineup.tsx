@@ -6,7 +6,6 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { LineupView, RosterView } from '@/lib/cache/view-types'
 import { LineupPinControl } from '@/components/LineupPinControl'
 import { optimizeLineupDate, setLineupPlayerPin, type LineupPin } from '@/lib/lineup/pins'
-import { LineupControls } from '@/components/ui/LineupControls'
 import { IrNotices } from '@/components/lineup/IrNotices'
 import { useAutoIrNotices } from '@/hooks/use-auto-ir-notices'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -17,8 +16,7 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 
 import { DaySelector } from '@/components/DaySelector'
 
-
-import { colors, componentTokens, controlSize, fontSize, fontWeight, layout, radii, spacing, textStyles, uiColors, tracking } from '@/constants/tokens'
+import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { useAuth } from '@/hooks/use-auth'
@@ -28,7 +26,6 @@ import { useLineupActions } from '@/hooks/use-lineup-actions'
 import { leagueSnapshotRevision } from '@/lib/league-changes'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { getLineupMoveTargetState, LineupContext, LineupPlayer, LineupSlot, WeekDay, type LineupMoveTargetState } from '@/lib/lineup'
-import { setLineupOptimizerEnabled } from '@/lib/lineup/optimizerSettings'
 
 import { todayLeague, resolveLeagueTimezone } from '@/lib/timezone'
 import { useLeagueDay } from '@/hooks/use-league-day'
@@ -37,7 +34,7 @@ import { invalidateWeekNumberCache } from '@/lib/shared/week'
 import { readStoredAuthState } from '@/lib/supabase'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useScope, type ScopeTicket } from '@/hooks/use-scope'
-import { readLineupSnapshot, saveLineupSnapshot, discardLineupSnapshot, updateLineupOptimizerSnapshot, type LineupSnapshot } from '@/lib/lineup/snapshot'
+import { readLineupSnapshot, saveLineupSnapshot, discardLineupSnapshot, type LineupSnapshot } from '@/lib/lineup/snapshot'
 import { showAlert } from '@/lib/alert'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { useLocalSearchParams } from 'expo-router'
@@ -67,6 +64,7 @@ const StarterRow = memo(function StarterRow({
     locks,
     pinDisabled,
     onPinChange,
+    pinCompact,
 }: {
     slot: LineupSlot
     index: number
@@ -81,24 +79,26 @@ const StarterRow = memo(function StarterRow({
     locks: readonly AssetLock[]
     pinDisabled: boolean
     onPinChange: (player: LineupPlayer, pin: LineupPin) => void
+    pinCompact: boolean
 }) {
     const p = slot.player
     const isLocked = !!(p?.nbaTeam && startedTeams.has(p.nbaTeam))
     const isLive = !!(p?.nbaTeam && liveTeams.has(p.nbaTeam))
+    const status = isLocked ? isLive ? 'LIVE' : 'LOCK' : targetState === 'valid' ? 'MOVE' : ''
     const starterMatchup = p?.nbaTeam ? teamMatchups.get(p.nbaTeam) : undefined
     const starterMatchupLabel = p?.nbaTeam
         ? (starterMatchup ? `${starterMatchup.isHome ? 'vs' : '@'} ${starterMatchup.opponent}` : '· No game')
         : null
 
     return (
-        <View><AssetSelectionRow locks={locks} component={MotionPressable}
-            style={[
-                styles.slotRow,
-                index > 0 && styles.divider,
-                isSelected && styles.selectedRow,
-                targetState === 'valid' && styles.validTargetRow,
-                targetState === 'invalid' && styles.invalidTargetRow,
-            ]}
+        <View style={[
+            styles.rowLine,
+            index > 0 && styles.divider,
+            isSelected && styles.selectedRow,
+            targetState === 'valid' && styles.validTargetRow,
+            targetState === 'invalid' && styles.invalidTargetRow,
+        ]}><AssetSelectionRow locks={locks} component={MotionPressable}
+            style={styles.slotRow}
             onPress={onPress}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
@@ -107,20 +107,19 @@ const StarterRow = memo(function StarterRow({
             accessibilityHint={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
             accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
         >
-            <Text style={styles.slotLabel}>{slot.slotType}</Text>
+            <Text style={styles.slotLabel} numberOfLines={1}>{slot.slotType}</Text>
             {p ? (
                 <>
 <PlayerRowContent locks={locks} name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
                         playerId={p.playerId} yearsExp={p.yearsExp} careerGames={p.careerGames} injuryStatus={p.injuryStatus} stats={starterMatchupLabel ?? undefined} />
-                    <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]}>
-                        {isLocked ? isLive ? 'LIVE' : 'LOCK' : targetState === 'valid' ? 'MOVE' : ''}
-                    </Text>
+                    {pinCompact ? null : <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>}
                 </>
             ) : (
                 <Text style={styles.emptySlot}>Empty</Text>
             )}
         </AssetSelectionRow>
-            {p ? <LineupPinControl name={p.displayName} pin={p.lineupPin ?? null} disabled={pinDisabled || isLocked}
+            {p && pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
+                : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={p.lineupPin ?? null} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
         </View>
     )
@@ -140,6 +139,7 @@ const BenchRow = memo(function BenchRow({
     locks,
     pinDisabled,
     onPinChange,
+    pinCompact,
 }: {
     player: LineupPlayer
     index: number
@@ -154,9 +154,11 @@ const BenchRow = memo(function BenchRow({
     locks: readonly AssetLock[]
     pinDisabled: boolean
     onPinChange: (player: LineupPlayer, pin: LineupPin) => void
+    pinCompact: boolean
 }) {
     const isLocked = !!(player.nbaTeam && startedTeams.has(player.nbaTeam))
     const isLive = !!(player.nbaTeam && liveTeams.has(player.nbaTeam))
+    const status = isLocked ? isLive ? 'LIVE' : 'LOCK' : targetState === 'valid' ? 'MOVE' : ''
     const benchMatchup = player.nbaTeam ? teamMatchups.get(player.nbaTeam) : undefined
     const injuryStatus = player.injuryStatus?.trim().toLowerCase() ?? ''
     const pinNote = injuryStatus === 'out' || injuryStatus.startsWith('ir')
@@ -167,14 +169,13 @@ const BenchRow = memo(function BenchRow({
         : null
 
     return (
-        <View><AssetSelectionRow locks={locks} component={MotionPressable}
-            style={[
-                styles.benchRow,
-                index > 0 && styles.divider,
-                isSelected && styles.selectedRow,
-                targetState === 'valid' && styles.validTargetRow,
-                targetState === 'invalid' && styles.invalidTargetRow,
-            ]}
+        <View style={[
+            index > 0 && styles.divider,
+            isSelected && styles.selectedRow,
+            targetState === 'valid' && styles.validTargetRow,
+            targetState === 'invalid' && styles.invalidTargetRow,
+        ]}><View style={styles.rowLine}><AssetSelectionRow locks={locks} component={MotionPressable}
+            style={styles.benchRow}
             onPress={onPress}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
@@ -185,13 +186,13 @@ const BenchRow = memo(function BenchRow({
         >
 <PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
                         playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
-                    <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]}>
-                {isLocked ? isLive ? 'LIVE' : 'LOCK' : targetState === 'valid' ? 'MOVE' : ''}
-            </Text>
+                    {pinCompact ? null : <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>}
         </AssetSelectionRow>
+            {pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
+                : <LineupPinControl compact={pinCompact} name={player.displayName} pin={player.lineupPin ?? null} disabled={pinDisabled || isLocked}
+                onChange={pin => onPinChange(player, pin)} />}
+        </View>
             {player.lineupPin === 'start' && !isLocked ? <Text style={styles.pinNote}>{pinNote}</Text> : null}
-            <LineupPinControl name={player.displayName} pin={player.lineupPin ?? null} disabled={pinDisabled || isLocked}
-                onChange={pin => onPinChange(player, pin)} />
         </View>
     )
 })
@@ -210,8 +211,9 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     useEffect(() => holdPwaUpdate('lineup editor', () => recoverLineup.current?.() === true), [])
     const back = useGoBack('/roster')
     const { padX, usableWidth, compact: compactDays } = usePageMetrics()
-    // Wide screens set starters and bench side by side, so a move never needs a scroll.
+
     const twoColumn = !inline && usableWidth >= TWO_COLUMN_MIN_WIDTH
+    const pinCompact = usableWidth < breakpoints.phone
     const { playerId: playerIdParam } = useLocalSearchParams<{ playerId?: string | string[] }>()
     const requestedPlayerId = Array.isArray(playerIdParam) ? playerIdParam[0] : playerIdParam
     const { user } = useAuth()
@@ -241,8 +243,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const [bench, setBench] = useState<LineupPlayer[]>([])
     const [benchSlots, setBenchSlots] = useState(0)
     const [reserves, setReserves] = useState<{ ir: LineupPlayer[]; taxi: LineupPlayer[] }>({ ir: [], taxi: [] })
-    const [seasonOptimizerEnabled, setSeasonOptimizerEnabled] = useState(false)
-    const [optimizerSaving, setOptimizerSaving] = useState(false)
     const [pinSaving, setPinSaving] = useState(false)
     const pinPendingRef = useRef(false)
     const [lineupLoading, setLineupLoading] = useState(true)
@@ -280,7 +280,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         setSelectedDate(value.date)
         setDataDate(value.date)
         selectedDateRef.current = value.date
-        setSeasonOptimizerEnabled(value.optimizerEnabled)
         setStarters(value.starters)
         setBench(value.bench)
         setBenchSlots(value.benchSlots ?? 0)
@@ -327,7 +326,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         else if (dataOwnerRef.current !== ownerKey) {
             setCtx(null); setStarters([]); setBench([]); setWeekDays([])
         } else if (!online) {
-            // Keep same-owner date controls, but never show another day's domain rows.
+
             setDataDate(''); setStarters([]); setBench([])
         }
         setLineupLoading(!cached)
@@ -454,9 +453,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         seasonYear: visibleCtx.seasonYear,
     } : null
     const actionContext = readOnly ? null : actionOwner
-    const optimizerOwner = actionOwner ? `${ownerKey}:${actionOwner.seasonId}` : null
-    const optimizerScope = useScope(optimizerOwner)
-    useEffect(() => { setOptimizerSaving(false) }, [optimizerOwner])
     const lineupForActions = useMemo(
         () => visibleCtx ? { starters: visibleStarters, bench: visibleBench } : null,
         [visibleBench, visibleCtx, visibleStarters],
@@ -464,7 +460,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const reloadLineupForActions = useCallback(async (date: string) => {
         await load(date)
     }, [load])
-
 
     const {
         canRecover,
@@ -518,7 +513,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
               })
             : null
 
-    const pinDisabled = readOnly || !online || saving || optimizerSaving || pinSaving || selectedDate < currentDay
+    const pinDisabled = readOnly || !online || saving || pinSaving || selectedDate < currentDay
 
     async function handlePinChange(player: LineupPlayer, pin: LineupPin) {
         if (!actionContext || pinDisabled || pinPendingRef.current || (player.nbaTeam && startedTeams.has(player.nbaTeam))) return
@@ -563,25 +558,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         await load(date)
     }
 
-    async function changeSeasonOptimizer(enabled: boolean) {
-        if (!actionContext) return
-        const ticket = optimizerScope.latest(() => readStoredAuthState().session?.user.id === userId)
-        const generation = sessionGeneration()
-        setOptimizerSaving(true)
-        try {
-            await setLineupOptimizerEnabled(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, enabled)
-            ticket.commit(() => {
-                if (snapshotScope) updateLineupOptimizerSnapshot(snapshotScope, generation, actionContext.seasonId, enabled)
-                setSeasonOptimizerEnabled(enabled)
-                void refreshIrNotices()
-            })
-        } catch (e) {
-            ticket.commit(() => showAlert('Auto-set daily failed', getErrorMessage(e)))
-        } finally {
-            ticket.commit(() => setOptimizerSaving(false))
-        }
-    }
-
     if (!visibleCtx) {
         const emptyMessage = lineupLoading
             ? ''
@@ -623,23 +599,11 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                 compact
             /> : null}
 
-            <View style={{ marginHorizontal: padX }} accessibilityLabel="Auto lineup">
-                <LineupControls
-                    automatic={seasonOptimizerEnabled}
-                    automaticDisabled={readOnly || optimizerSaving || pinSaving}
-                    onAutomaticChange={(enabled) => { void changeSeasonOptimizer(enabled) }}
-                />
-            </View>
-
             {irNotices.length > 0 ? (
                 <View style={{ marginHorizontal: padX, marginTop: spacing.md }}>
                     <IrNotices notices={irNotices} />
                 </View>
             ) : null}
-
-            <Text style={[textStyles.meta, { paddingHorizontal: padX, paddingVertical: spacing.sm }]}>
-                Tap a player, then a slot or another player to swap. Players whose games have started stay in place.
-            </Text>
 
             {weekDays.length > 0 && (
                 <DaySelector timezone={currentLeague?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={handleDaySelect} compact={compactDays} />
@@ -685,6 +649,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             onPress={() => handleTap({ kind: 'starter', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
+                            pinCompact={pinCompact}
                             onPinChange={handlePinChange}
                             readOnly={readOnly}
                             targetState={targetState({ kind: 'starter', index: i })}
@@ -711,6 +676,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             onPress={() => handleTap({ kind: 'bench', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
+                            pinCompact={pinCompact}
                             onPinChange={handlePinChange}
                             readOnly={readOnly}
                             targetState={targetState({ kind: 'bench', index: i })}
@@ -797,7 +763,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.xl,
         paddingVertical: spacing.md,
     },
-    statusBannerText: { fontSize: fontSize.sm, color: colors.primaryDark, fontWeight: fontWeight.medium },
+    statusBannerText: { ...typeScale.small, color: colors.primaryDark, fontWeight: fontWeight.medium },
     errorBanner: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -808,9 +774,10 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.xl,
         paddingVertical: spacing.md,
     },
-    errorBannerText: { flex: 1, fontSize: fontSize.sm, color: colors.dangerDark, fontWeight: fontWeight.medium },
+    errorBannerText: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.dangerDark, fontWeight: fontWeight.medium },
     errorRetryButton: {
         minHeight: controlSize.minTouch,
+        flexShrink: 0,
         paddingHorizontal: spacing.lg,
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
@@ -818,14 +785,14 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    errorRetryButtonText: { fontSize: fontSize.sm, color: colors.dangerDark, fontWeight: fontWeight.bold },
+    errorRetryButtonText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.bold },
 
     scroller: { flex: 1, minHeight: 0 },
     scroll: { paddingTop: spacing.none, paddingBottom: spacing.lg, gap: spacing.md, width: '100%', maxWidth: layout.lineupMaxWidth, alignSelf: 'center' },
     scrollWide: { maxWidth: 2 * layout.lineupMaxWidth },
     columns: { gap: spacing.md },
-    columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
-    // Only flex side by side; in one column a flex child would shrink inside the scroll view.
+    columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
+
     column: { minWidth: 0 },
     columnWide: { flex: 1 },
 
@@ -841,19 +808,24 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
 
+    rowLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.lg },
     slotRow: {
+        flex: 1,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
         paddingVertical: componentTokens.playerRow.standard.paddingVertical,
-        paddingHorizontal: spacing.lg,
+        paddingLeft: spacing.lg,
         gap: componentTokens.playerRow.standard.gap,
         minHeight: componentTokens.playerRow.lineupHeight,
     },
     benchRow: {
+        flex: 1,
+        minWidth: 0,
         flexDirection: 'row',
         alignItems: 'center',
         paddingVertical: componentTokens.playerRow.standard.paddingVertical,
-        paddingHorizontal: spacing.lg,
+        paddingLeft: spacing.lg,
         gap: componentTokens.playerRow.standard.gap,
         minHeight: componentTokens.playerRow.lineupHeight,
     },
@@ -863,8 +835,9 @@ const styles = StyleSheet.create({
     invalidTargetRow: { opacity: 0.38 },
 
     slotLabel: {
+        ...typeScale.caption,
         width: 36,
-        fontSize: fontSize.xs,
+        flexShrink: 0,
         fontWeight: fontWeight.extrabold,
         color: colors.primaryDark,
     },
@@ -874,24 +847,23 @@ const styles = StyleSheet.create({
     playerName: { ...textStyles.rowTitle },
     playerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
     playerMeta: { ...textStyles.meta, flexShrink: 1 },
-    rowStatus: { width: controlSize.minTouch, textAlign: 'right' },
+    rowStatus: { width: controlSize.minTouch, flexShrink: 0, textAlign: 'right' },
 
     emptySlot: { ...textStyles.body, color: colors.textMuted, fontStyle: 'italic' },
     lockedBadge: {
-        fontSize: fontSize['2xs'],
+        ...typeScale.micro,
         fontWeight: fontWeight.bold,
-        color: uiColors.successTextLive,
+        color: colors.successLive,
     },
     moveBadge: {
-        fontSize: fontSize['2xs'],
+        ...typeScale.micro,
         fontWeight: fontWeight.extrabold,
         color: colors.successDark,
-        letterSpacing: tracking.label,
     },
-    benchEmpty: { fontSize: fontSize.sm, color: colors.textPlaceholder, fontStyle: 'italic' },
+    benchEmpty: { ...typeScale.small, color: colors.textPlaceholder, fontStyle: 'italic' },
 
     empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
-    emptyText: { fontSize: fontSize.md, color: colors.textPlaceholder },
+    emptyText: { ...typeScale.body, color: colors.textPlaceholder },
     emptySubtext: {
         maxWidth: 320,
         marginTop: spacing.sm,
@@ -908,7 +880,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    retryButtonText: { fontSize: fontSize.sm, color: colors.textWhite, fontWeight: fontWeight.bold },
+    retryButtonText: { ...typeScale.small, color: colors.textWhite, fontWeight: fontWeight.bold },
 })
 
 export default function LineupScreenWithStatus() {

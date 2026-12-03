@@ -2,9 +2,10 @@ import { formatPoints } from '@/lib/format-points'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { View, Text, ScrollView, Pressable, StyleSheet, Platform } from 'react-native'
 import { memo, useEffect, useRef } from 'react'
-import { colors, controlSize, fontSize, fontWeight, radii, spacing, table, textStyles } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import type { GameLogEntry } from '@/lib/players'
 import { useEdgeFade } from '@/components/ui/useEdgeFade'
+import { dateFormatter } from '@/lib/date-format'
 
 type Props = {
     games: GameLogEntry[]
@@ -17,13 +18,19 @@ type Props = {
     error?: string | null
     onRetry?: () => void
     loadOnScroll?: boolean
+    showHeading?: boolean
+    previewCount?: number
+    onShowAll?: () => void
+    embedded?: boolean
 }
+
+const shortMonthDay = dateFormatter('en-US', { month: 'short', day: 'numeric' })
 
 function fmtDate(dateStr: string): string {
     if (!dateStr) return '—'
     const [, month, day] = dateStr.split('-').map(Number)
     const d = new Date(2000, month - 1, day)
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    return shortMonthDay.format(d)
 }
 
 function fmtStat(val: number, dnp: boolean): string {
@@ -53,6 +60,10 @@ export const GameLogTable = memo(function GameLogTable({
     error,
     onRetry,
     loadOnScroll = true,
+    showHeading = true,
+    previewCount,
+    onShowAll,
+    embedded = false,
 }: Props) {
     const endRef = useRef<View>(null)
     const pageKey = games.map(game => game.gameId).join(',')
@@ -75,7 +86,9 @@ export const GameLogTable = memo(function GameLogTable({
     const showFpts = fantasyPointsMap !== null
     const { fadeStyle, scrollProps } = useEdgeFade()
 
-    const rows = [...games].sort((a, b) => b.gameDate.localeCompare(a.gameDate))
+    const ordered = [...games].sort((a, b) => b.gameDate.localeCompare(a.gameDate))
+    const previewing = previewCount != null && ordered.length > previewCount
+    const rows = previewing ? ordered.slice(0, previewCount) : ordered
 
     const dateCell = [styles.dateCell, compact && styles.compactDateCell]
     const oppCell = [styles.oppCell, compact && styles.compactOppCell]
@@ -83,7 +96,6 @@ export const GameLogTable = memo(function GameLogTable({
     const numCell = [compact ? styles.compactNumCell : styles.numCell]
     const content = (
         <View style={[styles.tableInner, compact && styles.compactTableInner]}>
-            {/* Header row */}
             <ListHeader>
                 <Text style={[...dateCell, styles.colHdr]}>DATE</Text>
                 <Text style={[...oppCell, styles.colHdr]}>OPP</Text>
@@ -103,7 +115,6 @@ export const GameLogTable = memo(function GameLogTable({
                 </>}
             </ListHeader>
 
-            {/* Data rows */}
             {rows.map((g, i) => {
                 const dnp = g.didNotPlay
                 const fpts = dnp ? undefined : fantasyPointsMap?.get(g.gameId)
@@ -111,7 +122,7 @@ export const GameLogTable = memo(function GameLogTable({
                     <View
                         testID={`game-log-row-${g.gameId}`}
                         key={'nbaGameId' in g && typeof g.nbaGameId === 'string' ? g.nbaGameId : g.gameId}
-                        style={[styles.row, i < games.length - 1 && styles.rowDivider]}
+                        style={[styles.row, i < rows.length - 1 && styles.rowDivider]}
                     >
                         <Text style={dateCell}>{fmtDate(g.gameDate)}</Text>
                         <Text style={oppCell} numberOfLines={1}>
@@ -148,20 +159,24 @@ export const GameLogTable = memo(function GameLogTable({
 
     return (
         <View style={styles.section} aria-busy={loading}>
-            <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>Recent games</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.tableFrame, fadeStyle]} contentContainerStyle={styles.tableContent} testID="recent-games-table" {...scrollProps}>
+            {showHeading ? <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>Recent games</Text> : null}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.tableFrame, embedded && styles.tableFrameEmbedded, fadeStyle]} contentContainerStyle={styles.tableContent} testID="recent-games-table" {...scrollProps}>
                 {content}
             </ScrollView>
-            <View ref={endRef} testID="game-log-end" style={styles.pageStatus}>
-                {error && !loading ? <>
-                    <Text style={styles.loadMoreText}>Could not load recent games. {error}</Text>
-                    {onRetry ? <Pressable accessibilityRole="button" accessibilityLabel="Retry recent games" onPress={onRetry} style={styles.loadMoreBtn}>
-                        <Text style={styles.loadMoreText}>Retry</Text>
-                    </Pressable> : null}
-                </> : loading || loadingMore ? rows.length > 0 ? <Text role="status" style={styles.loadMoreText}>Loading recent games…</Text> : null
-                    : !hasMore && rows.length > 0 ? <Text style={styles.loadMoreText}>All games shown.</Text> : null}
-            </View>
-            {hasMore && !automatic && !error && (
+            {previewing
+                ? onShowAll ? <Pressable style={styles.loadMoreBtn} onPress={onShowAll} accessibilityRole="button" accessibilityLabel="Show all games">
+                    <Text style={styles.loadMoreText}>Show all games</Text>
+                </Pressable> : null
+                : <View ref={endRef} testID="game-log-end" style={styles.pageStatus}>
+                    {error && !loading ? <>
+                        <Text style={styles.loadMoreText}>Could not load recent games. {error}</Text>
+                        {onRetry ? <Pressable accessibilityRole="button" accessibilityLabel="Retry recent games" onPress={onRetry} style={styles.loadMoreBtn}>
+                            <Text style={styles.loadMoreText}>Retry</Text>
+                        </Pressable> : null}
+                    </> : loading || loadingMore ? rows.length > 0 ? <Text role="status" style={styles.loadMoreText}>Loading recent games…</Text> : null
+                        : !hasMore && rows.length > 0 ? <Text style={styles.loadMoreText}>All games shown.</Text> : null}
+                </View>}
+            {!previewing && hasMore && !automatic && !error && (
                 <Pressable
                     style={styles.loadMoreBtn}
                     onPress={onLoadMore}
@@ -190,7 +205,8 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         overflow: 'hidden',
     },
-    // Fill the frame on wide screens; scroll sideways when the columns don't fit.
+    tableFrameEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
+
     tableContent: { flexGrow: 1 },
     tableInner: { flexGrow: 1 },
     compactTableInner: { minWidth: 360 },
@@ -203,15 +219,15 @@ const styles = StyleSheet.create({
     rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
     dateCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.lg },
     oppCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.xl, flexGrow: 1 },
-    numCell: { ...textStyles.tableCell, width: spacing['4xl'] + spacing.xs, textAlign: 'center' },
+    numCell: { ...textStyles.tableCell, width: spacing['3xl'] + spacing.xs, textAlign: 'center' },
     shotCell: { ...textStyles.tableCell, width: controlSize.button.lg.height, textAlign: 'center' },
     fptsCell: { ...textStyles.tableCell, width: controlSize.field.md, textAlign: 'center', color: colors.textPlaceholder },
     fptsValue: { color: colors.primaryDark, fontWeight: fontWeight.bold },
 
-    compactDateCell: { width: controlSize.minTouch, fontSize: fontSize['2sm'] },
-    compactOppCell: { width: controlSize.minTouch, flexGrow: 0, fontSize: fontSize['2sm'] },
-    compactFptsCell: { width: table.statColWidth, fontSize: fontSize['2sm'] },
-    compactNumCell: { ...textStyles.tableCell, flex: 1, minWidth: 0, textAlign: 'center', fontSize: fontSize['2sm'] },
+    compactDateCell: { ...typeScale.small, width: controlSize.minTouch },
+    compactOppCell: { ...typeScale.small, width: controlSize.minTouch, flexGrow: 0 },
+    compactFptsCell: { ...typeScale.small, width: table.statColWidth },
+    compactNumCell: { ...textStyles.tableCell, ...typeScale.small, flex: 1, minWidth: 0, textAlign: 'center' },
     colHdr: { ...textStyles.tableHeader },
     dnpText: { color: colors.textPlaceholder },
 
@@ -219,7 +235,7 @@ const styles = StyleSheet.create({
     loadMoreBtn: {
         alignSelf: 'center',
         minHeight: table.rowHeightCompact,
-        minWidth: controlSize.minTouch * 2 + spacing['4xl'],
+        minWidth: controlSize.minTouch * 2 + spacing['3xl'],
         paddingHorizontal: spacing['2xl'],
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
@@ -227,5 +243,5 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    loadMoreText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+    loadMoreText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
 })

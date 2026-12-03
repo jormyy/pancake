@@ -22,7 +22,6 @@ export default function ChangePasswordScreen() {
     const [currentPassword, setCurrentPassword] = useState('')
     const [newPassword, setNewPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
-    // Each message shows under the field it is about.
     const [error, setError] = useState<{ field: 'current' | 'new' | 'confirm'; message: string } | null>(null)
     const [saving, setSaving] = useState(false)
     const submittingRef = useRef(false)
@@ -127,7 +126,7 @@ const styles = StyleSheet.create({
     container: { flex: 1 },
     content: {
         paddingTop: spacing.xl,
-        paddingBottom: spacing['4xl'],
+        paddingBottom: spacing['3xl'],
         gap: spacing.xl,
         width: '100%',
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,

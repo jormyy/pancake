@@ -2,6 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
+import type { LiveStatLine } from '@/lib/games'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -137,4 +138,17 @@ it.each([true, false])('centres an empty slot on a single line (compact=%s)', as
     const body = screen.root.findByProps({ accessibilityLabel: 'No starter' })
     expect(body.findAllByType('Text' as React.ElementType)).toHaveLength(1)
     expect(Object.assign({}, ...[body.props.style].flat(Infinity).filter(Boolean)).justifyContent).toBe('center')
+})
+
+it('shows a dash until the game starts, then the real score, and highlights live players', async () => {
+    const props = { ...rowProps(), myPlayer: rowPlayer('Mine', 'TOR'), oppPlayer: rowPlayer('Theirs', 'OKC'), projections: new Map([['Mine', 42.84], ['Theirs', 18]]) }
+    await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
+    const scores = () => ['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('Text' as React.ElementType))
+    expect(scores().map(score => score.props.children)).toEqual(['-', '-'])
+    await act(async () => screen.update(React.createElement(MatchupRow, { ...props, liveStats: new Map([['Mine', { didNotPlay: false } as LiveStatLine]]), liveTeams: new Set(['TOR']) })))
+    expect(scores().map(score => score.props.children)).toEqual(['0', '-'])
+    const highlighted = screen.root.findAll(node => node.type === ('View' as React.ElementType) && [node.props.style].flat(Infinity).some((style: { borderLeftWidth?: number } | null) => style?.borderLeftWidth != null))
+    expect(highlighted).toHaveLength(1)
+    await act(async () => screen.update(React.createElement(MatchupRow, { ...props, slotType: 'IR' })))
+    expect(scores().map(score => score.props.children)).toEqual(['-', '-'])
 })

@@ -1,15 +1,11 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { Children, Fragment, isValidElement, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { colors, motion, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors, motion, radii, spacing, textStyles, controlSize } from '@/constants/tokens'
 import { notificationSwitchKeyboardProps } from './NotificationSwitchKeyboard'
 
 type PressableState = { hovered?: boolean; pressed?: boolean }
 
-/**
- * A titled card of settings rows, like iOS Settings. Rows are separated
- * automatically, so screens only list them.
- */
 export function SettingsGroup({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
     const rows = Children.toArray(children).filter(isValidElement)
     return (
@@ -32,10 +28,6 @@ export function SettingsGroup({ title, footer, children }: { title?: string; foo
     )
 }
 
-/**
- * One settings line: a label, an optional value or control on the right, and
- * a chevron when the row opens something.
- */
 export function SettingsRow({
     label,
     detail,
@@ -100,7 +92,6 @@ export function SettingsRow({
     )
 }
 
-/** On/off control drawn inside a SettingsRow with role="switch". */
 export function SettingsToggle({ on }: { on: boolean }) {
     return (
         <View style={[styles.toggle, on && styles.toggleOn]} aria-hidden>
@@ -138,7 +129,7 @@ const styles = StyleSheet.create({
     reservedValue: { width: '60%' },
     danger: { color: colors.dangerDark },
     toggle: {
-        width: 44,
+        width: controlSize.minTouch,
         height: 26,
         borderRadius: radii.full,
         backgroundColor: colors.bgMuted,

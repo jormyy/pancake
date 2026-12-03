@@ -9,7 +9,7 @@ type PartitionedTradeResults<Row extends TradeProcessingResult> = {
   completed: Row[]
   terminalFailures: Row[]
   retryableFailures: Row[]
-  /** Still accepted: a receiving player's game is in progress, so the trade settles on a later run. */
+
   deferred: Row[]
 }
 

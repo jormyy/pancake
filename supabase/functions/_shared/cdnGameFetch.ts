@@ -32,7 +32,7 @@ export async function fetchCdnGameOrMiss(gameId: string, baseUrl: string): Promi
       { headers: CDN_HEADERS, signal: controller.signal },
     )
     if (!res.ok) {
-      // An already failed body must not change the known HTTP status.
+
       await res.body?.cancel().catch(() => {})
       if (res.status === 404) return 'missing'
       throw new Error(`CDN ${res.status}`)

@@ -3,14 +3,15 @@ import { readAssetLocks } from '@/lib/locked-assets'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { pickLabel, draftYear } from '@/lib/picks'
+import { SwitchRow } from '@/components/ui/SwitchRow'
+import { pickLabel } from '@/lib/picks'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { isTaxiEligible } from '@pancake/core'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { View, Text, StyleSheet, TextInput, Switch } from 'react-native'
-import { alpha, colors, componentTokens, controlSize, fontSize, fontWeight, radii, spacing, table, textStyles, tracking } from '@/constants/tokens'
+import { View, Text, StyleSheet, TextInput } from 'react-native'
+import { alpha, colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
 import { getEligiblePositions } from '@/lib/players'
@@ -19,7 +20,6 @@ import { scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/wai
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { rosterLocation } from '@/lib/roster-capacity'
 
-
 import { MotionPressable, MotionView } from '@/components/Motion'
 
 const ROW_AVATAR = controlSize.avatar.md
@@ -27,10 +27,9 @@ const ROSTER_TAG_HEIGHT = 22
 export const ROSTER_SLOT_TAG_WIDTH = controlSize.minTouch
 export const rosterActionDisabledStyle = { opacity: 0.5 }
 
-/** Fixed-width lineup role for a roster row (PG, BE, TX…), tinted like the Matchup slot chips. Section headers spell out Bench and Taxi. */
 export function RosterSlotTag({ slotType }: { slotType: string }) {
     const color = slotColor(slotType)
-    // Starter and IR labels are heavier than bench and taxi, as in Matchup.
+
     const strong = slotType !== 'BE' && slotType !== 'TX'
     return (
         <View style={[styles.slotTag, { backgroundColor: alpha(color, 0.13) }]}>
@@ -39,7 +38,6 @@ export function RosterSlotTag({ slotType }: { slotType: string }) {
     )
 }
 
-/** Band at the top of a roster section card: label left, optional detail right. */
 export function RosterSectionBand({ label, detail, tone = 'default' }: { label: string; detail?: ReactNode; tone?: 'default' | 'taxi' | 'starters' }) {
     return <SectionBand label={label} detail={detail} tone={tone} />
 }
@@ -66,7 +64,7 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
     const player = item.players
     const content = <>
         {leading}
-        <PlayerRowContent lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
+        <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
             birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games}
             injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'} metadata={metadata}
             stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
@@ -122,8 +120,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
             ? 'Failed: roster full'
             : 'Failed: outbid'
     return (
-        // Name and Cancel share the top line; the edit controls get a full-width
-        // line below, so nothing wraps on a narrow phone.
+
         <MotionView style={styles.claimRow} preset="rise">
             <View style={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
@@ -153,10 +150,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
             {onTimeline ? <MotionPressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="What happened?" style={styles.actionButton}>
                 <Text style={styles.actionButtonText}>What happened?</Text>
             </MotionPressable> : null}
-            {editable && taxiEligible && onEditTaxi ? <View style={styles.claimEditRow}>
+            {editable && taxiEligible && onEditTaxi ? <SwitchRow accessibilityLabel={`Place ${claim.playerName} on taxi`} value={claim.toTaxi ?? false} disabled={disabled}
+                onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} style={styles.claimEditRow}>
                 <Text style={styles.meta}>Place on taxi</Text>
-                <Switch value={claim.toTaxi ?? false} onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} accessibilityLabel={`Place ${claim.playerName} on taxi`} disabled={disabled} />
-            </View> : null}
+            </SwitchRow> : null}
             {editable ? (
                 <View style={styles.claimEditRow}>
                     {usesFaab ? (
@@ -223,7 +220,7 @@ export const RosterPickItem = memo(function RosterPickItem({
         <View><MotionView style={styles.row} preset="rise">
             <View style={styles.pickCircle}>
                 <Text style={styles.pickCircleText}>
-                    &apos;{String(draftYear(pick.seasonYear)).slice(2)}
+                    &apos;{String(pick.seasonYear).slice(2)}
                 </Text>
             </View>
             <View style={styles.info}>
@@ -308,7 +305,6 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     const player = item.players
     const positions = getEligiblePositions(player)
 
-
     return (
         <MotionPressable
             style={styles.row}
@@ -317,7 +313,7 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
             accessibilityLabel={`Open ${player.display_name}`}
         >
             <PendingMutationBadge rowId={player.id} />
-                <PlayerRowContent lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
+                <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                     birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'}
                     stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
             <Text style={styles.chevron} aria-hidden>›</Text>
@@ -354,7 +350,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
             >
                 <RosterSlotTag slotType="TX" />
                 <PendingMutationBadge rowId={player.id} />
-                <PlayerRowContent lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
+                <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                     birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'}
                     stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
             </MotionPressable>
@@ -384,7 +380,7 @@ const styles = StyleSheet.create({
         borderRadius: radii.xs,
         borderCurve: 'continuous' as const,
     },
-    slotTagText: { fontSize: fontSize['2xs'], fontWeight: fontWeight.extrabold, letterSpacing: tracking.tight },
+    slotTagText: { ...typeScale.micro, fontWeight: fontWeight.extrabold },
     slotTagTextStrong: { fontWeight: fontWeight.black },
 
     row: {
@@ -432,7 +428,7 @@ const styles = StyleSheet.create({
     },
     irButtonActive: { backgroundColor: colors.danger, borderColor: colors.danger },
     taxiButtonActive: { backgroundColor: colors.info, borderColor: colors.info },
-    actionButtonText: { fontSize: fontSize['2sm'], fontWeight: fontWeight.bold, color: colors.textSecondary },
+    actionButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
     actionButtonTextActive: { color: colors.onAccent },
 
     pickCircle: {
@@ -444,12 +440,11 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    pickCircleText: { color: colors.onAccent, fontWeight: fontWeight.bold, fontSize: fontSize['2sm'] },
+    pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
 
     claimRow: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
     claimTop: { flexDirection: 'row', alignItems: 'center', minHeight: controlSize.minTouch, gap: spacing.md },
     claimEditRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    // 16px text keeps iOS Safari from zooming the page when the field focuses.
     claimBidInput: {
         width: 64,
         minHeight: controlSize.minTouch,
@@ -458,7 +453,7 @@ const styles = StyleSheet.create({
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
         paddingHorizontal: spacing.sm,
-        fontSize: fontSize.lg,
+        fontSize: controlSize.field.fontSize,
         fontWeight: fontWeight.bold,
         color: colors.textPrimary,
         backgroundColor: colors.bgInput,
@@ -474,6 +469,6 @@ const styles = StyleSheet.create({
         borderCurve: 'continuous' as const,
         paddingHorizontal: spacing.sm,
     },
-    miniButtonText: { fontSize: fontSize['2sm'], fontWeight: fontWeight.bold, color: colors.textSecondary },
-    chevron: { fontSize: fontSize.xl, color: colors.textPlaceholder },
+    miniButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
+    chevron: { ...typeScale.heading, color: colors.textPlaceholder },
 })

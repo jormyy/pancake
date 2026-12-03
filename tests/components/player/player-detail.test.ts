@@ -2,15 +2,13 @@ import { Badge } from '@/components/Badge'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PlayerHeader } from '@/components/player/PlayerHeader'
+import { PlayerHeader, playerAvailability, playerBioLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { SeasonSelector as WebSeasonSelector } from '@/components/player/SeasonSelector.web'
 import { StatsOverview } from '@/components/player/StatsOverview'
-import { NextProjectionCard } from '@/components/player/NextProjectionCard'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import type { LeagueProjectionRow } from '@/lib/projections'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -106,7 +104,7 @@ describe('player decision summary', () => {
         }))
         expect(text()).toContain('Player A')
         expect(text()).toContain('LAL')
-        expect(text()).toContain(status)
+        expect(playerAvailability(rosterStatus).label).toBe(status)
         expect(screen.root.findByProps({ testID: 'injury-tag' }).props.children).toBe('IR')
         expect(positionLine()).toBe('LAL · PG · #1')
         expect(screen.root.findAllByType(type('Pressable')).map(node => node.props.accessibilityLabel)).toEqual(labels)
@@ -151,7 +149,7 @@ describe('player decision summary', () => {
         { status: { status: 'mine' as const, rosterPlayerId: 'roster' }, label: 'On your roster', injury: null, action: 'Drop Player A' },
         { status: { status: 'on_waivers' as const, logId: 'waiver', clearsAt: '2099-01-01' }, label: 'On waivers', injury: null, action: 'Claim Player A' },
         { status: { status: 'free_agent' as const }, label: 'Free agent', injury: 'OUT', action: 'Add Player A' },
-    ])('aligns $label and its action with the name, including injury $injury', async ({ status, label, injury, action }) => {
+    ])('shows $label with its full-size action beside the name, including injury $injury', async ({ status, label, injury, action }) => {
         const onAdd = vi.fn()
         await render(React.createElement(PlayerHeader, {
             player: headerPlayer({ injury_status: injury }), rosterStatus: status, leagueActive: true,
@@ -159,12 +157,9 @@ describe('player decision summary', () => {
             action: { label: status.status === 'on_waivers' ? 'Claim' : status.status === 'mine' ? 'Lineup' : 'Add',
                 onPress: onAdd, disabled: false, busy: false, blockedReason: status.status === 'free_agent' ? 'Add limit reached' : null },
         }))
-        const name = screen.root.findAllByType(type('Text')).find(node => node.props.children === 'Player A')!
-        const roster = screen.root.findAllByType(type('Text')).find(node => node.props.children === label)!
-        expect(roster.parent?.props.testID).toBe('player-summary-line')
-        const styles = Object.assign({}, ...[roster.parent?.props.style].flat(Infinity).filter(Boolean))
-        expect(styles.alignItems).toBe('center')
-        const buttons = name.parent!.findAllByType(type('Pressable')).filter(node => node.props.accessibilityLabel === action)
+        expect(playerAvailability(status).label).toBe(label)
+        const bar = screen.root.findByProps({ testID: 'player-action-slot' })
+        const buttons = bar.findAllByType(type('Pressable')).filter(node => node.props.accessibilityLabel === action)
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
         if (status.status === 'free_agent') {
@@ -187,28 +182,16 @@ describe('player decision summary', () => {
         expect(screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text'))[0].props.children).toContain('Dynasty #100')
     })
 
-    it('never calls a started game next and shows live points from the log', async () => {
-        const projection = { next_game_date: '2026-10-24', next_game_time: '2026-10-24T17:00:00Z',
-            next_game_opponent: 'vs BOS', projection_fantasy_points: 42.8 } as LeagueProjectionRow
-        await render(React.createElement(NextProjectionCard, { projection,
-            liveGame: { ...game(), live: true, nbaGameId: 'game' }, liveFantasyPoints: 12.4 }))
-        expect(text()).toContain('Live vs BOS · 12 FP so far')
-        expect(text()).not.toContain('42.8 proj')
-        await act(async () => screen.update(React.createElement(NextProjectionCard, {
-            projection: { ...projection, next_game_date: '2026-10-25', next_game_time: '2026-10-25T23:00:00Z', next_game_opponent: '@ DEN' },
-            liveGame: { ...game(), live: true, nbaGameId: 'game' }, liveFantasyPoints: 12.4,
-        })))
-        expect(text()).not.toContain('@ DEN')
-        expect(text()).toBe('Live vs BOS · 12 FP so far')
-    })
-
-    it('removes the next projection at tipoff without polling', async () => {
-        const projection = { next_game_date: '2026-10-24', next_game_time: '2026-10-24T18:00:01Z',
-            next_game_opponent: 'vs BOS', projection_fantasy_points: 42.8 } as LeagueProjectionRow
-        await render(React.createElement(NextProjectionCard, { projection }))
-        expect(text()).toContain('42.8 proj')
-        await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
-        expect(screen.toJSON()).toBeNull()
+    it('keeps the lock inline with the team line and drops the empty summary row', async () => {
+        const locks = [{ assetKind: 'player', assetId: 'player', sourceKind: 'trade', sourceId: 'hidden', reason: 'Locked by trade hidden.' }] as const
+        await render(React.createElement(PlayerHeader, {
+            player: headerPlayer({ nba_team: 'ATL', eligible_positions: ['PG'] }),
+            rosterStatus: { status: 'mine', rosterPlayerId: 'roster' },
+            leagueActive: true, showSummary: false, locks,
+        }))
+        const line = screen.root.findByProps({ testID: 'player-position-line' })
+        expect(line.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
+        expect(screen.root.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
     })
 
     it('keeps ten decision stats, with fantasy points first and one season control', async () => {
@@ -225,31 +208,6 @@ describe('player decision summary', () => {
         expect(screen.root.findAllByType('select')).toHaveLength(1)
     })
 
-    it('shows missing projection points without turning them into zero', async () => {
-        const projection = { next_game_date: '2026-10-24', next_game_time: '2026-10-24T23:00:00Z',
-            next_game_opponent: 'vs BOS', projection_fantasy_points: null, projection_source_label: 'Season Avg',
-            projection_fetched_at: '2026-10-23T12:00:00Z', projection_is_fresh: false } as LeagueProjectionRow
-        await render(React.createElement(NextProjectionCard, { projection }))
-        expect(text()).toContain('— proj')
-        expect(text()).not.toContain('0.0 FP')
-        expect(text()).not.toContain('Season Avg')
-        expect(text()).not.toContain('Out of date')
-        expect(text()).not.toContain('Updated')
-    })
-
-    it('shows the next opponent, date and projection without expanding details', async () => {
-        const projection = {
-            next_game_date: '2026-10-24', projection_date: '2026-10-23', next_game_opponent: 'vs BOS',
-            next_game_time: '2026-10-24T23:00:00Z', projection_fantasy_points: 42.8,
-            projection_source_label: 'FantasyPros', projection_is_fresh: false,
-        } as LeagueProjectionRow
-        await render(React.createElement(NextProjectionCard, { projection }))
-        expect(text()).toMatch(/^vs BOS Sat .+ · 42.8 proj/)
-        expect(screen.root.findAllByType(type('Text'))[0].props.numberOfLines).toBe(1)
-        expect(text()).not.toContain('FantasyPros')
-        expect(text()).toContain('42.8 proj')
-        expect(text()).toContain('proj')
-    })
 })
 
 it.each([false, true])('keeps minutes and game paging with compact=%s', async compact => {
@@ -276,24 +234,8 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(screen.root.findByType(type('Pressable')).props.disabled).toBe(true)
 })
 
-it('shows the owning team on the third header line for your player', async () => {
-    await render(React.createElement(PlayerHeader, {
-        player: headerPlayer(), rosterStatus: { status: 'mine', rosterPlayerId: 'roster' },
-        ownTeamName: 'Maple Hoops', leagueActive: true,
-    }))
-    expect(screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text')).map(node => node.props.children)).toContain('Maple Hoops')
-})
-
-it('keeps the projection space when the late card arrives or disappears', async () => {
-    await render(React.createElement(NextProjectionCard, { projection: null, loading: true, reserveSpace: true }))
-    const slot = screen.root.findByProps({ testID: 'player-projection-slot' })
-    const initialStyle = slot.props.style
-    const projection = { next_game_date: '2099-10-24', next_game_time: '2099-10-24T23:00:00Z', next_game_opponent: 'vs BOS', projection_fantasy_points: 42.8 } as LeagueProjectionRow
-    await act(async () => screen.update(React.createElement(NextProjectionCard, { projection, reserveSpace: true })))
-    expect(screen.root.findByProps({ testID: 'player-projection-slot' }).props.style).toBe(initialStyle)
-    expect(text()).toContain('42.8 proj')
-    await act(async () => screen.update(React.createElement(NextProjectionCard, { projection: null, reserveSpace: true })))
-    expect(screen.root.findByProps({ testID: 'player-projection-slot' }).props.style).toBe(initialStyle)
+it('shows the owning team as the availability for your player', async () => {
+    expect(playerAvailability({ status: 'mine', rosterPlayerId: 'roster' }, 'Maple Hoops').label).toBe('Maple Hoops')
 })
 
 it('keeps failed recent games recoverable and distinguishes empty and completed logs', async () => {
@@ -319,4 +261,25 @@ it.each([[0, 'Rookie'], [1, 'Yr 2'], [null, null]] as const)('labels experience 
     await render(React.createElement(PlayerHeader, { player: headerPlayer({ years_exp: yearsExp, birthdate: null, dynasty_rank: null }), rosterStatus: null, leagueActive: false }))
     const text = screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text')).map(node => node.props.children).join('')
     expect(text).toBe(label ?? '')
+})
+
+it('names the taxi squad beside the owning team', () => {
+    expect(playerAvailability({ status: 'mine', rosterPlayerId: 'roster', isOnTaxi: true }, 'Maple Hoops').label).toBe('Maple Hoops · Taxi squad')
+    expect(playerAvailability({ status: 'taken', ownerTeamName: 'Owls', isOnTaxi: true }).label).toBe('Owls · Taxi squad')
+    expect(playerAvailability({ status: 'taken', ownerTeamName: 'Owls' }).label).toBe('Owls')
+})
+
+it('labels taxi games as plain text only when taxi applies', () => {
+    expect(taxiGamesLabel(1, 41, false, 3)).toBe('Taxi: 41 GP')
+    expect(taxiGamesLabel(0, null, false, 3)).toBe('Taxi: GP unknown')
+    expect(taxiGamesLabel(4, 200, true, 3)).toBe('Taxi ineligible: 200 GP')
+    expect(taxiGamesLabel(4, 200, false, 3)).toBeNull()
+    expect(taxiGamesLabel(1, 41, false, 0)).toBeNull()
+})
+
+it('shows listed size with draft details and omits unknown fields', () => {
+    expect(playerBioLine({ height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 })).toBe('6′8″, 222 lb · 2026 draft · Rd 1, #21')
+    expect(playerBioLine({ height_inches: 79, weight_lb: null, draft_status: 'undrafted', draft_year: null, draft_round: null, draft_overall_pick: null })).toBe('6′7″ · Undrafted')
+    expect(playerBioLine({ height_inches: null, weight_lb: 206, draft_status: null, draft_year: null, draft_round: null, draft_overall_pick: null })).toBe('206 lb')
+    expect(playerBioLine({ height_inches: null, weight_lb: null, draft_status: null, draft_year: 2024, draft_round: 2, draft_overall_pick: 39 })).toBe('')
 })

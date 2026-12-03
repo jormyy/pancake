@@ -1,5 +1,6 @@
 import { processDaily } from './daily.ts'
 import { processPreTipoff } from './preTipoff.ts'
+import { processRosterRefill } from './refill.ts'
 import { serveInternal } from '../_shared/serve.ts'
 import { recordSyncRun } from '../_shared/syncRuns.ts'
 import { parseManualDateFilter } from './manual.ts'
@@ -21,14 +22,19 @@ serveInternal('lineup-optimizer', async (req) => {
     }, req)
     return Response.json({ ok: !batchFailed, ...result }, { status: batchFailed ? 500 : 200 })
   }
+  if (body.mode === 'roster_refill') {
+    const result = await recordSyncRun('lineup-optimizer', async () => {
+      const outcome = await processRosterRefill()
+      return { result: outcome, rowsAffected: outcome.refilled, failure: outcome.failed ? outcome.errors.join('\n') : null }
+    }, req)
+    return Response.json({ ok: result.failed === 0, ...result })
+  }
   const manual = manualRequest(body)
   if (manual) {
     return Response.json({ ok: true, ...await processManualRestOfSeason(manual) })
   }
   const requestedDate = typeof body.date === 'string' ? body.date : null
-  // Per-member failures are isolated (one throwing member must not stall the
-  // rest) but they must still reach monitoring: the run is recorded as failed
-  // in sync_runs with a summary whenever any member failed.
+
   const result = await recordSyncRun('lineup-optimizer', async () => {
     const outcome = await processEnabledLineupOptimizers(requestedDate)
     return {

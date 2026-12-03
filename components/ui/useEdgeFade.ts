@@ -2,11 +2,6 @@ import { useCallback, useRef, useState } from 'react'
 import { Platform, StyleSheet, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
 import { webMasks } from '@/constants/tokens'
 
-/**
- * Fades the edges of a sideways scroll strip while more content sits past
- * them, so a cut-off item reads as "swipe for more". Spread `scrollProps` on
- * the ScrollView and add `fadeStyle` to its style.
- */
 export function useEdgeFade(onLayoutExtra?: () => void) {
     const sizes = useRef({ viewport: 0, content: 0, x: 0 })
     const [edges, setEdges] = useState({ left: false, right: false })

@@ -46,7 +46,7 @@ export default function NotificationSettingsScreen() {
         <>
             <Stack.Screen options={{ headerShown: false }} />
             <ModalScreen title="Notifications" onBack={back}>
-                <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
+                <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]} aria-busy={!profileLoaded && !profileError} accessibilityState={{ busy: !profileLoaded && !profileError }}>
                     {profileError ? <ErrorBanner message={profileError} onRetry={retryProfile} /> : null}
                     {profileLoaded ? <NotificationSettings preferences={preferences} disabled={false} onChange={change} /> : null}
                     {Platform.OS === 'web' ? <WebPushSettings key={owner} /> : null}
@@ -57,5 +57,5 @@ export default function NotificationSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-    content: { paddingTop: spacing.md, paddingBottom: spacing['4xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
+    content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
 })

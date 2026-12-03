@@ -78,15 +78,13 @@ Deno.serve(async (req) => {
     if (action === 'continue' || action === 'retry') {
       if (!jobId) return Response.json({ ok: false, error: 'Missing jobId' }, { status: 400 })
 
-      // The registered job, not the request, decides the season and source,
-      // and only one run of a job may write at a time.
       const { job, claimToken } = await claimBackfillJob(jobId, body.claimToken ?? null)
       let handedOff = false
       try {
         const authority = backfillJobAuthority(job, { source, seasonYear })
         const run: BackfillRun = { jobId, source: authority.source, seasonYear: authority.seasonYear, claimToken, retryBefore: authority.retryBefore }
         if (action === 'retry') {
-          // Queue the first retry chunk like a new start; continuations read retryBefore from the job.
+
           run.retryBefore = await beginBackfillRetry(run, job.metadata)
           await invokeBackfill({ action: 'continue', jobId, offset: 0, claimToken })
           handedOff = true

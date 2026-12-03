@@ -13,7 +13,7 @@ export async function assertWeeklyAddLimit(c, user, playerId) {
   assert.match(rejected.message, /Weekly add limit/i)
 }
 
-export function overBudgetWaiverBid(budget) {
+function overBudgetWaiverBid(budget) {
   assert.ok(Number.isSafeInteger(budget) && budget >= 0, 'A waiver rejection needs a known nonnegative budget')
   return budget + 1
 }

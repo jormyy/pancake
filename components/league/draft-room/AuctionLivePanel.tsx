@@ -4,7 +4,7 @@ import { StyleSheet, Text, TextInput, View } from 'react-native'
 import { TaxiAcquisitionChoice } from '@/components/TaxiAcquisitionChoice'
 
 import { MotionPressable } from '@/components/Motion'
-import { colors, controlSize, fontFamily, fontSize, fontWeight, radii, spacing, textStyles, tints, tracking } from '@/constants/tokens'
+import { colors, controlSize, fontFamily, fontWeight, radii, spacing, textStyles, tints, typeScale } from '@/constants/tokens'
 import { draftEventTime } from '@/lib/draft-display'
 import { formatCountdown } from '@/lib/format'
 import type { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
@@ -59,10 +59,10 @@ export function AuctionLivePanel({
                     testID="auction-live-state" accessibilityLabel={liveStateLabel}>
                     <View style={styles.bidRow}>
                         <View style={styles.bidInfo}>
-                            <Text style={[styles.bidAmount, leading && styles.bidAmountLeading]}>
+                            <Text style={[styles.bidAmount, leading && styles.bidAmountLeading]} numberOfLines={1}>
                                 {nomination.currentBidAmount > 0 ? `$${nomination.currentBidAmount}` : '—'}
                             </Text>
-                            <Text style={[styles.bidLeader, leading && styles.bidLeaderLeading]}>
+                            <Text style={[styles.bidLeader, leading && styles.bidLeaderLeading]} numberOfLines={1}>
                                 {leaderText}
                             </Text>
                         </View>
@@ -99,7 +99,7 @@ export function AuctionLivePanel({
                             accessibilityLabel={`Bid $${(bidValid ? bidValue : minimumBid).toLocaleString()}`}
                             accessibilityHint="Bidding requires a live draft connection."
                             disabled={!bidReady || !bidValid || leading || controller.timeLeft === 0}>
-                            <Text style={styles.bidButtonText}>Bid ${(bidValid ? bidValue : minimumBid).toLocaleString()}</Text>
+                            <Text style={styles.bidButtonText} numberOfLines={1}>Bid ${(bidValid ? bidValue : minimumBid).toLocaleString()}</Text>
                         </MotionPressable>
                     </View> : null}
                 </View>
@@ -113,7 +113,7 @@ export function AuctionLivePanel({
         <View style={styles.historyPanel}>
             <View style={styles.historyHeader}>
                 <Text style={styles.historyLabel}>Bid history</Text>
-                <Text style={styles.historyCount}>{bidLabel}</Text>
+                <Text style={styles.historyCount} numberOfLines={1}>{bidLabel}</Text>
             </View>
             {activeBids.length === 0
                 ? <Text style={styles.historyEmpty}>No bids yet. Minimum bid is ${minimumBid}.</Text>
@@ -127,9 +127,9 @@ export function AuctionLivePanel({
                         </View>
                         <View style={styles.historyInfo}>
                             <Text style={styles.historyTeam} numberOfLines={1}>{bid.teamName}</Text>
-                            <Text style={styles.historyMeta}>{draftEventTime(bid.placedAt, timezone) ?? 'Just now'}</Text>
+                            <Text style={styles.historyMeta} numberOfLines={1}>{draftEventTime(bid.placedAt, timezone) ?? 'Just now'}</Text>
                         </View>
-                        <Text style={[styles.historyAmount, high && styles.historyAmountHigh]}>${bid.amount}</Text>
+                        <Text style={[styles.historyAmount, high && styles.historyAmountHigh]} numberOfLines={1}>${bid.amount}</Text>
                     </View>
                 })}</View>}
         </View>
@@ -147,16 +147,20 @@ const styles = StyleSheet.create({
     playerInfo: { flex: 1, minWidth: 0, gap: spacing.xs },
     playerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginTop: spacing.xs },
     playerCopy: { flex: 1, minWidth: 0, gap: spacing.xs },
-    playerName: { fontSize: fontSize['2xl'], fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    playerMeta: { fontSize: fontSize.sm, color: colors.textMuted },
+    playerName: { ...typeScale.headline, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.textPrimary },
+    playerMeta: { ...typeScale.small, color: colors.textMuted },
     bidPanel: { gap: spacing.md },
     bidPanelCompact: { width: 318, maxWidth: '100%', gap: spacing.sm },
-    bidRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-    bidInfo: { gap: spacing.xs },
-    bidAmount: { fontSize: fontSize['4xl'], fontFamily: fontFamily.display, fontWeight: fontWeight.bold,
-        color: colors.primaryDark, letterSpacing: tracking.none },
+    bidRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
+    bidInfo: { flex: 1, minWidth: 0, gap: spacing.xs },
+    bidAmount: {
+    ...typeScale.display,
+    fontFamily: fontFamily.display,
+    fontWeight: fontWeight.bold,
+    color: colors.primaryDark,
+},
     bidAmountLeading: { color: colors.successDark },
-    bidLeader: { fontSize: fontSize.sm, color: colors.textMuted },
+    bidLeader: { ...typeScale.small, color: colors.textMuted },
     bidLeaderLeading: { color: colors.successDark, fontWeight: fontWeight.bold, backgroundColor: colors.successLight,
         paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.full, overflow: 'hidden', alignSelf: 'flex-start' },
     countdown: { width: controlSize.button.lg.height + spacing['2xl'], height: controlSize.button.lg.height + spacing.md,
@@ -164,42 +168,58 @@ const styles = StyleSheet.create({
         borderWidth: 2, borderColor: colors.bgMuted,
         justifyContent: 'center', alignItems: 'center' },
     countdownUrgent: { backgroundColor: colors.dangerLight, borderColor: colors.danger },
-    countdownText: { fontSize: fontSize['2lg'], fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.textSecondary,
-        width: '100%', textAlign: 'center', fontVariant: textStyles.stat.fontVariant },
-    countdownTextPaused: { fontSize: fontSize.sm },
+    countdownText: {
+    ...typeScale.title,
+    fontFamily: fontFamily.display,
+    fontWeight: fontWeight.bold,
+    color: colors.textSecondary,
+    width: '100%',
+    textAlign: 'center',
+    fontVariant: textStyles.stat.fontVariant,
+},
+    countdownTextPaused: { ...typeScale.small },
     countdownTextUrgent: { color: colors.dangerDark },
     bidInputRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.md },
     bidStepGroup: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, flexShrink: 0 },
-    bidStep: { width: 44, height: controlSize.minTouch, borderRadius: radii.full, borderCurve: 'continuous', backgroundColor: colors.bgMuted,
+    bidStep: { width: controlSize.minTouch, height: controlSize.minTouch, borderRadius: radii.full, borderCurve: 'continuous', backgroundColor: colors.bgMuted,
         justifyContent: 'center', alignItems: 'center' },
-    bidStepText: { fontSize: fontSize.xl, fontWeight: fontWeight.semibold, color: colors.textSecondary },
-    bidAmountInput: { fontSize: fontSize['2lg'], fontWeight: fontWeight.extrabold, width: 84, height: controlSize.minTouch,
-        textAlign: 'center', backgroundColor: colors.bgMuted, borderRadius: radii.md, borderCurve: 'continuous', paddingHorizontal: spacing.md },
+    bidStepText: { ...typeScale.heading, fontWeight: fontWeight.semibold, color: colors.textSecondary },
+    bidAmountInput: {
+    ...typeScale.title,
+    fontWeight: fontWeight.extrabold,
+    width: 84,
+    height: controlSize.minTouch,
+    textAlign: 'center',
+    backgroundColor: colors.bgMuted,
+    borderRadius: radii.md,
+    borderCurve: 'continuous',
+    paddingHorizontal: spacing.md,
+},
     bidAmountInputCompact: { width: 70, minWidth: 70 },
     bidButton: { flex: 1, minWidth: 112, height: controlSize.minTouch, backgroundColor: colors.primary, borderRadius: radii.md,
         borderCurve: 'continuous', justifyContent: 'center', alignItems: 'center' },
     bidButtonCompact: { minWidth: 96 },
     bidButtonDisabled: { opacity: 0.5 },
-    bidButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.md },
+    bidButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
     withdrawButton: { minHeight: controlSize.minTouch, marginTop: spacing.md, alignItems: 'center', justifyContent: 'center',
         paddingVertical: spacing.sm, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border },
-    withdrawButtonText: { fontSize: fontSize.md, color: colors.textMuted, fontWeight: fontWeight.semibold },
+    withdrawButtonText: { ...typeScale.row, color: colors.textMuted, fontWeight: fontWeight.semibold },
     historyPanel: { gap: spacing.sm, paddingHorizontal: spacing.lg, paddingVertical: spacing.md,
         borderRadius: radii.lg, borderCurve: 'continuous', backgroundColor: colors.bgSubtle, borderWidth: 1, borderColor: colors.borderLight },
     historyHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
     historyLabel: { ...textStyles.sectionLabel },
-    historyCount: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textMuted },
-    historyEmpty: { fontSize: fontSize.sm, color: colors.textSecondary },
+    historyCount: { ...typeScale.caption, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
+    historyEmpty: { ...typeScale.small, color: colors.textSecondary },
     historyItems: { gap: spacing.xs },
     historyItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 38 },
-    orderPill: { minWidth: 60, minHeight: 26, borderRadius: radii.full, borderCurve: 'continuous',
+    orderPill: { minWidth: 60, flexShrink: 0, minHeight: 26, borderRadius: radii.full, borderCurve: 'continuous',
         backgroundColor: colors.bgScreen, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
     orderPillHigh: { backgroundColor: colors.successLight },
-    orderText: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: colors.textMuted },
+    orderText: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textMuted },
     orderTextHigh: { color: colors.successDark },
     historyInfo: { flex: 1, minWidth: 0 },
-    historyTeam: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    historyMeta: { fontSize: fontSize.xs, color: colors.textMuted, marginTop: spacing.xxs },
-    historyAmount: { fontSize: fontSize.sm, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    historyTeam: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
+    historyMeta: { ...typeScale.caption, color: colors.textMuted, marginTop: spacing.xxs },
+    historyAmount: { ...typeScale.small, flexShrink: 0, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.primaryDark },
     historyAmountHigh: { color: colors.successDark },
 })

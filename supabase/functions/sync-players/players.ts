@@ -4,12 +4,6 @@ export const PLAYER_PAGE = 1000
 
 type Client = Pick<typeof supabase, 'from'>
 
-/**
- * Read every players row in primary-key pages. An unordered OFFSET page shifts
- * when an overlapping sync updates, inserts or merges rows, so the duplicate-name
- * guard could see an incomplete set; keyset pages return each row that exists for
- * the whole scan exactly once.
- */
 export async function fetchAllPlayers<Row extends { id: string }>(db: Client, columns: string): Promise<Row[]> {
   const rows: Row[] = []
   let after: string | null = null

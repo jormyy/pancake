@@ -72,7 +72,7 @@ BEGIN
     WHEN 'self' THEN leagues_sql := 'SELECT (data->>''id'')::uuid AS league_id FROM changed';
     WHEN 'draft' THEN leagues_sql := 'SELECT draft.league_id FROM changed JOIN public.drafts draft ON draft.id=(data->>''draft_id'')::uuid';
     WHEN 'trade' THEN leagues_sql := 'SELECT trade.league_id FROM changed JOIN public.trades trade ON trade.id=(data->>''trade_id'')::uuid';
-    WHEN 'season' THEN leagues_sql := 'SELECT season.league_id FROM changed JOIN public.league_seasons season ON season.season_year=(data->>''season_year'')::integer';
+    WHEN 'season' THEN leagues_sql := 'SELECT season.league_id FROM (SELECT DISTINCT (data->>''season_year'')::integer AS season_year FROM changed) changed_season JOIN public.league_seasons season ON season.season_year=changed_season.season_year';
     WHEN 'global' THEN leagues_sql := 'SELECT league.id AS league_id FROM public.leagues league WHERE league.deleted_at IS NULL AND EXISTS(SELECT 1 FROM changed)';
     ELSE RAISE EXCEPTION 'Unsupported league version source: %',TG_TABLE_NAME;
   END CASE;

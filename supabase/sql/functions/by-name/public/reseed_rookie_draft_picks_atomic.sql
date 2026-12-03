@@ -2,15 +2,12 @@
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
-CREATE OR REPLACE FUNCTION public.reseed_rookie_draft_picks_atomic(
-  p_draft_id uuid,
-  p_rounds int DEFAULT NULL
-)
-RETURNS int
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = public
-AS $$
+CREATE OR REPLACE FUNCTION public.reseed_rookie_draft_picks_atomic(p_draft_id uuid, p_rounds integer DEFAULT NULL::integer)
+ RETURNS integer
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
 DECLARE
   v_draft drafts%ROWTYPE;
   v_rounds int;
@@ -91,7 +88,7 @@ BEGIN
       SELECT id, current_owner_id
         FROM draft_picks
        WHERE league_id = v_draft.league_id
-         AND season_year = v_season_year - 1
+         AND season_year = private.draft_year_for_season(v_season_year)
          AND round = pick_slots.round
          AND original_owner_id = pick_slots.original_owner_id
          AND is_used = false
@@ -123,6 +120,8 @@ BEGIN
     RAISE EXCEPTION 'Failed to reseed every rookie draft pick slot';
   END IF;
 
+  PERFORM private.resolve_rookie_pick_swaps(p_draft_id);
+
   RETURN v_pick_count;
 END;
-$$;
+$function$;

@@ -127,6 +127,7 @@ Update this map when behavior changes, using `/maintain-verification-skill` when
 Use the installed Playwright WebKit browser for desktop and iPhone-sized web verification.
 Login creates a touch context at mobile widths; its control actions use taps.
 At desktop width, login creates a desktop context and control actions use clicks.
+Login keeps the current viewport, so run `viewport 1440 1000` before `login`; `observe` must report `inputMode: mouse`.
 This path proves WebKit, not physical iOS Safari or an installed PWA.
 Install the lockfile's browsers with `npx playwright install webkit chromium` if the browser executables are missing.
 
@@ -155,6 +156,8 @@ Only a Unix socket is accepted; generated app endpoints remain on loopback.
 Keep each run's source copy and evidence on that host, and copy public proof files back after cleanup.
 
 After a source edit, run `node tools/verify/run.mjs rebuild "$EVIDENCE"` to refresh this owned instance.
+Rebuild starts with doctor, so a rebuild that stopped after export fails doctor with `Release manifest does not match the complete export`; read `enrich.log`, fix the cause, then relaunch.
+Enrichment asserts the exact Trade History season counts, so remove any extra seasons a journey added before rebuilding.
 This copies app code, exports the current revision, reapplies enrichment, and repeats doctor.
 It retains the isolated database and does not copy environment files.
 Run `node tools/verify/run.mjs webkit "$EVIDENCE"` again to replace only this run's browser context.
@@ -167,6 +170,13 @@ test -s "$EVIDENCE/trade-player-stats-all-receipt.json"
 test -s "$EVIDENCE/webkit-trade-player-stats-375-propose-name-back.png"
 test -s "$EVIDENCE/webkit-trade-player-stats-1440-accept-roster-plan-back.png"
 ```
+
+## Trade grouping and builder steadiness
+
+Use the `trade-grouping` journey in [Trades](features/trades.md) on a fresh launch.
+Run two- and three-team drafts at 390×844, 375×812 and 320×568, plus `--details=1` once.
+Require zero route mismatches on Propose Trade and Review, no sideways scroll, and at most 2 px of panel movement except a receipt-marked `bottomClamp`.
+Run the same command against a launch of the previous main revision for the before evidence.
 
 ## Dynasty pick calendar-year repair
 
@@ -220,17 +230,16 @@ The seeder prints the trade, claim, and player ids as JSON; read them from that 
 Run the database recipes first: `npm run test:db:trade-roster-holds` and `npm run test:db:trade-roster-holds-concurrency`.
 The recipe proves the hold starts at acceptance, the proposer is held on send, overlapping pending offers do not add, every blocked write path names its conflict, and every terminal state releases the hold.
 When the change touches acceptance, holds, the roster capacity trigger, or waiver claims, also run `npm run check:formal:trade-roster-holds` and `npm run test:db:trade-hold-model-replay`, as [formal-trade-roster-holds](../formal-trade-roster-holds/SKILL.md) describes.
-The concurrency recipe races final acceptance against retraction in both orders and accepts only a unanimous accepted trade or a pending trade without a cleared unanimous acceptance.
+The concurrency recipe races the last team's acceptance against another team's Undo acceptance on three-team offers and accepts only a unanimous accepted trade or a pending trade with only that team's acceptance cleared.
 
 For `three-team`, the near-full team has accepted and the middle team has accepted; the full team still has to accept.
 Sign in as the full team, open the offer, and require the roster-hold warning to name the accepted trade and offer a drop or a withdrawal.
 Add a drop, accept, and require `trades.status='accepted'` plus the planned drop in `trade_participants.drop_player_ids`.
-Retract the acceptance from the offer screen and require `accepted_at` cleared, the trade still pending, and the other acceptances kept.
-Accept again and require the trade to become accepted.
+Before the full team accepts, sign in as the middle team, tap Undo acceptance, and require its `accepted_at` cleared, the trade still pending, and the proposer's acceptance kept. Accept again as the middle team, then as the full team, and require the trade to become accepted.
 
 For `overlapping`, the same team has accepted two pending offers.
 Require both offers to show that team accepted and neither hold to add to the other.
-Make one offer unanimous and require the 409 `roster_hold` response with the other offer's conflict, then retract the other acceptance and require the first offer to complete.
+Make one offer unanimous and require the 409 `roster_hold` response with the other offer's conflict, then have the other offer's proposer withdraw it and require the first offer to complete. Two-team offers have no Undo acceptance.
 
 For `waiver-before-hold`, a waiver claim was entered before the trade hold existed.
 Run the waiver processor and require the claim to fail with the roster-hold message, no FAAB or priority change, and the next claim to proceed.
@@ -291,3 +300,10 @@ The trigger prints `before`, `after`, and `delta` counts for the fixture league 
 Require `delta.awards`, `delta.transactions`, and `delta.rosterPlayers` equal to the expected add count on the first run.
 Run the trigger again and require all three deltas at zero and every other league’s delta at zero.
 Open Roster and require 16 active players, then repeat at 375×812.
+
+## Public league pages
+
+Use the `public-web` journeys in [Public league pages](features/public-web.md).
+Run `deno test --allow-env --allow-read supabase/functions/api/public/` and `npx vitest run tests/public-cli` first.
+Apply a new migration to the disposable database before `rebuild`, because `rebuild` refuses a stack that lacks a checkout migration.
+Copy changed `supabase/functions/api/public/*.ts` files into the run's `work/` copy to reload the local Edge function.

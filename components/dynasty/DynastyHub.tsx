@@ -6,7 +6,8 @@ import { newsFeedReady, updateNewsCache, type DynastyNewsCache, type NewsFeed } 
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { FlashList } from '@shopify/flash-list'
-import { memo, useCallback, useState } from 'react'
+import type { FlashListRef } from '@shopify/flash-list'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import {
     Pressable,
     ScrollView,
@@ -18,7 +19,8 @@ import { useRouter } from 'expo-router'
 
 import { EmptyState } from '@/components/EmptyState'
 import { ItemSeparator } from '@/components/ItemSeparator'
-import { Card, ErrorBanner, Input, SegmentedControl } from '@/components/ui'
+import { Button, Card, ErrorBanner, Input, SegmentedControl } from '@/components/ui'
+import { SectionBand } from '@/components/ui/SectionBand'
 import { usePageMetrics } from '@/components/ui/Page'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -30,7 +32,7 @@ import { formatAvgPoints, playerHeadshotUrl } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
 import { API_URL } from '@/lib/shared/api'
 import { getLeagueMembers } from '@/lib/league'
-import { colors, fontSize, fontWeight, controlSize, layout, radii, spacing, table, textStyles, lineHeight } from '@/constants/tokens'
+import { colors, fontWeight, controlSize, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 
 type DynastySection = 'rankings' | 'news'
@@ -103,12 +105,12 @@ function RankingRowImpl({
             accessibilityLabel={canOpen ? `Open ${player.displayName}` : player.displayName}
         >
             <View style={styles.rankNumber}>
-                <Text style={styles.rankNumberText}>{player.dynastyRank}</Text>
+                <Text style={styles.rankNumberText} numberOfLines={1}>{player.dynastyRank}</Text>
                 {player.rankChange !== 0 ? <RankMovement value={player.rankChange} /> : null}
             </View>
             {player.isDraftPick ? <>
                 <View style={styles.draftBadge}><MaterialIcons name="style" size={controlSize.icon.md} color={colors.primaryDark} /></View>
-                <View style={styles.rankMain}><Text style={styles.playerName} numberOfLines={1}>{player.displayName}</Text><Text style={styles.valueText}>Value {valueText}</Text><Text style={styles.decisionMeta}>{support}</Text></View>
+                <View style={styles.rankMain}><Text style={styles.playerName} numberOfLines={1}>{player.displayName}</Text><Text style={styles.valueText} numberOfLines={1}>Value {valueText}</Text><Text style={styles.decisionMeta} numberOfLines={1}>{support}</Text></View>
             </> : <PlayerRowContent name={player.displayName} nbaId={player.nbaId} headshotUrl={playerAvatarUri(player)} team={player.sourceTeam ?? player.nbaTeam}
                 positions={positions} age={player.age} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus}
                 stats={`Value ${valueText}${support ? ` · ${support}` : ''}`} />}
@@ -119,10 +121,6 @@ function RankingRowImpl({
 
 const RankingRow = memo(RankingRowImpl)
 
-/**
- * Dynasty rankings or news, shown as a section of the Players page. The
- * Players page owns the heading and the section tabs.
- */
 export function DynastyHub({ section }: { section: DynastySection }) {
     const timezone = useLeagueTimezone()
     const router = useRouter()
@@ -152,6 +150,11 @@ export function DynastyHub({ section }: { section: DynastySection }) {
             onPress={handleOpenRankedPlayer}
         />
     ), [handleOpenRankedPlayer])
+    const rankingListRef = useRef<FlashListRef<DynastyRankPlayer>>(null)
+    const rankingView = rankings.view
+    useEffect(() => {
+        rankingListRef.current?.scrollToOffset({ offset: 0, animated: false })
+    }, [rankingView])
     const cachedNews = readPersistentCache<DynastyNewsCache>(dynastyNewsCacheKey(user?.id, current?.id, currentLeague?.id)) ?? undefined
     const { data: newsData, loading: newsLoading, error: newsError, refresh: refreshNews } = useFocusAsyncData(
         async () => {
@@ -220,28 +223,29 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 <MaterialIcons name="error-outline" size={26} color={colors.danger} />
                                 <Text style={styles.errorTitle}>Rankings could not load</Text>
                                 <Text style={styles.errorText}>{rankings.error.message}</Text>
-                                <Pressable style={styles.retryButton} onPress={() => void rankings.refresh()} accessibilityRole="button" accessibilityLabel="Retry rankings">
-                                    <MaterialIcons name="refresh" size={18} color={colors.textWhite} />
-                                    <Text style={styles.retryButtonText}>Retry</Text>
-                                </Pressable>
+                                <Button title="Retry" icon="refresh" accessibilityLabel="Retry rankings" onPress={() => void rankings.refresh()} />
                             </View>
                         ) : (
-                            <FlashList
-                                key={rankings.view}
-                                data={rankings.players}
-                                keyExtractor={(player) => player.rankingId}
-                                ItemSeparatorComponent={ItemSeparator}
-                                contentContainerStyle={rankings.players.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
-                                renderItem={renderRankingRow}
-                                ListEmptyComponent={rankings.loading
-                                    ? null
-                                    : rankings.query.trim()
-                                        ? <EmptyState message={`No ranked players match "${rankings.query.trim()}".`} actionLabel="Clear search" onAction={() => rankings.setQuery('')} fullScreen={false} />
-                                    : <EmptyState message="No ranked players in this view." fullScreen={false} />}
-                                ListFooterComponent={rankingFooter}
-                                onEndReached={rankings.loadMore}
-                                onEndReachedThreshold={0.4}
-                            />
+                            <Card padding="none" elevated="none" style={styles.rankingCard}>
+                                <SectionBand label="Dynasty rankings" detail={<Text style={styles.bandDetail} numberOfLines={1}>{rankings.players.length}</Text>} />
+                                <FlashList
+                                    ref={rankingListRef}
+                                    style={styles.list}
+                                    data={rankings.players}
+                                    keyExtractor={(player) => player.rankingId}
+                                    ItemSeparatorComponent={ItemSeparator}
+                                    contentContainerStyle={rankings.players.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
+                                    renderItem={renderRankingRow}
+                                    ListEmptyComponent={rankings.loading
+                                        ? null
+                                        : rankings.query.trim()
+                                            ? <EmptyState message={`No ranked players match "${rankings.query.trim()}".`} actionLabel="Clear search" onAction={() => rankings.setQuery('')} fullScreen={false} />
+                                        : <EmptyState message="No ranked players in this view." fullScreen={false} />}
+                                    ListFooterComponent={rankingFooter}
+                                    onEndReached={rankings.loadMore}
+                                    onEndReachedThreshold={0.4}
+                                />
+                            </Card>
                         )}
                         </DeferredContent>
                     </View>
@@ -266,21 +270,23 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                         {newsError ? (
                             <ErrorBanner message="Failed to load news. Tap to retry." onRetry={() => void refreshNews()} />
                         ) : null}
-                        {/* Blank until hydrated — the card appears fully formed
-                            instead of swapping a loading line for news rows. */}
+
                         <DeferredContent ready={activeNewsHydrated}>
                         {activeNewsHydrated ? (
-                            <Card padding="md" radius="md" elevated="none" style={styles.listCard}>
-                                {activeNews.length === 0 ? (
-                                    <EmptyState message={emptyNewsMessage} fullScreen={false} />
-                                ) : (
-                                    activeNews.map((item, index) => (
-                                        <View key={item.id}>
-                                            <NewsRow item={item} dateLabel={formatDate(item.publishedAt, timezone)} />
-                                            {index < activeNews.length - 1 ? <View style={styles.separator} /> : null}
-                                        </View>
-                                    ))
-                                )}
+                            <Card padding="none" elevated="none" style={styles.listCard}>
+                                <SectionBand label={feed === 'my-news' ? 'My players' : 'All dynasty news'} detail={<Text style={styles.bandDetail} numberOfLines={1}>{activeNews.length}</Text>} />
+                                <View style={styles.newsList}>
+                                    {activeNews.length === 0 ? (
+                                        <EmptyState message={emptyNewsMessage} fullScreen={false} />
+                                    ) : (
+                                        activeNews.map((item, index) => (
+                                            <View key={item.id}>
+                                                <NewsRow item={item} dateLabel={formatDate(item.publishedAt, timezone)} />
+                                                {index < activeNews.length - 1 ? <View style={styles.separator} /> : null}
+                                            </View>
+                                        ))
+                                    )}
+                                </View>
                             </Card>
                         ) : null}
                         </DeferredContent>
@@ -300,8 +306,7 @@ const styles = StyleSheet.create({
         paddingTop: spacing.md,
     },
     body: { flex: 1, gap: spacing.md },
-    // Ranking views or news feeds use the full
-    // width so the scrollable track has a definite size when it overflows.
+
     controlRow: {
         width: '100%',
         flexDirection: 'row',
@@ -318,10 +323,12 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingVertical: spacing.md,
+        paddingHorizontal: spacing.sm,
         gap: spacing.md,
     },
     rankNumber: {
-        width: table.headerHeight,
+        minWidth: table.statColWidth,
+        flexShrink: 0,
         alignItems: 'center',
         gap: spacing.xxs,
     },
@@ -332,7 +339,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: spacing.xxs,
     },
-    rankMovementText: { ...textStyles.meta, fontSize: fontSize.xs },
+    rankMovementText: { ...textStyles.meta, ...typeScale.caption },
     rankMain: { flex: 1, minWidth: 0, gap: spacing.xxs },
     rankHeadline: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
     playerName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
@@ -341,6 +348,7 @@ const styles = StyleSheet.create({
     metaText: { ...textStyles.meta, flexShrink: 1 },
     injuryText: { ...textStyles.meta, color: colors.danger },
     draftBadge: {
+        flexShrink: 0,
         width: table.headerHeight,
         height: table.headerHeight,
         borderRadius: radii.full,
@@ -350,8 +358,12 @@ const styles = StyleSheet.create({
     },
     decisionMeta: { ...textStyles.meta },
     sourceFootnote: { ...textStyles.meta, paddingVertical: spacing.lg },
-    newsContent: { paddingBottom: spacing.xl, gap: spacing.md, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
+    newsContent: { paddingBottom: spacing.md, gap: spacing.md, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
     listCard: { overflow: 'hidden' },
+    rankingCard: { flex: 1, minHeight: 0, overflow: 'hidden' },
+    list: { flex: 1, minHeight: 0 },
+    newsList: { padding: spacing.md },
+    bandDetail: { ...typeScale.caption, color: colors.textMuted },
     separator: { height: 1, backgroundColor: colors.borderLight },
     emptyContainer: { flexGrow: 1, justifyContent: 'center' },
     errorState: {
@@ -359,31 +371,19 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing.md,
-        padding: spacing['4xl'],
+        padding: spacing['3xl'],
     },
     errorTitle: {
-        fontSize: fontSize.lg,
+        ...typeScale.title,
         fontWeight: fontWeight.extrabold,
         color: colors.textPrimary,
     },
     errorText: {
+        ...typeScale.small,
         maxWidth: 520,
         textAlign: 'center',
-        fontSize: fontSize.sm,
-        lineHeight: lineHeight.control,
         color: colors.textMuted,
     },
-    retryButton: {
-        minHeight: 42,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.sm,
-        borderRadius: radii.md,
-        paddingHorizontal: spacing.xl,
-        backgroundColor: colors.primary,
-    },
-    retryButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textWhite },
     footerRetry: {
         minHeight: 54,
         flexDirection: 'row',
@@ -391,5 +391,5 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         gap: spacing.sm,
     },
-    footerRetryText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    footerRetryText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
 })

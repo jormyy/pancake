@@ -18,8 +18,7 @@ BEGIN
     SELECT id,ordinal FROM unnest(p_trade_ids) WITH ORDINALITY row(id,ordinal)
   ), chosen AS MATERIALIZED (
     SELECT trade.* FROM public.trades trade WHERE trade.league_id=p_league_id AND trade.id=ANY(p_trade_ids)
-      AND (trade.status IN ('accepted','completed') OR trade.proposer_member_id IN(SELECT id FROM own_members)
-        OR trade.recipient_member_id IN(SELECT id FROM own_members)
+      AND (trade.status IN ('accepted','completed')
         OR EXISTS(SELECT 1 FROM public.trade_participants participant WHERE participant.trade_id=trade.id
           AND participant.member_id IN(SELECT id FROM own_members)))
   ), cached_values AS MATERIALIZED (
@@ -29,7 +28,7 @@ BEGIN
       THEN cached.revaluation ELSE '{}'::jsonb END)
       value("modelVersion" text,"inputVersion" text,"createdAt" text,analysis jsonb)
     WHERE value."modelVersion"='onenumber-trade-curve-v6'
-  ), participants AS (
+  ), participants AS MATERIALIZED (
     SELECT participant.trade_id,COALESCE(jsonb_agg(jsonb_build_object('memberId',participant.member_id,
       'teamName',COALESCE(member.team_name,'Unknown'),'sortOrder',participant.sort_order,
       'isInitiator',participant.is_initiator,'acceptedAt',participant.accepted_at,
@@ -62,7 +61,7 @@ BEGIN
         AND fantasy.player_id=player.id AND fantasy.season_year=current_year
       OFFSET 0
     ) source_fantasy ON true
-  ), items AS (
+  ), items AS MATERIALIZED (
     SELECT item.trade_id, COALESCE(jsonb_agg(CASE WHEN item.player_id IS NOT NULL THEN jsonb_build_object('kind', 'player',
       'tradeValue', player.trade_value,
       'playerId', player.id, 'playerName', COALESCE(player.display_name, 'Unknown'), 'position', player.position,

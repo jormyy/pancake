@@ -11,6 +11,7 @@ import { ActivityFeed } from '@/components/league/LeagueActivityFeed'
 import { tradePickLabel, tradePickContext } from '@/lib/trade-pick-label'
 import type { TransactionRow } from '@/lib/transactions'
 import { trade } from '../../helpers/fixtures'
+import { storedDraftYear } from '@/lib/picks'
 
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: null }) }))
@@ -41,8 +42,8 @@ let screen: ReactTestRenderer
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
 const picks = [
-        { kind: 'pick' as const, pickId: '66937c0f-20b3-4c14-aee0-63334f4c9f4d', seasonYear: 2029, round: 1, originalTeamName: "Mike's Minions", fromMemberId: 'mike', toMemberId: 'matthew' },
-        { kind: 'pick' as const, pickId: '4165e18b-051d-4a9a-bba0-88d4c2ca9669', seasonYear: 2028, round: 2, originalTeamName: "Mike's Minions", fromMemberId: 'mike', toMemberId: 'matthew' },
+        { kind: 'pick' as const, pickId: '66937c0f-20b3-4c14-aee0-63334f4c9f4d', seasonYear: storedDraftYear(2029), round: 1, originalTeamName: "Mike's Minions", fromMemberId: 'mike', toMemberId: 'matthew' },
+        { kind: 'pick' as const, pickId: '4165e18b-051d-4a9a-bba0-88d4c2ca9669', seasonYear: storedDraftYear(2028), round: 2, originalTeamName: "Mike's Minions", fromMemberId: 'mike', toMemberId: 'matthew' },
 ]
 
 it('identifies Matthew’s incoming picks without calling their original owner You', async () => {
@@ -74,7 +75,7 @@ it('uses the same component for submitted summaries, multi-team review, and acti
     const callback = vi.fn()
     const activity: TransactionRow = { id: 'activity', memberId: 'matthew', teamName: 'Matthew', playerId: null, playerName: 'Trade completed', position: null, eligiblePositions: [], nbaId: null, transactionType: 'trade_completed', occurredAt: '2026-10-27T20:39:13Z', isSystem: true, tradePicks: picks.map(pick => ({ ...pick, fromTeamName: "Mike's Minions", toTeamName: 'Matthew' })) }
     await act(async () => { screen = create(React.createElement(React.Fragment, null,
-        React.createElement(MultiTeamTradeBuilder, { participants, items: picks, myMemberId: 'matthew', faabEnabled: false, notesError: null, expirationError: null, rosterError: null, rosterLoading: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: id => context.memberNames[id], reviewOnly: true, showTerms: false, onRetry: callback, onTogglePlayer: callback, onTogglePick: callback, onRemoveAsset: callback, onDestinationChange: callback, onPlayerDestinationChange: callback, onPickDestinationChange: callback, onFaabChange: callback }),
+        React.createElement(MultiTeamTradeBuilder, { participants, items: picks, myMemberId: 'matthew', faabEnabled: false, notesError: null, expirationError: null, rosterError: null, rosterLoading: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: id => context.memberNames[id], reviewOnly: true, showTerms: false, onRetry: callback, onTogglePlayer: callback, onTogglePick: callback, onRemoveAsset: callback, onPlayerDestinationChange: callback, onPickDestinationChange: callback, onFaabChange: callback }),
         React.createElement(MultiTeamTradeOverview, { participants: [{ memberId: 'matthew', label: 'You' }, { memberId: 'mike', label: "Mike's Minions" }], items: picks.flatMap((pick, index) => tradeFlowItem(pick, index) ?? []), pickContext: context }),
         React.createElement(ActivityFeed, { transactions: [activity], myMemberId: 'matthew' }),
     )) })

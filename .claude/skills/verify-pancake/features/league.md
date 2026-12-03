@@ -13,13 +13,14 @@ League provides standings, schedule, activity, draft tools, picks, settings, and
 - `dynasty-pick-calendar-years` repairs the approved legacy pick years and preserves traded ownership and frozen references.
 - `league-bracket` shows playoff matchups.
 - `league-history` shows completed Pancake seasons, final standings, and season statistics.
+- `league-trade-history` shows every distinct completed trade, a per-manager trade counter for the selected season, and an all-season counter.
 
 ## How to get to it (user POV)
 
 - Select League from main navigation, then its section tabs.
 - Select a team in Standings or a matchup in Schedule.
 - Settings → bracket or commissioner settings.
-- History → the completed season named in `fixture.json`.
+- History → the completed season named in `fixture.json`, then Trade History.
 - For `dynasty-pick-calendar-years`, switch to Draft year verification, then select League → Picks → All and Traded.
 
 ## Driving it with agent-browser
@@ -29,12 +30,14 @@ Preconditions:
 - Require the active league and current matchup. History requires a completed Pancake season with final standings and statistics.
 
 - **Standings.** Select League and snapshot `League sections`. Select Standings and require all seeded teams. Select the opponent and compare its roster.
-- **Schedule.** Select Schedule. Open the current week’s matchup and require both teams, date range, scores, and day controls.
+- **Schedule.** Select Schedule. Require the current week in view with a Now badge, and outcome plus both scores in fixed right-aligned columns with whole numbers. Open the current week’s matchup and require both teams, date range, scores, and day controls.
 - **Past scores.** Select Schedule, then a completed week. Scroll to Other matchups and swipe through every team. Compare totals with stored matchups. Open another team's card. Return to Schedule and repeat with a different completed week.
 - **Activity.** Select Activity. Read the visible events and exercise Load more when present. Compare their order and contents with stored transactions.
 - **Settings.** Select Settings. Require rules, invite code, and waiver order. Open commissioner controls as the owner, change one reversible setting, save, reopen, and compare stored league settings.
 - **Picks and bracket.** Select Picks and confirm future ownership against stored picks. Open Bracket from Settings and follow a matchup.
-- **History.** Select History and require the `pastSeasonYear` from `fixture.json`. Open it and compare final positions and statistics with `fixture.json.history`. Require Team 2 as champion, Team 1 as runner-up, two games, and 420 total points.
+- **History.** Select History and require the `pastSeasonYear` from `fixture.json`. Open it and compare final positions and statistics with `fixture.json.history`. Require Team 2 as champion, Team 1 as runner-up, two games, and 420 total points. Return with All seasons.
+- **Trade History.** At the top of History, select Trade History. Without another tap, require the manager table with an in-progress current-season column and an all-seasons column, plus the current season's trades newest first. The current season has `4` completed trades and the earlier `pastSeasonYear` has `1`, for `5` all seasons. The current-season column reads E2E Team 1 `4`, E2E Team 2 `4`, E2E Team 3 `2`, and every other manager `0`; the all-seasons column reads E2E Team 1 `5`, E2E Team 2 `5`, E2E Team 3 `2`, and every other manager `0`. Require the teams and received players/picks on each row, and state that all seasons means every season played in Pancake. Tap `pastSeasonYear` once and require the first column to change to `1`, `1`, `0` for E2E Team 1, E2E Team 2 and E2E Team 3, the all-seasons column to stay `5`, `5`, `2`, and the trade list to show exactly the one earlier-season trade. Pending, rejected, withdrawn, vetoed, and expired trades and the other league's completed and accepted trades must not appear. Switch back to Winners and require the season list unchanged. At 375×812 confirm the season switch scrolls inside its own row without sideways page scroll and trade cards have no horizontal overflow.
+- **Fixture.** `tools/verify/fixture.mjs` seeds the completed two-team trade with four assets and the completed three-team trade in the current season, one completed trade in `pastSeasonYear`, the excluded trade statuses, and completed and accepted trades in another league; `enrich.mjs` then adds one completed two-team pick trade and one completed three-team trade in the current season. The launch fails unless the three seeded completed trades and all-season counts (3/3/1) are present before enrichment; `fixture.json.tradeHistory` states the final per-season and all-season counts after it.
 - **Widths.** At 375×812 scroll the section row and confirm every section remains reachable.
 
 ### Dynasty pick calendar years

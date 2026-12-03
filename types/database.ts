@@ -291,6 +291,94 @@ export type Database = {
           },
         ]
       }
+      draft_pick_swaps: {
+        Row: {
+          counterparty_member_id: string
+          counterparty_overall_pick: number | null
+          created_at: string
+          draft_id: string | null
+          holder_member_id: string
+          holder_overall_pick: number | null
+          id: string
+          league_id: string
+          resolved_at: string | null
+          round: number
+          season_year: number
+          status: string
+        }
+        Insert: {
+          counterparty_member_id: string
+          counterparty_overall_pick?: number | null
+          created_at?: string
+          draft_id?: string | null
+          holder_member_id: string
+          holder_overall_pick?: number | null
+          id?: string
+          league_id: string
+          resolved_at?: string | null
+          round: number
+          season_year: number
+          status?: string
+        }
+        Update: {
+          counterparty_member_id?: string
+          counterparty_overall_pick?: number | null
+          created_at?: string
+          draft_id?: string | null
+          holder_member_id?: string
+          holder_overall_pick?: number | null
+          id?: string
+          league_id?: string
+          resolved_at?: string | null
+          round?: number
+          season_year?: number
+          status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "draft_pick_swaps_counterparty_member_id_fkey"
+            columns: ["counterparty_member_id"]
+            isOneToOne: false
+            referencedRelation: "league_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_pick_swaps_draft_id_fkey"
+            columns: ["draft_id"]
+            isOneToOne: false
+            referencedRelation: "drafts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_pick_swaps_holder_member_id_fkey"
+            columns: ["holder_member_id"]
+            isOneToOne: false
+            referencedRelation: "league_members"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_pick_swaps_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "leagues"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "draft_pick_swaps_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "v_fantasy_points"
+            referencedColumns: ["league_id"]
+          },
+          {
+            foreignKeyName: "draft_pick_swaps_league_id_fkey"
+            columns: ["league_id"]
+            isOneToOne: false
+            referencedRelation: "v_player_avg_fantasy_points"
+            referencedColumns: ["league_id"]
+          },
+        ]
+      }
       draft_picks: {
         Row: {
           created_at: string
@@ -1240,6 +1328,7 @@ export type Database = {
           related_trade_id: string | null
           target_member_id: string | null
           title: string
+          visibility: Database["public"]["Enums"]["activity_visibility"]
         }
         Insert: {
           actor_member_id?: string | null
@@ -1255,6 +1344,7 @@ export type Database = {
           related_trade_id?: string | null
           target_member_id?: string | null
           title: string
+          visibility: Database["public"]["Enums"]["activity_visibility"]
         }
         Update: {
           actor_member_id?: string | null
@@ -1270,6 +1360,7 @@ export type Database = {
           related_trade_id?: string | null
           target_member_id?: string | null
           title?: string
+          visibility?: Database["public"]["Enums"]["activity_visibility"]
         }
         Relationships: [
           {
@@ -2708,6 +2799,33 @@ export type Database = {
           },
         ]
       }
+      nba_draft_class_imports: {
+        Row: {
+          board_stored_at: string | null
+          draft_year: number
+          last_attempt_at: string
+          last_error: string | null
+          official_picks: Json
+          source: string | null
+        }
+        Insert: {
+          board_stored_at?: string | null
+          draft_year: number
+          last_attempt_at: string
+          last_error?: string | null
+          official_picks?: Json
+          source?: string | null
+        }
+        Update: {
+          board_stored_at?: string | null
+          draft_year?: number
+          last_attempt_at?: string
+          last_error?: string | null
+          official_picks?: Json
+          source?: string | null
+        }
+        Relationships: []
+      }
       nba_games: {
         Row: {
           away_score: number
@@ -3613,6 +3731,10 @@ export type Database = {
           career_regular_season_games: number | null
           created_at: string
           display_name: string | null
+          draft_overall_pick: number | null
+          draft_round: number | null
+          draft_status: string | null
+          draft_year: number | null
           dynasty_rank: number | null
           dynasty_rank_fetched_at: string | null
           dynasty_rank_source: string | null
@@ -3620,6 +3742,7 @@ export type Database = {
           espn_id: string | null
           first_name: string
           headshot_url: string | null
+          height_inches: number | null
           id: string
           injury_expected_return: string
           injury_reason: string
@@ -3634,6 +3757,7 @@ export type Database = {
           sportsdata_id: string | null
           status: string | null
           updated_at: string
+          weight_lb: number | null
           years_exp: number | null
         }
         Insert: {
@@ -3647,6 +3771,10 @@ export type Database = {
           career_regular_season_games?: number | null
           created_at?: string
           display_name?: string | null
+          draft_overall_pick?: number | null
+          draft_round?: number | null
+          draft_status?: string | null
+          draft_year?: number | null
           dynasty_rank?: number | null
           dynasty_rank_fetched_at?: string | null
           dynasty_rank_source?: string | null
@@ -3654,6 +3782,7 @@ export type Database = {
           espn_id?: string | null
           first_name: string
           headshot_url?: string | null
+          height_inches?: number | null
           id?: string
           injury_expected_return?: string
           injury_reason?: string
@@ -3668,6 +3797,7 @@ export type Database = {
           sportsdata_id?: string | null
           status?: string | null
           updated_at?: string
+          weight_lb?: number | null
           years_exp?: number | null
         }
         Update: {
@@ -3681,6 +3811,10 @@ export type Database = {
           career_regular_season_games?: number | null
           created_at?: string
           display_name?: string | null
+          draft_overall_pick?: number | null
+          draft_round?: number | null
+          draft_status?: string | null
+          draft_year?: number | null
           dynasty_rank?: number | null
           dynasty_rank_fetched_at?: string | null
           dynasty_rank_source?: string | null
@@ -3688,6 +3822,7 @@ export type Database = {
           espn_id?: string | null
           first_name?: string
           headshot_url?: string | null
+          height_inches?: number | null
           id?: string
           injury_expected_return?: string
           injury_reason?: string
@@ -3702,6 +3837,7 @@ export type Database = {
           sportsdata_id?: string | null
           status?: string | null
           updated_at?: string
+          weight_lb?: number | null
           years_exp?: number | null
         }
         Relationships: []
@@ -3864,6 +4000,7 @@ export type Database = {
           is_on_taxi: boolean
           league_id: string
           league_season_id: string
+          locked_until_slate_end: boolean | null
           member_id: string
           player_id: string
           taxi_start_season_year: number | null
@@ -5979,6 +6116,10 @@ export type Database = {
         }
         Returns: boolean
       }
+      apply_player_listed_details: {
+        Args: { p_records: Json; p_source: string }
+        Returns: Json
+      }
       apply_pre_tipoff_lineup: {
         Args: {
           p_assignments: Json
@@ -6088,6 +6229,15 @@ export type Database = {
         }
         Returns: boolean
       }
+      claim_lineup_refills: {
+        Args: { p_limit?: number }
+        Returns: {
+          league_id: string
+          league_season_id: string
+          member_id: string
+          requested_at: string
+        }[]
+      }
       claim_lineup_tipoff_dispatch: {
         Args: { p_scope?: string; p_tipoff_at: string; p_token: string }
         Returns: string
@@ -6190,6 +6340,10 @@ export type Database = {
       }
       complete_accepted_trade_atomic: {
         Args: { p_trade_id: string }
+        Returns: undefined
+      }
+      complete_lineup_refill: {
+        Args: { p_member_id: string; p_requested_at: string }
         Returns: undefined
       }
       complete_matchup_forecast: {
@@ -6909,6 +7063,23 @@ export type Database = {
         Args: { p_current_roster?: boolean; p_records: Json; p_source: string }
         Returns: Json
       }
+      locked_until_slate_end: {
+        Args: {
+          p_roster: Database["public"]["Tables"]["roster_players"]["Row"]
+        }
+        Returns: boolean
+      }
+      make_rookie_selection_atomic: {
+        Args: {
+          p_destination: string
+          p_draft_id: string
+          p_drop_roster_player_ids?: string[]
+          p_expected_overall_pick?: number
+          p_member_id: string
+          p_player_id: string
+        }
+        Returns: Json
+      }
       make_snake_pick_atomic: {
         Args: {
           p_draft_id: string
@@ -7205,6 +7376,15 @@ export type Database = {
         }
         Returns: undefined
       }
+      record_nba_draft_class_import: {
+        Args: {
+          p_draft_year: number
+          p_error?: string
+          p_picks: Json
+          p_source: string
+        }
+        Returns: Json
+      }
       record_notification_outbox_ticket_atomic: {
         Args: {
           p_claim_token: string
@@ -7337,7 +7517,12 @@ export type Database = {
       }
       retention_dashboard: { Args: never; Returns: Json }
       retract_trade_acceptance_atomic: {
-        Args: { p_member_id: string; p_trade_id: string; p_user_id: string }
+        Args: {
+          p_expected_version?: number
+          p_member_id: string
+          p_trade_id: string
+          p_user_id: string
+        }
         Returns: Json
       }
       revoke_push_token_atomic: {
@@ -7948,6 +8133,7 @@ export type Database = {
       }
     }
     Enums: {
+      activity_visibility: "league" | "parties"
       draft_status:
         | "pending"
         | "in_progress"
@@ -8129,6 +8315,7 @@ export const Constants = {
   },
   public: {
     Enums: {
+      activity_visibility: ["league", "parties"],
       draft_status: [
         "pending",
         "in_progress",

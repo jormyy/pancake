@@ -5,7 +5,6 @@ import { resolveSeasonWeekNumber, type SeasonWeekRange } from '@pancake/core'
 
 const seasonWeeksCache = new Map<string, Promise<SeasonWeekRange[]>>()
 
-/** Drops memoized week lookups (tests / commissioner schedule edits). */
 export function invalidateWeekNumberCache() {
     seasonWeeksCache.clear()
 }
@@ -33,11 +32,6 @@ function getSeasonWeeks(seasonYear: number, today: string): Promise<SeasonWeekRa
     return promise
 }
 
-/**
- * Returns the week number for a given NBA season year.
- * Finds the seeded week containing today, the next future week, or the final
- * seeded week after the season ends.
- */
 export async function getCurrentWeekNumber(seasonYear: number, timezone?: string): Promise<number | null> {
     const today = todayLeague(timezone)
     return resolveSeasonWeekNumber(await getSeasonWeeks(seasonYear, today), today, 'current-or-next')

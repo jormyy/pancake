@@ -6,16 +6,18 @@ import { listenForMemberClaimsChanges, memberClaimsRevision } from '@/lib/claim-
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { GameLogTable } from '@/components/player/GameLogTable'
-import { PlayerHeader, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
+import { PlayerHeader, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { readPlayerHeader } from '@/components/player/navigation'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
-import { PlayerSection } from '@/components/player/PlayerSection'
-import { NextProjectionCard } from '@/components/player/NextProjectionCard'
-import { breakpoints, colors, fontSize, fontWeight, layout, spacing, textStyles } from '@/constants/tokens'
+import { breakpoints, colors, controlSize, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { BackButton, Page, usePageMetrics } from '@/components/ui'
+import { Button } from '@/components/ui/Button'
+import { Card } from '@/components/ui/Card'
+import { SectionBand } from '@/components/ui/SectionBand'
 import { useLeagueContext } from '@/contexts/league-context'
+import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
@@ -28,7 +30,7 @@ import { showAlert, confirmAction } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { type MemberTransactionState } from '@/lib/league'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
     ScrollView,
     Pressable,
@@ -39,7 +41,6 @@ import {
 } from 'react-native'
 import { useGoBack } from '@/components/ui/useGoBack'
 
-// Wide enough for a side column of profile stats next to a full game log.
 const TWO_COLUMN_MIN = breakpoints.desktop
 const SIDE_COLUMN_WIDTH = layout.railWidth
 
@@ -47,6 +48,7 @@ export default function PlayerDetailScreen() {
     const { id, playerHeader, pickupHint } = useLocalSearchParams<{ id: string; playerHeader?: string; pickupHint?: string }>()
     const tappedPlayer = useMemo(() => readPlayerHeader(id, playerHeader), [id, playerHeader])
     const { current, currentLeague, membershipValidated } = useLeagueContext()
+    const taxiSlots = useContext(PlayerEligibilityContext)
     const online = useOnlineStatus()
     const router = useRouter()
     const { push } = router
@@ -74,22 +76,19 @@ export default function PlayerDetailScreen() {
         generationRef.current += 1
     }
 
-
     const {
-        player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive, liveGame,
+        player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive,
         playerError,
         availableSeasons, selectedSeason, handleSeasonSelect,
         seasonAverages, seasonLoading, seasonError, gameLogLoading, gameLogError,
         gameLog, hasMoreGames, loadMoreGames,
         fantasyPointsMap, avgFantasyPoints,
-        nextProjection, projectionError, projectionSettled,
         transactions, transactionsError, opened, toggleSection, news, newsLoading, newsError, historyLoading, retryGames, retryNews, retryHistory,
     } = usePlayerScreenData(id, leagueId, { ownerKey: current?.id ? JSON.stringify([sessionOwner(), current.id]) : undefined, authorized: membershipValidated, scoringSettings: currentLeague?.scoring_settings })
 
     const isCurrent = useCallback((generation: number, identity: string | null) =>
         generationRef.current === generation && activeOwnerRef.current === identity && isCurrentRead(readEpoch), [isCurrentRead, readEpoch])
 
-    // Roster status
     const [rosterStatusResource, setRosterStatusResource] = useState<{
         ownerIdentity: string | null
         claimPending?: boolean
@@ -99,8 +98,7 @@ export default function PlayerDetailScreen() {
     const ownsRosterStatus = rosterStatusResource.ownerIdentity === ownerIdentity
     const rosterStatus = ownsRosterStatus ? rosterStatusResource.status : null
     const rosterStatusError = ownsRosterStatus ? rosterStatusResource.error : null
-    // Loaded only once the player turns out to be pick-up-able; a failure here
-    // must not hide the roster status, so it is its own resource.
+
     const [pickupStateResource, setPickupStateResource] = useState<{
         ownerIdentity: string | null
         transactionState: MemberTransactionState | null
@@ -200,6 +198,7 @@ export default function PlayerDetailScreen() {
         id, display_name: 'Player', first_name: null, last_name: null, nba_team: null,
         position: null, eligible_positions: [], jersey_number: null, injury_status: null,
         dynasty_rank: null, headshot_url: null, nba_id: null, years_exp: null, status: null,
+        career_regular_season_games: null, height_inches: null,
     }
     const showFantasy = leagueId != null
     const showTransactions = leagueId != null
@@ -220,12 +219,15 @@ export default function PlayerDetailScreen() {
         playerError ? 'Player details could not refresh.' : null,
         rosterStatusError ? 'Roster status could not refresh.' : null,
         seasonError && seasonError !== gameLogError ? 'Season stats could not refresh.' : null,
-        projectionError ? 'Projection could not refresh.' : null,
         transactionsError ? 'Transaction history could not refresh.' : null,
     ].filter((message): message is string => message != null)
 
     const injuryDetails = loadedPlayer?.injury_status && (loadedPlayer.injury_reason || loadedPlayer.injury_expected_return)
         ? [loadedPlayer.injury_status, loadedPlayer.injury_reason, loadedPlayer.injury_expected_return].filter(Boolean).join(' · ') : null
+    const summaryLine = playerSummaryLine(player)
+    const bioLine = playerBioLine(player)
+    const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
+    const infoLine = [summaryLine, taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)].filter(Boolean).join(' · ')
     const statColumns = 5
     const seasonControl = availableSeasons.length > 1 ? (
         <SeasonSelector
@@ -234,8 +236,35 @@ export default function PlayerDetailScreen() {
             onSelect={handleSeasonSelect}
         />
     ) : null
-    const profile = (
-        <>
+    const bandToggle = (label: string, section: 'games' | 'news' | 'history') => (
+        <Pressable accessibilityRole="button" accessibilityLabel={label}
+            accessibilityState={{ expanded: opened[section] === true }} aria-expanded={opened[section] === true}
+            onPress={() => toggleSection(section)} style={styles.bandAction}>
+            <Text style={styles.bandLink}>{section === 'games' ? (opened.games === true ? 'Show fewer' : 'Show all') : opened[section] === true ? 'Hide' : 'Show'}</Text>
+        </Pressable>
+    )
+    const gameLogEmpty = !gameLogLoading && !gameLogError && gameLog.length === 0
+    const availability = playerAvailability(rosterStatus, current?.team_name)
+    const infoCard = (
+        <Card padding="none" elevated="none" style={styles.card}>
+            <SectionBand label="Player info" />
+            <View style={styles.cardBody}>
+                {availability.label ? <Text style={[styles.infoLine, styles.availability, { color: availability.tone }]} numberOfLines={1} testID="player-availability">{availability.label}</Text> : null}
+                {infoLine ? <Text style={styles.infoLine} testID="player-summary-line">{infoLine}</Text> : null}
+                {bioLine ? <Text style={textStyles.meta} testID="player-bio-line">{bioLine}</Text> : null}
+                {injuryDetails ? <Text style={textStyles.meta}>{injuryDetails}</Text> : null}
+            </View>
+        </Card>
+    )
+    const averagesCard = (
+        <Card padding="none" elevated="none" style={styles.card}>
+            <SectionBand label="Season averages" detail={includesLive || seasonControl ? (
+                <View style={styles.bandDetail}>
+                    {includesLive ? <Text style={styles.bandHint}>Live</Text> : null}
+                    {seasonControl}
+                </View>
+            ) : undefined} />
+            <View style={styles.cardBody}>
                 <StatsOverview
                     averages={seasonAverages}
                     seasonYear={selectedSeason}
@@ -245,78 +274,101 @@ export default function PlayerDetailScreen() {
                     seasonControl={seasonControl}
                     loading={seasonLoading}
                     includesLive={includesLive}
+                    embedded
                 />
-            <NextProjectionCard reserveSpace projection={nextProjection} loading={!projectionSettled} liveGame={liveGame}
-                liveFantasyPoints={liveGame ? fantasyPointsMap?.get(liveGame.gameId) : null} />
-        </>
+            </View>
+        </Card>
     )
-    const gameLogSection = (
-        <GameLogTable
-            games={gameLog}
-            compact={!twoColumn}
-            loading={gameLogLoading}
-            fantasyPointsMap={showFantasy ? fantasyPointsMap : null}
-            hasMore={hasMoreGames}
-            loadingMore={gameLogLoading && gameLog.length > 0}
-            loadOnScroll={false}
-            onLoadMore={loadMoreGames}
-            error={gameLogError}
-            onRetry={() => { void retryGames(true) }}
-        />
+    const gameLogCard = (
+        <Card padding="none" elevated="none" style={styles.card}>
+            <SectionBand label="Game log" decorative detail={gameLogEmpty ? undefined : bandToggle('Game log', 'games')} />
+            <View style={styles.cardBody}>
+                {gameLogEmpty ? <Text style={textStyles.meta}>No games yet</Text> : (
+                    <GameLogTable
+                        games={gameLog}
+                        compact={!twoColumn}
+                        loading={gameLogLoading}
+                        fantasyPointsMap={showFantasy ? fantasyPointsMap : null}
+                        hasMore={hasMoreGames}
+                        loadingMore={gameLogLoading && gameLog.length > 0}
+                        loadOnScroll={false}
+                        onLoadMore={loadMoreGames}
+                        error={gameLogError}
+                        onRetry={() => { void retryGames(true) }}
+                        showHeading={false}
+                        embedded
+                        previewCount={opened.games === true ? undefined : 5}
+                        onShowAll={() => toggleSection('games')}
+                    />
+                )}
+            </View>
+        </Card>
     )
-    const historySection = showTransactions ? (
-        <PlayerSection title="League history" expanded={opened.history === true} onToggle={() => toggleSection('history')}>
-            {historyLoading ? <Text style={textStyles.meta}>Loading history…</Text> : transactionsError ? <Pressable onPress={() => { void retryHistory(true) }}><Text>Retry history</Text></Pressable> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
-        </PlayerSection>
+    const newsCard = (
+        <Card padding="none" elevated="none" style={styles.card}>
+            <SectionBand label="News" decorative detail={bandToggle('News', 'news')} />
+            {opened.news === true ? (
+                <View style={styles.cardBody}>
+                    {newsLoading ? <Text style={textStyles.meta}>Loading news…</Text> : newsError ? <Button size="sm" variant="outline" title="Retry news" onPress={() => { void retryNews(true) }} /> : news.length === 0 ? <Text style={textStyles.meta}>No recent news.</Text> : news.map(item => <Pressable key={item.id} accessibilityRole={item.url ? 'link' : undefined} disabled={!item.url} onPress={() => { if (item.url && /^https?:\/\//.test(item.url)) void Linking.openURL(item.url) }} style={styles.newsItem}>
+                        <Text style={textStyles.rowTitle}>{item.title}</Text>
+                        <Text style={textStyles.body}>{item.summary}</Text>
+                        <Text style={textStyles.meta}>{item.source}</Text>
+                    </Pressable>)}
+                </View>
+            ) : null}
+        </Card>
+    )
+    const historyCard = showTransactions ? (
+        <Card padding="none" elevated="none" style={styles.card}>
+            <SectionBand label="League history" decorative detail={bandToggle('League history', 'history')} />
+            {opened.history === true ? (
+                <View style={styles.cardBody}>
+                    {historyLoading ? <Text style={textStyles.meta}>Loading history…</Text> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onPress={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
+                </View>
+            ) : null}
+        </Card>
     ) : null
-
-    const lazySections = <>
-        <PlayerSection title="Game log" expanded={opened.games === true} onToggle={() => toggleSection('games')}>
-            {gameLogSection}
-        </PlayerSection>
-        <PlayerSection title="News" expanded={opened.news === true} onToggle={() => toggleSection('news')}>
-            {newsLoading ? <Text style={textStyles.meta}>Loading news…</Text> : newsError ? <Pressable onPress={() => { void retryNews(true) }}><Text>Retry news</Text></Pressable> : news.length === 0 ? <Text style={textStyles.meta}>No recent news.</Text> : news.map(item => <Pressable key={item.id} accessibilityRole={item.url ? 'link' : undefined} disabled={!item.url} onPress={() => { if (item.url && /^https?:\/\//.test(item.url)) void Linking.openURL(item.url) }} style={styles.newsItem}>
-                <Text style={textStyles.rowTitle}>{item.title}</Text>
-                <Text style={textStyles.body}>{item.summary}</Text>
-                <Text style={textStyles.meta}>{item.source}</Text>
-            </Pressable>)}
-        </PlayerSection>
-        {historySection}
-    </>
 
     return (
         <>
             <Stack.Screen options={{ title: player.display_name, headerShown: false }} />
             <Page title={player.display_name}>
                 <View key={ownerIdentity} style={styles.initialSlot}>
-                <ScrollView testID="player-detail-scroll" contentContainerStyle={[styles.scroll, { paddingHorizontal: padX }]}>
-                    <PlayerHeader locks={locks}
-                        player={player}
-                        rosterStatus={rosterStatus}
-                        ownTeamName={current?.team_name}
-                        leagueActive={!!current || !membershipValidated}
-                        action={action}
-                        onDrop={handleDrop}
-                        actionsReady={actionsReady}
-                        dropDisabled={dropping}
-                        backControl={<BackButton onPress={goBack} />}
-                        compact={usableWidth < 600}
-                    />
+                <PlayerHeader locks={locks}
+                    player={player}
+                    rosterStatus={rosterStatus}
+                    ownTeamName={current?.team_name}
+                    leagueActive={!!current || !membershipValidated}
+                    action={action}
+                    onDrop={handleDrop}
+                    actionsReady={actionsReady}
+                    dropDisabled={dropping}
+                    backControl={<BackButton onPress={goBack} />}
+                    compact={usableWidth < 600}
+                    showSummary={false}
+                    padX={padX}
+                />
+                <ScrollView testID="player-detail-scroll" style={styles.scroller} contentContainerStyle={[styles.scroll, { paddingHorizontal: padX }]}>
                     <View style={styles.body}>
-                        {injuryDetails ? <Text style={textStyles.meta}>{injuryDetails}</Text> : null}
                         {twoColumn ? (
                             <View style={styles.columns}>
                                 <View style={styles.sideColumn}>
-                                    {profile}
+                                    {averagesCard}
                                 </View>
                                 <View style={styles.mainColumn}>
-                                    {lazySections}
+                                    {infoCard}
+                                    {gameLogCard}
+                                    {newsCard}
+                                    {historyCard}
                                 </View>
                             </View>
                         ) : (
                             <>
-                                {profile}
-                                {lazySections}
+                                {infoCard}
+                                {averagesCard}
+                                {gameLogCard}
+                                {newsCard}
+                                {historyCard}
                             </>
                         )}
                         {dataWarnings.map(message => <Text key={message} style={styles.warningText}>{message}</Text>)}
@@ -338,9 +390,9 @@ export default function PlayerDetailScreen() {
                 irMoveCandidates={quickAdd.irMoveCandidates}
                 onMoveToIR={quickAdd.handleMoveToIRAndAdd}
                 holdConflicts={holdCheck.conflicts}
-                onWithdrawHold={holdCheck.withdraw}
-                withdrawingHoldTradeId={holdCheck.withdrawingTradeId}
-                holdNotice={holdCheck.withdrawNotice}
+                onUndoHold={holdCheck.undoAcceptance}
+                undoingHoldTradeId={holdCheck.undoingTradeId}
+                holdNotice={holdCheck.undoNotice}
                 onCancel={() => quickAdd.setDropPickerPlayer(null)}
             />
 
@@ -367,12 +419,21 @@ export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFa
 
 const styles = StyleSheet.create({
     newsItem: { paddingVertical: spacing.md, gap: spacing.xs },
+    card: { overflow: 'hidden' },
+    cardBody: { padding: spacing.lg, gap: spacing.md },
+    infoLine: { ...textStyles.rowTitle, color: colors.textSecondary, flexShrink: 1 },
+    availability: { fontWeight: fontWeight.bold },
+    bandDetail: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+    bandHint: { ...textStyles.meta, color: colors.textMuted },
+    bandAction: { minHeight: controlSize.minTouch, minWidth: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
+    bandLink: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
     scroll: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingTop: spacing.sm, paddingBottom: spacing['2xl'], gap: spacing.md },
     body: { gap: spacing.md },
     initialSlot: { flex: 1, minHeight: 0 },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
+    scroller: { flex: 1, minHeight: 0 },
+    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
     sideColumn: { width: SIDE_COLUMN_WIDTH, flexShrink: 0, gap: spacing.md },
     mainColumn: { flex: 1, minWidth: 0, gap: spacing.md },
-    errorText: { ...textStyles.body, textAlign: 'center', marginTop: spacing['5xl'], color: colors.textMuted },
-    warningText: { color: colors.dangerDark, fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
+    errorText: { ...textStyles.body, textAlign: 'center', marginTop: spacing['4xl'], color: colors.textMuted },
+    warningText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
 })

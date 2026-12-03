@@ -31,7 +31,7 @@ type RosterHoldConflict = {
 
 class ApiError extends Error {
   status: number
-  /** SQLSTATE of the database error this wraps, when the client may classify on it. */
+
   code?: string
   conflicts?: RosterHoldConflict[]
 
@@ -67,9 +67,12 @@ class GatewayTimeoutError extends ApiError {
   }
 }
 
+const CORS_ENTRIES = Object.entries(CORS_HEADERS)
+const JSON_CORS_HEADERS: Record<string, string> = { ...CORS_HEADERS, 'Content-Type': 'application/json' }
+
 export function withCors(response: Response): Response {
   const headers = new Headers(response.headers)
-  for (const [key, value] of Object.entries(CORS_HEADERS)) headers.set(key, value)
+  for (let i = 0; i < CORS_ENTRIES.length; i++) headers.set(CORS_ENTRIES[i][0], CORS_ENTRIES[i][1])
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,
@@ -78,19 +81,36 @@ export function withCors(response: Response): Response {
 }
 
 export function json(data: unknown, status = 200): Response {
-  return withCors(Response.json(data, { status }))
+  return new Response(JSON.stringify(data), { status, headers: JSON_CORS_HEADERS })
 }
 
 function noContent(): Response {
-  return withCors(new Response(null, { status: 204 }))
+  return new Response(null, { status: 204, headers: CORS_HEADERS })
 }
 
 export function routePath(req: Request): string {
-  const path = new URL(req.url).pathname.replace(/\/+$/, '') || '/'
-  for (const prefix of ['/functions/v1/api', '/api']) {
-    if (path === prefix) return '/'
-    if (path.startsWith(`${prefix}/`)) return path.slice(prefix.length)
+  const url = req.url
+  const schemeEnd = url.indexOf('://')
+  let path: string
+  if (schemeEnd !== -1) {
+    const pathStart = url.indexOf('/', schemeEnd + 3)
+    if (pathStart === -1) {
+      path = '/'
+    } else {
+      const q = url.indexOf('?', pathStart)
+      const h = url.indexOf('#', pathStart)
+      let end = url.length
+      if (q !== -1 && q < end) end = q
+      if (h !== -1 && h < end) end = h
+      while (end > pathStart && url.charCodeAt(end - 1) === 47) end--
+      path = end === pathStart ? '/' : url.slice(pathStart, end)
+    }
+  } else {
+    path = new URL(url).pathname.replace(/\/+$/, '') || '/'
   }
+  if (path === '/functions/v1/api' || path === '/api') return '/'
+  if (path.startsWith('/functions/v1/api/')) return path.slice(17)
+  if (path.startsWith('/api/')) return path.slice(4)
   return path
 }
 
@@ -130,7 +150,6 @@ function errorResponse(scope: string, error: unknown): Response {
   }, status)
 }
 
-// Pancake's own SQLSTATE class: rule rejections the client classifies on.
 const isRuleCode = (code: string | undefined) => code?.startsWith('PA') === true
 
 function dbErrorCode(error: unknown): string | undefined {

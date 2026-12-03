@@ -19,13 +19,8 @@ import {
     type TradeCardActions,
     type TradeCardContext,
 } from '@/components/trades/TradeCard'
-import { colors, fontSize, fontWeight, foundation, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors, fontWeight, foundation, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 
-/**
- * The whole trade: every asset with its season context, the multi-team routing,
- * the full note, and the same responses as the card. Shown beside the list on
- * wide screens and in a sheet on phones.
- */
 export function TradeDetailsPanel({
     context,
     actions,
@@ -37,7 +32,7 @@ export function TradeDetailsPanel({
     actions: TradeCardActions
     onAnalyze: () => void
     analysisDisabled?: boolean
-    /** The sheet already titles the trade, so it hides this header. */
+
     showHeader?: boolean
 }) {
     const { currentLeague } = useLeagueContext()
@@ -54,7 +49,7 @@ export function TradeDetailsPanel({
         <Card style={styles.root} elevated="none">
             {showHeader ? (
                 <View style={styles.header}>
-                    <Text style={styles.title} numberOfLines={2}>{model.opponentName}</Text>
+                    <Text style={styles.title} numberOfLines={1}>{model.opponentName}</Text>
                     <StatusChip model={model} />
                 </View>
             ) : null}
@@ -130,5 +125,5 @@ const styles = StyleSheet.create({
         minHeight: foundation.minTouch,
         justifyContent: 'center',
     },
-    analyzeText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    analyzeText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
 })

@@ -1,4 +1,4 @@
-import { designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
+import { EXCEPTIONS, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { ModuleKind, transpileModule } from 'typescript'
@@ -42,10 +42,10 @@ it('preserves the shipped phone and lineup measurements', async () => {
     expect(componentTokens.playerRow.metadata.fontSize).toBe(12)
 })
 
-it.each([false, true])('keeps full player names and metadata at compact=%s', async compact => {
+it.each([false, true])('keeps long player names on one line with metadata at compact=%s', async compact => {
     await render(React.createElement(PlayerRow, { name: 'A Very Long Player Name That Must Remain Visible', team: 'LAL', compact }))
     const name = screen.root.findByProps({ testID: 'player-name-line' })
-    expect(name.props.numberOfLines).toBeUndefined()
+    expect(name.props.numberOfLines).toBe(1)
     expect(name.props.children).toBe('A Very Long Player Name That Must Remain Visible')
     expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(compact ? 28 : 32)
     expect(flatten(screen.root.findByProps({ testID: 'player-meta-line' }).props.style).flexWrap).toBe('wrap')
@@ -125,7 +125,7 @@ it('moves every title header after one base header token edit', async () => {
         .filter(node => flatten(node.props.style).borderBottomWidth === 1)
         .map(node => flatten(node.props.style).minHeight)
     expect(source.layout.pageHeaderHeight).toBe(64)
-    expect(heights).toEqual([64, 64, 57])
+    expect(heights).toEqual([64, 64, 56])
 })
 
 it.each(['Trade analysis', 'Propose trade', 'Claim player', 'Lineup', 'Team roster', 'Bracket', 'Draft', 'Settings'])('keeps web navigation without repeating the title for %s', async title => {
@@ -160,15 +160,27 @@ it.each([
     'const style = { paddingBottom: inset + 16 }',
     'const style = { fontSize: compact ? 12 : 16 }',
     '<Text fontSize={16} />',
+    "import { fontSize } from '@/constants/tokens'",
+    "import { lineHeight as leading } from '@/constants/tokens'",
+    "import { palette } from '@/constants/tokens'",
+    "import { uiColors } from '@/constants/tokens'",
     'const css = `padding: 12px 8px; border-radius: 4px; font-size: 16px`',
+    'const style = { minHeight: 44 }',
+    'const style = { width: wide ? 60 : 44 }',
 ])('rejects a raw design literal: %s', source => {
     expect(scanDesignSystem(source, 'components/Fixture.tsx').length).toBeGreaterThan(0)
 })
 it('accepts shared tokens, runtime sizes and structural numbers', () => {
-    expect(scanDesignSystem('const style = { padding: spacing.md, margin: spacing.lg * 2, fontSize: fontSize.lg, borderRadius: radii.md, color: colors.primary, flex: 1, opacity: 0.5, top: insets.top }')).toEqual([])
+    expect(scanDesignSystem('const style = { padding: spacing.md, margin: spacing.lg * 2, fontSize: typeScale.title.fontSize, borderRadius: radii.md, color: colors.primary, flex: 1, opacity: 0.5, top: insets.top }')).toEqual([])
     expect(scanDesignSystem('const styles = { left: { flex: 1, minWidth: 0 }, right: { flex: 1 } }')).toEqual([])
-    expect(scanDesignSystem('const style = { padding: 16 }', 'components/ui/Fixture.tsx')).toEqual([])
+    expect(scanDesignSystem('const style = { minHeight: controlSize.minTouch, width: 80, height: 40 }')).toEqual([])
+    expect(scanDesignSystem('const style = { padding: 16 }', 'components/ui/Fixture.tsx')).toHaveLength(1)
     expect(scanDesignSystem('const style = { padding: 16 }', 'constants/tokens.ts')).toEqual([])
+})
+
+it('reports an exception that no longer matches a literal', () => {
+    const exceptions = [...EXCEPTIONS, { file: 'components/Fixture.tsx', property: 'padding', value: '16', reason: 'fixture' }]
+    expect(designSystemViolations(process.cwd(), exceptions).map((item: { value: string }) => item.value)).toEqual(['16 is a stale exception'])
 })
 
 it('separates section bars from their first content row with a spacing token', async () => {

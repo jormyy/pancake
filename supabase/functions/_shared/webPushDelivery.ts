@@ -33,7 +33,6 @@ type WebPushFanoutDependencies = {
   send?: (subscription: WebPushSubscription, payload: unknown, keys: VapidKeys, options: Parameters<typeof sendWebPush>[3]) => Promise<WebPushResult>
 }
 
-// An endpoint can outlive account cleanup. Do not send account details to it.
 export function webPushPayload() {
   return {
     title: 'Pancake',

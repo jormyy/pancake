@@ -141,7 +141,7 @@ it('rejects duplicate migration versions', () => {
 it.skipIf(!available)('keeps merged bodies when release migrations redefine deployed functions', () => {
     expect(revertedDefinitions(releaseMigrations(), canonicalDefinitions('origin/main'), canonicalDefinitions()),
         'A release migration replaces a deployed function without the merged canonical body').toEqual([])
-})
+}, 60_000)
 
 it('detects a release definition that would revert main', () => {
     const statement = (value: number) => `CREATE OR REPLACE FUNCTION public.shared_release_function() RETURNS integer LANGUAGE sql AS $$ SELECT ${value}; $$;`
@@ -170,7 +170,7 @@ it.skipIf(!available)('keeps deployed client subscriptions in the Realtime publi
         .filter(file => /\.tsx?$/.test(file))
     const subscribed = subscribedTables(git('show', ...files.map(file => `origin/main:${file}`)))
     expect(droppedSubscribedTables(releaseMigrations(), subscribed)).toEqual([])
-}, 20_000) // Reads every deployed client file through git; CI runners take 5-8s, past the 5s default.
+}, 90_000) // Reads every deployed client file through git; CI's blobless clone fetches each file the branch changed one at a time.
 
 it('detects publication drops used by the deployed client', () => {
     const subscribed = subscribedTables(`channel.on('postgres_changes', { event: '*', schema: 'public', table: 'weekly_lineups' }, refresh)`)
@@ -270,7 +270,7 @@ it.skipIf(!available)('preserves deployed Edge and client RPC argument contracts
         const sources = [git('show', ...selected.map(file => `origin/main:${file}`))]
         expect(brokenRpcContracts(sources, deployed, merged), `${group} RPC contracts`).toEqual([])
     }
-})
+}, 30_000)
 
 it('rejects a replacement RPC with a new required argument', () => {
     const deployed = latestFunctionDefinitionsInSource('CREATE FUNCTION public.offer(p_id uuid) RETURNS void LANGUAGE sql AS $$ SELECT; $$;')

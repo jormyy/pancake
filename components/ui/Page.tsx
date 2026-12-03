@@ -12,7 +12,6 @@ const MAX_WIDTH: Record<PageWidth, number | undefined> = {
     full: undefined,
 }
 
-/** Shared page metrics so every screen pads and splits at the same widths. */
 export function usePageMetrics() {
     const { width } = useWindowDimensions()
     const compact = width < breakpoints.compact
@@ -21,16 +20,10 @@ export function usePageMetrics() {
     return {
         compact,
         padX,
-        /** Width left for page content after the web sidebar and page padding. */
         usableWidth: width - shellInset - 2 * padX,
     }
 }
 
-/**
- * The frame every screen sits in: screen background, one centered column with
- * a width cap, and the page's h1. The h1 is screen-reader only because the
- * navigation already shows which page is open.
- */
 export function Page({
     title,
     width = 'content',
@@ -45,8 +38,7 @@ export function Page({
     style?: StyleProp<ViewStyle>
 }) {
     const { padX } = usePageMetrics()
-    // The web shell already pads for the notch and home indicator. A
-    // SafeAreaView here would add the same inset twice in the installed iPhone app.
+
     const Frame = Platform.OS === 'web' ? View : SafeAreaView
     return (
         <Frame style={styles.screen}>
@@ -58,10 +50,6 @@ export function Page({
     )
 }
 
-/**
- * The back control for screens opened on top of a tab. The installed iPhone
- * app has no back swipe, so every such screen shows one in the same place.
- */
 export function BackButton({ onPress, label = 'Back', icon = 'arrow-back' }: { onPress: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
     return (
         <Pressable
@@ -75,10 +63,6 @@ export function BackButton({ onPress, label = 'Back', icon = 'arrow-back' }: { o
     )
 }
 
-/**
- * One row at the top of a page: an optional back control, then section tabs
- * or a title (with an optional meta line), then the page's main action.
- */
 export function PageHeader({
     title,
     meta,
@@ -100,7 +84,7 @@ export function PageHeader({
     actions?: ReactNode
     onBack?: () => void
     backLabel?: string
-    /** Make the visible title the page's h1 (screens not wrapped in Page). */
+
     titleIsPageHeading?: boolean
     showTitle?: boolean
     divider?: boolean
@@ -114,14 +98,14 @@ export function PageHeader({
         ? ({ role: 'heading', 'aria-level': 1, accessibilityRole: 'header' } as const)
         : {}
     return (
-        <View testID={small ? 'page-header-compact' : 'page-header-standard'} style={[styles.header, tabs ? styles.headerTabs : styles.headerCentered, small && styles.headerCompact, !divider && styles.headerBorderless, { paddingHorizontal: padX }]}>
+        <View testID={small ? 'page-header-compact' : 'page-header-standard'} style={[styles.header, small ? styles.headerCompact : styles.headerStandard, !divider && styles.headerBorderless, { paddingHorizontal: padX }]}>
             {hideTitle && titleIsPageHeading ? <Text style={srOnly} {...headingProps}>{title}</Text> : null}
             {onBack ? <View style={styles.headerBack}><BackButton onPress={onBack} label={Platform.OS === 'web' ? backLabel : hideTitle ? 'Close' : backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></View> : null}
             <View style={styles.headerMain}>
                 {tabs ?? (title && !hideTitle ? (
                     <>
-                        <Text style={[componentTokens.pageHeader.standard.title, small && styles.titleCompact]} {...headingProps}>{title}</Text>
-                        {meta || reserveMeta ? <Text style={[textStyles.meta, { minHeight: textStyles.meta.lineHeight }]}>{meta ?? ''}</Text> : null}
+                        <Text style={[componentTokens.pageHeader.standard.title, small && styles.titleCompact]} numberOfLines={1} {...headingProps}>{title}</Text>
+                        {meta || reserveMeta ? <Text style={[textStyles.meta, { minHeight: textStyles.meta.lineHeight }]} numberOfLines={1}>{meta ?? ''}</Text> : null}
                     </>
                 ) : null)}
             </View>
@@ -135,17 +119,15 @@ const styles = StyleSheet.create({
     column: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'center' },
     header: {
         flexDirection: 'row',
-        alignItems: 'flex-end',
+        alignItems: 'center',
         gap: componentTokens.pageHeader.gap,
-        minHeight: componentTokens.pageHeader.standard.minHeight,
+        marginBottom: spacing.md,
         borderBottomWidth: componentTokens.pageHeader.borderWidth,
         borderBottomColor: colors.borderLight,
     },
-    // Tabs sit on the bottom border; titles and back controls center in the row.
-    headerTabs: { alignItems: 'center', ...componentTokens.pageHeader.tabs, marginBottom: spacing.md },
-    headerCentered: { alignItems: 'center', minHeight: componentTokens.pageHeader.standard.minHeight, paddingVertical: componentTokens.pageHeader.standard.paddingVertical },
-    headerBorderless: { borderBottomWidth: 0 },
+    headerStandard: { minHeight: componentTokens.pageHeader.standard.minHeight, paddingVertical: componentTokens.pageHeader.standard.paddingVertical },
     headerCompact: { minHeight: componentTokens.pageHeader.compact.minHeight, paddingVertical: componentTokens.pageHeader.compact.paddingVertical },
+    headerBorderless: { borderBottomWidth: 0 },
     titleCompact: { ...componentTokens.pageHeader.compact.title },
     headerBack: { alignSelf: 'center' },
     headerMain: { flex: 1, minWidth: 0 },

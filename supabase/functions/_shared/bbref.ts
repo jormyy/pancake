@@ -45,11 +45,8 @@ const SCHEDULE_MONTHS = new Set([
   'july', 'august', 'september', 'october', 'november', 'december',
 ])
 
-// Real NBA franchise codes BBRef uses. Both "teams" of an All-Star / exhibition
-// game (e.g. East/West, Team LeBron/Team Giannis) fall outside this set.
 const NBA_FRANCHISE_CODES = new Set(Object.keys(BBREF_TO_TRICODE))
 
-// Keep the schedule parser's regular-season filter aligned with the static guards.
 function isPlayoffsDividerRow(text: string): boolean {
   return text.trim().toLowerCase().includes('playoff')
 }
@@ -279,7 +276,7 @@ function parseTeamTable($: ReturnType<typeof cheerio.load>, teamCode: string): B
 
   const teamTurnovers = totals.find('[data-stat="tov"]').text().trim()
   const playerTurnovers = stats.reduce((sum, player) => sum + player.tov, 0)
-  // Team turnovers include events that are not assigned to a player.
+
   if (!/^\d+$/.test(teamTurnovers) || !Number.isSafeInteger(Number(teamTurnovers)) ||
       !Number.isSafeInteger(playerTurnovers) || playerTurnovers > Number(teamTurnovers)) {
     throw new Error(`BBRef team total tov is below player rows or malformed for ${teamCode}`)
@@ -290,7 +287,7 @@ function parseTeamTable($: ReturnType<typeof cheerio.load>, teamCode: string): B
   const declaredMinutes = wholeMinutes ? Number(totalMp) : parseMpToDecimal(totalMp)
   const active = stats.filter((player) => !player.dnp)
   const actualSeconds = active.reduce((sum, player) => sum + Math.round(player.minutesDecimal! * 60), 0)
-  // Integer team minutes declare a duration; only player seconds introduce rounding.
+
   const roundingSeconds = active.length / 2 + 0.5
   if (declaredMinutes === null || !Number.isFinite(declaredMinutes) ||
       Math.abs(actualSeconds - declaredMinutes * 60) > roundingSeconds) {

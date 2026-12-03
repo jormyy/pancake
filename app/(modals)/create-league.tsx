@@ -13,7 +13,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { createLeague } from '@/lib/league'
-import { colors, fontFamily, fontSize, fontWeight, layout, radii, spacing, textStyles, tracking } from '@/constants/tokens'
+import { colors, fontFamily, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { Button, Input, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -106,7 +106,6 @@ export default function CreateLeagueScreen() {
         }
     }
 
-    // Success state — show invite code
     if (inviteCode) {
         return (
             <>
@@ -201,7 +200,7 @@ const styles = StyleSheet.create({
     flex1: { flex: 1 },
     inner: {
         paddingTop: spacing.xl,
-        paddingBottom: spacing['4xl'],
+        paddingBottom: spacing['3xl'],
         gap: spacing.lg,
         width: '100%',
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
@@ -211,12 +210,11 @@ const styles = StyleSheet.create({
     compactFormRow: { flexDirection: 'row', gap: spacing.md },
     compactField: { flex: 1, minWidth: 0 },
     error: { ...textStyles.body, color: colors.dangerDark },
-    // Success state
     successContainer: {
         flex: 1,
         justifyContent: 'center',
         alignItems: 'center',
-        padding: spacing['3xl'],
+        padding: spacing['2xl'],
         gap: spacing.xl,
     },
     compactSuccessContainer: { flexDirection: 'row', paddingVertical: spacing.md, gap: spacing['2xl'] },
@@ -236,5 +234,5 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.xl,
         paddingHorizontal: spacing.xl,
     },
-    codeText: { fontSize: fontSize.xl, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.primaryDark, letterSpacing: tracking.wide, textAlign: 'center' },
+    codeText: { ...typeScale.heading, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.primaryDark, textAlign: 'center' },
 })

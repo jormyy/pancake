@@ -41,7 +41,6 @@ const SECTION_TITLES: { label: string; href: RouteHref }[] = [
     { label: 'Profile', href: '/profile' },
 ]
 
-// Pages opened on top of a section name themselves in the browser tab.
 const PAGE_TITLES: { prefix: string; label: string }[] = [
     { prefix: '/timeline', label: 'Season timeline' },
     { prefix: '/lineup', label: 'Lineup' },
@@ -59,10 +58,6 @@ const PAGE_TITLES: { prefix: string; label: string }[] = [
     { prefix: '/draft', label: 'Draft Room' },
 ]
 
-// react-native-web forwards aria-* props to the DOM, but React Native's prop
-// types don't model aria-current — spread this constant so the active nav item
-// emits a real signal for assistive tech (accessibilityState.selected is not
-// mapped to aria for role=button on web).
 const ARIA_CURRENT_PAGE = { 'aria-current': 'page' } as const
 
 const webStackRouter: typeof StackRouter = (options) => {
@@ -86,7 +81,6 @@ function tradesNavLabel(label: string, pendingCount: number) {
     return `${label}, ${pendingCount} pending offer${pendingCount === 1 ? '' : 's'}`
 }
 
-// Screens opened on top of a section keep that section lit in the navigation.
 function isRouteActive(pathname: string, href: RouteHref) {
     if (href === '/league' && ['/profile', '/notification-settings', '/change-password', '/create-league', '/join-league', '/draft', '/rookie-draft-room', '/bracket', '/commissioner-settings', '/timeline'].some(route => pathname === route || pathname.startsWith(`${route}/`))) return true
     if ((SHELL_SECTION_CHILDREN[href] ?? []).some((prefix) => pathname.startsWith(prefix))) return true
@@ -97,8 +91,6 @@ function isRouteActive(pathname: string, href: RouteHref) {
 function injectThemeVariables() {
     if (typeof document === 'undefined' || document.getElementById('pancake-web-theme-vars')) return
 
-    // Generated from the single token source so the web CSS variables can never
-    // drift from constants/tokens.ts. Dark values apply when the system asks.
     const style = document.createElement('style')
     style.id = 'pancake-web-theme-vars'
     style.textContent = themeVariablesCss()
@@ -158,9 +150,6 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
         triggerRef.current?.focus()
     }, [])
 
-    // The menu renders in a layer on document.body (this shell is web-only), so
-    // nothing in the page can clip it. It sits under the switch; a tap anywhere
-    // else closes it without reaching the page, as do Escape and a page change.
     useEffect(() => { setOpen(false); setJoining(false) }, [pathname])
     useEffect(() => {
         if (!open || typeof document === 'undefined') return
@@ -185,15 +174,14 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
             }
         }
         document.addEventListener('keydown', onKey)
-        // Browser Back between two tabs of one page keeps the path, so watch history too.
+
         window.addEventListener('popstate', close)
         return () => {
             document.removeEventListener('keydown', onKey)
             window.removeEventListener('popstate', close)
         }
     }, [closeMenu, open])
-    // Read the switch's box straight from the page. The async measure call
-    // never answered on a reopen after Escape, which left the menu shut.
+
     const toggleMenu = () => {
         if (open) { closeMenu(); return }
         const node = wrapRef.current as unknown as HTMLElement | null
@@ -241,9 +229,9 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
                 aria-expanded={open}
             >
                 <View style={styles.flex1}>
-                    <Text style={nameStyle}>{currentLeagueName}</Text>
+                    <Text style={nameStyle} numberOfLines={1} ellipsizeMode="tail">{currentLeagueName}</Text>
                     {light ? null : (
-                        <Text style={metaStyle} numberOfLines={1} ellipsizeMode="clip">{currentTeamName}</Text>
+                        <Text style={metaStyle} numberOfLines={1} ellipsizeMode="tail">{currentTeamName}</Text>
                     )}
                 </View>
                 <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={controlSize.icon.md} color={chevronColor} />
@@ -257,7 +245,7 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
                     contentContainerStyle={{ padding: spacing.sm }}
                     style={[
                         styles.leagueMenu,
-                        // Match the switch's width so the menu stays inside the sidebar.
+
                         {
                             top: anchor.y + anchor.height + spacing.xs,
                             left: anchor.x,
@@ -287,8 +275,8 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
                                 ]}
                             >
                                 <View style={styles.flex1}>
-                                    <Text style={styles.leagueMenuName} numberOfLines={2} ellipsizeMode="tail">{membership.leagues?.name ?? 'League'}</Text>
-                                    <Text style={styles.leagueMenuMeta} numberOfLines={1} ellipsizeMode="clip">{membership.team_name ?? 'Team'}</Text>
+                                    <Text style={styles.leagueMenuName} numberOfLines={1} ellipsizeMode="tail">{membership.leagues?.name ?? 'League'}</Text>
+                                    <Text style={styles.leagueMenuMeta} numberOfLines={1} ellipsizeMode="tail">{membership.team_name ?? 'Team'}</Text>
                                 </View>
                                 {active ? <MaterialIcons name="check" size={controlSize.icon.sm} color={colors.primary} /> : null}
                             </Pressable>
@@ -338,7 +326,7 @@ function SidebarNavButton({
     badge?: number
     accessibilityLabel?: string
 }) {
-    // Expo Router's asChild slot flattens styles before Pressable can evaluate a style callback.
+
     const [hovered, setHovered] = useState(false)
     const [pressed, setPressed] = useState(false)
     const button = (
@@ -373,8 +361,11 @@ function SidebarNavButton({
     return href ? <Link href={href} dismissTo asChild>{button}</Link> : button
 }
 
+const ACCOUNT_ROUTES = ['/profile', '/notification-settings', '/change-password']
+
 function WebSidebar() {
     const pathname = usePathname()
+    const onAccountPage = ACCOUNT_ROUTES.some(route => pathname === route || pathname.startsWith(`${route}/`))
     const pendingTradeCount = usePendingTradeCount()
 
     return (
@@ -408,8 +399,14 @@ function WebSidebar() {
                     <SidebarNavButton
                         label="League"
                         icon="emoji-events"
-                        active={isRouteActive(pathname, '/league')}
+                        active={isRouteActive(pathname, '/league') && !onAccountPage}
                         href="/league"
+                    />
+                    <SidebarNavButton
+                        label="Profile"
+                        icon="person"
+                        active={onAccountPage}
+                        href="/profile"
                     />
                 </View>
 
@@ -490,7 +487,6 @@ function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () =
         { key: 'profile', label: 'Profile', icon: 'person' as IconName, onPress: () => router.push('/profile') },
     ]
 
-
     return (
         <Sheet visible={visible} accessibilityLabel="Menu" onClose={onClose}>
             {menuItems.map((item) => (
@@ -516,22 +512,16 @@ function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () =
 export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chrome?: boolean }>) {
     const { width } = useWindowDimensions()
     const compact = width < breakpoints.compact
-    const pathname = usePathname()
-    const params = useGlobalSearchParams<{ tradeId?: string | string[] }>()
-    const backHeader = hasShellBackHeader(pathname, params) || pathname === '/timeline'
     usePancakeWebTheme()
     useDocumentTitle()
-    // Swap the static boot shell for this one before the first paint.
+
     useBootShellHandoff()
     const [menuOpen, setMenuOpen] = useState(false)
 
-    // Keep the shell mounted for ALL web routes (stable element type) so toggling
-    // chrome on auth state change never remounts the route tree. Auth/loading
-    // routes render chrome-less.
     return (
         <View style={chrome ? [styles.root, compact ? styles.rootCompact : styles.rootDesktop] : styles.flex1}>
-            {chrome ? (compact ? (backHeader ? null : <MobileTopBar onMenuPress={() => setMenuOpen(true)} />) : <WebSidebar />) : null}
-            <View key="route-content" style={chrome ? [styles.content, compact && styles.contentCompact, compact && backHeader && styles.contentWithBackHeader] : styles.flex1} role={chrome ? 'main' : undefined}>{children}</View>
+            {chrome ? (compact ? <MobileTopBar onMenuPress={() => setMenuOpen(true)} /> : <WebSidebar />) : null}
+            <View key="route-content" style={chrome ? [styles.content, compact && styles.contentCompactBottom, compact && styles.contentCompact] : styles.flex1} role={chrome ? 'main' : undefined}>{children}</View>
             {chrome && compact ? (
                 <>
                     <MobileBottomNav />
@@ -542,11 +532,6 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
     )
 }
 
-/**
- * The `(tabs)` web layout has no web tab navigator. The chrome lives in
- * WebAppShell at the root and drives links directly, so a Slot avoids the hidden
- * BottomTabNavigator rehydrating stale nested state during auth redirects.
- */
 export default function WebTabsLayout() {
     return (
         <Navigator router={webStackRouter} initialRouteName="index">

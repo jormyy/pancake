@@ -1,3 +1,4 @@
+import { fetchAllPages } from '@pancake/core'
 import { rememberLeagueTimezone, leagueTimezone } from '@/lib/league-timezones'
 import { todayLeague } from '@/lib/timezone'
 import { sessionGeneration } from '@/lib/session-cache-registry'
@@ -32,7 +33,7 @@ export type LeagueSettingsUpdate = {
     trade_veto_mode?: TradeVetoMode
     trade_veto_window_hours?: number
     trade_veto_threshold_percent?: number
-    /** "MM-DD", repeated every season; null removes the deadline. */
+
     trade_deadline?: string | null
 }
 
@@ -205,24 +206,13 @@ export function isTradingClosed(
 }
 
 export async function getLeagueMembers(leagueId: string) {
-    const fetchPage = (from: number) => supabase
+    return fetchAllPages((from, to) => supabase
         .from('league_members')
         .select('id, role, team_name, user_id, profiles ( display_name, username )')
         .eq('league_id', leagueId)
         .order('joined_at')
         .order('id')
-        .range(from, from + 999)
-    const first = await fetchPage(0)
-    if (first.error) throw first.error
-    const rows = first.data ?? []
-    let pageLength = rows.length
-    while (pageLength === 1000) {
-        const page = await fetchPage(rows.length)
-        if (page.error) throw page.error
-        pageLength = page.data?.length ?? 0
-        rows.push(...page.data ?? [])
-    }
-    return rows
+        .range(from, to))
 }
 
 export async function updateTeamName(memberId: string, teamName: string) {
@@ -292,11 +282,11 @@ export type MemberTransactionState = {
     waiverMode: WaiverMode
     faabStartingBudget: number
     faabBalance: number
-    /** When the current add week ends and the count resets; null when the league has no schedule yet. */
+
     addLimitResetsAt: string | null
-    /** The sentence the server raises while this week's adds are used up; null otherwise. */
+
     addLimitMessage: string | null
-    /** The weekly reset boundary; null when the league has no schedule yet. */
+
     addLimitResetsLabel: string | null
 }
 

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { parseLeagueTab, type LeagueSection } from '@/lib/league/tabs'
 
-
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
 import { useLeagueDraftController } from '@/hooks/use-league-draft-controller'
 import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
@@ -31,8 +30,7 @@ export function useLeagueScreenState() {
 
     const handleTabChange = (nextTab: LeagueSection) => {
         setTab(nextTab)
-        // setParams (not push) keeps the current screen instance mounted, so the
-        // pill tab bar keeps its scroll position instead of resetting to the start.
+
         router.setParams({ tab: nextTab })
     }
 
@@ -110,6 +108,9 @@ export function useLeagueScreenState() {
         shareInviteCode,
         schedule: tabResources.schedule,
         seasons: tabResources.seasons,
+        trades: tabResources.trades,
+        tradeCounts: tabResources.tradeCounts,
+        tradeSeasons: tabResources.tradeSeasons,
         standings: tabResources.standings,
         tab,
         tabErr: tabResources.tabError,

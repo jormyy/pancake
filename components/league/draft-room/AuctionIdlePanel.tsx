@@ -6,7 +6,7 @@ import { useRef } from 'react'
 import { StyleSheet, Text, TextInput, View, type TextStyle } from 'react-native'
 
 import { MotionPressable } from '@/components/Motion'
-import { colors, controlSize, fontSize, fontWeight, radii, spacing, table, textStyles } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { draftPlayerMeta } from '@/lib/draft-display'
 import { NOMINATION_ORDER_MODE_LABELS } from '@/lib/draft'
 
@@ -33,7 +33,7 @@ export function AuctionIdlePanel({
 
     let content
     if (draft.status === 'pending') {
-        // Before the start, no one holds the nomination yet.
+
         content = <View style={styles.waitingRow}>
             <Text style={styles.waitingTeam}>Draft hasn&apos;t started</Text>
             <Text style={styles.waitingText}>{draft.scheduledAt ? `Starts ${formatLeagueDateTime(draft.scheduledAt, timezone)}` : 'The commissioner starts the draft.'}</Text>
@@ -47,7 +47,7 @@ export function AuctionIdlePanel({
         content = <View style={styles.waitingRow}>
             <ConnectionHint connected={controller.realtimeConnected} failed={Boolean(controller.loadError)} text="Waiting for" fallback="Reconnecting live draft"
                 textStyle={styles.waitingText} height={textStyles.body.lineHeight} />
-            <Text style={styles.waitingTeam}>{currentNominatorTeam}</Text>
+            <Text style={styles.waitingTeam} numberOfLines={1}>{currentNominatorTeam}</Text>
             <Text style={styles.waitingText}>to nominate</Text>
         </View>
     } else {
@@ -69,7 +69,7 @@ export function AuctionIdlePanel({
                             <PlayerRowContent name={item.display_name ?? 'Player'} nbaId={item.nba_id} team={item.nba_team}
                                 positions={item.position ? [item.position] : []} age={item.age} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status}
                                 stats={draftPlayerMeta([item.dynasty_rank != null ? `#${item.dynasty_rank}` : null])} />
-                            <Text style={styles.nominateLabel}>Nominate</Text>
+                            <Text style={styles.nominateLabel} numberOfLines={1}>Nominate</Text>
                         </MotionPressable>
                     )} ListEmptyComponent={controller.searchError
                         ? <Text style={styles.emptySearch}>Search failed. Keep typing or try again.</Text>
@@ -104,22 +104,21 @@ const styles = StyleSheet.create({
     cardCompact: { padding: spacing.md, gap: spacing.sm },
     waitingRow: { alignItems: 'center', gap: spacing.xs, paddingVertical: spacing.md },
     waitingText: { ...textStyles.body, color: colors.textMuted },
-    waitingTeam: { fontSize: fontSize['2lg'], fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    yourTurnBanner: { fontSize: fontSize.lg, fontWeight: fontWeight.extrabold, color: colors.primaryDark, textAlign: 'center' },
+    waitingTeam: { ...typeScale.title, maxWidth: '100%', fontWeight: fontWeight.extrabold, color: colors.textPrimary },
+    yourTurnBanner: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.primaryDark, textAlign: 'center' },
     nominationModeHint: { ...textStyles.meta, textAlign: 'center' },
     nominateButton: { marginTop: spacing.xs, height: controlSize.button.md.height, backgroundColor: colors.primary, borderRadius: radii.lg,
         borderCurve: 'continuous', justifyContent: 'center', alignItems: 'center' },
-    nominateButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.md },
-    // 16px keeps iOS Safari from zooming into the field.
+    nominateButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
     searchInput: { height: controlSize.field.md, backgroundColor: colors.bgInput, borderRadius: radii.md, borderCurve: 'continuous',
-        borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg, fontSize: fontSize.lg, marginTop: spacing.xs },
+        borderWidth: 1, borderColor: colors.border, paddingHorizontal: spacing.lg, fontSize: controlSize.field.fontSize, marginTop: spacing.xs },
     playerResult: { minHeight: table.rowHeight, flexDirection: 'row', alignItems: 'center',
         borderTopWidth: 1, borderTopColor: colors.separator, gap: spacing.md },
     playerCopy: { flex: 1, minWidth: 0 },
     playerResultName: { ...textStyles.rowTitle },
     playerResultMeta: { ...textStyles.meta },
-    nominateLabel: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    nominateLabel: { ...typeScale.small, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
     emptySearch: { ...textStyles.meta, color: colors.textPlaceholder, textAlign: 'center', marginTop: spacing.md },
     cancelButton: { minHeight: controlSize.minTouch, marginTop: spacing.sm, alignItems: 'center', justifyContent: 'center' },
-    cancelText: { fontSize: fontSize.md, color: colors.textMuted, fontWeight: fontWeight.semibold },
+    cancelText: { ...typeScale.row, color: colors.textMuted, fontWeight: fontWeight.semibold },
 })

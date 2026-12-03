@@ -2,7 +2,6 @@ import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/s
 import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
-import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { useIsFocused } from '@react-navigation/native'
 import {
@@ -17,23 +16,24 @@ import { FlashList } from '@shopify/flash-list'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { type OwnedEntry } from '@/lib/roster'
 import { useLeagueContext } from '@/contexts/league-context'
-import { colors, controlSize, fontSize, fontWeight, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { EmptyState } from '@/components/EmptyState'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { NoLeagueState } from '@/components/NoLeagueState'
-import { FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
+import { Card, FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
+import { Badge } from '@/components/ui/Badge'
+import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
-import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 import { playerListStyles as styles } from '@/components/ui/playerListStyles'
 import { NBA_TEAM_OPTIONS } from '@/constants/nba'
 
 import { usePlayerSearch, useVisiblePlayerRows, SORT_OPTIONS } from '@/hooks/use-player-search'
 import { useAuth } from '@/hooks/use-auth'
-import { STAT_COLUMN_SORT, type PlayerSearchSortMode } from '@/lib/player-search-sort'
+import { STAT_COLUMN_SORT, defaultPlayerSortDir, playerSortDirLabel, type PlayerSearchSortMode } from '@/lib/player-search-sort'
 import {
     PLAYER_AVAILABILITY_FILTERS,
     PLAYER_CLASS_FILTERS,
@@ -48,15 +48,12 @@ import { currentSeasonYear } from '@/lib/shared/season'
 import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
-import { addLimitSummary } from '@/lib/pickup'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 
-
-
-
-
+const WaiversSection = lazy(() => import('@/components/waivers/WaiversSection').then(m => ({ default: m.WaiversSection })))
+const DynastyHub = lazy(() => import('@/components/dynasty/DynastyHub').then(m => ({ default: m.DynastyHub })))
 
 const SEASON_YEAR = currentSeasonYear()
 const SEASON_FILTERS = playerSeasonFilterOptions(SEASON_YEAR)
@@ -68,10 +65,6 @@ const STAT_LABELS: Record<string, string> = {
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
-
-
-
-
 
 function PlayerTableHeader({
     activeSort,
@@ -127,7 +120,7 @@ function PlayerSearchSection() {
     const leagueId = currentLeague?.id ?? null
 
     const searchEnabled = membershipValidated && !!user && !!current?.id && !!leagueId
-    const { compact: compactToolbar, padX } = usePageMetrics()
+    const { padX, compact } = usePageMetrics()
     const showStatTable = width >= 1180
     const [filtersOpen, setFiltersOpen] = useState(false)
 
@@ -157,7 +150,6 @@ function PlayerSearchSection() {
         retrySearch()
         return support
     }, [retrySearch, refreshPlayerSupport])
-
 
     const handleColumnSort = (mode: PlayerSearchSortMode) => {
         if (search.sort.mode === mode) {
@@ -237,14 +229,18 @@ function PlayerSearchSection() {
         : `${resultCount}${search.activeFilterCount > 0 ? ' filtered' : ''} player${resultCount === 1 ? '' : 's'}`
     const waiverLine = transactionState
         ? transactionState.waiverMode === 'faab'
-            ? `FAAB $${transactionState.faabBalance}`
+            ? `$${transactionState.faabBalance} FAAB`
             : 'Rolling waivers'
         : ''
     const averageLabel = search.statsWindow.days === null
         ? playerAverageLabel(search.results.players[0]?.stats_season_year)
         : statsWindowLabel(search.statsWindow.range)
     const summaryLoading = !playerSupportReady || (search.results.players.length === 0 && search.results.loading)
-    const summaryLine = [resultCountLabel, averageLabel, addLimitSummary(transactionState, Date.now(), currentLeague?.timezone), waiverLine].filter(Boolean).join(' · ')
+    const addsLine = transactionState && transactionState.weeklyAddCount != null
+        ? `${transactionState.weeklyAddCount}/${transactionState.weeklyAddLimit ?? '∞'} adds`
+        : ''
+    const summaryLine = [resultCountLabel, addsLine, waiverLine].filter(Boolean).join(' · ')
+    const listLabel = PLAYER_AVAILABILITY_FILTERS.find((option) => option.key === search.availabilityFilter.value)?.label ?? 'Players'
     const filterControls = (variant: 'chip' | 'field') => (
         <>
             <FilterSelect
@@ -298,7 +294,7 @@ function PlayerSearchSection() {
                 options={SORT_OPTIONS}
                 onChange={(value) => {
                     search.sort.setMode(value)
-                    search.sort.setDir('desc')
+                    search.sort.setDir(defaultPlayerSortDir(value))
                 }}
             />
             {search.availabilityFilter.value !== 'mine' ? <FilterSelect
@@ -331,9 +327,17 @@ function PlayerSearchSection() {
         <View style={styles.container}>
           <View style={styles.contentWrap}>
             <View style={[localStyles.toolbar, { paddingHorizontal: padX }]}>
+                <View style={localStyles.summaryRow} aria-busy={summaryLoading} accessibilityState={{ busy: summaryLoading }}>
+                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={localStyles.summaryText}>{summaryLine}</Text>
+                    {addBlockedReason ? (
+                        <View testID="add-limit-notice" role="status" accessibilityLiveRegion="polite">
+                            <Badge size="status" variant="soft" color={colors.dangerLight} textColor={colors.dangerDark} label="Add limit reached" accessibilityLabel={addBlockedReason} />
+                        </View>
+                    ) : null}
+                </View>
                 <View style={localStyles.toolbarRow}>
                     <TextInput
-                        style={[styles.searchInput, !compactToolbar && localStyles.searchWide]}
+                        style={styles.searchInput}
                         placeholder="Search players..."
                         placeholderTextColor={colors.inputPlaceholder}
                         value={search.search.query}
@@ -342,46 +346,28 @@ function PlayerSearchSection() {
                         clearButtonMode="while-editing"
                         accessibilityLabel="Search players"
                     />
-                    {compactToolbar ? (
-                        <Pressable
-                            style={[localStyles.filterButton, search.activeFilterCount > 0 && localStyles.filterButtonActive]}
-                            onPress={() => setFiltersOpen(true)}
-                            accessibilityRole="button"
-                            accessibilityLabel="Show filters"
-                        >
-                            <Text style={[localStyles.filterButtonText, search.activeFilterCount > 0 && localStyles.filterButtonTextActive]}>Filters</Text>
-                            {search.activeFilterCount > 0 ? (
-                                <View style={styles.filterCountDot}>
-                                    <Text style={styles.filterCountDotText}>{search.activeFilterCount}</Text>
-                                </View>
-                            ) : null}
-                        </Pressable>
-                    ) : (
-                        <>
-                            {filterControls('chip')}
-                            {search.activeFilterCount > 0 ? (
-                                <Pressable onPress={search.clearAllFilters} style={localStyles.clearButton} accessibilityRole="button" accessibilityLabel="Clear all filters">
-                                    <Text style={localStyles.clearButtonText}>Clear</Text>
-                                </Pressable>
-                            ) : null}
-                            <Text style={[localStyles.summary, localStyles.summaryWide, { minWidth: 240, minHeight: textStyles.body.lineHeight, opacity: summaryLoading ? 0 : 1 }]} aria-busy={summaryLoading} accessibilityState={{ busy: summaryLoading }}>{resultCountLabel ? summaryLine : ''}</Text>
-                        </>
-                    )}
-                </View>
-                {compactToolbar ? <Text style={[localStyles.summary, { minWidth: 240, minHeight: textStyles.body.lineHeight, opacity: summaryLoading ? 0 : 1 }]} aria-busy={summaryLoading} accessibilityState={{ busy: summaryLoading }}>{resultCountLabel ? summaryLine : ''}</Text> : null}
-                {addBlockedReason ? (
-                    <Text
-                        style={localStyles.addLimitNotice}
-                        accessibilityLiveRegion="polite"
-                        role="status"
-                        testID="add-limit-notice"
+                    <Pressable
+                        style={[localStyles.filterButton, search.activeFilterCount > 0 && localStyles.filterButtonActive]}
+                        onPress={() => setFiltersOpen(true)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Show filters"
                     >
-                        {addBlockedReason}
-                    </Text>
-                ) : null}
+                        <Text style={[localStyles.filterButtonText, search.activeFilterCount > 0 && localStyles.filterButtonTextActive]}>Filters</Text>
+                        {search.activeFilterCount > 0 ? (
+                            <View style={styles.filterCountDot}>
+                                <Text style={styles.filterCountDotText}>{search.activeFilterCount}</Text>
+                            </View>
+                        ) : null}
+                    </Pressable>
+                    {!compact && search.activeFilterCount > 0 ? (
+                        <Pressable onPress={search.clearAllFilters} style={localStyles.clearButton} accessibilityRole="button" accessibilityLabel="Clear all filters">
+                            <Text style={localStyles.clearButtonText}>Clear</Text>
+                        </Pressable>
+                    ) : null}
+                </View>
             </View>
 
-            <Sheet visible={compactToolbar && filtersOpen} title="Filters" onClose={() => setFiltersOpen(false)}>
+            <Sheet visible={filtersOpen} title="Filters" onClose={() => setFiltersOpen(false)}>
                 <View style={localStyles.sheetFields}>
                     {filterControls('field')}
                     <Pressable
@@ -390,7 +376,7 @@ function PlayerSearchSection() {
                         onPress={() => search.sort.setDir((dir) => dir === 'asc' ? 'desc' : 'asc')}
                         accessibilityRole="button"
                     >
-                        <Text style={styles.sortDirText}>{search.sort.mode === 'dynasty' ? 'Best rank first' : search.sort.dir === 'asc' ? 'Lowest first ↑' : 'Highest first ↓'}</Text>
+                        <Text style={styles.sortDirText}>{playerSortDirLabel(search.sort.mode, search.sort.dir)}</Text>
                     </Pressable>
                 </View>
                 <View style={localStyles.sheetActions}>
@@ -400,49 +386,53 @@ function PlayerSearchSection() {
                         </Pressable>
                     ) : null}
                     <Pressable onPress={() => setFiltersOpen(false)} style={localStyles.sheetDone} accessibilityRole="button">
-                        <Text style={localStyles.sheetDoneText}>{`Show ${resultCountLabel}`}</Text>
+                        <Text style={localStyles.sheetDoneText} numberOfLines={1}>{`Show ${resultCountLabel}`}</Text>
                     </Pressable>
                 </View>
             </Sheet>
 
-            <View style={localStyles.results} aria-busy={listIsInitialLoading || search.results.loadingMore} accessibilityState={{ busy: listIsInitialLoading || search.results.loadingMore }}>
-            <FlashList
-                    {...scrollRestoration}
-                    onScroll={event => { statusScroll.onScroll?.(event); scrollRestoration.onScroll(event) }}
-                    scrollEventThrottle={16}
-                    ref={search.results.listRef}
-                    data={liveRows.rows}
-                    onViewableItemsChanged={liveRows.onViewableItemsChanged}
-                    extraData={playerListExtraData}
-                    keyExtractor={(p: PlayerRow) => p.id}
-                    contentContainerStyle={statusScroll.contentStyle(search.results.players.length === 0 && !listIsInitialLoading ? styles.emptyContainer : undefined)}
-                    ListHeaderComponent={showStatTable ? (
-                        <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
-                    ) : null}
-                    renderItem={renderPlayerItem}
-                    ListEmptyComponent={
-                        !online
-                            ? <EmptyState message="Offline. No saved player results." description="Reconnect to load this search." fullScreen={false} />
-                            : listError
-                              ? <EmptyState message="Players could not load." description={listError.message} actionLabel="Retry" onAction={() => { void refreshPlayers() }} fullScreen={false} />
-                            : listIsInitialLoading
-                              ? <EmptyState message="Loading players…" fullScreen={false} />
-                            : search.activeFilterCount > 0
-                              ? <EmptyState message="No players match these filters." actionLabel="Clear filters" onAction={search.clearAllFilters} fullScreen={false} />
-                            : search.search.query.trim()
-                              ? <EmptyState message={`No players match "${search.search.query.trim()}".`} actionLabel="Clear search" onAction={() => search.search.setQuery('')} fullScreen={false} />
-                            : search.availabilityFilter.value === 'free_agents'
-                              ? <EmptyState message="No free agents right now." description="Every player is on a roster or on waivers." actionLabel="Show all players" onAction={() => search.availabilityFilter.setValue('all')} fullScreen={false} />
-                            : <EmptyState message="No players found." fullScreen={false} />
-                    }
-                    onEndReached={search.results.loadMore}
-                    onEndReachedThreshold={0.3}
-                    ListFooterComponent={
-                        <View style={localStyles.pageProgress}>
-                            <Text style={localStyles.freshnessText} accessibilityLiveRegion="polite">{search.results.loadingMore ? 'Loading more players…' : ''}</Text>
-                        </View>
-                    }
-                />
+            <View style={[localStyles.results, { paddingHorizontal: padX }]} aria-busy={listIsInitialLoading || search.results.loadingMore} accessibilityState={{ busy: listIsInitialLoading || search.results.loadingMore }}>
+                <Card padding="none" elevated="none" style={localStyles.listCard}>
+                    <SectionBand label={listLabel} detail={<Text style={localStyles.bandDetail} numberOfLines={1}>{averageLabel}</Text>} />
+                    <FlashList
+                        {...scrollRestoration}
+                        style={localStyles.list}
+                        onScroll={event => { statusScroll.onScroll?.(event); scrollRestoration.onScroll(event) }}
+                        scrollEventThrottle={16}
+                        ref={search.results.listRef}
+                        data={liveRows.rows}
+                        onViewableItemsChanged={liveRows.onViewableItemsChanged}
+                        extraData={playerListExtraData}
+                        keyExtractor={(p: PlayerRow) => p.id}
+                        contentContainerStyle={statusScroll.contentStyle(search.results.players.length === 0 && !listIsInitialLoading ? styles.emptyContainer : undefined)}
+                        ListHeaderComponent={showStatTable ? (
+                            <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
+                        ) : null}
+                        renderItem={renderPlayerItem}
+                        ListEmptyComponent={
+                            !online
+                                ? <EmptyState message="Offline. No saved player results." description="Reconnect to load this search." fullScreen={false} />
+                                : listError
+                                  ? <EmptyState message="Players could not load." description={listError.message} actionLabel="Retry" onAction={() => { void refreshPlayers() }} fullScreen={false} />
+                                : listIsInitialLoading
+                                  ? <EmptyState message="Loading players…" fullScreen={false} />
+                                : search.activeFilterCount > 0
+                                  ? <EmptyState message="No players match these filters." actionLabel="Change filters" onAction={() => setFiltersOpen(true)} fullScreen={false} />
+                                : search.search.query.trim()
+                                  ? <EmptyState message={`No players match "${search.search.query.trim()}".`} actionLabel="Clear search" onAction={() => search.search.setQuery('')} fullScreen={false} />
+                                : search.availabilityFilter.value === 'free_agents'
+                                  ? <EmptyState message="No free agents right now." description="Every player is on a roster or on waivers." actionLabel="Show all players" onAction={() => search.availabilityFilter.setValue('all')} fullScreen={false} />
+                                : <EmptyState message="No players found." fullScreen={false} />
+                        }
+                        onEndReached={search.results.loadMore}
+                        onEndReachedThreshold={0.3}
+                        ListFooterComponent={
+                            <View style={localStyles.pageProgress}>
+                                <Text style={localStyles.freshnessText} accessibilityLiveRegion="polite">{search.results.loadingMore ? 'Loading more players…' : ''}</Text>
+                            </View>
+                        }
+                    />
+                </Card>
             </View>
           </View>
             <ScreenStatusOverlay>
@@ -472,9 +462,9 @@ function PlayerSearchSection() {
                 irMoveCandidates={quickAdd.irMoveCandidates}
                 onMoveToIR={quickAdd.handleMoveToIRAndAdd}
                 holdConflicts={holdCheck.conflicts}
-                onWithdrawHold={holdCheck.withdraw}
-                withdrawingHoldTradeId={holdCheck.withdrawingTradeId}
-                holdNotice={holdCheck.withdrawNotice}
+                onUndoHold={holdCheck.undoAcceptance}
+                undoingHoldTradeId={holdCheck.undoingTradeId}
+                holdNotice={holdCheck.undoNotice}
                 onCancel={() => quickAdd.setDropPickerPlayer(null)}
             />
 
@@ -551,7 +541,6 @@ function PlayersScreen() {
                         accessibilityLabel="Players sections"
                         idBase="players-section"
                         controlledPanelId="players-section-panel"
-                        scrollable
                     />
                 )}
             />
@@ -561,11 +550,11 @@ function PlayersScreen() {
                         <PlayerSearchSection />
                     </RetainedPanel>
                 ) : null}
-                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
-                {/* Rankings and News share one instance, so each loads its data once. */}
+                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><Suspense fallback={null}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></Suspense></RetainedPanel> : null}
+
                 {opened.has('rankings') || opened.has('news') ? (
                     <RetainedPanel active={focused && (section === 'rankings' || section === 'news')}>
-                        <DynastyHub section={section === 'news' || (section === 'players' && lastDynasty === 'news') ? 'news' : 'rankings'} />
+                        <Suspense fallback={null}><DynastyHub section={section === 'news' || (section === 'players' && lastDynasty === 'news') ? 'news' : 'rankings'} /></Suspense>
                     </RetainedPanel>
                 ) : null}
             </View>
@@ -574,25 +563,25 @@ function PlayersScreen() {
 }
 
 const localStyles = StyleSheet.create({
-    freshness: { paddingVertical: spacing.sm },
-    freshnessText: { fontSize: fontSize.sm, color: colors.textSecondary },
+    freshness: { minHeight: controlSize.minTouch, justifyContent: 'center', paddingVertical: spacing.sm },
+    freshnessText: { ...typeScale.small, color: colors.textSecondary },
     panel: { flex: 1, minHeight: 0 },
-    results: { flex: 1, minHeight: 320 },
+    results: { flex: 1, minHeight: 320, paddingTop: spacing.md },
+    listCard: { flex: 1, minHeight: 0, overflow: 'hidden' },
+    list: { flex: 1, minHeight: 0 },
+    bandDetail: { ...typeScale.caption, color: colors.textMuted },
     pageProgress: { minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
-    toolbar: {
-        gap: spacing.xs,
-        paddingVertical: spacing.md,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.borderLight,
-    },
+    toolbar: { gap: spacing.xs, paddingTop: spacing.none },
+    summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, minHeight: textStyles.meta.lineHeight },
+    summaryText: { ...textStyles.meta, color: colors.textSecondary, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] as const, flexShrink: 1 },
     toolbarRow: {
         flexDirection: 'row',
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: spacing.sm,
     },
-    searchWide: { flexGrow: 0, flexBasis: 280, minWidth: 220, height: controlSize.minTouch },
     filterButton: {
+        flexShrink: 0,
         flexDirection: 'row',
         alignItems: 'center',
         gap: spacing.sm,
@@ -605,16 +594,15 @@ const localStyles = StyleSheet.create({
         backgroundColor: colors.bgCard,
     },
     filterButtonActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-    filterButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textSecondary },
+    filterButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
     filterButtonTextActive: { color: colors.primaryDark },
-    clearButton: { minHeight: controlSize.minTouch, justifyContent: 'center', paddingHorizontal: spacing.md },
-    clearButtonText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.dangerDark },
-    summary: { ...textStyles.meta },
-    summaryWide: { marginLeft: 'auto', flexShrink: 0 },
+    clearButton: { flexShrink: 0, minHeight: controlSize.minTouch, justifyContent: 'center', paddingHorizontal: spacing.md },
+    clearButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.dangerDark },
     sheetFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
     sheetActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
     sortDirInSheet: { flexGrow: 1, flexBasis: 140, minHeight: controlSize.minTouch },
     sheetClear: {
+        flexShrink: 0,
         minHeight: controlSize.minTouch,
         justifyContent: 'center',
         paddingHorizontal: spacing.xl,
@@ -630,13 +618,7 @@ const localStyles = StyleSheet.create({
         borderRadius: radii.md,
         backgroundColor: colors.primary,
     },
-    sheetDoneText: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: colors.textWhite },
-    addLimitNotice: {
-        marginTop: spacing.xs,
-        fontSize: fontSize.xs,
-        fontWeight: fontWeight.semibold,
-        color: colors.warningDark,
-    },
+    sheetDoneText: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textWhite },
 })
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'

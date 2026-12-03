@@ -7,6 +7,7 @@ import { fetchAllPlayers } from './players.ts'
 import { currentSeasonYear } from '../_shared/season.ts'
 import { planNbaLinks, type NbaLinkPlayer } from './nbaLinkPlan.ts'
 import { corroborateRoster } from './rosterIdentity.ts'
+import { applyListedDetails, indexDraftRecords } from './listedDetails.ts'
 
 const NBA_CDN_BASE_URL = Deno.env.get('NBA_CDN_BASE_URL') ?? 'https://cdn.nba.com/static/json'
 const NBA_PLAYER_INDEX_URL = `${NBA_CDN_BASE_URL}/staticData/playerIndex.json`
@@ -72,10 +73,7 @@ export async function prepareEspnIdentities(records: Parameters<typeof corrobora
   return { data, linked }
 }
 
-// Fetch the NBA CDN player index and populate nba_id for any players missing it.
-// The index includes all active NBA players with their PERSON_ID, first name, and last name
-// (last name includes suffix, e.g. "Jackson Jr.", "Payton II").
-export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise<{ mapped: number; merged: number; failures: string[]; roster: { provider_id: string; nba_team: string }[]; rosterGaps: string[] }> {
+export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise<{ mapped: number; merged: number; failures: string[]; roster: { provider_id: string; nba_team: string }[]; rosterGaps: string[]; draftsUpdated: number; draftUnlisted: string[] }> {
   console.log('[sync-players] Syncing NBA person IDs from CDN index...')
 
   const data = prepared ?? await fetchNbaIndex()
@@ -97,12 +95,10 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
   links.sort((a, b) => a.index - b.index)
   const linkFailures = links.filter(row => row.action === 'ambiguous').map(row => `NBA roster provider ${rosterRecords[row.index].provider_id}: ambiguous`)
 
-  // Build maps from the active CDN index. Exact names are preferred; normalized
-  // names are used only when unique on both the CDN and DB sides.
   const byExactName = new Map<string, string>()
   const byNormName = new Map<string, string>()
   for (const row of rows) {
-    if (row[statusIdx] !== 1) continue // skip inactive
+    if (row[statusIdx] !== 1) continue
     const fullName = `${row[firstIdx]} ${row[lastIdx]}`
     const exact = fullName.toLowerCase()
     const norm = normalizeName(fullName)
@@ -162,7 +158,6 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
   }
   console.log(`[sync-players] Updated nba_id for ${mapped} players; merged ${mergedBeforeUpdate} duplicate rows before update.`)
 
-  // Merge any players that ended up with the same nba_id (same real person, two DB rows)
   const { error: mergeErr } = await supabase.rpc('merge_duplicate_players')
   if (mergeErr) failures.push(`merge_duplicate_players: ${mergeErr.message}`)
   else console.log('[sync-players] Dedup complete.')
@@ -187,7 +182,6 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
     }
   }
 
-  // Jersey numbers for active players. A number changes when a player moves, so stored values follow the index.
   const jerseyIndex = headers.indexOf('JERSEY_NUMBER')
   const jerseys = new Map<string, string>()
   if (jerseyIndex >= 0) {
@@ -207,5 +201,13 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
     }
   }
 
-  return { mapped, merged: mergedBeforeUpdate, failures, roster: rosterRecords.map(({ provider_id, nba_team }) => ({ provider_id, nba_team })), rosterGaps }
+  const drafts = indexDraftRecords(headers, rows)
+  let draftsUpdated = 0
+  try {
+    const applied = await applyListedDetails(supabase, 'nba_index', drafts.drafted)
+    draftsUpdated = applied.updated
+    if (applied.conflicts) console.warn(`[sync-players] NBA index lists a draft for ${applied.conflicts} player(s) stored as undrafted; the index draft replaced it.`)
+  } catch (error) { failures.push(error instanceof Error ? error.message : String(error)) }
+
+  return { draftsUpdated, draftUnlisted: drafts.unlisted, mapped, merged: mergedBeforeUpdate, failures, roster: rosterRecords.map(({ provider_id, nba_team }) => ({ provider_id, nba_team })), rosterGaps }
 }

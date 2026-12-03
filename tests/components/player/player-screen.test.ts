@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/app/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
-import { NextProjectionCard } from '@/components/player/NextProjectionCard'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
@@ -76,7 +75,6 @@ it('reveals the header and averages while other resources are still pending', as
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
     expect(screen!.root.findAllByType(StatsOverview)).toHaveLength(1)
-    expect(screen!.root.findAllByType(NextProjectionCard)).toHaveLength(1)
     state.data = { ...state.data, initialSettled: true, seasonLoading: false, projectionSettled: true }
     await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
     const header = screen!.root.findByType(PlayerHeader)
@@ -164,6 +162,26 @@ it('keeps Claim visible for an injured player during roster refresh and passes t
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
 
+it('pins the header and its action above the scroll and shows the last five games before the log is opened', async () => {
+    const games = Array.from({ length: 6 }, (_, index) => ({
+        gameId: `game-${index}`, gameDate: `2026-10-${20 + index}`, opponent: 'vs BOS', isHome: true, didNotPlay: false,
+        minutes: 30, points: 20, rebounds: 5, assists: 4, steals: 1, blocks: 1, turnovers: 2,
+        personalFouls: 2, fgMade: 7, fgAttempted: 15, threeMade: 3, threeAttempted: 7,
+        ftMade: 3, ftAttempted: 4, plusMinus: 4, doubleDouble: false, tripleDouble: false,
+    }))
+    state.data = { ...state.data, gameLog: games }
+    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    const scroll = screen!.root.findByProps({ testID: 'player-detail-scroll' })
+    expect(scroll.findAllByType(PlayerHeader)).toHaveLength(0)
+    expect(scroll.findAllByProps({ accessibilityLabel: 'Claim Player A' })).toHaveLength(0)
+    expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
+    const rows = scroll.findAll(node => typeof node.props.testID === 'string' && node.props.testID.startsWith('game-log-row-'))
+    expect(rows).toHaveLength(5)
+    expect(screen!.root.findByProps({ accessibilityLabel: 'Game log' }).props.accessibilityState).toEqual({ expanded: false })
+    await act(async () => screen!.root.findByProps({ accessibilityLabel: 'Show all games' }).props.onPress())
+    expect(state.data.toggleSection).toHaveBeenCalledWith('games')
+})
+
 it("opens a trade for another team's player from the main action", async () => {
     state.roster.mockResolvedValue({ status: { status: 'taken', ownerTeamName: 'Other team' }, transactionState: null, claimPending: false })
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
@@ -233,10 +251,12 @@ it('shows the injury detail beside the initial profile and keeps sections closed
     state.data.player = { ...headerPlayer(), id: 'player', injury_status: 'Out', injury_reason: 'Ankle', injury_expected_return: 'Day to day' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     expect(screen!.root.findByProps({ children: 'Out · Ankle · Day to day' })).toBeDefined()
-    for (const label of ['Game log', 'News', 'League history']) {
+    for (const label of ['News', 'League history']) {
         const toggle = screen!.root.findByProps({ accessibilityLabel: label })
         expect(toggle.props.accessibilityState).toEqual({ expanded: false })
     }
+    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Game log' })).toHaveLength(0)
+    expect(screen!.root.findByProps({ children: 'No games yet' })).toBeDefined()
     await act(async () => screen!.root.findByProps({ accessibilityLabel: 'News' }).props.onPress())
     expect(state.data.toggleSection).toHaveBeenCalledExactlyOnceWith('news')
 })

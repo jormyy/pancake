@@ -2,15 +2,17 @@ import { Badge } from '@/components/ui/Badge'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { View, Text, Pressable, StyleSheet } from 'react-native'
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { compareStandingsRows, type StandingRow } from '@/lib/scoring'
-import { colors, controlSize, fontSize, fontWeight, layout, spacing, srOnly, table, textStyles } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
 import { countLabel, formatPoints } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { EmptyState } from '@/components/EmptyState'
 import { tableStyles } from '@/components/league/leagueTableStyles'
 import { usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
+import { SectionBand } from '@/components/ui/SectionBand'
+import { Avatar } from '@/components/Avatar'
 import type { LeagueStatus } from '@/types/database'
 
 type StandingsSortKey = 'wins' | 'pf' | 'maxPf' | 'pa'
@@ -20,8 +22,8 @@ const STANDINGS_LIST_ID = 'league-standings-results'
 const RANK_W = 28
 const RECORD_W = 64
 const POINTS_W = 64
-const RECORD_W_NARROW = 44
 const POINTS_W_NARROW = 52
+const RECORD_W_NARROW = POINTS_W_NARROW
 
 const STANDINGS_SORT_LABELS: Record<StandingsSortKey, string> = {
     wins: 'wins',
@@ -124,13 +126,16 @@ function StandingsRow({
             accessibilityRole="button"
             accessibilityLabel={label}
         >
-            <Text style={[styles.rank, isMe && tableStyles.textMe]}>{index + 1}</Text>
+            <Text style={[styles.rank, isMe && tableStyles.textMe]} numberOfLines={1}>{index + 1}</Text>
+            <View style={styles.fixed} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                <Avatar name={item.teamName} size={controlSize.avatar.sm} />
+            </View>
             <View style={styles.teamWrap}>
                 <Text style={[styles.teamName, isMe && tableStyles.textMe]} numberOfLines={1}>
                     {item.teamName}
                 </Text>
                 {isMe ? (
-                    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <View style={styles.fixed} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                         <Badge size="small" variant="solid" color={colors.primary} label="You" />
                     </View>
                 ) : null}
@@ -231,10 +236,6 @@ function StandingsHeader({
     )
 }
 
-// Mirrors the server bracket seeding convention (supabase/migrations/
-// 20260628000008_edge_atomic_playoffs.sql): leagues with 10+ teams send 6 to
-// the bracket, smaller leagues send the top 4. A saved entrant count takes
-// priority over this legacy fallback.
 function playoffTeamCount(teamCount: number) {
     return teamCount >= 10 ? 6 : 4
 }
@@ -263,6 +264,7 @@ export function StandingsTable({
     loading = false,
     myMemberId,
     onSelectTeam,
+    footer,
 }: {
     standings: StandingRow[]
     leagueStatus?: LeagueStatus
@@ -271,12 +273,12 @@ export function StandingsTable({
     myMemberId?: string
     onSelectTeam: (memberId: string, teamName: string) => void
     onOpenBracket?: () => void
+    footer?: ReactNode
 }) {
     const [sortBy, setSortBy] = useState<StandingsSortKey>('wins')
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
     const { padX, usableWidth } = usePageMetrics()
-    // Columns give way to the team name as the screen narrows: Max PF goes
-    // first, then the columns tighten, and the smallest phones drop PA.
+
     const showMaxPf = usableWidth >= 520
     const narrow = usableWidth < 440
     const showPa = usableWidth >= 340
@@ -310,8 +312,7 @@ export function StandingsTable({
         }
     }
     const listAccessibilityLabel = standingsListAccessibilityLabel(leagueStatus, sorted.length, sortBy, sortDir)
-    // The cut line only makes sense while the table reads in seed order
-    // (default wins-desc sort); any other sort scrambles seeding.
+
     const cutTeamCount = playoffEntrants ?? playoffTeamCount(sorted.length)
     const playoffCutIndex =
         sortBy === 'wins' && sortDir === 'desc' && sorted.length > cutTeamCount ? cutTeamCount : -1
@@ -326,8 +327,8 @@ export function StandingsTable({
               description: 'Invite managers to fill the standings table before the draft.',
               accessibilityLabel: 'No league members yet. Invite managers to fill the standings table before the draft.',
           }
-    // The header stays visible (and sortable) even before any team joins.
-    const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} padX={padX} />
+
+    const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} padX={spacing.lg} />
 
     const tableBody = sorted.length ? (
         <View
@@ -344,7 +345,7 @@ export function StandingsTable({
             {sorted.map((item, index) => (
                 <Fragment key={item.memberId}>
                     {index === playoffCutIndex ? (
-                        <PlayoffCutLine teamCount={cutTeamCount} padX={padX} />
+                        <PlayoffCutLine teamCount={cutTeamCount} padX={spacing.lg} />
                     ) : index > 0 ? (
                         <ItemSeparator />
                     ) : null}
@@ -358,7 +359,7 @@ export function StandingsTable({
                             showPa={showPa}
                             showTies={showTies}
                             narrow={narrow}
-                            padX={padX}
+                            padX={spacing.lg}
                         />
                     </View>
                 </Fragment>
@@ -382,19 +383,24 @@ export function StandingsTable({
     return (
         <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
             <Card padding="none" elevated="none" style={styles.tableColumn}>
+                <SectionBand
+                    label="Standings"
+                    detail={<Text style={styles.bandDetail}>{countLabel(sorted.length, 'team')}</Text>}
+                />
                 {header}
                 {tableBody}
             </Card>
+            {footer}
         </ScrollView>
     )
 }
 
 const styles = StyleSheet.create({
     scroll: { flex: 1 },
-    content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'] },
+    content: { paddingTop: spacing.md, paddingBottom: spacing.md },
     tableColumn: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' },
     header: { gap: spacing.sm },
-    headerCell: { minHeight: controlSize.minTouch, justifyContent: 'center' },
+    headerCell: { minHeight: controlSize.minTouch, justifyContent: 'center', flexShrink: 0 },
     headerCellNumeric: { alignItems: 'flex-end' },
     headerActive: { color: colors.primaryDark },
     row: {
@@ -404,11 +410,13 @@ const styles = StyleSheet.create({
         gap: spacing.sm,
     },
     rowHover: { backgroundColor: colors.bgSubtle },
-    rank: { width: RANK_W, fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.textMuted, fontVariant: ['tabular-nums'] as const },
+    fixed: { flexShrink: 0 },
+    rank: { ...typeScale.small, width: RANK_W, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted, fontVariant: ['tabular-nums'] as const },
     teamWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    // Link-colored so every row (not just "You") reads as a tappable roster.
-    teamName: { ...textStyles.rowTitle, flexShrink: 1, color: colors.primaryDark },
-    cell: { ...textStyles.tableCell, textAlign: 'right' },
+
+    teamName: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0, color: colors.primaryDark },
+    cell: { ...textStyles.tableCell, flexShrink: 0, textAlign: 'right' },
+    bandDetail: { ...textStyles.meta, color: colors.info },
     playoffCutRow: {
         flexDirection: 'row',
         alignItems: 'center',

@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
-// List screens don't carry jersey numbers, so rows batch one read per tick and share the cache.
 const jerseys = new Map<string, Promise<string | null>>()
 let pending = new Map<string, (jersey: string | null) => void>()
 
@@ -48,7 +47,6 @@ function readJersey(key: string) {
     return request
 }
 
-/** A player's jersey number: the supplied value when the screen has one, otherwise a shared batched read. */
 export function useJerseyNumber(playerId?: string | null, nbaId?: string | null, jerseyNumber?: string | null) {
     const key = playerId ? `id:${playerId}` : nbaId ? `nba_id:${nbaId}` : null
     const generation = sessionGeneration()

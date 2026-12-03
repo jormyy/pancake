@@ -2,15 +2,15 @@ import { SectionBand } from '@/components/ui/SectionBand'
 import { pickLabel } from '@/lib/picks'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { memo, useState } from 'react'
+import { memo, useState, type ReactNode } from 'react'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
 import { useRouter } from 'expo-router'
 
 
 import { TradeCard } from '@/components/trades/TradeCard'
-import { TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
+import { TradeBlockNoteButton, TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
-import { colors, componentTokens, controlSize, fontSize, table, fontWeight, radii, spacing, textStyles } from '@/constants/tokens'
+import { borderWidth, colors, componentTokens, controlSize, table, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
 import type { RosterPlayer } from '@/lib/roster'
 import type { Trade, TradeBlockItem, TradePickItem } from '@/lib/trades'
@@ -20,16 +20,25 @@ import { rosterLocation } from '@/lib/roster-capacity'
 
 type ItemOf<Type extends TradeListItem['_type']> = Extract<TradeListItem, { _type: Type }>
 
-export const TradeSectionRow = memo(function TradeSectionRow({ item }: { item: ItemOf<'header'> }) {
+export const TradeSectionRow = memo(function TradeSectionRow({ item, standalone = false }: { item: ItemOf<'header'>; standalone?: boolean }) {
     if (!item.label) return null
-    return (
-        <SectionBand variant="plain" label={item.label} style={styles.sectionRow} />
-    )
+    if (!standalone) return <SectionBand label={item.label} />
+    return <View style={styles.bandCard}><SectionBand label={item.label} style={styles.bandBottomless} /></View>
 })
 
 export const TradeEmptyRow = memo(function TradeEmptyRow({ item }: { item: ItemOf<'empty'> }) {
     return <View style={styles.emptyRow}><Text style={styles.emptyText}>{item.message}</Text></View>
 })
+
+export function TradeCardFrame({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
+    return (
+        <View style={last && styles.cardSpacer}>
+            <View style={[styles.cardFrame, first && styles.cardFirst, last && styles.cardLast, !first && !last && styles.rowDivider]}>
+                {children}
+            </View>
+        </View>
+    )
+}
 
 export const TradeBlockListingRow = memo(function TradeBlockListingRow({
     item,
@@ -55,40 +64,60 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
         ? block.asset.playerName
         : `${pickLabel(block.asset.seasonYear, block.asset.round)} pick`
     const positions = block.asset.kind === 'player' ? playerEligiblePositions(block.asset) : []
-    return (
+    const note = block.note?.trim() ?? ''
+    const busy = disabled || blockBusyId === block.id
+    const [editingNote, setEditingNote] = useState(false)
+    return <>
         <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
-            {block.asset.kind === 'player' ? <View style={styles.blockInfo}>
+            {block.asset.kind === 'player' ? (
                 <TradePlayerLink compact name={label} nbaId={block.asset.nbaId} team={block.asset.nbaTeam} positions={positions}
                     playerId={block.asset.playerId} yearsExp={block.asset.yearsExp} careerGames={block.asset.careerGames} injuryStatus={block.asset.injuryStatus} onTaxi={block.rosterLocation === 'taxi'}
-                    metadata={<Text style={styles.blockMeta}>{block.teamName}{block.rosterLocation ? ` · ${block.rosterLocation === 'active' ? 'Active' : block.rosterLocation.toUpperCase()}` : ''}</Text>} stats={playerSeasonContextText(block.asset)} />
-                {mine ? <TradeBlockNoteEditor item={block} label={label}
-                    disabled={disabled || blockBusyId === block.id} onSave={onSaveNote} />
-                    : block.note ? <Text style={styles.blockNote} numberOfLines={2}>“{block.note}”</Text> : null}
-            </View> : <>
+                    metadata={<Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>}
+                    stats={playerSeasonContextText(block.asset)} />
+            ) : <>
                 <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>{`R${block.asset.round}`}</Text></View>
-                <View style={styles.blockInfo}><Text style={styles.blockTitle}>{label}</Text><Text style={styles.blockMeta}>{block.teamName}</Text></View>
+                <View style={styles.blockInfo}>
+                    <Text style={styles.blockTitle} numberOfLines={1}>{label}</Text>
+                    <Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>
+                </View>
             </>}
-            {mine ? (
-                <Pressable style={styles.blockAction} onPress={() => onRemove(block)}
-                    disabled={disabled || blockBusyId === block.id} accessibilityRole="button"
-                    accessibilityLabel={`Remove ${label} from trade block`}>
-                    <Text style={styles.blockActionText}>Remove</Text>
-                </Pressable>
-            ) : (
-                <Pressable style={styles.blockAction} onPress={() => push({
-                    pathname: '/(modals)/propose-trade',
-                    params: {
-                        recipientMemberId: block.memberId,
-                        requestPlayerId: block.asset.kind === 'player' ? block.asset.playerId : undefined,
-                        requestPickId: block.asset.kind === 'pick' ? block.asset.pickId : undefined,
-                    },
-                })} accessibilityRole="button" accessibilityLabel={`Offer for ${label}`}>
-                    <Text style={styles.blockActionText}>Offer</Text>
-                </Pressable>
-            )}
+            <View style={styles.blockActions}>
+                {mine ? <>
+                    <TradeBlockNoteButton label={label} disabled={busy} onPress={() => setEditingNote(true)} />
+                    <Pressable style={styles.blockAction} onPress={() => onRemove(block)}
+                        disabled={busy} accessibilityRole="button"
+                        accessibilityLabel={`Remove ${label} from trade block`}>
+                        <Text style={styles.blockActionText} numberOfLines={1}>Remove</Text>
+                    </Pressable>
+                </> : (
+                    <Pressable style={styles.blockAction} onPress={() => push({
+                        pathname: '/(modals)/propose-trade',
+                        params: {
+                            recipientMemberId: block.memberId,
+                            requestPlayerId: block.asset.kind === 'player' ? block.asset.playerId : undefined,
+                            requestPickId: block.asset.kind === 'pick' ? block.asset.pickId : undefined,
+                        },
+                    })} accessibilityRole="button" accessibilityLabel={`Offer for ${label}`}>
+                        <Text style={styles.blockActionText} numberOfLines={1}>Offer</Text>
+                    </Pressable>
+                )}
+            </View>
         </View>
-    )
+        {mine && editingNote ? (
+            <View style={styles.blockEditorRow}>
+                <TradeBlockNoteEditor item={block} label={label} disabled={busy} onSave={onSaveNote}
+                    onClose={() => setEditingNote(false)} />
+            </View>
+        ) : null}
+    </>
 })
+
+function blockListingMeta(block: TradeBlockItem, note: string) {
+    const location = block.asset.kind === 'player' && block.rosterLocation
+        ? block.rosterLocation === 'active' ? 'Active' : block.rosterLocation.toUpperCase()
+        : null
+    return [block.teamName, location, note ? `\u201c${note}\u201d` : null].filter(Boolean).join(' \u00b7 ')
+}
 
 export const TradeBlockPlayerRow = memo(function TradeBlockPlayerRow({
     item,
@@ -119,12 +148,12 @@ export const TradeBlockPlayerRow = memo(function TradeBlockPlayerRow({
         <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
             <TradePlayerLink compact playerId={player.id} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                 birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={location === 'taxi'}
-                metadata={<Text style={styles.blockMeta}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</Text>} stats={context} />
-            <Pressable style={[styles.blockAction, listed && styles.blockActionDisabled]}
+                metadata={<Text style={styles.blockMeta} numberOfLines={1}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</Text>} stats={context} />
+            <Pressable style={[styles.blockAction, styles.listAction, listed && styles.blockActionDisabled]}
                 onPress={() => onList(item.player)} disabled={listed || busy}
                 accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${player.display_name} on trade block`}
                 accessibilityState={{ disabled: listed || busy }}>
-                <Text style={styles.blockActionText}>{listed ? 'Listed' : 'List'}</Text>
+                <Text style={styles.blockActionText} numberOfLines={1}>{listed ? 'Listed' : 'List'}</Text>
             </Pressable>
         </View>
     )
@@ -149,16 +178,16 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
         <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
             <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>R{item.pick.round}</Text></View>
             <View style={styles.blockInfo}>
-                <Text style={styles.blockTitle}>{pickLabel(item.pick.seasonYear, item.pick.round)}</Text>
-                <Text style={styles.blockMeta}>
+                <Text style={styles.blockTitle} numberOfLines={1}>{pickLabel(item.pick.seasonYear, item.pick.round)}</Text>
+                <Text style={styles.blockMeta} numberOfLines={1}>
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
                 </Text>
             </View>
-            <Pressable style={[styles.blockAction, listed && styles.blockActionDisabled]}
+            <Pressable style={[styles.blockAction, styles.listAction, listed && styles.blockActionDisabled]}
                 onPress={() => onList(item.pick)} disabled={listed || busy}
                 accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${pickLabel(item.pick.seasonYear, item.pick.round)} pick on trade block`}
                 accessibilityState={{ disabled: listed || busy }}>
-                <Text style={styles.blockActionText}>{listed ? 'Listed' : 'List'}</Text>
+                <Text style={styles.blockActionText} numberOfLines={1}>{listed ? 'Listed' : 'List'}</Text>
             </Pressable>
         </View>
     )
@@ -176,11 +205,12 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     onReject,
     onVeto,
     onWithdraw,
-    onWithdrawAcceptance,
+    onUndoAcceptance,
     holdReady = false,
     onAnalyze,
     selected = false,
     brief = false,
+    embedded = false,
     onOpen,
 }: {
     item: ItemOf<'trade'>
@@ -194,19 +224,21 @@ export const TradeOfferRow = memo(function TradeOfferRow({
     onReject: (tradeId: string) => void
     onVeto: (tradeId: string) => void
     onWithdraw: (tradeId: string) => void
-    onWithdrawAcceptance?: (tradeId: string) => void
+    onUndoAcceptance?: (trade: Trade) => void
     holdReady?: boolean
     onAnalyze: (trade: Trade) => void
     selected?: boolean
     brief?: boolean
+    embedded?: boolean
     onOpen?: (trade: Trade) => void
 }) {
     const [accepting, setAccepting] = useState(false)
     return <><TradeCard trade={item.trade} myMemberId={myMemberId}
         tab={tab} tradeVetoMode={tradeVetoMode} isCommissioner={isCommissioner} holdReady={holdReady}
         acting={acting} decisionsDisabled={decisionsDisabled} selected={selected} brief={brief} onAccept={() => setAccepting(true)}
+        embedded={embedded}
         onReject={() => onReject(item.trade.id)} onVeto={() => onVeto(item.trade.id)}
-        onWithdraw={() => onWithdraw(item.trade.id)} onWithdrawAcceptance={onWithdrawAcceptance ? () => onWithdrawAcceptance(item.trade.id) : undefined}
+        onWithdraw={() => onWithdraw(item.trade.id)} onUndoAcceptance={onUndoAcceptance ? () => onUndoAcceptance(item.trade) : undefined}
         onAnalyze={() => onAnalyze(item.trade)}
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
         {accepting ? <PendingTradeRosterPlan trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
@@ -214,11 +246,50 @@ export const TradeOfferRow = memo(function TradeOfferRow({
 })
 
 const styles = StyleSheet.create({
-    sectionRow: { paddingTop: spacing.lg, paddingBottom: spacing.sm },
-    emptyRow: { paddingVertical: spacing.sm },
-    emptyText: { ...textStyles.meta },
+    cardFrame: {
+        backgroundColor: colors.bgCard,
+        borderLeftWidth: borderWidth.thin,
+        borderRightWidth: borderWidth.thin,
+        borderColor: colors.borderLight,
+    },
+    cardFirst: {
+        borderTopWidth: borderWidth.thin,
+        borderTopLeftRadius: radii.xl,
+        borderTopRightRadius: radii.xl,
+        borderCurve: 'continuous',
+        overflow: 'hidden',
+    },
+    cardLast: {
+        borderBottomWidth: borderWidth.thin,
+        borderBottomLeftRadius: radii.xl,
+        borderBottomRightRadius: radii.xl,
+        borderCurve: 'continuous',
+        overflow: 'hidden',
+    },
+    cardSpacer: { paddingBottom: spacing.md },
+    rowDivider: { borderBottomWidth: borderWidth.thin, borderBottomColor: colors.separator },
+    bandCard: {
+        marginTop: spacing.md,
+        borderWidth: borderWidth.thin,
+        borderColor: colors.borderLight,
+        borderRadius: radii.xl,
+        borderCurve: 'continuous',
+        overflow: 'hidden',
+    },
+    bandBottomless: { borderBottomWidth: 0 },
+    emptyRow: {
+        minHeight: controlSize.minTouch,
+        justifyContent: 'center',
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.sm,
+    },
+    emptyText: { ...textStyles.meta, color: colors.textSecondary },
     blockRow: { minHeight: table.rowHeight, flexDirection: 'row', alignItems: 'center', gap: spacing.lg, paddingVertical: componentTokens.playerRow.standard.paddingVertical },
-    compactBlockRow: { borderBottomWidth: 1, borderBottomColor: colors.borderLight, marginBottom: spacing.sm, paddingHorizontal: spacing.sm, paddingVertical: componentTokens.playerRow.compact.paddingVertical, gap: componentTokens.playerRow.compact.gap },
+    compactBlockRow: {
+        paddingHorizontal: spacing.lg,
+        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
+        gap: componentTokens.playerRow.compact.gap,
+    },
     tile: {
         flex: 1,
         margin: spacing.xs,
@@ -230,6 +301,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
     },
     pickBadge: {
+        flexShrink: 0,
         width: 36,
         height: 36,
         borderRadius: radii.full,
@@ -237,14 +309,16 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    pickBadgeText: { fontSize: fontSize.xs, fontWeight: fontWeight.extrabold, color: colors.textSecondary },
+    pickBadgeText: { ...typeScale.caption, fontWeight: fontWeight.extrabold, color: colors.textSecondary },
     blockInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    blockTitle: { ...textStyles.rowTitle },
+    blockTitle: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0 },
     blockMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
-    blockMeta: { ...textStyles.meta },
-    blockContext: { fontSize: fontSize.xs, color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    blockNote: { ...textStyles.meta, fontStyle: 'italic', color: colors.textSecondary },
-    blockAction: { minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.primaryBorder, paddingHorizontal: spacing.md },
+    blockMeta: { ...textStyles.meta, flexShrink: 1 },
+    blockContext: { ...typeScale.caption, color: colors.primaryDark, fontWeight: fontWeight.semibold },
+    blockActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
+    blockEditorRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
+    blockAction: { flexShrink: 0, minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.primaryBorder, paddingHorizontal: spacing.md },
+    listAction: { minWidth: controlSize.minTouch + spacing.lg },
     blockActionDisabled: { borderColor: colors.borderLight, backgroundColor: colors.bgMuted },
-    blockActionText: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    blockActionText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
 })

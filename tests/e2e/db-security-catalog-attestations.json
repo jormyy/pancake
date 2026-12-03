@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261215140000",
+  "candidateVersion": "20261231160000",
   "common": {
     "functions": [
       {
@@ -568,6 +568,26 @@
           "authenticatedExecute": false
         },
         {
+          "name": "claim_cron_dispatch",
+          "owner": "postgres",
+          "config": [
+            "search_path=\"\""
+          ],
+          "result": "boolean",
+          "schema": "private",
+          "strict": false,
+          "language": "sql",
+          "arguments": "p_job text, p_every interval, p_now timestamp with time zone DEFAULT now()",
+          "bodySha256": "a0bcb1bb9bec9107b3fca61c251977a42b1198a7088163c09adf5d90c5af2564",
+          "volatility": "v",
+          "anonExecute": false,
+          "publicExecute": false,
+          "securityDefiner": true,
+          "identityArguments": "p_job text, p_every interval, p_now timestamp with time zone",
+          "serviceRoleExecute": false,
+          "authenticatedExecute": false
+        },
+        {
           "name": "clear_future_unlocked_lineups",
           "owner": "postgres",
           "config": [
@@ -618,7 +638,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_now timestamp with time zone DEFAULT now()",
-          "bodySha256": "310a67be1915e1973da62bb60135896064366a9bfb855d499493129f20d42343",
+          "bodySha256": "8fd37e202344f54da0e568e33571fda79ac925686b913e3b8f9c7632ada704ed",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -638,7 +658,7 @@
           "strict": false,
           "language": "sql",
           "arguments": "p_player_id uuid, p_game_date date",
-          "bodySha256": "8445197f660de33185531c2ccdce3bd1d1ce175b6065c4609b3df3b5126d6ee3",
+          "bodySha256": "b884df1ed2c022b526e7ca6deabef4c75c20c93156101ad3809b1bec3ab84295",
           "volatility": "s",
           "anonExecute": true,
           "publicExecute": true,
@@ -718,7 +738,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "3050d3b4b8ae4776c8dc673e4e3a1c66cbb75cc899cca5777581c9d122fa4942",
+          "bodySha256": "c91c65719fe77a786163e539bac7b8240a7b324b3397d79c9e6e4ae1a02d6ab4",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -858,7 +878,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "ca0ea48e746b7dd69bd4d51f452fc90b4378210177b83867b7b9c5955efeaadc",
+          "bodySha256": "b77a4268d1981f175d1e78280c20dcdce15175a54b8c77b660ecff8314c0a561",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -878,7 +898,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_roster_player_id uuid, p_expected_league_season_id uuid, p_rookie_draft_id uuid",
-          "bodySha256": "4067c5e52fd0df8b67922d6e2d908d8f0b074fcfc186581d807f87a3fb8d6300",
+          "bodySha256": "b307e623444641558e5fc67f0b451defe3df088258709eeb0d4f1002d1f3cd9e",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -898,7 +918,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_claim_id uuid, p_member_id uuid, p_user_id uuid, p_drop_player_id uuid DEFAULT NULL::uuid, p_bid_amount integer DEFAULT 0, p_claim_order integer DEFAULT NULL::integer, p_to_ir boolean DEFAULT NULL::boolean, p_to_taxi boolean DEFAULT NULL::boolean",
-          "bodySha256": "c7b61cbf515708f4f8091919afef6f67a351107124c228fc7a927e99eafe05e6",
+          "bodySha256": "db07efaf18c39ef6a84e88d5a655d76854a94f9a2abc0db236f5ab4ecbd663bb",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -1004,6 +1024,13 @@
           "functionSchema": "private"
         },
         {
+          "name": "b_game_lock_roster_status",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER b_game_lock_roster_status BEFORE UPDATE OF is_on_ir, is_on_taxi ON public.roster_players FOR EACH ROW WHEN (((old.member_id = new.member_id) AND ((old.is_on_ir IS DISTINCT FROM new.is_on_ir) OR (old.is_on_taxi IS DISTINCT FROM new.is_on_taxi)))) EXECUTE FUNCTION private.prevent_started_game_roster_status_change()",
+          "functionName": "prevent_started_game_roster_status_change",
+          "functionSchema": "private"
+        },
+        {
           "name": "broadcast_live_change",
           "enabled": "O",
           "definition": "CREATE TRIGGER broadcast_live_change AFTER INSERT OR DELETE OR UPDATE ON public.roster_players FOR EACH ROW EXECUTE FUNCTION private.broadcast_live_change()",
@@ -1092,6 +1119,13 @@
           "enabled": "O",
           "definition": "CREATE TRIGGER work_lease_fence BEFORE INSERT OR DELETE OR UPDATE ON public.roster_players FOR EACH STATEMENT EXECUTE FUNCTION private.work_enforce_lease()",
           "functionName": "work_enforce_lease",
+          "functionSchema": "private"
+        },
+        {
+          "name": "z_request_lineup_refill",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER z_request_lineup_refill AFTER INSERT OR DELETE OR UPDATE OF member_id, league_season_id, is_on_ir, is_on_taxi ON public.roster_players FOR EACH ROW EXECUTE FUNCTION private.roster_change_requests_lineup_refill()",
+          "functionName": "roster_change_requests_lineup_refill",
           "functionSchema": "private"
         }
       ],
@@ -2757,6 +2791,110 @@
     {
       "filename": "20261215140000_dynasty_rank_owner.sql",
       "sha256": "be1e0e386c8e2a224b0d7bfe3192d877ff1e59fb082c2d9ee8c6d160949d5719"
+    },
+    {
+      "filename": "20261215150000_roster_action_policy.sql",
+      "sha256": "d1e70c433238859048e76cfd05c9a0c0e5898b55d2cd93e3e9f3666b34148a4d"
+    },
+    {
+      "filename": "20261215160000_forecast_new_week_immediately.sql",
+      "sha256": "3816e7ecd08c9c0466e9406667a257381526dfcb06c1da03822af7be11338aa9"
+    },
+    {
+      "filename": "20261215170000_roster_lock_scope.sql",
+      "sha256": "cc3e4c32fbeb0320375f9f788c8e7781140d45b115b7b0e02183b552ba2c8602"
+    },
+    {
+      "filename": "20261215180000_begin_trade_action.sql",
+      "sha256": "ad29e7d9181535ecf284a126b3cc9e1995b4e78558fe6bcb37736d0e2119394a"
+    },
+    {
+      "filename": "20261215190000_trades_read_participants.sql",
+      "sha256": "51cd9e591aee1d77f81dd218243e81148d188d8e8415ca29637fc298a30601fe"
+    },
+    {
+      "filename": "20261215200000_activity_visibility.sql",
+      "sha256": "897db4deb955383afb9cc3aff01d27180db789d48d8bad890fdc6dbffd653bc5"
+    },
+    {
+      "filename": "20261215210000_schedules_as_work_kinds.sql",
+      "sha256": "a537601fe0a2f8c141b86b2a09796073feee7dd22b295e1c5879661dd0394f71"
+    },
+    {
+      "filename": "20261215220000_lineup_day_open.sql",
+      "sha256": "49e157948c05c58450d915b79241f6a003a2221b89c18c2010af5d3dd45ebf26"
+    },
+    {
+      "filename": "20261215230000_game_availability_single_rule.sql",
+      "sha256": "3219274978fffad9898eb008269c57825c2b045d645d8e2b57af32c5e9c320e9"
+    },
+    {
+      "filename": "20261223130000_single_pick_allocator.sql",
+      "sha256": "b8609ae876c2cec8d60fbdd11219eb006785337321cbd2d7d1996ad334e37c82"
+    },
+    {
+      "filename": "20261223140000_one_player_game_lock.sql",
+      "sha256": "1aec167944383b4835399d2cdfb32e0fba973a1f86274edaab40e4de641405fe"
+    },
+    {
+      "filename": "20261224000000_lineup_refill_after_roster_change.sql",
+      "sha256": "ebdae4e8406fba471bd219c6ed2a7cf75b896d2c0bee7f4561c9a09beb8cb812"
+    },
+    {
+      "filename": "20261225000000_player_listed_size_and_draft.sql",
+      "sha256": "f7ca56a279be436d3c26d3cdcd5f69d265aab790ec79b2dc5f9614f7a20abca2"
+    },
+    {
+      "filename": "20261226000000_undo_trade_acceptance_rule.sql",
+      "sha256": "b00e750bd27b3f1b1ab5581ed4f1f427909eb7e0625afcab7afce6b70051090b"
+    },
+    {
+      "filename": "20261227000000_public_read_allowance.sql",
+      "sha256": "2703b60a3dcf38dc09b3144ac27341439dba377f4e8d558ddec96b8643293d2a"
+    },
+    {
+      "filename": "20261228000000_rookie_draft_selection.sql",
+      "sha256": "4d56e61a218f699739c50d487de6583e0caae5e55c234cd91393bdcbe259a312"
+    },
+    {
+      "filename": "20261229000000_league_history_trades.sql",
+      "sha256": "ff22ec6b668190df7e7c9bd6c9272e8b7a48f6d94da81c4a0fab9b7838201747"
+    },
+    {
+      "filename": "20261230000000_league_history_asset_identity.sql",
+      "sha256": "76f996e7bc628184bfa3aad15453f35a6a39b81933873257472d589be38ad42c"
+    },
+    {
+      "filename": "20261231000000_live_score_basis_batch_points.sql",
+      "sha256": "41ad4973c78503603ad86fa2b22e378682b0c74042e2ada57c76976eedfd3124"
+    },
+    {
+      "filename": "20261231000100_player_search_averages.sql",
+      "sha256": "521f5ac6a407a5615ae4896636710197db9bc7519064962c5a6f58c13a2ba712"
+    },
+    {
+      "filename": "20261231000200_league_history_seasons.sql",
+      "sha256": "bd3ffd2b2e5e17ea3578ddf31fcd1e41270f375813a4f34cef07daedbf7c50db"
+    },
+    {
+      "filename": "20261231120000_notification_copy.sql",
+      "sha256": "898ddc2078d7b6f594c7dc3f8492ab8c3afb9a89a219a477f26adbe381ca12d0"
+    },
+    {
+      "filename": "20261231130000_draft_room_nomination_order.sql",
+      "sha256": "ab8e2cac76defa1293a04b0b576626f406d59ddfa090516de83f299399e9ae6e"
+    },
+    {
+      "filename": "20261231140000_trade_cards_materialized.sql",
+      "sha256": "9868a611f68b3249ab0320490093ebf77fc2580a274f9404d9afe16c611d9d5f"
+    },
+    {
+      "filename": "20261231150000_season_version_capture_distinct.sql",
+      "sha256": "f52b3b6a6bd37f84dc5b5995c4262d4def986dd82a1444b299ccda91e145478d"
+    },
+    {
+      "filename": "20261231160000_player_search_age_sort.sql",
+      "sha256": "c533674aa34b8bc09c62613a78c100af3dd3dbcc27d68eb8764c8d6a5d6c4432"
     }
   ],
   "preMigration": {

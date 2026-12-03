@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native'
-import { brand, colors, controlSize, fontFamily, fontSize, fontWeight, layout, motion, radii, shadows, spacing, textStyles, webBackgrounds, webOverlays, type WebOnlyViewStyle, tracking } from '@/constants/tokens'
+import { brand, colors, controlSize, fontFamily, fontWeight, layout, motion, radii, shadows, spacing, webBackgrounds, webOverlays, type WebOnlyViewStyle, typeScale } from '@/constants/tokens'
 
 const MOBILE_TOPBAR_HEIGHT = layout.shell.topbarHeight
 const MOBILE_BOTTOMBAR_HEIGHT = layout.shell.bottomBarHeight
@@ -9,8 +9,7 @@ export const styles = StyleSheet.create({
         flex: 1,
         minHeight: '100%',
         backgroundColor: colors.bgScreen,
-        backgroundImage: webBackgrounds.appRoot,
-    } as WebOnlyViewStyle,
+    },
     rootDesktop: {
         flexDirection: 'row',
     },
@@ -25,9 +24,7 @@ export const styles = StyleSheet.create({
     sidebar: {
         width: layout.sidebarWidth,
         flexShrink: 0,
-        // Pin to the viewport height so the nav ScrollView scrolls on short
-        // screens (landscape phones) instead of clipping the lower items when
-        // the content column stretches the row taller than the viewport.
+
         height: '100vh',
         maxHeight: '100vh',
         backgroundColor: brand.surface,
@@ -61,11 +58,10 @@ export const styles = StyleSheet.create({
         height: controlSize.minTouch,
     },
     brandTitle: {
-        fontSize: fontSize.xl,
+        ...typeScale.heading,
         fontFamily: fontFamily.display,
         fontWeight: fontWeight.extrabold,
         color: brand.on,
-        letterSpacing: tracking.none,
     },
 
     leagueSwitchWrap: {
@@ -91,23 +87,19 @@ export const styles = StyleSheet.create({
         backgroundColor: brand.overlayHover,
     },
     leagueName: {
+        ...typeScale.row,
         color: brand.onStrong,
         fontWeight: fontWeight.bold,
-        fontSize: fontSize.md,
         fontFamily: fontFamily.displayMedium,
-        lineHeight: textStyles.rowTitle.lineHeight,
     },
     leagueMeta: {
+        ...typeScale.caption,
         color: brand.onSubtle,
-        fontSize: fontSize.xs,
-        lineHeight: textStyles.sectionLabel.lineHeight,
     },
     commissionerSlot: { height: controlSize.minTouch },
-    // Light variant for the mobile top bar (web is light-themed). Kept at the
-    // touch-target floor while staying visually aligned with the compact brand mark.
+
     leagueSwitchWrapLight: {
-        // The sidebar spacing below the switcher misaligns the fixed-height
-        // mobile top bar; the topbar centers a strict 44px control instead.
+
         marginBottom: spacing.none,
     },
     leagueSwitchLight: {
@@ -122,16 +114,15 @@ export const styles = StyleSheet.create({
         backgroundColor: colors.bgSubtle,
     },
     leagueNameLight: {
+        ...typeScale.title,
         color: colors.textPrimary,
         fontWeight: fontWeight.bold,
-        fontSize: fontSize.lg,
-        lineHeight: textStyles.body.lineHeight,
     },
     leagueMetaLight: {
+        ...typeScale.caption,
         color: colors.textMuted,
-        fontSize: fontSize.xs,
     },
-    // Full-screen layer for the open league menu; its backdrop catches outside taps.
+
     leagueMenuLayer: {
         position: 'fixed',
         top: spacing.none,
@@ -140,7 +131,7 @@ export const styles = StyleSheet.create({
         left: spacing.none,
         zIndex: 1000,
     } as unknown as WebOnlyViewStyle,
-    // Positioned by the switcher from its measured place on screen.
+
     leagueMenu: {
         position: 'absolute',
         zIndex: 100,
@@ -165,13 +156,13 @@ export const styles = StyleSheet.create({
         backgroundColor: colors.bgSubtle,
     },
     leagueMenuName: {
+        ...typeScale.small,
         color: colors.textPrimary,
-        fontSize: fontSize.sm,
         fontWeight: fontWeight.bold,
     },
     leagueMenuMeta: {
+        ...typeScale.caption,
         color: colors.textMuted,
-        fontSize: fontSize.xs,
     },
 
     navGroup: {
@@ -206,7 +197,7 @@ export const styles = StyleSheet.create({
     sideNavItemHover: {
         backgroundColor: brand.overlay,
     },
-    // No glow: matches the boot shell's active item, so nothing shifts on mount.
+
     sideNavItemActive: {
         backgroundColor: colors.primary,
     },
@@ -214,16 +205,15 @@ export const styles = StyleSheet.create({
         opacity: motion.pressedOpacity,
     },
     sideNavText: {
+        ...typeScale.row,
         flex: 1,
         color: brand.onStrong,
-        fontSize: fontSize.md,
         fontWeight: fontWeight.semibold,
     },
     sideNavTextActive: {
         color: brand.on,
     },
-    // Pending-count pill on nav items — same dimensions as the
-    // SegmentedControl badge so counts read consistently across the app.
+
     navBadge: {
         minWidth: controlSize.button.md.icon,
         height: controlSize.button.md.icon,
@@ -237,7 +227,7 @@ export const styles = StyleSheet.create({
         backgroundColor: webOverlays.navBadgeActive,
     },
     navBadgeText: {
-        fontSize: fontSize['2xs'],
+        ...typeScale.micro,
         fontWeight: fontWeight.bold,
         color: colors.textWhite,
     },
@@ -269,7 +259,7 @@ export const styles = StyleSheet.create({
     userChipHover: {
         backgroundColor: brand.overlay,
     },
-    // Same fill as the active nav item, so the current page reads the same way.
+
     userChipActive: {
         backgroundColor: colors.primary,
     },
@@ -277,31 +267,26 @@ export const styles = StyleSheet.create({
         color: brand.on,
     },
     userName: {
+        ...typeScale.small,
         color: brand.onStrong,
-        fontSize: fontSize.sm,
         fontWeight: fontWeight.bold,
     },
     userMeta: {
+        ...typeScale.caption,
         color: brand.onSubtle,
-        fontSize: fontSize.xs,
     },
 
     content: {
         flex: 1,
         minWidth: 0,
         backgroundColor: colors.bgScreen,
-        backgroundImage: webBackgrounds.appContent,
-    } as WebOnlyViewStyle,
-    // The document opts into viewport-fit=cover, so the fixed bars must pad by
-    // the safe-area insets or standalone-PWA launches put the top bar under the
-    // notch and the bottom tabs under the home indicator.
+    },
+
     contentCompact: {
         paddingTop: `var(--pancake-mobile-topbar-height, calc(${MOBILE_TOPBAR_HEIGHT}px + env(safe-area-inset-top, ${spacing.none}px)))`,
-        paddingBottom: `calc(${MOBILE_BOTTOMBAR_HEIGHT}px + env(safe-area-inset-bottom, ${spacing.none}px))`,
     } as unknown as WebOnlyViewStyle,
-
-    contentWithBackHeader: {
-        paddingTop: `env(safe-area-inset-top, ${spacing.none}px)`,
+    contentCompactBottom: {
+        paddingBottom: `calc(${MOBILE_BOTTOMBAR_HEIGHT}px + env(safe-area-inset-bottom, ${spacing.none}px))`,
     } as unknown as WebOnlyViewStyle,
 
     mobileTopbar: {
@@ -319,11 +304,8 @@ export const styles = StyleSheet.create({
         paddingLeft: `calc(${spacing.lg}px + env(safe-area-inset-left, ${spacing.none}px))`,
         paddingRight: `calc(${spacing.lg}px + env(safe-area-inset-right, ${spacing.none}px))`,
         backgroundColor: colors.bgCard,
-        backdropFilter: 'blur(2${spacing.none}px) saturate(180%)',
-        WebkitBackdropFilter: 'blur(2${spacing.none}px) saturate(180%)',
         borderBottomWidth: 1,
         borderBottomColor: colors.borderLight,
-        boxShadow: shadows.sm,
     } as unknown as WebOnlyViewStyle,
     mobileLeagueWrap: {
         flex: 1,
@@ -366,8 +348,8 @@ export const styles = StyleSheet.create({
         textDecorationLine: 'none',
     } as WebOnlyViewStyle,
     bottomNavText: {
+        ...typeScale.micro,
         width: '100%',
-        fontSize: fontSize['2xs'],
         fontWeight: fontWeight.bold,
         color: colors.textMuted,
         textAlign: 'center',
@@ -391,9 +373,9 @@ export const styles = StyleSheet.create({
         color: colors.primaryDark,
     },
     sheetItemText: {
+        ...typeScale.row,
         flex: 1,
         color: colors.textPrimary,
-        fontSize: fontSize.md,
         fontWeight: fontWeight.bold,
     },
 })

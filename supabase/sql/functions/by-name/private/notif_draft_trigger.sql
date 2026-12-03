@@ -24,7 +24,11 @@ BEGIN
     v_occurrence := CASE WHEN v_event IN ('draft_paused','draft_resumed') THEN NEW.id::text || ':' || gen_random_uuid()::text ELSE NEW.id::text END;
     IF v_event IS NOT NULL AND v_event<>'draft_resumed' THEN
       FOR m IN SELECT id FROM public.league_members WHERE league_id = NEW.league_id LOOP
-        PERFORM private.notif_enqueue(v_event,v_occurrence,NEW.league_id,m.id,jsonb_build_object('draftId',NEW.id));
+        PERFORM private.notif_enqueue(v_event,v_occurrence,NEW.league_id,m.id,jsonb_build_object('draftId',NEW.id,
+          'title',CASE v_event WHEN 'draft_started' THEN 'Draft started' WHEN 'draft_paused' THEN 'Draft paused' ELSE 'Draft finished' END,
+          'copy',CASE v_event WHEN 'draft_started' THEN 'Your '||CASE NEW.draft_type WHEN 'auction' THEN 'auction' ELSE 'rookie' END||' draft has started.'
+            WHEN 'draft_paused' THEN 'Your '||CASE NEW.draft_type WHEN 'auction' THEN 'auction' ELSE 'rookie' END||' draft is paused.'
+            ELSE 'Your '||CASE NEW.draft_type WHEN 'auction' THEN 'auction' ELSE 'rookie' END||' draft is finished.' END));
       END LOOP;
     END IF;
   END IF;

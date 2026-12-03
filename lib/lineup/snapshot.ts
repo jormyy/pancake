@@ -27,8 +27,7 @@ const MAX_BYTES = 256 * 1024
 const MAX_AGE = 24 * 60 * 60 * 1000
 
 function projectForOwner(ownerId: string): string | null {
-    // The auth layer admits only its own project's structurally valid, unexpired session.
-    // Store the public issuer, never tokens, and recheck admission on every disk read/write.
+
     const { session } = readStoredAuthState()
     if (session?.user.id !== ownerId || sessionOwner() !== ownerId) return null
     const payload = session.access_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/')
@@ -97,7 +96,6 @@ export function discardLineupSnapshot(scope: LineupSnapshotScope): void {
     const project = projectForOwner(scope.ownerId)
     if (project) removePersistentCache(`${scopeKey(scope, project)}:context`)
 }
-
 
 export function updateLineupOptimizerSnapshot(scope: LineupSnapshotScope, generation: number, seasonId: string, enabled: boolean): void {
     const project = projectForOwner(scope.ownerId)

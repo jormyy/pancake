@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui'
-import { spacing, textStyles } from '@/constants/tokens'
+import { spacing, textStyles, controlSize } from '@/constants/tokens'
 import { showAlert } from '@/lib/alert'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { sessionGeneration } from '@/lib/session-cache-registry'
@@ -21,7 +21,6 @@ const STATUS_COPY: Partial<Record<WebPushStatus, string>> = {
     denied: 'Notifications are blocked. Allow them for Pancake in your device or browser settings, then reopen the app.',
 }
 
-/** Web-only "this device" push control for the Profile notifications card. */
 export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: WebPushStatus) => void }) {
     const [status, setStatus] = useState<WebPushStatus | null>(null)
     const [busy, setBusy] = useState(false)
@@ -51,7 +50,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     function handleEnable() {
         const current = captureAction()
-        // No await before enableWebPush(): Safari only prompts inside the tap.
+
         setBusy(true)
         enableWebPush()
             .then((next) => { if (current()) setStatus(next) })
@@ -93,7 +92,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         return (
             <View style={styles.row} aria-busy accessibilityState={{ busy: true }}>
                 <Text style={styles.label}>This device</Text>
-                <View style={{ minHeight: 44, minWidth: 80 }} />
+                <View style={{ minHeight: controlSize.minTouch, minWidth: 80 }} />
             </View>
         )
     }
@@ -120,7 +119,6 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
     )
 }
 
-// Same row rhythm as SettingsRow so it sits in a SettingsGroup without a seam.
 const styles = StyleSheet.create({
     row: {
         minHeight: 60,

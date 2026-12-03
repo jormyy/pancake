@@ -136,7 +136,7 @@
   },
   "components/trades/TradeBlockNoteEditor.tsx": {
     "pancake/scoped-resource": {
-      "count": 2
+      "count": 1
     }
   },
   "components/trades/TradeReviewCancellation.tsx": {
@@ -252,11 +252,6 @@
   "hooks/use-quick-add.ts": {
     "pancake/scoped-resource": {
       "count": 25
-    }
-  },
-  "hooks/use-roster-hold-check.ts": {
-    "pancake/scoped-resource": {
-      "count": 6
     }
   },
   "hooks/use-roster-hold-ready.ts": {

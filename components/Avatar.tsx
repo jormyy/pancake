@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, Text, Image, StyleSheet, Platform } from 'react-native'
-import { colors, controlSize, fontWeight, fontSize } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, typeScale } from '@/constants/tokens'
 import { getInitials } from '@/lib/format'
 
 const loadedImageUris = new Set<string>()
@@ -8,20 +8,16 @@ const loadedImageUris = new Set<string>()
 type Props = {
     name: string
     color?: string
-    /** Initials color — pass a dark tone when `color` is a light fill (default white). */
     textColor?: string
-    /** Diameter in px (default 32) */
     size?: number
-    /** Optional headshot image URI — shown instead of initials when provided */
     uri?: string | null
 }
 
-/** Circular avatar — shows headshot image when uri is provided, falls back to initials */
 export function Avatar({ name, color = colors.bgMuted, textColor = colors.textSecondary, size = controlSize.avatar.md, uri }: Props) {
     const containerRef = useRef<View | null>(null)
     const [visibleUri, setVisibleUri] = useState(() => uri && loadedImageUris.has(uri) ? uri : null)
     const half = size / 2
-    const fs = size <= 38 ? fontSize.sm : size <= 44 ? fontSize['2md'] : fontSize.xl
+    const type = size <= 38 ? typeScale.small : size <= 44 ? typeScale.number : typeScale.heading
 
     useEffect(() => {
         if (!uri) return
@@ -53,28 +49,30 @@ export function Avatar({ name, color = colors.bgMuted, textColor = colors.textSe
                 { width: size, height: size, borderRadius: half, backgroundColor: color },
             ]}
         >
-            <AvatarContent key={uri} uri={uri === visibleUri ? uri : null} name={name} size={size} fontSize={fs} textColor={textColor} />
+            <AvatarContent key={uri} uri={uri === visibleUri || (uri && loadedImageUris.has(uri)) ? uri : null} name={name} size={size} fontSize={type.fontSize} lineHeight={type.lineHeight} textColor={textColor} />
         </View>
     )
 }
 
-function AvatarContent({ uri, name, size, fontSize, textColor }: {
+function AvatarContent({ uri, name, size, fontSize, lineHeight, textColor }: {
     uri?: string | null
     name: string
     size: number
     fontSize: number
+    lineHeight: number
     textColor: string
 }) {
     const [loaded, setLoaded] = useState(false)
+    const [cached] = useState(() => !!uri && loadedImageUris.has(uri))
     const [failed, setFailed] = useState(false)
     const initials = getInitials(name)
     return (
         <>
-            {(!loaded || failed) && initials !== '?' ? <Text style={[styles.text, { fontSize, color: textColor }]}>{initials}</Text> : null}
+            {(!loaded || failed) && initials !== '?' ? <Text style={[styles.text, { fontSize, lineHeight, color: textColor }]}>{initials}</Text> : null}
             {uri && !failed ? (
                 <Image
                     source={{ uri }}
-                    style={{ position: 'absolute', width: size, height: size, borderRadius: size / 2, opacity: loaded ? 1 : 0 }}
+                    style={{ position: 'absolute', width: size, height: size, borderRadius: size / 2, opacity: loaded || cached ? 1 : 0 }}
                     resizeMode="cover"
                     onLoad={() => {
                         loadedImageUris.add(uri)

@@ -196,19 +196,21 @@ export async function getJoinableDraft(
     assertReadActive(canRead)
     if (activeDraft || !options.includeCompletedRookie) return activeDraft
 
-    const { data: league, error: leagueError } = await supabase
-        .from('leagues')
-        .select('status')
-        .eq('id', leagueId)
+    const { data: season, error: seasonError } = await supabase
+        .from('league_seasons')
+        .select('id')
+        .eq('league_id', leagueId)
+        .eq('is_current', true)
         .maybeSingle()
     assertReadActive(canRead)
-    if (leagueError) throw leagueError
-    if (league?.status !== 'drafting') return null
+    if (seasonError) throw seasonError
+    if (!season) return null
 
     const { data, error } = await supabase
         .from('drafts')
         .select(DRAFT_SELECT)
         .eq('league_id', leagueId)
+        .eq('league_season_id', season.id)
         .eq('draft_type', 'snake')
         .eq('status', 'completed')
         .eq('is_mock', false)
@@ -283,9 +285,7 @@ export async function searchPlayers(
     draftId: string,
     mode: NominationOrderMode = 'user_nominated',
 ): Promise<DraftSearchPlayer[]> {
-    // Nomination board order follows the draft's mode: alphabetical sorts A→Z;
-    // by_projection / user_nominated use dynasty rank (Hashtag's list isn't every
-    // NBA player, so unranked players fall back alphabetically).
+
     let playerQuery = supabase
         .from('players')
         .select('id, display_name, nba_team, position, nba_id, injury_status, years_exp, career_regular_season_games, dynasty_rank, dynasty_rank_source, dynasty_rank_fetched_at, nominated:nominations!nominations_player_id_fkey()')

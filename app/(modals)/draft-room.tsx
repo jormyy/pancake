@@ -13,7 +13,7 @@ import {
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
 import { useLeagueContext } from '@/contexts/league-context'
-import { breakpoints, colors, fontSize, fontWeight, layout, radii, spacing, table, textStyles, lineHeight } from '@/constants/tokens'
+import { breakpoints, colors, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, usePageMetrics } from '@/components/ui'
 import { MotionPressable } from '@/components/Motion'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
@@ -147,9 +147,9 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                     />
                 ) : null}
                 {myBudget?.remaining != null ? (
-                    // A plain figure, not a chip, so it never reads as a button.
+
                     <View style={styles.budgetStat} accessible accessibilityLabel={`$${myBudget.remaining} budget left`}>
-                        <Text style={styles.budgetValue}>${myBudget.remaining}</Text>
+                        <Text style={styles.budgetValue} numberOfLines={1}>${myBudget.remaining}</Text>
                         <Text style={styles.budgetLabel}>left</Text>
                     </View>
                 ) : null}
@@ -199,7 +199,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                                         <View key={pick.id} style={[styles.myPickRow, index > 0 && styles.myPickDivider]}>
                                             <PlayerRowContent name={pick.player?.displayName ?? 'Unknown'} nbaId={pick.player?.nbaId} team={pick.player?.nbaTeam}
                                                 positions={pick.player?.position ? [pick.player.position] : []} age={pick.player?.age} yearsExp={pick.player?.yearsExp} careerGames={pick.player?.careerGames} injuryStatus={pick.player?.injuryStatus} />
-                                            <Text style={styles.myPickPrice}>${pick.finalPrice}</Text>
+                                            <Text style={styles.myPickPrice} numberOfLines={1}>${pick.finalPrice}</Text>
                                         </View>
                                     ))}
                                 </View>
@@ -234,14 +234,13 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
     keyboard: { flex: 1 },
     scroll: { flex: 1 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['3xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
+    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
     scrollContentCompact: {
         paddingTop: spacing.md,
-        paddingBottom: spacing['4xl'],
+        paddingBottom: spacing['3xl'],
         gap: spacing.sm,
     },
-    // Wide screens open up to the shared content width so the auction floor
-    // fills the canvas instead of a narrow centered strip.
+
     scrollContentDesktop: {
         maxWidth: layout.contentMaxWidth,
         paddingTop: spacing['2xl'],
@@ -252,10 +251,8 @@ const styles = StyleSheet.create({
     myPickDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
     myPickName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
     myPickMeta: { ...textStyles.meta },
-    myPickPrice: { fontSize: fontSize.md, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
+    myPickPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
 
-    // Single column on phones; block card + activity left, budgets/history
-    // right once `isDesktop` flips the outer wrapper to a row.
     columns: { gap: spacing.lg },
     columnsCompact: { gap: spacing.sm },
     columnsDesktop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
@@ -263,8 +260,8 @@ const styles = StyleSheet.create({
     columnCompact: { gap: spacing.sm },
     columnMainDesktop: { flex: 3, minWidth: 0 },
 
-    budgetStat: { alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: spacing.xs },
-    budgetValue: { fontSize: fontSize.lg, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
+    budgetStat: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: spacing.xs },
+    budgetValue: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
     budgetLabel: { ...textStyles.meta },
     refreshWarning: {
         paddingHorizontal: spacing.xl,
@@ -274,7 +271,7 @@ const styles = StyleSheet.create({
         borderBottomColor: colors.danger,
         alignItems: 'center',
     },
-    refreshWarningText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: colors.dangerDark },
+    refreshWarningText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.dangerDark },
 
     nominateButton: {
         marginTop: spacing.xs,
@@ -286,9 +283,9 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         alignItems: 'center',
     },
-    nominateButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.md },
+    nominateButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
 
-    draftEndedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['4xl'], gap: spacing.lg },
-    draftEndedTitle: { fontSize: fontSize['2xl'], fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    draftEndedSub: { fontSize: fontSize.md, color: colors.textMuted, textAlign: 'center', lineHeight: lineHeight.control },
+    draftEndedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'], gap: spacing.lg },
+    draftEndedTitle: { ...typeScale.headline, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
+    draftEndedSub: { ...typeScale.body, color: colors.textMuted, textAlign: 'center' },
 })

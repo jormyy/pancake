@@ -48,7 +48,7 @@ export function tradeParticipantIds(
     return [...new Set([
         trade.proposerMemberId,
         trade.recipientMemberId,
-        // Tolerate legacy/cached trades saved before `participants` existed.
+
         ...(trade.participants ?? []).map((participant) => participant.memberId),
     ].filter(Boolean))]
 }
@@ -74,7 +74,7 @@ export function needsMemberAcceptance(
     return trade.recipientMemberId === memberId && trade.proposerMemberId !== memberId
 }
 
-export function canWithdrawAcceptance(
+export function canUndoAcceptance(
     trade: Pick<TradePerspectiveInput, 'status' | 'proposerMemberId' | 'recipientMemberId' | 'participants'>,
     memberId: string,
 ): boolean {
@@ -82,11 +82,9 @@ export function canWithdrawAcceptance(
         return false
     }
 
+    if (trade.participants.length <= 2) return false
     const participant = trade.participants.find((row) => row.memberId === memberId)
-    const accepted = participant ? participant.acceptedAt != null : trade.proposerMemberId === memberId
-    if (!accepted) return false
-
-    if (trade.participants.length === 0) return trade.proposerMemberId === memberId
+    if (participant?.acceptedAt == null) return false
     return trade.participants.some((row) => row.acceptedAt == null)
 }
 

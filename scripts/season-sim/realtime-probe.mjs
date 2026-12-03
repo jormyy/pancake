@@ -4,7 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import { assertTarget, delay } from './common.mjs'
 import { repositoryPublicationTables } from '../../tests/helpers/realtime-publication.ts'
 
-export function assertRealtimePublication(published) {
+function assertRealtimePublication(published) {
   assert.deepEqual(published, repositoryPublicationTables(), 'Realtime publication must match the committed client publication')
 }
 

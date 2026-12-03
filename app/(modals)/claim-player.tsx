@@ -19,7 +19,6 @@ import {
     Pressable,
     StyleSheet,
     TextInput,
-    Switch,
     ScrollView,
     Platform,
     useWindowDimensions,
@@ -42,8 +41,9 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, controlSize, fontFamily, fontSize, fontWeight, layout, radii, spacing, table, textStyles, uiColors } from '@/constants/tokens'
+import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, PageHeader, usePageMetrics } from '@/components/ui'
+import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { showAlert, showSuccess } from '@/lib/alert'
@@ -335,7 +335,7 @@ export default function ClaimPlayerScreen() {
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
     const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || holdCheck.conflicts.length > 0
     const compactDropMode = isCompactLandscape && needsDrop
-    // Wide screens put the claim beside the drop list instead of stacking them.
+
     const twoColumn = needsDrop && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
     const claimFacts = [
         `Processes ${processDateStr}`,
@@ -362,8 +362,6 @@ export default function ClaimPlayerScreen() {
         )
     }
 
-    // Sits at the top right like every other page's main action. A blocked
-    // add stays pressable so the tap can explain why.
     function renderSubmitButton() {
         return (
             <Pressable
@@ -374,8 +372,8 @@ export default function ClaimPlayerScreen() {
                 {...blockedActionProps(addBlockedReason ?? limitsPendingReason, submitDisabled)}
                 disabled={submitDisabled}
             >
-                {/* Narrow phones drop "Claim" so the page title still fits beside it. */}
-                <Text style={styles.submitButtonText}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</Text>
+
+                <Text style={styles.submitButtonText} numberOfLines={1}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</Text>
             </Pressable>
         )
     }
@@ -395,28 +393,27 @@ export default function ClaimPlayerScreen() {
     function renderIRChoice() {
         return <>
         {irEligible ? (
-            <View style={styles.irChoice}>
+            <SwitchRow accessibilityLabel="Place on IR" value={toIr} disabled={submitting}
+                onValueChange={value => { setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
                 <View style={styles.claimPlayerCopy}>
                     <Text style={styles.bidLabel}>Place on IR</Text>
                     <Text style={styles.claimMeta}>{inactiveDrop ? 'The claim fails if IR becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if IR becomes unavailable.'}</Text>
                 </View>
-                <Switch value={toIr} onValueChange={value => { setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}
-                    accessibilityLabel="Place on IR" disabled={submitting} />
-            </View>
+            </SwitchRow>
         ) : null}
-        {taxiEligible ? <View style={styles.irChoice}>
+        {taxiEligible ? <SwitchRow accessibilityLabel="Place on taxi" value={toTaxi} disabled={submitting}
+            onValueChange={value => { setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
             <View style={styles.claimPlayerCopy}>
                 <Text style={styles.bidLabel}>Place on taxi</Text>
                 <Text style={styles.claimMeta}>{inactiveDrop ? 'The claim fails if Taxi becomes unavailable or the pickup loses eligibility.' : 'Needs active roster space if taxi becomes unavailable.'}</Text>
             </View>
-            <Switch value={toTaxi} onValueChange={value => { setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }} accessibilityLabel="Place on taxi" disabled={submitting} />
-        </View> : null}
+        </SwitchRow> : null}
         </>
     }
 
     function renderHoldWarning() {
         return <RosterHoldWarning conflicts={holdCheck.conflicts} onPickDrop={myRoster.length > 0 ? focusDropChooser : undefined}
-            onWithdraw={holdCheck.withdraw} withdrawingTradeId={holdCheck.withdrawingTradeId} notice={holdCheck.withdrawNotice} />
+            onUndoAcceptance={holdCheck.undoAcceptance} undoingTradeId={holdCheck.undoingTradeId} notice={holdCheck.undoNotice} />
     }
 
     function renderClaimSummary() {
@@ -445,7 +442,7 @@ export default function ClaimPlayerScreen() {
                                 accessibilityLabel="FAAB bid amount"
                             />
                         </View>
-                        <Text style={styles.bidBalance}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</Text>
+                        <Text style={styles.bidBalance} numberOfLines={1}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</Text>
                     </View>
                 ) : null}
             </Card>
@@ -464,7 +461,7 @@ export default function ClaimPlayerScreen() {
         return (
             <View style={styles.dropSection} onLayout={event => { dropSectionY.current = event.nativeEvent.layout.y }}>
                 <View style={styles.dropHeading}>
-                    {/* Literal casing: browser checks read this label verbatim. */}
+
                     <Text style={styles.sectionTitle}>
                         {compactDropMode ? 'DROP A PLAYER FOR CLAIM' : needsDrop ? 'DROP A PLAYER (required)' : 'DROP A PLAYER (optional)'}
                     </Text>
@@ -523,7 +520,6 @@ export default function ClaimPlayerScreen() {
         })
     }
 
-    // Short landscape screens hide the claim card, so the bid moves to a footer.
     const bidFooter = faab && compactDropMode ? (
         <View style={[styles.footer, { paddingHorizontal: padX }]}>
             <View style={[styles.footerInner, styles.footerBidControl]}>
@@ -547,19 +543,19 @@ export default function ClaimPlayerScreen() {
                 <View style={{ flex: 1 }} aria-busy={loading} accessibilityState={{ busy: loading }}>
                 {renderScreenHeader()}
                 {loadError ? (
-                    <Pressable onPress={() => setLoadAttempt(value => value + 1)} accessibilityRole="button" accessibilityLabel="Retry waiver claim load" style={{ padding: spacing.lg }}>
+                    <Pressable onPress={() => setLoadAttempt(value => value + 1)} accessibilityRole="button" accessibilityLabel="Retry waiver claim load" style={styles.loadRetry}>
                         <Text accessibilityRole="alert" style={{ color: colors.danger }}>{loadError} Tap to retry.</Text>
                     </Pressable>
                 ) : null}
                 {balanceUnknown && !loading ? (
-                    <Pressable onPress={refreshTransactionState} accessibilityRole="button" accessibilityLabel="Retry FAAB balance" style={{ padding: spacing.lg }}>
+                    <Pressable onPress={refreshTransactionState} accessibilityRole="button" accessibilityLabel="Retry FAAB balance" style={styles.loadRetry}>
                         <Text accessibilityRole="alert" style={{ color: colors.danger }}>Could not load your FAAB balance. Tap to retry.</Text>
                     </Pressable>
                 ) : null}
                 {limitsPendingReason ? (
                     <Text role="status" accessibilityLiveRegion="polite" testID="claim-limits-loading" style={{ padding: spacing.lg, color: colors.textSecondary }}>{limitsPendingReason}</Text>
                 ) : null}
-                {/* Until the claim loads, its facts (date, drop rule) would be guesses. */}
+
                 {loading && !player ? <LoadingState /> : !player ? (
                     <EmptyState
                         icon="person-off"
@@ -612,6 +608,7 @@ const NARROW_HEADER = 360
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
+    loadRetry: { minHeight: controlSize.minTouch, justifyContent: 'center', padding: spacing.lg },
     bodyScroll: { flex: 1 },
     bodyContent: {
         width: '100%',
@@ -622,8 +619,8 @@ const styles = StyleSheet.create({
         gap: spacing.md,
     },
     bodyContentWide: { maxWidth: layout.contentMaxWidth },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
-    // Sticky on web so the claim stays in view while the drop list scrolls.
+    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
+
     sideColumn: {
         width: 380,
         flexShrink: 0,
@@ -634,7 +631,7 @@ const styles = StyleSheet.create({
 
     limitCard: {
         padding: spacing.lg,
-        backgroundColor: uiColors.brandSurfaceSoft,
+        backgroundColor: colors.primaryLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
@@ -642,7 +639,7 @@ const styles = StyleSheet.create({
         gap: spacing.xs,
     },
     limitBody: { ...textStyles.body },
-    limitMeta: { fontSize: fontSize.xs, fontWeight: fontWeight.bold, color: uiColors.brandText },
+    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
     claimCard: { gap: spacing.lg },
     claimPlayerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -650,10 +647,10 @@ const styles = StyleSheet.create({
     claimName: { ...textStyles.rowTitle },
     claimMeta: { ...textStyles.meta },
     claimFacts: { ...textStyles.meta, color: colors.textSecondary },
-    irChoice: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     bidRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    bidLabel: { ...textStyles.rowTitle, flex: 1 },
+    bidLabel: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
     bidField: {
+        flexShrink: 0,
         flexDirection: 'row',
         alignItems: 'center',
         minHeight: controlSize.field.md,
@@ -664,10 +661,9 @@ const styles = StyleSheet.create({
         borderColor: colors.border,
         backgroundColor: colors.bgInput,
     },
-    bidCurrency: { fontSize: fontSize.lg, fontWeight: fontWeight.bold, color: colors.textMuted },
-    // 16px keeps iOS Safari from zooming into the field.
+    bidCurrency: { ...typeScale.title, fontWeight: fontWeight.bold, color: colors.textMuted },
     bidInput: { width: 64, minHeight: controlSize.field.md, fontSize: controlSize.field.fontSize, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'right' },
-    bidBalance: { ...textStyles.meta },
+    bidBalance: { ...textStyles.meta, flexShrink: 0 },
 
     dropSection: { gap: spacing.md },
     dropHeading: { gap: spacing.xs },
@@ -682,12 +678,13 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
     },
     rosterRowDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    rosterRowSelected: { backgroundColor: uiColors.dangerSurface },
+    rosterRowSelected: { backgroundColor: colors.dangerSurface },
     rosterRowNoRoom: { opacity: 0.58 },
     rosterInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
     rosterName: { ...textStyles.rowTitle },
     rosterMeta: { ...textStyles.meta },
     check: {
+        flexShrink: 0,
         width: 24,
         height: 24,
         borderRadius: radii.full,
@@ -700,13 +697,13 @@ const styles = StyleSheet.create({
 
     spaceNote: {
         padding: spacing.lg,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
-    spaceNoteText: { fontSize: fontSize.md, color: uiColors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
+    spaceNoteText: { ...typeScale.row, color: colors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
 
     footer: {
         paddingTop: spacing.md,
@@ -731,6 +728,7 @@ const styles = StyleSheet.create({
     footerBidLabel: { ...textStyles.sectionLabel },
     footerBidInput: { width: 56, minHeight: controlSize.field.md, fontSize: controlSize.field.fontSize, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
     submitButton: {
+        flexShrink: 0,
         minHeight: controlSize.button.sm.height,
         paddingHorizontal: controlSize.button.sm.padX,
         backgroundColor: colors.primary,
@@ -740,7 +738,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     submitButtonDisabled: { opacity: 0.55 },
-    submitButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.md },
+    submitButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
 
     blockCard: {
         padding: spacing.xl,
@@ -752,7 +750,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: spacing.md,
     },
-    blockTitle: { fontFamily: fontFamily.display, fontSize: fontSize.xl, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
+    blockTitle: { ...typeScale.heading, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
     blockSub: { ...textStyles.body, textAlign: 'center' },
     blockPlayerRow: {
         alignSelf: 'stretch',
@@ -764,7 +762,7 @@ const styles = StyleSheet.create({
         borderTopColor: colors.separator,
     },
     blockPlayerName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    blockPlayerStatus: { fontSize: fontSize.sm, fontWeight: fontWeight.bold, color: colors.dangerDark },
+    blockPlayerStatus: { ...typeScale.small, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.dangerDark },
     blockButton: {
         height: controlSize.button.lg.height,
         backgroundColor: colors.primary,
@@ -773,5 +771,5 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
     },
-    blockButtonText: { color: colors.textWhite, fontWeight: fontWeight.bold, fontSize: fontSize.lg },
+    blockButtonText: { ...typeScale.title, color: colors.textWhite, fontWeight: fontWeight.bold },
 })

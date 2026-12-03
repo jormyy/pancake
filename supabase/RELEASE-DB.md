@@ -33,8 +33,68 @@ Do not unschedule a retired per-job cron. Cron calls `public.dispatch_work()` fo
 The supplied production head is `20261214011300` (`trade_roster_holds`), with 791 migrations.
 This release adds eight migrations, for 799 migrations:
 `20261214011400_league_roster_policies.sql`, `20261214011500_weekly_roster_floor.sql`, `20261214011600_league_auto_ir_schedule.sql`, `20261214011700_enable_official_league_roster_policy.sql`, `20261214011800_tipoff_mode_aware_completion.sql`, `20261214011900_total_add_week.sql`, `20261215080000_immutable_lineup_history.sql`, and `20261215140000_dynasty_rank_owner.sql`.
+`20261215150000_roster_action_policy.sql` follows them, for 800 migrations.
+It routes every roster hold check through `private.roster_action_policy`, keeps each guard's current outcome, and needs no Edge or frontend release.
+`20261215160000_forecast_new_week_immediately.sql` follows, for 801 migrations; see [New-week forecasts](#new-week-forecasts).
+`20261215170000_roster_lock_scope.sql` follows it, for 802 migrations.
+It takes every roster lock through `private.lock_roster_scope` in one order, keeps each function's outcome, and needs no Edge or frontend release.
+`20261215180000_begin_trade_action.sql` follows it, for 803 migrations.
+It redefines the trade RPCs in place with the same signatures, and needs no Edge or frontend release.
+`20261215190000_trades_read_participants.sql` follows it, for 804 migrations.
+It backfills missing trade participant rows, redefines the trade functions in place with the same signatures, and needs no Edge or frontend release.
+`20261215200000_activity_visibility.sql` follows it, for 805 migrations.
+Every `league_activity` row now carries a required `visibility`, and negotiation rows must be `parties`.
+It replaces `private.log_league_activity` with a version that takes the visibility, redefines every producer with it, and needs no Edge or frontend release.
+`20261215210000_schedules_as_work_kinds.sql` follows it, for 806 migrations.
+It moves the fixed-time jobs into `private.work_kinds` cadence rows, so a late or skipped dispatcher tick still enqueues each job once per period. It needs no Edge or frontend release.
+`20261215220000_lineup_day_open.sql` follows it, for 807 migrations.
+It adds `private.assert_lineup_day_open` and redefines the three lineup RPCs in place with the same signatures, so pins and slot moves share the Eastern past-day rule. It needs no Edge or frontend release.
+`20261215230000_game_availability_single_rule.sql` follows it, for 808 migrations.
+It routes the injury, projection, forecast, and visible-totals reads through `private.lineup_game_available`, so postponed, cancelled, and suspended games stop counting. It is safe before or after any Edge or frontend release.
+`20261223130000_single_pick_allocator.sql` follows it, for 809 migrations.
+It makes `private.reconcile_future_picks` the only pick writer, adds the year converters, and redefines the pick RPCs in place with the same signatures and year bounds. It needs no Edge or frontend release.
+`20261223140000_one_player_game_lock.sql` follows it, for 810 migrations.
+It moves every game-started check onto `private.player_game_started`, adds the `b_game_lock_roster_status` trigger on `roster_players`, and adds the `roster_players.locked_until_slate_end` field that the IR and taxi pre-checks read.
+A frontend that ships first shows an error on every IR and taxi change, because the field does not exist yet.
+The migration changes no lock result: the trigger rejects only a same-team IR or taxi change that the existing RPC checks already reject.
+`20261224000000_lineup_refill_after_roster_change.sql` follows it, for 811 migrations.
+A roster change on a team with Auto Lineup on adds the team to `private.lineup_refill_requests` and queues one `lineup-refill` job.
+Each job re-picks every upcoming day for one team. Deploy `lineup-optimizer` first, because an older worker reads the `roster_refill` mode as a scheduled run.
+`20261225000000_player_listed_size_and_draft.sql` follows it, for 812 migrations.
+It adds nullable listed size and draft fields to `players` and the service-only `public.apply_player_listed_details` writer. Older Edge and frontend builds ignore the new fields, so apply it before `sync-players` and the frontend that read them.
+`20261226000000_undo_trade_acceptance_rule.sql` follows it, for 813 migrations.
+It limits `public.retract_trade_acceptance_atomic` to the caller's own acceptance on a pending offer of three or more teams that another team has not accepted, adds an optional `p_expected_version` argument, and returns the offer version from the roster-hold check. The deployed `api` function calls the retract RPC with three named arguments, which still resolve, so apply it before the frontend; the version check takes effect when `api` is next deployed.
+`20261227000000_public_read_allowance.sql` follows it, for 814 migrations.
+It raises `public.public_admit_read` to 240 reads per client per minute and returns the seconds until the minute resets as `retryAfter`. The deployed `api` function keeps its own 60-read limit until it is redeployed, so apply it before `api`.
+`20261228000000_rookie_draft_selection.sql` follows it, for 815 migrations.
+It limits rookie draft picks to players with a stable NBA id whose stored draft fields put them in that season's NBA draft class, with one player per overall pick. When the feed has no draft fields for a pick on the stored official board, the one player whose NBA id, name and `nba_draft_number` match that pick also joins the class. It adds `public.draft_pick_swaps`, resolved when a rookie draft starts, and `public.nba_draft_class_imports`, which records each official board import or failed import. It adds the service-only `public.make_rookie_selection_atomic` (place the rookie on active, taxi or drop, with the chosen drops, in one transaction) and `public.record_nba_draft_class_import`, and redefines the pick, auto-pick, start, reseed and draft-room reads in place with the same signatures.
+Before applying it, read-only check that the current class has `draft_status = 'drafted'`, `draft_year`, `draft_overall_pick` and `nba_id` set, because a player without them stays out of the pool until the official board is stored. On 2026-11-26, 53 of the 60 official 2026 picks had those fields, and the other 7 had only `nba_id` and `nba_draft_number`. The deployed `api` and `sync-draft-order` keep working against it. Deploy `api` before the frontend, because the frontend's `rookie-selection` route does not exist on the older `api`. Redeploy `sync-draft-order` so it stores the official board. Its schedule runs only from June 20 to July 15, so invoke it once before any rookie draft for the current class starts outside that window. That run adds the 7 board-confirmed 2026 picks. On 2026-11-26 production had one active league, no rookie drafts, and unused pick assets for draft years 2027 to 2031, so its first rookie draft uses the 2027 board.
+`20261229000000_league_history_trades.sql` follows it, for 816 migrations, and `20261230000000_league_history_asset_identity.sql` follows that, for 817 migrations.
+Both redefine `public.view_league_history` in place.
+`20261231000000_live_score_basis_batch_points.sql` follows them, for 818 migrations.
+It adds the owner-only `private.fantasy_points_rows`, which scores a list of stat rows in one statement, and redefines `private.live_score_basis` in place with the same signature so each matchup's totals use it instead of one `public.compute_fantasy_points` call per stat row. The scores and the Home payload stay the same. It needs no Edge or frontend release.
+`20261231000100_player_search_averages.sql` follows it, for 819 migrations.
+It redefines `public.view_player_search` in place with the same signature. It filters the averages to the requested season before the player join and carries them as one value until the page is cut. The rows stay the same. It needs no Edge or frontend release.
+Run `npm run test:db:live-score-basis-parity` on a private stack. The `test:db` sweep also runs `live-score-view.sql` and `view-player-search-parity.sql`.
+`20261231000200_league_history_seasons.sql` follows it, for 820 migrations.
+It redefines `public.view_league_history` in place again, adding `tradeSeasons`, a stored `seasonId` on every trade and a per-manager `seasonCounts` map while keeping every existing field. The deployed frontend and `api` keep working against it; apply it before the frontend that reads the season columns.
+`20261231120000_notification_copy.sql` follows it, for 821 migrations.
+It rewrites the notification titles and bodies in place with the same signatures, triggers, recipients and data, and adds the pure helpers `private.notif_name` and `private.notif_reason`. It reads no new tables and needs no Edge or frontend release.
+The two touch different functions. A History-only release applies the prefix through `20261231000200` from a work copy without `20261231120000`, which stays pending.
+`20261231130000_draft_room_nomination_order.sql` follows it, for 822 migrations.
+It redefines `public.view_draft_room` in place with the same signature. The nomination search sorts by the draft's order mode and takes 20 players, instead of numbering the whole catalogue first. The players and their order stay the same. It needs no Edge or frontend release.
+`20261231140000_trade_cards_materialized.sql` follows it, for 823 migrations.
+It redefines `public.get_trade_cards` in place with the same signature, so the participant and item lists are built once per call instead of once per trade. The cards stay the same. It needs no Edge or frontend release.
+Both run in a transaction with `lock_timeout`.
+`20261231150000_season_version_capture_distinct.sql` follows them, for 824 migrations.
+It redefines `private.league_version_capture` in place. The season sweep now joins `league_seasons` once per changed season instead of once per changed row. The same leagues get the same version entries. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
+`20261231160000_player_search_age_sort.sql` follows it, for 825 migrations.
+It redefines `public.view_player_search` in place with the same signature and adds the `age` sort: youngest first for `asc`, oldest first for `desc`, unknown birthdates last both ways. Other sorts are unchanged. Apply it before the frontend merge; it runs in a transaction with `lock_timeout` and needs no Edge release.
+`20261231170000_perf_screen_views.sql` follows it, for 826 migrations.
+It adds `idx_nba_games_live_unsynced` and redefines `private.live_score_basis`, `public.view_lineup`, `public.view_home`, `public.view_player_search`, `public.view_players`, and `public.view_league` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
+`20261231180000_perf_views_and_redundant_indexes.sql` follows it, for 827 migrations.
+It drops 17 strictly prefix-redundant non-unique B-tree indexes and redefines `public.view_claim_editor` and `public.view_draft_room` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
 Database, then Edge, then merge the frontend.
-The frontend needs no release.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.
 2. **`lineup-optimizer`.** Deploy the release build (successor of v61) and verify it. With both latches NULL it does nothing new.
@@ -387,3 +447,14 @@ Any other write fails with `players.dynasty_rank is owned by the Hashtag five-ye
 The trigger checks only written rows, so existing rows need no backfill.
 Read-only check before applying: `SELECT count(*) FROM public.players WHERE dynasty_rank_source IS DISTINCT FROM 'hashtagbasketball.com' AND (dynasty_rank IS NOT NULL OR dynasty_rank_source IS NOT NULL);` should return 0.
 Rollback: `DROP TRIGGER players_dynasty_rank_owner ON public.players;`.
+
+## New-week forecasts
+
+`20261215160000_forecast_new_week_immediately.sql` replaces the `private.matchup_forecast_schedule` view, for 801 migrations.
+A started week's matchup with no saved forecast is due at once instead of at the week's first tipoff, so Home stops reading "pending" from the week flip until the first game.
+After that first forecast the tipoff and 30-minute in-game schedule is unchanged, so the cost is one computation per matchup per week.
+The migration also makes refresh requests already parked at a later tipoff for those matchups due now.
+It touches no function, needs no Edge or frontend release, and can apply in any order after `20261214006300`.
+Production already has this view and catch-up: they were applied on 2026-11-23 to fill week 6's forecasts, without recording the migration. The view is `CREATE OR REPLACE` and the catch-up only moves requests that are still parked, so applying the migration again in the release is safe.
+Run `npm run test:db:matchup-forecast-week-start` and `npm run test:db:matchup-forecast-budget` on a private stack.
+Rollback: apply `supabase/rollbacks/20261215160000_forecast_new_week_immediately.sql`.

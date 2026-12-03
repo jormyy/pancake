@@ -8,7 +8,6 @@ export const SEASON_YEAR_ERROR = `seasonYear must be an integer from ${MIN_SEASO
 
 type Client = Pick<typeof supabase, 'from' | 'rpc'>
 
-/** Omitted means the current season; anything else must be a whole supported year, never NaN. */
 export function parseSeasonYear(value: unknown): number | null {
   if (value == null || value === '') return currentSeasonYear()
   const year = typeof value === 'number'
@@ -35,7 +34,6 @@ export async function validateDatabase(db: Client, seasonYear: number) {
     .eq('season_year', seasonYear)
     .eq('status', 'Final'))
 
-  // Use a raw SQL count to avoid PostgREST's 1000-row default limit
   const { data: missingStatsRow, error: missingStatsError } = await db
     .rpc('count_final_games_missing_stats', { season_year_param: seasonYear })
   if (missingStatsError) throw missingStatsError

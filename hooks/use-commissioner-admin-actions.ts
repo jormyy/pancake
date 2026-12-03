@@ -141,8 +141,7 @@ export function useCommissionerAdminActions({
                     if (!mutation) return
                     try {
                         await advanceSeason(league.id)
-                        // The rollover changed which season is current — drop the
-                        // client-side season/week memos before re-reading.
+
                         invalidateSeasonCache(league.id)
                         invalidateWeekNumberCache()
                         if (!ownsMutation(mutation)) return

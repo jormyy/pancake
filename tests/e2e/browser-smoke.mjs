@@ -632,7 +632,7 @@ const fetchSweepContext = async (env, state, user) => {
     .eq('season_year', currentSeason.season_year)
   if (seasonWeekError) throw new Error(`UI sweep season week lookup: ${seasonWeekError.message}`)
   if (seasonWeekCount === 0) {
-    await ensureSyntheticSeasonWeeks(supabase, currentSeason.season_year, 1, 'UI sweep')
+    await ensureSyntheticSeasonWeeks(supabase, currentSeason.season_year, 26, 'UI sweep')
   }
 
   const roster = await ensureRosterFixture(supabase, {
@@ -735,7 +735,7 @@ export async function runBrowserSmoke({
           routeEvidence.online.push(await observeRoute(session, { label, route, phase: 'online' }))
         }
         if (label === 'timeline') {
-        const surface = await browserJson(session, `JSON.stringify({ text: document.body.innerText, buttons: Array.from(document.querySelectorAll('[role=button],button')).map(node => (node.textContent || '').trim()) })`)
+        const surface = await browserJson(session, `JSON.stringify({ text: document.body.innerText, buttons: Array.from(document.querySelectorAll('[role=button],button,[role=tab]')).map(node => (node.textContent || '').trim()) })`)
         const failures = timelineSurfaceFailures(surface)
         if (failures.length) throw new Error(failures.join('; '))
       }
@@ -806,7 +806,7 @@ export async function runBrowserSmoke({
         await browser(session, ['wait', '1500'])
       }
       if (label === 'timeline') {
-        const surface = await browserJson(session, `JSON.stringify({ text: document.body.innerText, buttons: Array.from(document.querySelectorAll('[role=button],button')).map(node => (node.textContent || '').trim()) })`)
+        const surface = await browserJson(session, `JSON.stringify({ text: document.body.innerText, buttons: Array.from(document.querySelectorAll('[role=button],button,[role=tab]')).map(node => (node.textContent || '').trim()) })`)
         const failures = timelineSurfaceFailures(surface)
         if (failures.length) throw new Error(failures.join('; '))
       }

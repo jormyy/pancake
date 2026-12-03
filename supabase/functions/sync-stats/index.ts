@@ -205,8 +205,6 @@ serveInternal('sync-stats', async (req) => {
   if (body.dispatch === true) return Response.json({ ok: true, ...await runRangeJob(req) })
   if (typeof body.jobId === 'string') return Response.json({ ok: true, ...await runRangeJob(req, body.jobId) })
 
-  // Accept both a bare ET day (YYYY-MM-DD) and a full ISO timestamp (the
-  // e2e live-poll route forwards the latter).
   const dateStr = (typeof body.date === 'string'
     ? body.date
     : new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' })).slice(0, 10)

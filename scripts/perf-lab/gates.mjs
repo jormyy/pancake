@@ -11,9 +11,3 @@ export function twoDayGates(report) {
     realtime: report.realtime?.passed === true,
   }
 }
-
-export function failedTwoDayReceipt(report, message, captureProfile = 'full') {
-  return { days: 2, fidelity: 'production-cadence', captureProfile, attempted: true, passed: false,
-    gates: twoDayGates(report), source: report.source ?? null, productionRetries: report.productionRetries ?? [],
-    error: message, report: 'replay-checkpoint.json' }
-}

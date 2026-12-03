@@ -7,10 +7,11 @@ import { View, Text, StyleSheet } from 'react-native'
 import type { ReactNode } from 'react'
 import type { PlayerRosterStatus } from '@/lib/roster'
 import { blockedActionProps } from '@/lib/a11y'
-import { colors, componentTokens, controlSize, fontSize, radii, spacing, textStyles } from '@/constants/tokens'
+import { borderWidth, colors, componentTokens, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { playerAgeDecimal } from '@/lib/player-context'
 import { PlayerAvatar } from './PlayerAvatar'
 import { getEligiblePositions } from '@/lib/players'
+import { isTaxiEligible } from '@pancake/core'
 
 type PlayerHeaderPlayer = {
     display_name: string
@@ -25,6 +26,12 @@ type PlayerHeaderPlayer = {
     career_regular_season_games?: number | null
     birthdate?: string | null
     years_exp: number | null
+    height_inches?: number | null
+    weight_lb?: number | null
+    draft_status?: string | null
+    draft_year?: number | null
+    draft_round?: number | null
+    draft_overall_pick?: number | null
 }
 
 export type PlayerHeaderAction = {
@@ -34,6 +41,15 @@ export type PlayerHeaderAction = {
     busy: boolean
     accessibilityLabel?: string
     blockedReason?: string | null
+}
+
+export function playerSummaryLine(player: Pick<PlayerHeaderPlayer, 'dynasty_rank' | 'birthdate' | 'years_exp'>) {
+    const age = playerAgeDecimal(player.birthdate)
+    return [
+        player.dynasty_rank != null ? `Dynasty #${player.dynasty_rank}` : null,
+        age != null ? `Age: ${age.toFixed(1)}` : null,
+        player.years_exp === 0 ? 'Rookie' : player.years_exp != null ? `Yr ${player.years_exp + 1}` : null,
+    ].filter(Boolean).join(' · ')
 }
 
 type Props = {
@@ -48,72 +64,107 @@ type Props = {
     dropDisabled?: boolean
     onDrop?: () => void
     compact?: boolean
+    showSummary?: boolean
+    padX?: number
+    detail?: ReactNode
+}
+
+export function playerBioLine(player: Pick<PlayerHeaderPlayer, 'height_inches' | 'weight_lb' | 'draft_status' | 'draft_year' | 'draft_round' | 'draft_overall_pick'>) {
+    const height = player.height_inches != null ? `${Math.floor(player.height_inches / 12)}′${player.height_inches % 12}″` : null
+    const weight = player.weight_lb != null ? `${player.weight_lb} lb` : null
+    const draft = player.draft_status === 'undrafted' ? 'Undrafted'
+        : player.draft_status === 'drafted' && player.draft_year != null && player.draft_round != null && player.draft_overall_pick != null
+            ? `${player.draft_year} draft · Rd ${player.draft_round}, #${player.draft_overall_pick}` : null
+    return [[height, weight].filter(Boolean).join(', ') || null, draft].filter(Boolean).join(' · ')
+}
+
+export function taxiGamesLabel(yearsExp: number | null | undefined, careerGames: number | null | undefined, onTaxi: boolean, taxiSlots: number) {
+    const eligible = isTaxiEligible(yearsExp ?? null, careerGames ?? null)
+    if (taxiSlots <= 0 || (!eligible && !onTaxi)) return null
+    if (careerGames == null) return 'Taxi: GP unknown'
+    return `${eligible ? 'Taxi' : 'Taxi ineligible'}: ${careerGames} GP`
+}
+
+export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamName?: string | null) {
+    const label = rosterStatus?.status === 'free_agent' ? 'Free agent'
+        : rosterStatus?.status === 'on_waivers' ? 'On waivers'
+        : rosterStatus?.status === 'mine' ? ownTeamName ?? 'On your roster'
+        : rosterStatus?.status === 'taken' ? rosterStatus.ownerTeamName : null
+    const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
+    const tone = rosterStatus?.status === 'free_agent' ? colors.success
+        : rosterStatus?.status === 'on_waivers' ? colors.warningDark
+        : rosterStatus?.status === 'mine' ? colors.primaryDark : colors.textSecondary
+    return { label: label && onTaxi ? `${label} · Taxi squad` : label, tone }
 }
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
-    leagueActive, actionsReady = true, dropDisabled = false, onDrop, compact = false }: Props) {
+    leagueActive, actionsReady = true, dropDisabled = false, onDrop, compact = false, showSummary = true,
+    padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
-    const age = playerAgeDecimal(player.birthdate)
-    const summary = [
-        player.dynasty_rank != null ? `Dynasty #${player.dynasty_rank}` : null,
-        age != null ? `Age: ${age.toFixed(1)}` : null,
-        player.years_exp === 0 ? 'Rookie' : player.years_exp != null ? `Yr ${player.years_exp + 1}` : null,
-    ].filter(Boolean).join(' · ')
-    const statusLabel = rosterStatus?.status === 'free_agent' ? 'Free agent'
-        : rosterStatus?.status === 'on_waivers' ? 'On waivers'
-        : rosterStatus?.status === 'mine' ? ownTeamName ?? 'On your roster'
-        : rosterStatus?.status === 'taken' ? rosterStatus.ownerTeamName : ' '
+    const summary = playerSummaryLine(player)
     const showDrop = rosterStatus?.status === 'mine' && onDrop != null
     const busy = action?.busy || (!rosterStatus && leagueActive) || !actionsReady
     return (
-        <View style={styles.header}>
+        <View style={[styles.header, { paddingHorizontal: padX }]}>
             <View style={styles.identity}>
                 {backControl}
                 <View style={styles.avatarWrap}>
                     <PlayerAvatar name={player.display_name} nbaId={player.nba_id} size={headshotSize} />
                     <InjuryTag status={player.injury_status} avatarSize={headshotSize} />
                 </View>
-                <Text style={[styles.name, compact && styles.nameCompact]} accessibilityLabel={player.display_name}>{player.display_name}</Text>
-                <View style={styles.actionWrap} aria-busy={busy} accessibilityState={{ busy }} testID="player-action-slot">
-                    {action ? (
-                        <Button size="inline" title={action.label}
-                            variant={action.blockedReason ? 'secondary' : 'primary'}
-                            labelStyle={action.blockedReason ? { color: colors.textPlaceholder } : undefined}
-                            onPress={action.onPress} disabled={action.disabled || action.busy}
-                            accessibilityLabel={action.accessibilityLabel ?? `${action.label} ${player.display_name}`}
-                            {...blockedActionProps(action.blockedReason ?? null, action.disabled || action.busy)} />
-                    ) : <View style={styles.placeholder} accessibilityLabel={busy ? 'Loading player action' : 'No player action'} />}
-                    {showDrop ? (
-                        <LockedActionExplanation locks={locks} label={`Drop ${player.display_name}`} busy={Boolean(action?.busy || dropDisabled || !actionsReady)}>
-                        <Button size="inline" title="Drop" variant="outline" onPress={onDrop}
-                            disabled={action?.busy || dropDisabled || !actionsReady || locks.length > 0}
-                            accessibilityLabel={`Drop ${player.display_name}`} /></LockedActionExplanation>
-                    ) : null}
+                <View style={styles.identityCopy}>
+                    <Text style={[styles.name, compact && styles.nameCompact]} accessibilityLabel={player.display_name}>{player.display_name}</Text>
+                    <View style={styles.metaRow} testID="player-position-line">
+                        <PlayerDetailsLine team={player.nba_team} positions={eligiblePositions} jersey={player.jersey_number} />
+                        <LockedAssetNotice locks={locks} />
+                    </View>
                 </View>
+                {leagueActive ? (
+                    <View style={styles.actionWrap} aria-busy={busy} accessibilityState={{ busy }} testID="player-action-slot">
+                        {action ? (
+                            <Button size="sm" title={action.label}
+                                variant={action.blockedReason ? 'secondary' : 'primary'}
+                                labelStyle={action.blockedReason ? { color: colors.textPlaceholder } : undefined}
+                                onPress={action.onPress} disabled={action.disabled || action.busy}
+                                accessibilityLabel={action.accessibilityLabel ?? `${action.label} ${player.display_name}`}
+                                {...blockedActionProps(action.blockedReason ?? null, action.disabled || action.busy)} />
+                        ) : <View style={styles.placeholder} accessibilityLabel={busy ? 'Loading player action' : 'No player action'} />}
+                        {showDrop ? (
+                            <LockedActionExplanation locks={locks} label={`Drop ${player.display_name}`} busy={Boolean(action?.busy || dropDisabled || !actionsReady)}>
+                            <Button size="sm" title="Drop" variant="outline" onPress={onDrop}
+                                disabled={action?.busy || dropDisabled || !actionsReady || locks.length > 0}
+                                accessibilityLabel={`Drop ${player.display_name}`} /></LockedActionExplanation>
+                        ) : null}
+                    </View>
+                ) : null}
             </View>
-            <View style={styles.metaRow} testID="player-position-line">
-                <PlayerDetailsLine team={player.nba_team} positions={eligiblePositions} jersey={player.jersey_number} />
-            </View>
-            <View style={styles.summaryRow} testID="player-summary-line">
-                {summary ? <Text style={styles.summary} numberOfLines={1}>{summary}</Text> : null}
-                <LockedAssetNotice locks={locks} />
-                {leagueActive ? <Text style={styles.rosterStatus} numberOfLines={1}>{statusLabel}</Text> : null}
-            </View>
+            {showSummary ? (
+                <View style={styles.summaryRow} testID="player-summary-line">
+                    <Text style={styles.summary} numberOfLines={1}>{summary}</Text>
+                </View>
+            ) : null}
+            {detail}
         </View>
     )
 }
 
 const styles = StyleSheet.create({
-    header: { gap: spacing.sm },
+    header: {
+        gap: spacing.xs,
+        paddingVertical: spacing.sm,
+        backgroundColor: colors.bgCard,
+        borderBottomWidth: borderWidth.thin,
+        borderBottomColor: colors.borderLight,
+    },
     identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.field.md },
     avatarWrap: { flexShrink: 0 },
-    name: { ...textStyles.pageTitle, flex: 1, minWidth: 0 },
-    nameCompact: { ...textStyles.rowTitle, fontSize: componentTokens.pageHeader.compact.title.fontSize },
+    identityCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
+    name: { ...textStyles.pageTitle, flexShrink: 1 },
+    nameCompact: { ...textStyles.rowTitle, ...typeScale.title },
     metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
     summary: { ...componentTokens.playerRow.metadata, color: colors.textSecondary, flexShrink: 1, minWidth: 0 },
     summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
-    rosterStatus: { ...textStyles.meta, fontSize: fontSize.xs, maxWidth: spacing['6xl'] * 2 + spacing.xl, flexShrink: 1, backgroundColor: colors.bgMuted, borderRadius: radii.sm, paddingHorizontal: spacing.xs },
-    actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, width: controlSize.minTouch * 2 + spacing['3xl'], minWidth: controlSize.minTouch * 2 + spacing['3xl'], minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
-    placeholder: { height: controlSize.button.inline.height, width: controlSize.minTouch, backgroundColor: colors.bgMuted, borderRadius: radii.md },
+    actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
+    placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },
 })

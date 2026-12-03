@@ -63,15 +63,15 @@ export function normalizedScheduleTimestamp(value: string | null): string | null
     return date.toISOString()
 }
 
+const etDateKeyFormatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+})
+
 export function etDateKey(now = new Date()): string {
-    const parts = new Intl.DateTimeFormat('en-US', {
-        timeZone: 'America/New_York',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-    }).formatToParts(now)
-    const values = Object.fromEntries(parts.map((part) => [part.type, part.value]))
-    return `${values.year}-${values.month}-${values.day}`
+    return etDateKeyFormatter.format(now)
 }
 
 export function seasonEndYearFromScheduleLabel(label: string | null | undefined): number | null {
@@ -85,10 +85,6 @@ export function seasonEndYearFromScheduleLabel(label: string | null | undefined)
     return sameCenturyEnd <= startYear ? sameCenturyEnd + 100 : sameCenturyEnd
 }
 
-// From the last regular-season game (mid-April) until the new schedule is
-// published (~Sept 1), the NBA CDN serves last season's schedule. That is the
-// normal offseason state, not a failure: report it as a skip so the daily
-// sync stays quiet instead of erroring every day from May to August.
 export function assertScheduleFresh(
     regularSeason: { gameDate: string; scheduleSeasonYear?: string | null }[],
     seasonYear: number,
@@ -99,8 +95,11 @@ export function assertScheduleFresh(
         throw new Error(`NBA schedule season label ${regularSeason[0]?.scheduleSeasonYear} does not match game dates for season ${seasonYear}`)
     }
 
-    const dates = regularSeason.map((game) => game.gameDate).sort()
-    const latestGameDate = dates[dates.length - 1]
+    let latestGameDate = ''
+    for (let i = 0; i < regularSeason.length; i++) {
+        const d = regularSeason[i].gameDate
+        if (d > latestGameDate) latestGameDate = d
+    }
     const today = etDateKey(now)
     if (latestGameDate && latestGameDate < today) {
         const month = Number(today.slice(5, 7))
@@ -114,49 +113,108 @@ export function buildSeasonWeekRows(
     games: { game_date: string; week_number: number }[],
     seasonYear: number,
 ): SeasonWeekRow[] {
-    const weekMap: Record<number, { start: string; end: string }> = {}
-    for (const game of games) {
-        if (!game.week_number) continue
-        const existing = weekMap[game.week_number]
-        if (!existing) {
-            weekMap[game.week_number] = { start: game.game_date, end: game.game_date }
-            continue
+    const starts: string[] = []
+    const ends: string[] = []
+    for (let i = 0; i < games.length; i++) {
+        const game = games[i]
+        const w = game.week_number
+        if (!w) continue
+        const d = game.game_date
+        const s = starts[w]
+        if (s === undefined) {
+            starts[w] = d
+            ends[w] = d
+        } else {
+            if (d < s) starts[w] = d
+            if (d > ends[w]) ends[w] = d
         }
-        if (game.game_date < existing.start) existing.start = game.game_date
-        if (game.game_date > existing.end) existing.end = game.game_date
     }
 
-    return Object.entries(weekMap).map(([weekNumber, range]) => ({
-        season_year: seasonYear,
-        week_number: parseInt(weekNumber),
-        week_start: range.start,
-        week_end: range.end,
-    }))
+    const result: SeasonWeekRow[] = []
+    for (let w = 1; w < starts.length; w++) {
+        const start = starts[w]
+        if (start !== undefined) {
+            result.push({
+                season_year: seasonYear,
+                week_number: w,
+                week_start: start,
+                week_end: ends[w],
+            })
+        }
+    }
+    return result
+}
+
+function isoDateOrdinal(date: string): number {
+    const y = (date.charCodeAt(0) - 48) * 1000 + (date.charCodeAt(1) - 48) * 100 + (date.charCodeAt(2) - 48) * 10 + (date.charCodeAt(3) - 48)
+    const m = (date.charCodeAt(5) - 48) * 10 + (date.charCodeAt(6) - 48)
+    const d = (date.charCodeAt(8) - 48) * 10 + (date.charCodeAt(9) - 48)
+    const yr = m <= 2 ? y - 1 : y
+    const era = Math.floor(yr / 400)
+    const yoe = yr - era * 400
+    const doy = Math.floor((153 * (m + (m > 2 ? -3 : 9)) + 2) / 5) + d - 1
+    const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy
+    return era * 146097 + doe - 719468
 }
 
 export function fantasyCalendar(dates: readonly string[]): Omit<SeasonWeekRow, 'season_year'>[] {
     const ordered = [...new Set(dates)].sort()
-    if (ordered.length === 0) return []
-    const ordinal = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000
-    const opening = ordinal(ordered[0])
-    const monday = opening - (new Date(`${ordered[0]}T00:00:00Z`).getUTCDay() + 6) % 7
-    const nbaWeek = (date: string) => Math.floor((ordinal(date) - monday) / 7) + 1
-    const breaks = ordered.slice(1).filter((date, index) => ordinal(date) - ordinal(ordered[index]) >= 5
-        && nbaWeek(date) === nbaWeek(ordered[index]) + 1)
-    if (breaks.length > 1) throw new Error('The complete schedule has multiple long breaks; verify the calendar before publication')
-    const postBreakWeek = breaks[0] ? nbaWeek(breaks[0]) : Infinity
-    const rows = ordered.map((game_date) => ({ game_date, week_number: nbaWeek(game_date) - (nbaWeek(game_date) >= postBreakWeek ? 1 : 0) }))
-    return buildSeasonWeekRows(rows, 0).map(({ week_number, week_start, week_end }) => ({ week_number, week_start, week_end }))
+    const n = ordered.length
+    if (n === 0) return []
+    const ordinals = new Int32Array(n)
+    for (let i = 0; i < n; i++) ordinals[i] = isoDateOrdinal(ordered[i])
+    const opening = ordinals[0]
+    const dow = ((opening + 4) % 7 + 7) % 7
+    const monday = opening - (dow + 6) % 7
+    let postBreakWeek = Infinity
+    let breakCount = 0
+    for (let i = 1; i < n; i++) {
+        if (ordinals[i] - ordinals[i - 1] >= 5) {
+            const wCur = Math.floor((ordinals[i] - monday) / 7) + 1
+            const wPrev = Math.floor((ordinals[i - 1] - monday) / 7) + 1
+            if (wCur === wPrev + 1) {
+                breakCount++
+                if (breakCount > 1) throw new Error('The complete schedule has multiple long breaks; verify the calendar before publication')
+                postBreakWeek = wCur
+            }
+        }
+    }
+    const starts: string[] = []
+    const ends: string[] = []
+    for (let i = 0; i < n; i++) {
+        const w0 = Math.floor((ordinals[i] - monday) / 7) + 1
+        const w = w0 >= postBreakWeek ? w0 - 1 : w0
+        const d = ordered[i]
+        if (starts[w] === undefined) {
+            starts[w] = d
+            ends[w] = d
+        } else {
+            if (d < starts[w]) starts[w] = d
+            if (d > ends[w]) ends[w] = d
+        }
+    }
+    const result: Omit<SeasonWeekRow, 'season_year'>[] = []
+    for (let w = 1; w < starts.length; w++) {
+        if (starts[w] !== undefined) result.push({ week_number: w, week_start: starts[w], week_end: ends[w] })
+    }
+    return result
 }
 
 export function completeSeasonSchedule(games: readonly { gameDate: string; homeTeam: string; awayTeam: string }[]): boolean {
+    if (games.length < 1230) return false
     const appearances = new Map<string, number>()
-    for (const game of games) {
-        for (const team of [game.homeTeam, game.awayTeam]) appearances.set(team, (appearances.get(team) ?? 0) + 1)
+    let minDate = games[0].gameDate
+    let maxDate = minDate
+    for (let i = 0; i < games.length; i++) {
+        const game = games[i]
+        appearances.set(game.homeTeam, (appearances.get(game.homeTeam) ?? 0) + 1)
+        appearances.set(game.awayTeam, (appearances.get(game.awayTeam) ?? 0) + 1)
+        if (game.gameDate < minDate) minDate = game.gameDate
+        if (game.gameDate > maxDate) maxDate = game.gameDate
     }
-    const dates = games.map((game) => game.gameDate).sort()
-    return games.length >= 1230 && appearances.size === 30 && [...appearances.values()].every((count) => count >= 82)
-        && dates[0]?.slice(5, 7) === '10' && dates.at(-1)?.slice(5, 7) === '04'
+    if (appearances.size !== 30 || minDate.slice(5, 7) !== '10' || maxDate.slice(5, 7) !== '04') return false
+    for (const count of appearances.values()) if (count < 82) return false
+    return true
 }
 
 export function buildScheduleSyncPlan(raw: ScheduleSourceGame[], now = new Date(), completeSnapshot = false): ScheduleSyncPlan {

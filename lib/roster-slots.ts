@@ -16,7 +16,6 @@ export function compareRosterBySlot(a: RosterPlayer, b: RosterPlayer): number {
         || (a.players.display_name ?? '').localeCompare(b.players.display_name ?? '')
 }
 
-// Display order for starting slots; league templates arrive unordered.
 const STARTER_SLOT_ORDER = ['PG', 'SG', 'G', 'SF', 'PF', 'F', 'C', 'UTIL']
 const RESERVE_SLOT_TYPES = new Set(['BE', 'IR', 'TX'])
 
@@ -27,11 +26,6 @@ function starterRank(slotType: string): number {
     return rank === -1 ? STARTER_SLOT_ORDER.length : rank
 }
 
-/**
- * Splits the active roster into the league's starting slots and the bench for
- * one date's lineup. Every starting slot is listed, filled or empty; the bench
- * lists unassigned players, then empty places up to the active roster limit.
- */
 export function arrangeActiveRoster<P extends { players: { id: string } }>(
     active: P[],
     plan: RosterSlotPlan | null | undefined,
