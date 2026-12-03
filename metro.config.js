@@ -52,6 +52,7 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (platform !== 'web' || resolved.type !== 'sourceFile' && resolved.type !== 'assetFiles') return resolved
   const source = resolved.filePath ?? resolved.filePaths?.[0]
   if (outfitFiles.has(source)) return { type: 'assetFiles', filePaths: [outfitFiles.get(source)] }
+  if (source && source.startsWith(outfitRoot) && source.endsWith('.ttf')) return { type: 'empty' }
   if (source === path.join(iconRoot, 'Fonts/MaterialIcons.ttf')) {
     validateIconSubset()
     return { type: 'assetFiles', filePaths: [path.join(__dirname, 'assets/fonts/MaterialIcons.woff2')] }
