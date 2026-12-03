@@ -270,8 +270,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                         {newsError ? (
                             <ErrorBanner message="Failed to load news. Tap to retry." onRetry={() => void refreshNews()} />
                         ) : null}
-                        {/* Blank until hydrated — the card appears fully formed
-                            instead of swapping a loading line for news rows. */}
+
                         <DeferredContent ready={activeNewsHydrated}>
                         {activeNewsHydrated ? (
                             <Card padding="none" elevated="none" style={styles.listCard}>
@@ -307,8 +306,7 @@ const styles = StyleSheet.create({
         paddingTop: spacing.md,
     },
     body: { flex: 1, gap: spacing.md },
-    // Ranking views or news feeds use the full
-    // width so the scrollable track has a definite size when it overflows.
+
     controlRow: {
         width: '100%',
         flexDirection: 'row',

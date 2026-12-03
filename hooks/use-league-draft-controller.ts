@@ -67,9 +67,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
     const [draftOwnerKey, setDraftOwnerKey] = useState(resourceKey)
     const [activeDraft, setActiveDraft] = useState<Draft | null>(initialCached?.draft ?? null)
     const [activeDraftLoading, setActiveDraftLoading] = useState(true)
-    // True once the first status fetch for this league has resolved (or the
-    // persistent cache answered), so panels can render immediately and never
-    // flash loading UI on later refreshes.
+
     const [activeDraftLoaded, setActiveDraftLoaded] = useState(initialCached !== undefined)
     const [activeDraftError, setActiveDraftError] = useState<string | null>(null)
 

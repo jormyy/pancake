@@ -282,11 +282,11 @@ export type MemberTransactionState = {
     waiverMode: WaiverMode
     faabStartingBudget: number
     faabBalance: number
-    /** When the current add week ends and the count resets; null when the league has no schedule yet. */
+
     addLimitResetsAt: string | null
-    /** The sentence the server raises while this week's adds are used up; null otherwise. */
+
     addLimitMessage: string | null
-    /** The weekly reset boundary; null when the league has no schedule yet. */
+
     addLimitResetsLabel: string | null
 }
 

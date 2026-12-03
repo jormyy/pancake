@@ -31,7 +31,7 @@ export function createAuthStorage(getStorage: () => Pick<Storage, 'getItem' | 's
                 storage.setItem(key, value)
                 blocked.delete(key)
             } catch {
-                // An older on-disk identity must not stand in for a failed save.
+
                 blocked.add(key)
                 try { getStorage()?.removeItem(key) } catch { /* unavailable */ }
             }
@@ -44,8 +44,7 @@ export function createAuthStorage(getStorage: () => Pick<Storage, 'getItem' | 's
                 blocked.delete(key)
             } catch {
                 blocked.add(key)
-                // Some policies deny removal but still permit overwriting. A
-                // tombstone keeps the old session out of the next page too.
+
                 try { getStorage()?.setItem(key, '') } catch { /* unavailable */ }
             }
         },

@@ -58,8 +58,7 @@ export function Sheet({
     const keyProps: WebKeyDownProps = Platform.OS === 'web'
         ? { onKeyDown: (event) => trapDialogTabFocus(dialogId, event) }
         : {}
-    // React Native Web's Modal is already the dialog element (role and
-    // aria-modal); naming it here avoids a second, nested dialog.
+
     const modalLabel = Platform.OS === 'web'
         ? (title ? { 'aria-labelledby': titleId } : { 'aria-label': accessibilityLabel }) as object
         : { accessibilityLabel: accessibilityLabel ?? title }
@@ -120,8 +119,7 @@ const styles = StyleSheet.create({
     panel: {
         backgroundColor: colors.bgCard,
         overflow: 'hidden',
-        // The panel takes focus so keyboard users start inside it; it isn't a control, so no ring.
-        // Chrome ignores the outline width for its focus ring, so drop the style.
+
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
         ...elevation('xl'),
     },

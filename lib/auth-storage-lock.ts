@@ -41,7 +41,7 @@ export function createAuthStorageLock(key: string) {
                 clearTimeout(timer)
                 reject(failure ?? tx.error ?? new Error('Session storage is busy. Please retry.'))
             }
-            // A queued transaction has not acquired its lock until this request runs.
+
             tx.objectStore('lock').get('barrier').onsuccess = () => {
                 try { result = work() }
                 catch (error) { failure = error; tx.abort() }

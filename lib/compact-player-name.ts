@@ -11,7 +11,7 @@ export function compactPlayerName(name: string, reservedChars = 0): string {
     const chars = Array.from(full)
     if (chars.length <= maxChars) return full
     const cut = chars.slice(0, maxChars - 1).join('')
-    // Inside a hyphenated surname, drop the partial piece after the hyphen: "Gilgeous-A" → "Gilgeous".
+
     const surnameStart = full.length - surname.length
     const hyphen = cut.lastIndexOf('-')
     const kept = hyphen > surnameStart ? cut.slice(0, hyphen) : cut

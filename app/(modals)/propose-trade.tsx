@@ -130,7 +130,7 @@ export default function ProposeTradeScreen() {
     const routePrefillKeyRef = useRef<string | null>(null)
     const analyzerDraftKeyRef = useRef<string | null>(null)
     const membersRequestRef = useRef(0)
-    // The owner whose unsent trade this editor holds; a later owner never inherits it.
+
     const draftOwnerRef = useRef<string | null>(null)
     const restoredDraftRef = useRef(false)
     const [draftReady, setDraftReady] = useState(false)
@@ -256,7 +256,6 @@ export default function ProposeTradeScreen() {
         prefillFromItems(draft.participantMemberIds, draft.items)
     }, [leagueId, myMemberId, params.analyzerDraftId, prefillFromItems])
 
-    // A page reload (an app update reloads the page) brings back the trade this tab had not sent.
     useEffect(() => {
         if (!draftSeasonId) return
         if (draftOwnerRef.current !== null) {
@@ -280,13 +279,12 @@ export default function ProposeTradeScreen() {
             setRosterPlan(draft.rosterPlan)
             setOtherPlans(draft.rosterPlans ?? {})
             prefillFromItems(draft.participantIds, draft.items)
-            // The requested asset was already applied before the reload; the user may have removed it since.
+
             routePrefillKeyRef.current = `${draft.selectedRecipientId}:${params.requestPlayerId ?? ''}:${params.requestPickId ?? ''}`
         }
         setDraftReady(true)
     }, [mode, ownerIdentity, params.requestPickId, params.requestPlayerId, prefillFromItems, sourceTradeId, draftSeasonId])
 
-    // Closing the editor ends the draft. A reload skips this cleanup, which is what keeps the draft.
     useEffect(() => clearTradeComposerDraft, [])
 
     useEffect(() => {
@@ -403,7 +401,7 @@ export default function ProposeTradeScreen() {
         return () => { cancelled = true; clearTimeout(timer) }
     }, [legalityInput, leagueId, items.length, composer.assetsReady, legalityAttempt])
     const ownRosterPreview = rosterPreviews.find(team => team.memberId === myMemberId)
-    // Leaving drops a built trade, so ask first once anything is selected.
+
     const leave = () => {
         if (items.length === 0) back()
         else confirmAction('Discard this trade?', 'The players and picks you picked will be cleared.', back, 'Discard')
@@ -452,8 +450,7 @@ export default function ProposeTradeScreen() {
     useEffect(() => {
         if (retainedAttemptRef.current?.intent !== intent) retainedAttemptRef.current = null
     }, [intent])
-    // Once Send starts, or a sent request's outcome is unknown, the server owns the trade: a restored
-    // copy would send again under a new request key.
+
     const draftToKeep = draftReady && draftOwnerRef.current === ownerIdentity && !submitting && !retainedAttempt ? intent : null
     useEffect(() => {
         recoveryReady.current = false
@@ -559,7 +556,7 @@ export default function ProposeTradeScreen() {
             back()
         } catch (error) {
             if (ownsOwner(ownerIdentity) && submissionRef.current === submission) {
-                // Rule and input rejections roll this request back. A conflicting receipt can be committed.
+
                 const rejected = error instanceof RequestError && (error.code === 'P0001' || error.code === 'PT001' || error.code === 'PA010' ||
                     (error.code === '22023' && error.message !== 'This request key already belongs to different trade terms.'))
                 if (rejected) {

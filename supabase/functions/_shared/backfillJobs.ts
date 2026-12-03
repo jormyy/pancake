@@ -64,26 +64,20 @@ export function backfillJobAuthority(
   }
 }
 
-/**
- * Admit one run per job: claim a free or stale job, or take over the claim a
- * previous chunk handed to its continuation. Overlapping calls are refused
- * before any write instead of repeating the same fetches and upserts.
- */
 export async function claimBackfillJob(
   jobId: string,
   handoffToken: string | null,
 ): Promise<{ job: StoredBackfillJob; claimToken: string }> {
   const claimToken = crypto.randomUUID()
   const staleBefore = new Date(Date.now() - BACKFILL_CLAIM_LEASE_MS).toISOString()
-  // Each conditional update re-checks its predicate under the row lock, so at
-  // most one caller wins a given job state. (PostgREST rejects or= on updates.)
+
   const claim = () =>
     supabase
       .from('sync_jobs')
       .update({ claim_token: claimToken, claimed_at: new Date().toISOString() })
       .eq('id', jobId)
       .like('job_type', 'backfill_%')
-  // Builders run only when awaited, in order.
+
   const attempts = [
     claim().is('claim_token', null),
     ...(handoffToken ? [claim().eq('claim_token', handoffToken)] : []),
@@ -126,7 +120,6 @@ export async function updateClaimedBackfillMetadata(run: BackfillRun, metadata: 
   if (rows?.length !== 1) throw new BackfillAdmissionError('Backfill job ownership changed', 409)
 }
 
-/** Retry prior failures and resume any work that the failed job did not attempt. */
 export async function beginBackfillRetry(run: BackfillRun, metadata: Json | null): Promise<string> {
   const retryBefore = new Date().toISOString()
   const base = metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? metadata : {}

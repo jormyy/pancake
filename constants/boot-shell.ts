@@ -205,8 +205,6 @@ export const BOOT_SHELL_HTML = `
 </div>
 `.trim()
 
-// Runs before the bundle. Shows the shell only for a signed-in launch, fills it
-// from the persistent cache, and marks the active route.
 export const BOOT_SHELL_SCRIPT = `
 (function () {
 

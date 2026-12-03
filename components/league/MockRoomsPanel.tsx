@@ -194,7 +194,7 @@ function RoomCard({
     onDelete: (room: MockDraftRoom) => void
 }) {
     const timezone = useLeagueTimezone()
-    // Live rooms cannot be deleted mid-session; abandoned ones expire daily.
+
     const deletable = room.isCreator && room.roomStatus !== 'live'
     const action = (
         <View style={styles.roomActionRow}>

@@ -53,8 +53,7 @@ function LeagueScreen() {
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
 
     if (!screen.current) {
-        // No placeholder shell while the league context loads — the screen
-        // stays blank and the real UI appears fully formed, with no reflow.
+
         if (screen.leagueLoading) {
             return <View style={styles.container} />
         }
@@ -178,9 +177,6 @@ function LeagueScreen() {
         )
     }
 
-    // The league switcher already names the league and team, so the page
-    // leads with its sections. Standings, Schedule and Playoffs stay one tap
-    // away; every other view opens from the More card and returns here.
     return (
         <Page title="League">
             <PageHeader

@@ -103,10 +103,6 @@ export async function deliverNotificationOutbox(
   return { delivered, failed, discarded, deadLettered, ...(ticketed > 0 ? { ticketed } : {}) }
 }
 
-// One claim per cron run left a burst of trade notifications waiting a full
-// interval for every ten messages. Keep claiming while each batch fills and
-// settles without a retryable failure; any failure ends the run so the
-// existing retry backoff, not this loop, decides when that row is tried again.
 export async function drainNotificationOutbox(
   claim: () => Promise<NotificationOutboxRow[]>,
   deliver: (rows: NotificationOutboxRow[]) => Promise<DeliveryCounts>,

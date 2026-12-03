@@ -54,11 +54,6 @@ import { PlayerRow } from '@/lib/players'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 
-
-
-
-
-
 const SEASON_YEAR = currentSeasonYear()
 const SEASON_FILTERS = playerSeasonFilterOptions(SEASON_YEAR)
 const TABLE_COLUMNS = ['FP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'TO', 'GP']
@@ -69,10 +64,6 @@ const STAT_LABELS: Record<string, string> = {
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
-
-
-
-
 
 function PlayerTableHeader({
     activeSort,
@@ -158,7 +149,6 @@ function PlayerSearchSection() {
         retrySearch()
         return support
     }, [retrySearch, refreshPlayerSupport])
-
 
     const handleColumnSort = (mode: PlayerSearchSortMode) => {
         if (search.sort.mode === mode) {
@@ -560,7 +550,7 @@ function PlayersScreen() {
                     </RetainedPanel>
                 ) : null}
                 {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
-                {/* Rankings and News share one instance, so each loads its data once. */}
+
                 {opened.has('rankings') || opened.has('news') ? (
                     <RetainedPanel active={focused && (section === 'rankings' || section === 'news')}>
                         <DynastyHub section={section === 'news' || (section === 'players' && lastDynasty === 'news') ? 'news' : 'rankings'} />

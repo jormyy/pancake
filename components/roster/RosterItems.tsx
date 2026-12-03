@@ -120,8 +120,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
             ? 'Failed: roster full'
             : 'Failed: outbid'
     return (
-        // Name and Cancel share the top line; the edit controls get a full-width
-        // line below, so nothing wraps on a narrow phone.
+
         <MotionView style={styles.claimRow} preset="rise">
             <View style={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />

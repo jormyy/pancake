@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     tableFrameEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
-    // Fill the frame on wide screens; scroll sideways when the columns don't fit.
+
     tableContent: { flexGrow: 1 },
     tableInner: { flexGrow: 1 },
     compactTableInner: { minWidth: 360 },

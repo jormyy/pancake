@@ -224,9 +224,7 @@ export default function RosterScreen() {
     }
     const isCurrentAction = useCallback((generation: number, identity: string | null) =>
         actionGenerationRef.current === generation && activeOwnerRef.current === identity, [])
-    // Effects run post-commit, so mask cross-league leakage for the one commit
-    // between a league switch and the reset effect below (mirrors the
-    // ownsActionState pattern in use-lineup-actions).
+
     const [stateOwnerIdentity, setStateOwnerIdentity] = useState(ownerIdentity)
     const ownsActionState = stateOwnerIdentity === ownerIdentity
     const sheetPlayer = ownsActionState ? sheetPlayerRaw : null
@@ -295,8 +293,7 @@ export default function RosterScreen() {
         ? `$${data?.faabBalance ?? '—'} left · Tiebreak #${waiverPriority ?? '—'}`
         : `Priority #${waiverPriority ?? '—'}`
     const load = refresh
-    // Inner width of the capped page column: the stat table needs every
-    // column; the side column joins only when the table still fits beside it.
+
     const columnWidth = Math.min(usableWidth + 2 * padX, layout.contentMaxWidth) - 2 * padX
     const showRosterTable = columnWidth >= TABLE_MIN_WIDTH
     const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['2xl'] + layout.railWidth
@@ -324,8 +321,7 @@ export default function RosterScreen() {
     const benchCapacity = Math.max(rosterSize - lineup.starters.length, 0)
 
     const listData = useMemo<RosterListItem[]>(() => {
-        // Every slot is listed, filled or empty, so the manager sees each
-        // lineup role and how much room is left before a move or stash.
+
         const result: RosterListItem[] = []
         const slotSection = (section: RosterSlotSection, rows: { slotType: string; player: RosterPlayer | null }[]) => {
             if (rows.length === 0) return
@@ -341,7 +337,7 @@ export default function RosterScreen() {
         slotSection('bench', lineup.bench)
         slotSection('ir', reserveRows('IR', ir, irSlots))
         slotSection('taxi', reserveRows('TX', taxi, taxiSlots))
-        // Wide screens show picks in the side column instead.
+
         if (!twoPane) {
             result.push(...closeSection([
                 { _isHeader: true, _section: 'picks' },
@@ -577,7 +573,7 @@ export default function RosterScreen() {
         if (!sheetPlayer) return []
         const item = sheetPlayer
         const name = item.players.display_name
-        // Close the sheet first so any confirmation opens over the roster.
+
         const run = (action: () => void) => () => {
             setSheetPlayer(null)
             action()
@@ -773,8 +769,7 @@ export default function RosterScreen() {
     ), [renderRosterContent])
 
     if (!current) {
-        // No loading placeholder — stay blank until the league context is
-        // known so the real screen appears fully formed without reflow.
+
         if (leagueLoading) {
             return <View style={styles.container} />
         }
@@ -919,7 +914,6 @@ const styles = StyleSheet.create({
     rail: { width: layout.railWidth, flexGrow: 0, flexShrink: 0 },
     listContent: { paddingBottom: spacing['2xl'] },
 
-    // One card per roster section, drawn across the flat list's items.
     cardSlice: {
         backgroundColor: colors.bgCard,
         borderLeftWidth: 1,
@@ -1014,8 +1008,7 @@ const styles = StyleSheet.create({
         gap: spacing.md,
         paddingHorizontal: spacing.lg,
     },
-    // Phone player rows inset their slot tag by spacing.sm; match it, and widen the gap by the
-    // same amount so the "Empty … slot" text keeps its place.
+
     emptySlotPhone: { paddingHorizontal: spacing.sm, gap: spacing.md + spacing.lg - spacing.sm },
     emptySlotText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, color: colors.textPlaceholder, fontStyle: 'italic' },
     taxiEmpty: {

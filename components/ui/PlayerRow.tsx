@@ -77,8 +77,7 @@ const styles = StyleSheet.create({
     compactCopy: { gap: componentTokens.playerRow.compact.copyGap },
     compactMetadata: { flexWrap: 'wrap' },
     name: { ...componentTokens.playerRow.name, flexShrink: 1, minWidth: 0 },
-    // The team logo inks its full line height, so it needs a little extra room below the name to
-    // look as far from it as the third line looks from this one.
+
     metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
     stats: { minHeight: textStyles.meta.lineHeight, minWidth: 0 },
     statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },

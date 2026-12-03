@@ -87,10 +87,6 @@ export function seasonEndYearFromScheduleLabel(label: string | null | undefined)
     return sameCenturyEnd <= startYear ? sameCenturyEnd + 100 : sameCenturyEnd
 }
 
-// From the last regular-season game (mid-April) until the new schedule is
-// published (~Sept 1), the NBA CDN serves last season's schedule. That is the
-// normal offseason state, not a failure: report it as a skip so the daily
-// sync stays quiet instead of erroring every day from May to August.
 export function assertScheduleFresh(
     regularSeason: { gameDate: string; scheduleSeasonYear?: string | null }[],
     seasonYear: number,

@@ -16,7 +16,6 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 
 import { DaySelector } from '@/components/DaySelector'
 
-
 import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
@@ -212,7 +211,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     useEffect(() => holdPwaUpdate('lineup editor', () => recoverLineup.current?.() === true), [])
     const back = useGoBack('/roster')
     const { padX, usableWidth, compact: compactDays } = usePageMetrics()
-    // Wide screens set starters and bench side by side, so a move never needs a scroll.
+
     const twoColumn = !inline && usableWidth >= TWO_COLUMN_MIN_WIDTH
     const pinCompact = usableWidth < breakpoints.phone
     const { playerId: playerIdParam } = useLocalSearchParams<{ playerId?: string | string[] }>()
@@ -327,7 +326,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         else if (dataOwnerRef.current !== ownerKey) {
             setCtx(null); setStarters([]); setBench([]); setWeekDays([])
         } else if (!online) {
-            // Keep same-owner date controls, but never show another day's domain rows.
+
             setDataDate(''); setStarters([]); setBench([])
         }
         setLineupLoading(!cached)
@@ -461,7 +460,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const reloadLineupForActions = useCallback(async (date: string) => {
         await load(date)
     }, [load])
-
 
     const {
         canRecover,
@@ -794,7 +792,7 @@ const styles = StyleSheet.create({
     scrollWide: { maxWidth: 2 * layout.lineupMaxWidth },
     columns: { gap: spacing.md },
     columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
-    // Only flex side by side; in one column a flex child would shrink inside the scroll view.
+
     column: { minWidth: 0 },
     columnWide: { flex: 1 },
 

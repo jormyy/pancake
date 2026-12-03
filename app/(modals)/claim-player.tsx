@@ -335,7 +335,7 @@ export default function ClaimPlayerScreen() {
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
     const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || holdCheck.conflicts.length > 0
     const compactDropMode = isCompactLandscape && needsDrop
-    // Wide screens put the claim beside the drop list instead of stacking them.
+
     const twoColumn = needsDrop && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
     const claimFacts = [
         `Processes ${processDateStr}`,
@@ -362,8 +362,6 @@ export default function ClaimPlayerScreen() {
         )
     }
 
-    // Sits at the top right like every other page's main action. A blocked
-    // add stays pressable so the tap can explain why.
     function renderSubmitButton() {
         return (
             <Pressable
@@ -374,7 +372,7 @@ export default function ClaimPlayerScreen() {
                 {...blockedActionProps(addBlockedReason ?? limitsPendingReason, submitDisabled)}
                 disabled={submitDisabled}
             >
-                {/* Narrow phones drop "Claim" so the page title still fits beside it. */}
+
                 <Text style={styles.submitButtonText} numberOfLines={1}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</Text>
             </Pressable>
         )
@@ -463,7 +461,7 @@ export default function ClaimPlayerScreen() {
         return (
             <View style={styles.dropSection} onLayout={event => { dropSectionY.current = event.nativeEvent.layout.y }}>
                 <View style={styles.dropHeading}>
-                    {/* Literal casing: browser checks read this label verbatim. */}
+
                     <Text style={styles.sectionTitle}>
                         {compactDropMode ? 'DROP A PLAYER FOR CLAIM' : needsDrop ? 'DROP A PLAYER (required)' : 'DROP A PLAYER (optional)'}
                     </Text>
@@ -522,7 +520,6 @@ export default function ClaimPlayerScreen() {
         })
     }
 
-    // Short landscape screens hide the claim card, so the bid moves to a footer.
     const bidFooter = faab && compactDropMode ? (
         <View style={[styles.footer, { paddingHorizontal: padX }]}>
             <View style={[styles.footerInner, styles.footerBidControl]}>
@@ -558,7 +555,7 @@ export default function ClaimPlayerScreen() {
                 {limitsPendingReason ? (
                     <Text role="status" accessibilityLiveRegion="polite" testID="claim-limits-loading" style={{ padding: spacing.lg, color: colors.textSecondary }}>{limitsPendingReason}</Text>
                 ) : null}
-                {/* Until the claim loads, its facts (date, drop rule) would be guesses. */}
+
                 {loading && !player ? <LoadingState /> : !player ? (
                     <EmptyState
                         icon="person-off"
@@ -623,7 +620,7 @@ const styles = StyleSheet.create({
     },
     bodyContentWide: { maxWidth: layout.contentMaxWidth },
     columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
-    // Sticky on web so the claim stays in view while the drop list scrolls.
+
     sideColumn: {
         width: 380,
         flexShrink: 0,

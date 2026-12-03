@@ -78,7 +78,7 @@ export async function invalidateLocalAuthSession(expected: ReturnType<typeof cap
             if (expected.available) logoutChannel?.postMessage(authStorage.current())
             return true
         }
-        // Unreadable shared storage cannot authorize clearing another tab's identity.
+
         return expected.available ? writeAuthStorage(work) : work()
     }
     if (typeof navigator !== 'undefined' && navigator.locks) {
@@ -117,7 +117,6 @@ export const supabase = createClient<Database>(
 
 type SessionTokens = { access_token: string; refresh_token: string }
 
-/** The saved session's tokens, even after the access token expired, so sign-out can still revoke it. */
 export function readStoredSessionTokens(): SessionTokens | null {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return null
     const stored = authStorage.read(supabaseAuthStorageKey)
@@ -132,11 +131,6 @@ export function readStoredSessionTokens(): SessionTokens | null {
     }
 }
 
-/**
- * Revoke a session this device already signed out of. A separate in-memory client refreshes an
- * expired access token if needed and never writes the device's stored auth. `beforeRevoke` gets
- * a usable access token for server cleanup that needs the old identity.
- */
 export async function revokeDetachedSession(
     tokens: SessionTokens,
     beforeRevoke: (accessToken: string) => Promise<void>,
@@ -150,9 +144,7 @@ export async function revokeDetachedSession(
         },
     })
     const { data, error } = await detached.auth.setSession(tokens)
-    // A session the server already rejects (signed out elsewhere, refresh token revoked) has
-    // nothing left to revoke, which the SDK's own sign-out also treats as confirmed. The SDK
-    // reports a JWT whose session is gone (403 session_not_found) as AuthSessionMissingError.
+
     if (error) {
         return isAuthSessionMissingError(error)
             || (isAuthApiError(error) && [400, 401, 403, 404].includes(error.status))

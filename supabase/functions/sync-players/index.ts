@@ -15,8 +15,6 @@ const SLEEPER_BASE_URL = Deno.env.get('SLEEPER_BASE_URL') ?? 'https://api.sleepe
 const SLEEPER_URL = `${SLEEPER_BASE_URL}/players/nba`
 const CHUNK = 50
 
-// ESPN is the primary keyless source; Sleeper is a dormant fallback kept
-// behind this flag (its commercial API moved behind negotiated licensing).
 const PLAYER_SYNC_SOURCE = Deno.env.get('PLAYER_SYNC_SOURCE') ?? 'espn'
 
 serveInternal('sync-players', async (req) => {
@@ -26,9 +24,7 @@ serveInternal('sync-players', async (req) => {
     const listing = PLAYER_SYNC_SOURCE === 'sleeper' ? null : await fetchEspnPlayerListing()
     const prepared = listing ? await prepareEspnIdentities(listing.records) : null
     const imported = listing ? await importPlayersFromEspn(listing) : await syncPlayers()
-    // The NBA index step runs between the ESPN import and its release: it merges a person's split rows (his
-    // ESPN row into the row his box created), and the release must read the merged row, which holds both
-    // his ESPN listing and his boxes. An index step that throws or fails a row releases nobody.
+
     const nbaIds = await syncNBAIds(new Date(), prepared?.data)
     const players = await releaseEspnOmissions(imported, nbaIds.failures)
     const cycle = imported.listing ? await completeRosterCycle(imported.listing.records, imported.listing.gaps, [...imported.failures, ...nbaIds.failures], nbaIds, startedAt) : { released: 0, failure: null }
@@ -113,7 +109,7 @@ async function importPlayersFromEspn(listing: Awaited<ReturnType<typeof fetchEsp
 
 async function releaseEspnOmissions(imported: PlayerImportTotals, indexFailures: string[]): Promise<PlayerSyncTotals> {
   const { listing, sizesUpdated: _sizes, ...totals } = imported
-  // Sleeper's master list names free agents with no team, so it needs no release sweep.
+
   if (!listing) return { ...totals, released: 0, releaseSkipped: [], releaseHeld: { unproven: 0, unclaimed: 0 } }
   const release = await releaseUnlistedPlayers(listing.records, listing.gaps, totals.failures, indexFailures)
   console.log(`[sync-players] ESPN release: ${release.released} released.`)
@@ -138,7 +134,6 @@ async function verifyIndexUndrafted(unlisted: string[], budgetMs: number) {
   } catch (error) { return { updated: 0, failures: [`Draft profiles: ${errorMessage(error)}`] } }
 }
 
-// Dormant Sleeper fallback path (PLAYER_SYNC_SOURCE=sleeper).
 async function syncPlayers(): Promise<PlayerImportTotals> {
   console.log('[sync-players] Fetching from Sleeper...')
   const res = await fetchWithRetry(SLEEPER_URL)
@@ -149,8 +144,7 @@ async function syncPlayers(): Promise<PlayerImportTotals> {
     (p) =>
       p.sport === 'nba' &&
       (p.first_name || p.last_name) &&
-      // Sleeper returns all 30 teams as pseudo-players with player_id = team code (e.g. "PHI").
-      // Exclude them: real player IDs are always numeric strings.
+
       /^\d+$/.test(p.player_id ?? '') &&
       `${p.first_name ?? ''} ${p.last_name ?? ''}`.trim().replace(/\s+/g, ' ').toLowerCase() !== 'duplicate player',
   )
@@ -177,7 +171,6 @@ async function syncPlayers(): Promise<PlayerImportTotals> {
   return { sizesUpdated: 0, updated, inserted, ambiguousSkipped, injuryWarnings: 0, failures, listing: null }
 }
 
-// Sleeper sometimes returns "Scrambled" as a catch-all when injury data is uncertain — treat as null
 const JUNK_INJURY_STATUSES = new Set(['Scrambled'])
 
 function normalizeInjuryStatus(s: string | null | undefined): string | null {
@@ -199,10 +192,6 @@ function normalizeEligiblePositions(positions: string[] | null | undefined): str
   return positions.filter((p) => VALID_POSITIONS.has(p))
 }
 
-// Dynasty Hub news: ESPN articles keyed by url; athlete-tagged stories link to
-// the matching player through espn_id. A failed feed leaves existing news
-// untouched and reports the whole player sync as failed so cron health stays
-// truthful. The next scheduled run retries the feed without manual action.
 async function syncDynastyNews(): Promise<{ upserted: number; failures: string[] }> {
   try {
     const items = await fetchEspnNews()

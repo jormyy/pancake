@@ -213,10 +213,6 @@ export function StatusChip({ model }: { model: Pick<TradeCardModel, 'status' | '
     )
 }
 
-/**
- * The trade's response buttons. List cards pass `withTestIds` so browser tests
- * find exactly one control per trade; the detail view repeats them without ids.
- */
 export function TradeActionButtons({
     trade,
     model,
@@ -292,10 +288,6 @@ export function TradeActionButtons({
     )
 }
 
-/**
- * One trade in a list: who it is with, its status, what each side gets, and
- * the response that matters now. Pressing the card opens its full details.
- */
 export function TradeCard({
     trade,
     myMemberId,
@@ -327,7 +319,7 @@ export function TradeCard({
     acting: boolean
     decisionsDisabled?: boolean
     selected?: boolean
-    /** Beside an open detail pane: names only, the pane shows season context and notes. */
+
     brief?: boolean
     embedded?: boolean
     onAccept: () => void
@@ -335,9 +327,9 @@ export function TradeCard({
     onVeto: () => void
     onWithdraw: () => void
     onUndoAcceptance?: () => void
-    /** Opens the Trade Analyzer prefilled with this trade; rendered in the card header. */
+
     onAnalyze: () => void
-    /** Shows the full trade: a side pane on wide screens, a sheet on phones. */
+
     onOpen?: () => void
 }) {
     const timezone = useLeagueTimezone()

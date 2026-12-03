@@ -96,8 +96,7 @@ export function MatchupLineupView({
                     oppPlayer: oppLineup.bench[i] ?? null,
                     slotType: 'BE',
                     slotIndex: i,
-                    // Rows past my bench size still show my empty side; only rows past
-                    // the league's bench size belong to the opponent alone.
+
                     isExtraOppRow: i >= Math.max(myLineup.bench.length, capacity.bench),
                 })),
             },
@@ -143,7 +142,7 @@ export function MatchupLineupView({
             <View style={styles.lineupRowsContent}>
                 {sections.map((section) => (
                     <View key={section.key} style={styles.lineupSection}>
-                        {/* Slot counts describe your own lineup; another team's matchup is view-only, so they are hidden. */}
+
                         <SectionBand label={section.label}
                             variant="matchup"
                             labelStyle={{ color: section.color }}

@@ -130,7 +130,6 @@ function errorResponse(scope: string, error: unknown): Response {
   }, status)
 }
 
-// Pancake's own SQLSTATE class: rule rejections the client classifies on.
 const isRuleCode = (code: string | undefined) => code?.startsWith('PA') === true
 
 function dbErrorCode(error: unknown): string | undefined {

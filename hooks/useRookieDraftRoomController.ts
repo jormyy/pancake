@@ -341,7 +341,7 @@ export function useRookieDraftRoomController({
             pending = true
             if (inFlight) { invalidate(); return }
             if (!canRefresh() || timer) return
-            // Later notifications cannot extend the first notification's deadline.
+
             timer = setTimeout(() => { timer = null; if (canRefresh()) void run() }, 250)
         }
         return {

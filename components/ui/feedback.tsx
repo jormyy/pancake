@@ -157,12 +157,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         const focusDialog = () => {
             const dialog = document.getElementById(dialogContainerId)
             if (!(dialog instanceof HTMLElement)) return
-            // Once focus is inside the dialog (user tabbed to Confirm, or a
-            // recovery already landed), leave it alone — the delayed retries
-            // only exist to win against RN Modal's own focus juggling.
+
             if (dialog.contains(document.activeElement)) return
-            // Cancel renders first in the actions row, so initial focus lands
-            // on the safe action instead of the dialog container div.
+
             const firstAction = focusableDialogElements(dialog)[0]
             if (firstAction) firstAction.focus()
             else dialog.focus()
@@ -319,7 +316,7 @@ const styles = StyleSheet.create({
         borderCurve: 'continuous',
         padding: spacing['2xl'],
         gap: spacing.md,
-        // Focus lands here only as a fallback; it isn't a control, so no ring.
+
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
         ...(elevation('xl') as object),
     },

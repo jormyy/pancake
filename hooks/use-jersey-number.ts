@@ -47,7 +47,6 @@ function readJersey(key: string) {
     return request
 }
 
-/** A player's jersey number: the supplied value when the screen has one, otherwise a shared batched read. */
 export function useJerseyNumber(playerId?: string | null, nbaId?: string | null, jerseyNumber?: string | null) {
     const key = playerId ? `id:${playerId}` : nbaId ? `nba_id:${nbaId}` : null
     const generation = sessionGeneration()

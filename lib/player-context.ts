@@ -37,7 +37,6 @@ export function playerAge(birthdate?: string | null, now = new Date()): number |
     return age >= 0 ? age : null
 }
 
-/** Age to one decimal, rounded down so it never reaches the next birthday early: 24.98 → 24.9. */
 export function playerAgeDecimal(birthdate?: string | null, now = new Date()): number | null {
     const whole = playerAge(birthdate, now)
     if (whole == null || !birthdate) return null

@@ -1,20 +1,10 @@
-// Standards Web Push sender for installed PWAs (iOS 16.4+ home-screen apps,
-// Chromium, Firefox). Implemented directly on WebCrypto because the common
-// `web-push` package depends on Node crypto internals.
-//   - RFC 8291: message encryption (ECDH P-256 + HKDF + AES-128-GCM)
-//   - RFC 8188: aes128gcm content coding (single record)
-//   - RFC 8292: VAPID application-server authentication (ES256 JWT)
-
 const PUSH_TIMEOUT_MS = 8000
 const RECORD_SIZE = 4096
-// A single aes128gcm record holds at most rs - 16 (tag) - 1 (delimiter) bytes,
-// and the header adds 86 bytes. Push services cap bodies at 4096 bytes total.
+
 export const MAX_WEB_PUSH_PAYLOAD_BYTES = 3993
 const VAPID_TOKEN_TTL_SECONDS = 12 * 60 * 60
 const DEFAULT_TTL_SECONDS = 24 * 60 * 60
 
-// Only push-service origins may receive server-side POSTs; the endpoint URL is
-// client-supplied, so anything else would turn the sender into an SSRF relay.
 const PUSH_SERVICE_HOSTS = new Set(['fcm.googleapis.com'])
 const PUSH_SERVICE_HOST_SUFFIXES = [
   '.push.apple.com',
@@ -29,18 +19,18 @@ export type WebPushSubscription = {
 }
 
 export type VapidKeys = {
-  /** base64url uncompressed P-256 public key (65 bytes) */
+
   publicKey: string
-  /** base64url P-256 private scalar (32 bytes) */
+
   privateKey: string
-  /** mailto: or https: contact for the push service operator */
+
   subject: string
 }
 
 type WebPushOptions = {
   ttlSeconds?: number
   urgency?: 'very-low' | 'low' | 'normal' | 'high'
-  /** Collapses undelivered messages that share a topic (max 32 url-safe chars). */
+
   topic?: string
 }
 
@@ -92,7 +82,6 @@ export function isAllowedPushEndpoint(endpoint: string): boolean {
   return PUSH_SERVICE_HOSTS.has(host) || PUSH_SERVICE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))
 }
 
-/** Throws when the subscription keys are not a P-256 point and a 16-byte secret. */
 export function assertSubscriptionKeys(subscription: Pick<WebPushSubscription, 'p256dh' | 'auth'>): void {
   const publicKey = base64UrlDecode(subscription.p256dh)
   if (publicKey.length !== 65 || publicKey[0] !== 0x04) throw new Error('p256dh must be an uncompressed P-256 key')
@@ -110,7 +99,6 @@ async function hkdf(
   return new Uint8Array(bits)
 }
 
-/** RFC 8291 aes128gcm body: salt(16) | rs(4) | idlen(1) | keyid(65) | ciphertext. */
 export async function encryptWebPushPayload(
   subscription: Pick<WebPushSubscription, 'p256dh' | 'auth'>,
   plaintext: Uint8Array,
@@ -147,7 +135,7 @@ export async function encryptWebPushPayload(
   const nonce = await hkdf(salt, ikm, encoder.encode('Content-Encoding: nonce\0'), 12)
 
   const aesKey = await crypto.subtle.importKey('raw', contentKey, 'AES-GCM', false, ['encrypt'])
-  // 0x02 marks the final (and only) record; no extra padding.
+
   const record = concat(plaintext, new Uint8Array([0x02]))
   const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, aesKey, record))
 
@@ -188,7 +176,6 @@ function vapidSigningKey(keys: VapidKeys): Promise<CryptoKey> {
   return key
 }
 
-/** RFC 8292 `Authorization: vapid t=<jwt>, k=<public key>` header value. */
 export async function vapidAuthorization(endpoint: string, keys: VapidKeys, nowMs = Date.now()): Promise<string> {
   const header = base64UrlEncode(encoder.encode(JSON.stringify({ typ: 'JWT', alg: 'ES256' })))
   const claims = base64UrlEncode(encoder.encode(JSON.stringify({
@@ -197,7 +184,7 @@ export async function vapidAuthorization(endpoint: string, keys: VapidKeys, nowM
     sub: keys.subject,
   })))
   const unsigned = `${header}.${claims}`
-  // WebCrypto ECDSA output is already the raw r||s form JWS requires.
+
   const signature = new Uint8Array(await crypto.subtle.sign(
     { name: 'ECDSA', hash: 'SHA-256' },
     await vapidSigningKey(keys),
@@ -224,10 +211,10 @@ export async function sendWebPush(
     if (error instanceof RangeError) {
       return { outcome: 'failed', status: null, retryable: false, message: error.message }
     }
-    // Stored keys that WebCrypto rejects can never encrypt; the subscription is unusable.
+
     return { outcome: 'gone', status: 0 }
   }
-  // VAPID failures are server configuration errors and must surface, not prune subscriptions.
+
   const authorization = await vapidAuthorization(subscription.endpoint, keys)
 
   const headers: Record<string, string> = {
@@ -259,7 +246,7 @@ export async function sendWebPush(
   const status = response.status
   const detail = await response.text().catch(() => '')
   if (status >= 200 && status < 300) return { outcome: 'sent' }
-  // 404/410: the subscription expired or was revoked by the user agent.
+
   if (status === 404 || status === 410) return { outcome: 'gone', status }
   return {
     outcome: 'failed',

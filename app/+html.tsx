@@ -312,10 +312,6 @@ if ('serviceWorker' in navigator) {
 }
 `
 
-// Inlined at build time by Expo's static export; fall back to the production
-// project so the preconnect never renders an empty href.
-// Focus rings are for keyboard users. A mouse or finger tap marks the page so
-// the ring stays hidden; the next key press brings it back.
 const POINTER_FOCUS_SCRIPT = `
 (function () {
   var root = document.documentElement;
@@ -354,25 +350,20 @@ export default function Root({ children }: PropsWithChildren) {
                     <link key={name} rel="preload" href={Asset.fromModule(source.uri).uri} as="font" type="font/woff2" crossOrigin="anonymous" />
                 ))}
                 <meta name="pancake-release" content="pancake-build" />
-                {/* Warm up the Supabase connection (DNS + TLS) before the first
-                    auth/data request fires from the JS bundle. */}
+
                 <link rel="preconnect" href={SUPABASE_ORIGIN} crossOrigin="anonymous" />
                 <meta
                     name="description"
                     content="Dynasty fantasy basketball — drafts, lineups, trades, waivers, and live scoring."
                 />
 
-                {/* PWA — theme-color matches the app surface in each theme so the
-                    installed status bar blends with the header; the body background
-                    prevents a white flash before first paint. */}
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <meta name="color-scheme" content="light dark" />
                 <meta name="theme-color" content={webChrome.themeColor} />
-                {/* Applies the saved Appearance choice before first paint. */}
+
                 <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
                 <style dangerouslySetInnerHTML={{ __html: webChrome.rootBackgroundCss }} />
-                {/* Paints the real app chrome from static HTML, before the JS
-                    bundle mounts React. Removed by WebAppShell on mount. */}
+
                 <style dangerouslySetInnerHTML={{ __html: BOOT_SHELL_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: SHELL_GEOMETRY_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: AUTH_SCAFFOLD_CSS }} />

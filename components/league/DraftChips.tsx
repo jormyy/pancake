@@ -99,7 +99,7 @@ function focusDraftChip(idBase: string, value: ChipValue, shouldFocus: () => boo
         const target = document.getElementById(draftChipId(idBase, value))
         if (target instanceof HTMLElement && shouldRecoverDraftChipFocus(target)) target.focus()
     }
-    // One deferred retry: the re-render after selection can replace the chip node.
+
     requestAnimationFrame(focus)
     setTimeout(focus, 150)
 }
@@ -323,8 +323,7 @@ const styles = StyleSheet.create({
     nominationModeChipOn: { borderColor: colors.primary, backgroundColor: colors.primary },
     nominationModeChipText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary, textAlign: 'center' },
     nominationModeChipTextOn: { color: colors.textWhite },
-    // Presets and the custom field wrap as one row, so a narrow screen moves
-    // the custom field below instead of squeezing the presets into a column.
+
     timerControl: {
         flexDirection: 'row',
         flexWrap: 'wrap',

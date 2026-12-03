@@ -39,8 +39,6 @@ export function useAuctionDraftRoomController({
     const [tab, setTab] = useState<DraftTab>('budgets')
     const [loadError, setLoadError] = useState<string | null>(null)
 
-    // Bidding — held as raw text so the field can be cleared/typed freely;
-    // the value is validated and clamped only on submit (handleBid).
     const [bidText, setBidText] = useState(() => String((initialCache?.state?.openNomination?.currentBidAmount ?? 0) + 1))
     const [bidToTaxi, setBidToTaxi] = useState(false)
     useEffect(() => { setBidToTaxi(false) }, [viewLeagueId, memberId, draftId, memberId])
@@ -61,18 +59,15 @@ export function useAuctionDraftRoomController({
 
     const [timeLeft, setTimeLeft] = useState(0)
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-    // Track which nomination the bid field was last seeded for, so the 5s poll /
-    // realtime refresh never clobbers a value the user is actively typing.
+
     const lastNomIdRef = useRef<string | null>(initialCache?.state?.openNomination?.id ?? null)
     const bidTextRef = useRef(bidText)
     const expiryAttemptRef = useRef<{
         key: string; attempts: number; nextAt: number; inFlight: boolean; completed: boolean
     } | null>(null)
-    // The draft's nomination-order mode is stable; keep it in a ref so the search
-    // effect can read it without re-running on every poll-driven state change.
+
     const nominationModeRef = useRef<NominationOrderMode>('user_nominated')
-    // Monotonic load token: realtime handlers + the 5s poll + post-action reloads
-    // fire load() concurrently, so drop any result that a newer load supersedes.
+
     const loadSeqRef = useRef(0)
     const searchSeqRef = useRef(0)
     const pendingRefreshRef = useRef(true)
@@ -139,8 +134,7 @@ export function useAuctionDraftRoomController({
                 snapshotRef.current = s
                 pollRevisionRef.current = s?.pollRevision
                 setLoadError(null)
-                // A successful empty read means the room is gone. Read failures throw
-                // and keep the last usable state in the catch path below.
+
                 if (s) {
                     setStateOwner(identity)
                     setState(s)
@@ -153,9 +147,7 @@ export function useAuctionDraftRoomController({
                         )
                         setTimeLeft(diff)
                     }
-                    // Seed the bid field when a new player comes on the block, or when
-                    // the current bid has advanced past what the user typed (their value
-                    // would be invalid, so bring it up to the new minimum automatically).
+
                     const nomId = nom?.id ?? null
                     const minBid = (nom?.currentBidAmount ?? 0) + 1
                     const typedValue = parseInt(bidTextRef.current, 10)
@@ -201,8 +193,7 @@ export function useAuctionDraftRoomController({
     useEffect(() => {
         if (!draftId) return
         let active = true
-        // A bidding war fires several inserts per second and every one of them
-        // reloads the whole draft state; coalesce the burst into one reload.
+
         let refreshTimer: ReturnType<typeof setTimeout> | null = null
         let refreshing = false
         let pending = false
@@ -281,8 +272,7 @@ export function useAuctionDraftRoomController({
                 .catch(() => undefined)
                 .finally(() => { attempt.inFlight = false })
         }
-        // Seed immediately so a fresh nomination doesn't render the urgent
-        // (<=10s) styling for the first second while timeLeft is still 0.
+
         computeDiff()
         timerRef.current = setInterval(computeDiff, 1_000)
 
@@ -333,10 +323,9 @@ export function useAuctionDraftRoomController({
         }
         const requestedDraftId = draftId
         const actionEpoch = capture()
-        // Guard the typed bid only at submit time: must be a whole-dollar amount
-        // at least the minimum and within remaining budget.
+
         const min = Math.max(1, (visibleState.openNomination.currentBidAmount ?? 0) + 1)
-        // Match bidValid's fallback; the RPC is the authoritative budget check.
+
         const remaining = visibleState.budgets.find((b) => b.memberId === memberId)?.remaining ?? Infinity
         const amount = parseInt(bidText, 10)
         if (isNaN(amount) || amount < min) {

@@ -43,7 +43,7 @@ export async function recordSyncRun<T>(
     }
     return result
   } catch (error) {
-    // Record the failure but never let the bookkeeping mask the sync error.
+
     if (startedId) {
       await finishSyncRun(startedId, { status: 'failed', error: errorMessage(error) }).catch(
         (updateError) => logInternalError(`${functionName}: could not record failed sync run`, updateError),

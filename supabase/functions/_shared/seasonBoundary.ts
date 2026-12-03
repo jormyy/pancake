@@ -284,9 +284,7 @@ async function processLeagueBoundary(
     .order('id')
     .range(from, to))
   if (matchups.length === 0 && playoffStartWeek > 1) {
-    // A manually-advanced league can reach 'active' (rookie draft completed)
-    // before any tick saw it in 'offseason', leaving a season with no
-    // schedule at all. Backfill instead of silently never scoring.
+
     return await ensureSeasonMatchups(leagueId, leagueSeasonId, playoffStartWeek)
   }
   const regular = matchups.filter((m) =>
@@ -311,8 +309,7 @@ async function processLeagueBoundary(
   }
 
   if (leagueStatus === 'active') {
-    // A commissioner-generated bracket leaves the league on 'active'; converge
-    // so rollover's status gate holds regardless of who generated the bracket.
+
     await setLeagueStatusPlayoffs(leagueId)
     actions.push('status-playoffs')
   }
@@ -409,12 +406,6 @@ async function applyBoundaryAfterGrace(
   return data
 }
 
-// Season-boundary automation: per current league season, generate the playoff
-// bracket once the regular season finalizes, advance the bracket round by
-// round, roll the season over after the final, and generate the next season's
-// matchups so scoring resumes. Every step is idempotent and safe to re-run;
-// commissioner buttons remain as manual overrides and a league the
-// commissioner already advanced is left untouched.
 export async function runSeasonBoundary(
   referenceDate = new Date(),
   leagueId?: string,
@@ -456,9 +447,7 @@ export async function runSeasonBoundary(
         const actions = status === 'drafting'
           ? await activateDraftingLeague(season.league_id, season.id, playoffStartWeek, referenceDate)
           : status === 'offseason'
-          // A commissioner who advanced the season manually leaves the new
-          // season without matchups (advanceSeason never generated them).
-          // Backfill only when none exist; everything else is left untouched.
+
           ? [
             ...await ensureSeasonMatchups(season.league_id, season.id, playoffStartWeek),
             ...await runRookieDraftBackstop(season.league_id, season.id, referenceDate),

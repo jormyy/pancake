@@ -61,10 +61,6 @@ function rowFor(rows: BreakdownRow[], key: string) {
     return rows.find((row) => row.key === key)
 }
 
-/**
- * How each player in one lineup slot earned their points: every stat the
- * league scores, the count, and the points it added or took away.
- */
 export function ScoreBreakdownSheet({
     visible,
     onClose,

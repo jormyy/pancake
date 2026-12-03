@@ -66,7 +66,6 @@ function cachedFormatter(kind: string, timezone: string, options: Intl.DateTimeF
   return formatter
 }
 
-/** "7:00 PM" in the league's timezone, without the zone label, for tight rows where every time shares it. */
 export function formatLeagueClock(value: string | number | Date, timezone: string = DEFAULT_LEAGUE_TIMEZONE): string {
   const date = value instanceof Date ? value : new Date(value)
   if (!Number.isFinite(date.getTime())) return 'unknown'

@@ -83,8 +83,7 @@ export default function CommissionerSettingsScreen() {
     }
 
     function renderAction(action: CommissionerAction, grid = false) {
-        // primaryDark is the accent text color in both themes; primary is a
-        // fill color and drops to about 3:1 as text on dark surfaces.
+
         const color = action.intent === 'danger' ? colors.danger : colors.primaryDark
         const accessibilityLabel = action.description ? `${action.label}. ${action.description}` : action.label
         const button = (

@@ -96,13 +96,12 @@ export function tradeDeadlineDraftValue(value: string | null | undefined): strin
     return match ? `${match[1]}/${match[2]}` : ''
 }
 
-/** Parses "M/D" or "MM/DD" into the "MM-DD" payload; null when the date cannot exist. */
 function parseTradeDeadline(value: string): string | null {
     const match = /^(\d{1,2})\/(\d{1,2})$/.exec(value.trim())
     if (!match) return null
     const month = Number(match[1])
     const day = Number(match[2])
-    // 2000 is a leap year, so Feb 29 is accepted; off-years fall back to Feb 28.
+
     const date = new Date(Date.UTC(2000, month - 1, day))
     if (date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null
     return `${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`

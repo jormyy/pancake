@@ -166,8 +166,7 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
     }
 
     return [
-        // No fallback to avg_points: rendering plain points as "FP" showed a
-        // wrong number that exactly duplicated the PTS column. Null renders "—".
+
         { label: 'FP', value: item.avg_fantasy_points, highlight: true },
         { label: 'MIN', value: item.avg_minutes_played },
         { label: 'PTS', value: item.avg_points },

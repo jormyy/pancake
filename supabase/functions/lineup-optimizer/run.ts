@@ -163,9 +163,6 @@ export async function processEnabledLineupOptimizers(requestedDate: string | nul
       continue
     }
 
-    // One member's failure must not stall everyone behind it. The setting is
-    // touched on failure too, so a member that keeps throwing moves to the
-    // back of the least-recently-optimized order instead of blocking the head.
     let settingOptimized = 0
     try {
       await manageIrForMember(setting)
@@ -469,10 +466,6 @@ async function autoSetMemberDate(
     })),
   ]
 
-  // This runs every 10 minutes per enabled member per upcoming date, and the
-  // computed starters are usually identical to what is already stored. Skipping
-  // the rewrite avoids the delete-and-reinsert the RPC performs; the caller still
-  // touches last_optimized_at, which tracks when we ran, not when we wrote.
   if (assignmentsMatchStored(assignments, (existingEntries ?? []) as WeeklyLineupRow[])) {
     console.log('[lineup-optimizer] lineup already optimal, skipping write', {
       leagueId: setting.league_id,
@@ -509,12 +502,8 @@ async function autoSetMemberDate(
   })
 }
 
-// Mirrors the starter test used when collecting locked entries above, so both
-// sides of the comparison agree on what counts as a starter.
 const isStarterSlot = (slotType: string) => slotType !== 'BE' && slotType !== 'IR'
 
-// Compares intended starters against stored ones. Both sides are keyed by player
-// because a player moving between starting slots is a real change.
 function assignmentsMatchStored(
   assignments: { player_id: string; slot_type: string; is_auto_set: boolean; week_number: number }[],
   stored: WeeklyLineupRow[],

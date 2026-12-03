@@ -11,8 +11,6 @@ export function authStorageKey(projectUrl: string): string {
     return `sb-${new URL(projectUrl).hostname.split('.')[0]}-auth-token`
 }
 
-// This checks the scope and lifetime of a session previously saved by the
-// auth client. It does not verify a JWT signature or replace server auth.
 export function inspectSession(value: unknown, projectUrl: string, now = Date.now()): StoredAuthState {
     if (value == null) return { session: null, status: 'missing' }
     try {

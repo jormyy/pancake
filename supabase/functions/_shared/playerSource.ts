@@ -315,8 +315,6 @@ type SourceNewsItem = {
   espn_athlete_id: string | null
 }
 
-// ESPN's keyless NBA news feed. Articles tagged with an athlete map onto
-// players.espn_id; untagged league-wide stories keep player_id null.
 export async function fetchEspnNews(limit = 50): Promise<SourceNewsItem[]> {
   const res = await fetchWithRetry(`${ESPN_SITE_BASE_URL}/news?limit=${limit}`, { headers: ESPN_HEADERS })
   if (!res.ok) {

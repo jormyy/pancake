@@ -19,12 +19,10 @@ export function playerHeadshotUrl(nbaId: string | null | undefined): string | nu
     return `${API_URL}/players/headshot/${nbaId}`
 }
 
-/** "Damian Lillard" → "D. Lillard" */
 export function shortName(name: string): string {
     return compactPlayerName(name)
 }
 
-/** 2025 → "'25" */
 export function yearShort(year: number): string {
     return `'${String(year).slice(2)}`
 }
@@ -35,7 +33,6 @@ export function countLabel(count: number, noun: string): string {
     return `${count} ${noun}${count === 1 ? '' : 's'}`
 }
 
-/** Draft clock: "0:05" and "1:15" under an hour; "2h 5m", then "28h", for slow clocks. */
 export function formatCountdown(totalSeconds: number): string {
     const seconds = Math.max(0, Math.floor(totalSeconds))
     if (seconds < 3600) return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`

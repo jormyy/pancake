@@ -61,10 +61,6 @@ type NBAScheduleGamePayload = {
   awayTeam?: { teamTricode?: unknown }
 }
 
-// Two budgets: each attempt gets 20 s to answer with headers (so a hung first
-// attempt leaves the retry a full budget), and the whole call, body read
-// included, must finish within CDN_TOTAL_TIMEOUT_MS. A box score whose body
-// stalls after headers used to hang the run until the platform killed it.
 const CDN_ATTEMPT_TIMEOUT_MS = 20_000
 const CDN_TOTAL_TIMEOUT_MS = 45_000
 
@@ -82,7 +78,6 @@ async function cdnGet(path: string, timeoutMs?: number, onRevision?: (value: str
   return await res.json()
 }
 
-// Parse NBA ISO duration like "PT35M12.00S" → decimal minutes (e.g. 35.2)
 export function parseNBAMinutes(iso: string | null | undefined): number | null {
   if (!iso) return null
   const m = iso.match(/PT(\d+)M([\d.]+)S/)
