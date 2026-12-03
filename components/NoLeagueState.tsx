@@ -61,7 +61,7 @@ export function NoLeagueState() {
 const styles = StyleSheet.create({
     noticeTitle: { ...typeScale.title, fontWeight: fontWeight.semibold, color: colors.textPrimary, textAlign: 'center' },
     card: {
-        paddingHorizontal: spacing['4xl'],
+        paddingHorizontal: spacing['3xl'],
     },
     brandMark: {
         width: 56,

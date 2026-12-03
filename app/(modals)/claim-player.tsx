@@ -41,7 +41,7 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, PageHeader, usePageMetrics } from '@/components/ui'
 import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Card } from '@/components/ui/Card'
@@ -622,7 +622,7 @@ const styles = StyleSheet.create({
         gap: spacing.md,
     },
     bodyContentWide: { maxWidth: layout.contentMaxWidth },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
+    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
     // Sticky on web so the claim stays in view while the drop list scrolls.
     sideColumn: {
         width: 380,
@@ -634,7 +634,7 @@ const styles = StyleSheet.create({
 
     limitCard: {
         padding: spacing.lg,
-        backgroundColor: uiColors.brandSurfaceSoft,
+        backgroundColor: colors.primaryLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
@@ -642,7 +642,7 @@ const styles = StyleSheet.create({
         gap: spacing.xs,
     },
     limitBody: { ...textStyles.body },
-    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: uiColors.brandText },
+    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
     claimCard: { gap: spacing.lg },
     claimPlayerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -681,7 +681,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
     },
     rosterRowDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    rosterRowSelected: { backgroundColor: uiColors.dangerSurface },
+    rosterRowSelected: { backgroundColor: colors.dangerSurface },
     rosterRowNoRoom: { opacity: 0.58 },
     rosterInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
     rosterName: { ...textStyles.rowTitle },
@@ -700,13 +700,13 @@ const styles = StyleSheet.create({
 
     spaceNote: {
         padding: spacing.lg,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
-    spaceNoteText: { ...typeScale.row, color: uiColors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
+    spaceNoteText: { ...typeScale.row, color: colors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
 
     footer: {
         paddingTop: spacing.md,

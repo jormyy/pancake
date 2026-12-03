@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     rowDivider: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
     count: {
         ...typeScale.title,
-        minWidth: spacing['3xl'],
+        minWidth: spacing['2xl'],
         flexShrink: 0,
         color: colors.primaryDark,
         fontWeight: fontWeight.black,

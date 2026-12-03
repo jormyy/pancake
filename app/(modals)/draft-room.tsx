@@ -234,17 +234,17 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
     keyboard: { flex: 1 },
     scroll: { flex: 1 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['3xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
+    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
     scrollContentCompact: {
         paddingTop: spacing.md,
-        paddingBottom: spacing['4xl'],
+        paddingBottom: spacing['3xl'],
         gap: spacing.sm,
     },
     // Wide screens open up to the shared content width so the auction floor
     // fills the canvas instead of a narrow centered strip.
     scrollContentDesktop: {
         maxWidth: layout.contentMaxWidth,
-        paddingTop: spacing['3xl'],
+        paddingTop: spacing['2xl'],
     },
     myPicks: { gap: spacing.sm },
     myPicksCard: { backgroundColor: colors.bgCard, borderRadius: radii.lg, borderCurve: 'continuous' as const, borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing.lg },
@@ -279,7 +279,7 @@ const styles = StyleSheet.create({
     nominateButton: {
         marginTop: spacing.xs,
         height: 48,
-        paddingHorizontal: spacing['3xl'],
+        paddingHorizontal: spacing['2xl'],
         backgroundColor: colors.primary,
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
     },
     nominateButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
 
-    draftEndedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['4xl'], gap: spacing.lg },
+    draftEndedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'], gap: spacing.lg },
     draftEndedTitle: { ...typeScale.headline, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
     draftEndedSub: { ...typeScale.body, color: colors.textMuted, textAlign: 'center' },
 })

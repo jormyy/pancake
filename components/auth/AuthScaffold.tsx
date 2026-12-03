@@ -86,8 +86,8 @@ const styles = StyleSheet.create({
         width: '100%',
         justifyContent: 'center',
         alignItems: 'center',
-        paddingHorizontal: spacing['3xl'],
-        paddingVertical: spacing['4xl'],
+        paddingHorizontal: spacing['2xl'],
+        paddingVertical: spacing['3xl'],
     },
     // Phones: the card fills the width so the form starts above the fold.
     formScrollCompact: {
@@ -98,7 +98,7 @@ const styles = StyleSheet.create({
     formCard: {
         width: '100%',
         maxWidth: layout.auth.maxWidth,
-        padding: spacing['4xl'],
+        padding: spacing['3xl'],
         borderRadius: radii['2xl'],
         borderWidth: 1,
         borderColor: colors.borderLight,

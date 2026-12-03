@@ -9,7 +9,7 @@ import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale, uiColors } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
 
 import { MotionPressable, MotionView } from '@/components/Motion'
@@ -74,7 +74,7 @@ function PlayerSearchItemImpl({
     const statusBadge = currentMemberId && (!isFA || showStats) ? (
         <Badge size="ownership" variant="solid"
             color={showStats ? colors.transparent : isMe ? colors.successLight : isWaiver ? colors.infoLight : colors.bgMuted}
-            textColor={isMe ? colors.successDark : isWaiver ? uiColors.waiverText : colors.textMuted}
+            textColor={isMe ? colors.successDark : isWaiver ? colors.infoDark : colors.textMuted}
             style={variantStyle(badgeStyles, showStats ? 'wide' : 'narrow', () => showStats ? styles.statusBadge : [styles.statusBadge, styles.statusBadgeNarrow])}
             label={isMe ? 'Mine' : isOther ? owned!.teamName : isWaiver ? `W · ${claimProcessWeekdayLabel(waiverClearsAt, new Date(), timezone)}` : 'FA'}
         />
@@ -211,7 +211,7 @@ const styles = StyleSheet.create({
     addTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
     addBtn: {
         width: ADD_COL_W,
-        minHeight: spacing['4xl'] + spacing.md,
+        minHeight: spacing['3xl'] + spacing.md,
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
         backgroundColor: colors.primaryLight,
@@ -224,7 +224,7 @@ const styles = StyleSheet.create({
     addBtnWaiver: { backgroundColor: colors.infoLight, borderColor: colors.info, borderWidth: 1 },
     addBtnBlocked: { backgroundColor: colors.bgMuted, borderColor: colors.borderLight },
     addBtnText: { ...typeScale.caption, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
-    addBtnTextWaiver: { color: uiColors.waiverText },
+    addBtnTextWaiver: { color: colors.infoDark },
     addBtnTextBlocked: { color: colors.textPlaceholder },
     playerCard: {
         flex: 1,

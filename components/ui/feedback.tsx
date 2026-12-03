@@ -321,7 +321,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         borderRadius: radii['2xl'],
         borderCurve: 'continuous',
-        padding: spacing['3xl'],
+        padding: spacing['2xl'],
         gap: spacing.md,
         // Focus lands here only as a fallback; it isn't a control, so no ring.
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),

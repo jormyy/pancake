@@ -125,7 +125,7 @@ it('moves every title header after one base header token edit', async () => {
         .filter(node => flatten(node.props.style).borderBottomWidth === 1)
         .map(node => flatten(node.props.style).minHeight)
     expect(source.layout.pageHeaderHeight).toBe(64)
-    expect(heights).toEqual([64, 64, 57])
+    expect(heights).toEqual([64, 64, 56])
 })
 
 it.each(['Trade analysis', 'Propose trade', 'Claim player', 'Lineup', 'Team roster', 'Bracket', 'Draft', 'Settings'])('keeps web navigation without repeating the title for %s', async title => {
@@ -162,6 +162,8 @@ it.each([
     '<Text fontSize={16} />',
     "import { fontSize } from '@/constants/tokens'",
     "import { lineHeight as leading } from '@/constants/tokens'",
+    "import { palette } from '@/constants/tokens'",
+    "import { uiColors } from '@/constants/tokens'",
     'const css = `padding: 12px 8px; border-radius: 4px; font-size: 16px`',
     'const style = { minHeight: 44 }',
     'const style = { width: wide ? 60 : 44 }',

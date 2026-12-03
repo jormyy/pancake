@@ -193,13 +193,13 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
 }
 
 const styles = StyleSheet.create({
-    content: { width: '100%', alignSelf: 'center', gap: spacing.md, paddingTop: spacing.md, paddingBottom: spacing['3xl'] },
+    content: { width: '100%', alignSelf: 'center', gap: spacing.md, paddingTop: spacing.md, paddingBottom: spacing['2xl'] },
     actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
     caption: { ...textStyles.meta, flex: 1, minWidth: 0 },
     revalue: {
         flexShrink: 0,
         minHeight: controlSize.minTouch,
-        minWidth: controlSize.minTouch + spacing['3xl'],
+        minWidth: controlSize.minTouch + spacing['2xl'],
         paddingHorizontal: spacing.lg,
         alignItems: 'center',
         justifyContent: 'center',

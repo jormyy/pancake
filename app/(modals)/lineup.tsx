@@ -17,7 +17,7 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 import { DaySelector } from '@/components/DaySelector'
 
 
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { useAuth } from '@/hooks/use-auth'
@@ -793,7 +793,7 @@ const styles = StyleSheet.create({
     scroll: { paddingTop: spacing.none, paddingBottom: spacing.lg, gap: spacing.md, width: '100%', maxWidth: layout.lineupMaxWidth, alignSelf: 'center' },
     scrollWide: { maxWidth: 2 * layout.lineupMaxWidth },
     columns: { gap: spacing.md },
-    columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
+    columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
     // Only flex side by side; in one column a flex child would shrink inside the scroll view.
     column: { minWidth: 0 },
     columnWide: { flex: 1 },
@@ -855,7 +855,7 @@ const styles = StyleSheet.create({
     lockedBadge: {
         ...typeScale.micro,
         fontWeight: fontWeight.bold,
-        color: uiColors.successTextLive,
+        color: colors.successLive,
     },
     moveBadge: {
         ...typeScale.micro,

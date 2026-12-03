@@ -15,14 +15,14 @@ html [data-auth-card] { padding: ${spacing.xl}px; }
 @media (min-width: ${breakpoints.phone}px) {
     html [data-auth-scroll] > div {
         justify-content: center;
-        padding: ${spacing['4xl']}px ${spacing['3xl']}px;
+        padding: ${spacing['3xl']}px ${spacing['2xl']}px;
     }
-    html [data-auth-card] { padding: ${spacing['4xl']}px; }
+    html [data-auth-card] { padding: ${spacing['3xl']}px; }
 }
 @media (min-width: ${breakpoints.auth}px) {
     html [data-auth-shell] { flex-direction: row; }
     html [data-auth-hero] { display: flex; }
     html [data-auth-mobile-brand] { display: none; }
-    html [data-auth-scroll] > div { padding: ${spacing['5xl']}px; }
+    html [data-auth-scroll] > div { padding: ${spacing['4xl']}px; }
 }
 `

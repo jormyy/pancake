@@ -1,7 +1,7 @@
 import { View, Text, StyleSheet, Platform } from 'react-native'
 import { WeekDay } from '@/lib/lineup'
 import { useLeagueDay } from '@/hooks/use-league-day'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, tints, uiColors, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, tints, typeScale } from '@/constants/tokens'
 import { MotionPressable } from '@/components/Motion'
 import { dateFormatter } from '@/lib/date-format'
 
@@ -90,11 +90,11 @@ const styles = StyleSheet.create({
     label: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textMuted },
     labelCompact: { ...typeScale.micro },
     labelSelected: { color: colors.textWhite },
-    labelFaint: { color: uiColors.textFaint },
+    labelFaint: { color: colors.textFaint },
     num: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
     numCompact: { ...typeScale.body },
     numSelected: { color: colors.textWhite },
-    numFaint: { color: uiColors.textFaint },
+    numFaint: { color: colors.textFaint },
     dot: { width: componentTokens.daySelector.dotSize, height: componentTokens.daySelector.dotSize, borderRadius: componentTokens.daySelector.dotRadius, borderCurve: 'continuous' as const, backgroundColor: colors.primary, marginTop: componentTokens.daySelector.indicatorOffset },
     dotSelected: { backgroundColor: tints.selectedIndicatorStrong },
     dash: { width: spacing.lg, height: spacing.xxs, borderRadius: componentTokens.daySelector.dashRadius, backgroundColor: colors.border, marginTop: spacing.xxs },

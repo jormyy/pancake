@@ -5,7 +5,7 @@ import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
 import { slotColor } from '@/constants/positions'
-import { alpha, borderWidth, colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { alpha, borderWidth, colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { PosTag } from '@/components/PosTag'
 import { TeamLogo } from '@/components/TeamLogo'
 import { InjuryTag } from '@/components/InjuryTag'
@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
     detailTextStats: { color: colors.textMuted },
-    lockedBadge: { ...typeScale.micro, fontWeight: fontWeight.bold, color: uiColors.successTextLive },
+    lockedBadge: { ...typeScale.micro, fontWeight: fontWeight.bold, color: colors.successLive },
     liveBadgeRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
     statLineLive: { color: colors.primaryDark, fontWeight: fontWeight.semibold },
     slotChipCenter: {

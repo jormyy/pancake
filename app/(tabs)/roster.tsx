@@ -317,7 +317,7 @@ export default function RosterScreen() {
     // column; the side column joins only when the table still fits beside it.
     const columnWidth = Math.min(usableWidth + 2 * padX, layout.contentMaxWidth) - 2 * padX
     const showRosterTable = columnWidth >= TABLE_MIN_WIDTH
-    const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['3xl'] + layout.railWidth
+    const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['2xl'] + layout.railWidth
     const { openDraftRoom } = useDraftRoomLauncher(leagueId, { notifyOnError: true })
 
     const partitioned = useMemo(() => partitionRoster(roster), [roster])
@@ -933,10 +933,10 @@ const styles = StyleSheet.create({
 
 
     body: { flex: 1, minHeight: 0 },
-    bodyTwoPane: { flexDirection: 'row', gap: spacing['3xl'] },
+    bodyTwoPane: { flexDirection: 'row', gap: spacing['2xl'] },
     main: { flex: 1, minWidth: 0, minHeight: 0 },
     rail: { width: layout.railWidth, flexGrow: 0, flexShrink: 0 },
-    listContent: { paddingBottom: spacing['3xl'] },
+    listContent: { paddingBottom: spacing['2xl'] },
 
     // One card per roster section, drawn across the flat list's items.
     cardSlice: {

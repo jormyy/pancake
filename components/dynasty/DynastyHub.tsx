@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing.md,
-        padding: spacing['4xl'],
+        padding: spacing['3xl'],
     },
     errorTitle: {
         ...typeScale.title,

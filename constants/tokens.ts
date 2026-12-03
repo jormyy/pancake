@@ -1,49 +1,39 @@
 import { Platform, type TextStyle, type ViewStyle } from 'react-native'
 
-// ── Raw palette ─────────────────────────────────────────────────
-// Every color in the app lives here. Components import semantic
-// aliases (below) or domain maps — never raw hex strings.
-
 export const palette = {
-    // ── Maple / Brand ──
-    maple50:  '#FAEADC',
+    maple50: '#FAEADC',
     maple100: '#F2D3B6',
     maple200: '#E2A36A',
     maple500: '#A65317',
     maple600: '#854314',
     maple900: '#4F2812',
 
-    // ── Parchment / Neutral ──
-    cream50:  '#FFFDF7',
+    cream50: '#FFFDF7',
     cream100: '#F7F1E8',
     cream150: '#F0E7D9',
     cream200: '#E8DAC7',
     cream300: '#D3C1AB',
     cream400: '#BFA88F',
 
-    // ── Ink / Olive Neutrals ──
-    espresso:   '#1F2421',
-    coffee:     '#29332E',
-    mocha:      '#4D5A54',
-    latte:      '#627068',
+    espresso: '#1F2421',
+    coffee: '#29332E',
+    mocha: '#4D5A54',
+    latte: '#627068',
     cappuccino: '#6D6155',
-    oatmilk:    '#A99379',
-    // Input hint text: lighter than typed values so a hint never reads as an answer.
-    hint:       '#9A8B78',
+    oatmilk: '#A99379',
+    hint: '#9A8B78',
 
-    // ── Red ──
-    red50:    '#FEF2F2',
-    red100:   '#FEE2E2',
-    red200:   '#FECACA',
-    red300:   '#FCA5A5',
-    red500:   '#EF4444',
-    red600:   '#DC2626',
-    red900:   '#991B1B',
-    redDark:  '#7F1D1D',
-    redBright:'#d00',
+    red50: '#FEF2F2',
+    red100: '#FEE2E2',
+    red200: '#FECACA',
+    red300: '#FCA5A5',
+    red500: '#EF4444',
+    red600: '#DC2626',
+    red900: '#991B1B',
+    redDark: '#7F1D1D',
+    redBright: '#d00',
 
-    // ── Green ──
-    green50:  '#EDF7F1',
+    green50: '#EDF7F1',
     green100: '#CFEADB',
     green200: '#B7DDC9',
     green300: '#DCFCE7',
@@ -53,116 +43,103 @@ export const palette = {
     green800: '#1D4939',
     green900: '#15372B',
 
-    // ── Blue ──
     blue500: '#386C8F',
 
-    // ── Purple ──
     purple100: '#EFE8F2',
     purple300: '#CBB8D6',
     purple500: '#7B558E',
     purple600: '#654275',
 
-    // ── Indigo ──
     indigo500: '#6366F1',
 
-    // ── Amber / Yellow ──
     amber200: '#FDE68A',
     amber300: '#F7E0AD',
     amber400: '#C7862B',
     amber600: '#9E671F',
     amber700: '#805017',
 
-    // ── Position identity hues ──
-    // Warm-leaning, saturation-matched deep hues for position chips/avatars.
-    // Every value keeps white chip text >=4.5:1 (WCAG AA); see constants/positions.ts.
-    posCoral:  '#B0372A', // PG — deep coral (white 6.1:1)
-    posBurnt:  '#A34A00', // SG — burnt orange (white 5.9:1)
-    posForest: '#2E6B34', // SF — forest green (white 6.4:1)
-    posTeal:   '#14695F', // PF — teal-slate (white 6.5:1)
-    posPlum:   '#7D3C78', // C  — plum (white 7.5:1)
-    posAmber:  '#8A6500', // G  — deep amber (white 5.3:1)
-    posSage:   '#5C7250', // F  — sage (white 5.3:1)
+    posCoral: '#B0372A',
+    posBurnt: '#A34A00',
+    posForest: '#2E6B34',
+    posTeal: '#14695F',
+    posPlum: '#7D3C78',
+    posAmber: '#8A6500',
+    posSage: '#5C7250',
 
-    // ── Neutrals ──
-    white:    '#fff',
-    gray50:   '#fafafa',
-    gray100:  '#f9f9f9',
-    gray150:  '#f5f5f5',
-    gray200:  '#f3f3f3',
-    gray250:  '#f0f0f0',
-    gray300:  '#e5e7eb',
-    gray350:  '#eee',
-    gray400:  '#ddd',
-    gray500:  '#ccc',
-    gray550:  '#bbb',
-    gray600:  '#aaa',
-    gray650:  '#999',
-    gray700:  '#888',
-    gray750:  '#6B7280',
-    gray800:  '#666',
-    gray850:  '#555',
-    gray900:  '#333',
-    gray950:  '#111',
-    black:    '#11181C',
+    white: '#fff',
+    gray50: '#fafafa',
+    gray100: '#f9f9f9',
+    gray150: '#f5f5f5',
+    gray200: '#f3f3f3',
+    gray250: '#f0f0f0',
+    gray300: '#e5e7eb',
+    gray350: '#eee',
+    gray400: '#ddd',
+    gray500: '#ccc',
+    gray550: '#bbb',
+    gray600: '#aaa',
+    gray650: '#999',
+    gray700: '#888',
+    gray750: '#6B7280',
+    gray800: '#666',
+    gray850: '#555',
+    gray900: '#333',
+    gray950: '#111',
+    black: '#11181C',
 } as const
 
-// ── Night palette ───────────────────────────────────────────────
-// Warm near-black surfaces and a cream text ramp for dark mode. Accent hues
-// are lifted so text and icons keep their contrast on dark surfaces.
 const night = {
     bgScreen: '#111113',
     bgSubtle: '#161618',
-    bgCard:   '#1C1C1E',
-    bgInput:  '#242427',
-    bgMuted:  '#2A2A2D',
+    bgCard: '#1C1C1E',
+    bgInput: '#242427',
+    bgMuted: '#2A2A2D',
     separator: '#333336',
-    border:    '#444448',
-    textPrimary:     '#EBEBEF',
-    textSecondary:   '#B4B4BA',
-    textMuted:       '#8E8E93',
+    border: '#444448',
+    textPrimary: '#EBEBEF',
+    textSecondary: '#B4B4BA',
+    textMuted: '#8E8E93',
     textPlaceholder: '#76767C',
-    textDisabled:    '#5C5C61',
-    maple:       '#E3A473',
+    textDisabled: '#5C5C61',
+    maple: '#E3A473',
     mapleStrong: '#F0C49C',
     mapleAccent: '#C97E45',
-    mapleTint:   '#2C2219',
+    mapleTint: '#2C2219',
     mapleTintSoft: '#231C16',
     mapleFill: '#A0602F',
     mapleBorder: '#5E4129',
     mapleBorderSoft: '#473222',
-    red:       '#F87171',
-    redText:   '#FCA5A5',
-    redTint:   '#3B1D1D',
+    red: '#F87171',
+    redText: '#FCA5A5',
+    redTint: '#3B1D1D',
     redTintSoft: '#2E1919',
     redBorder: '#6B2B2B',
-    green:       '#4FB286',
-    greenText:   '#9EE0BF',
-    greenLive:   '#5FD39C',
+    green: '#4FB286',
+    greenText: '#9EE0BF',
+    greenLive: '#5FD39C',
     greenStrong: '#7FD9AE',
-    greenTint:   '#173328',
+    greenTint: '#173328',
     greenTintSoft: '#14261E',
     greenTintStrong: '#1D3A2C',
     greenBorder: '#2F5E48',
-    amber:     '#E2A84B',
+    amber: '#E2A84B',
     amberText: '#F3C97C',
     amberTint: '#3A2C14',
     amberBorder: '#6B5320',
-    purple:     '#B48FC7',
+    purple: '#B48FC7',
     purpleText: '#C9A6DA',
     purpleTint: '#2C2335',
-    blue:   '#7FB0D3',
+    blue: '#7FB0D3',
     indigo: '#8B8DF8',
-    posCoral:  '#E07B6E',
-    posBurnt:  '#E8924A',
+    posCoral: '#E07B6E',
+    posBurnt: '#E8924A',
     posForest: '#6DB878',
-    posTeal:   '#4DB5A6',
-    posPlum:   '#C98AC4',
-    posAmber:  '#D4AE45',
-    posSage:   '#9DB88E',
+    posTeal: '#4DB5A6',
+    posPlum: '#C98AC4',
+    posAmber: '#D4AE45',
+    posSage: '#9DB88E',
 } as const
 
-// Every themed color registers its light value here as it is declared, so the
-// light CSS variables can never drift from the tokens that use them.
 const LIGHT_THEME: Record<string, string> = {}
 
 function webColor(name: string, fallback: string) {
@@ -170,8 +147,6 @@ function webColor(name: string, fallback: string) {
     return Platform.OS === 'web' ? `var(--pancake-${name}, ${fallback})` : fallback
 }
 
-// Tint a color: rgba() for a hex value. A themed CSS-variable color can't be
-// parsed, so on web it mixes with transparent and follows the active theme.
 export function alpha(color: string, a: number): string {
     if (!color.startsWith('#')) return `color-mix(in srgb, ${color} ${Math.round(a * 100)}%, transparent)`
     let h = color.replace('#', '')
@@ -192,67 +167,65 @@ export const foundation = {
     minTouch: unit(11),
 } as const
 
-// ── Semantic tokens ─────────────────────────────────────────────
-
 export const colors = {
     transparent: 'transparent',
-    // Text
-    textPrimary:     webColor('text-primary', palette.espresso),
-    textSecondary:   webColor('text-secondary', palette.mocha),
-    textMuted:       webColor('text-muted', palette.latte),
+    textPrimary: webColor('text-primary', palette.espresso),
+    textSecondary: webColor('text-secondary', palette.mocha),
+    textMuted: webColor('text-muted', palette.latte),
     textPlaceholder: webColor('text-placeholder', palette.cappuccino),
-    textDisabled:    webColor('text-disabled', palette.oatmilk),
+    textDisabled: webColor('text-disabled', palette.oatmilk),
+    textFaint: webColor('text-faint', palette.gray500),
     inputPlaceholder: webColor('input-placeholder', palette.hint),
-    textWhite:       palette.white,
-    // Text on a solid status fill (danger, info, taxi). Those fills lighten in
-    // dark mode, so the text flips to near-black there to stay readable.
-    onAccent:        webColor('on-accent', palette.white),
+    textWhite: palette.white,
+    onAccent: webColor('on-accent', palette.white),
 
-    // Backgrounds
     bgScreen: webColor('bg-screen', palette.cream100),
-    bgCard:   webColor('bg-card', palette.cream50),
-    bgMuted:  webColor('bg-muted', palette.cream200),
+    bgCard: webColor('bg-card', palette.cream50),
+    bgMuted: webColor('bg-muted', palette.cream200),
     bgSubtle: webColor('bg-subtle', palette.cream150),
-    bgInput:  webColor('bg-input', palette.cream150),
+    bgInput: webColor('bg-input', palette.cream150),
 
-    // Borders / separators
-    separator:   webColor('separator', palette.cream300),
-    border:      webColor('border', palette.cream400),
+    separator: webColor('separator', palette.cream300),
+    border: webColor('border', palette.cream400),
     borderLight: webColor('border-light', palette.cream300),
 
-    // Primary
-    primary:       webColor('primary', palette.maple500),
-    primaryLight:  webColor('primary-light', palette.maple50),
+    primary: webColor('primary', palette.maple500),
+    primaryLight: webColor('primary-light', palette.maple50),
     primaryBorder: webColor('primary-border', palette.maple200),
-    primaryDark:   webColor('primary-dark', palette.maple600),
-    // Hover fill behind white text. Dark mode lightens primaryDark for text, so
-    // fills keep this deeper maple in both themes.
-    primaryHover:  palette.maple600,
+    primaryBorderSoft: webColor('primary-border-soft', palette.maple100),
+    primaryDark: webColor('primary-dark', palette.maple600),
+    primaryHover: palette.maple600,
 
-    // Danger (red)
-    danger:     webColor('danger', palette.red600),
+    danger: webColor('danger', palette.red600),
     dangerLight: webColor('danger-light', palette.red100),
-    dangerDark:  webColor('danger-dark', palette.red900),
+    dangerSurface: webColor('danger-surface', palette.red50),
+    dangerBorder: webColor('danger-border', palette.red200),
+    dangerDark: webColor('danger-dark', palette.red900),
 
-    // Success (green)
-    success:     webColor('success', palette.green500),
+    success: webColor('success', palette.green500),
     successLight: webColor('success-light', palette.green100),
-    successDark:  webColor('success-dark', palette.green900),
+    successSurface: webColor('success-surface', palette.green50),
+    successSurfaceStrong: webColor('success-surface-strong', palette.green300),
+    successBorder: webColor('success-border', palette.green200),
+    successLive: webColor('success-live', palette.green600),
+    successTextStrong: webColor('success-text-strong', palette.green700),
+    successText: webColor('success-text', palette.green800),
+    successDark: webColor('success-dark', palette.green900),
 
-    // Warning (amber)
-    warning:     webColor('warning', palette.amber400),
+    warning: webColor('warning', palette.amber400),
     warningLight: webColor('warning-light', palette.amber300),
-    warningDark:  webColor('warning-dark', palette.amber600),
+    warningBorder: webColor('warning-border', palette.amber200),
+    warningDark: webColor('warning-dark', palette.amber600),
 
-    // Info (purple)
-    info:      webColor('info', palette.purple500),
+    info: webColor('info', palette.purple500),
     infoLight: webColor('info-light', palette.purple100),
+    infoDark: webColor('info-dark', palette.purple600),
 
-    // Accent (blue)
     accent: webColor('accent', palette.blue500),
-} as const
 
-// ── Spacing ─────────────────────────────────────────────────────
+    injuryTagOut: palette.red600,
+    injuryTagDtd: palette.amber600,
+} as const
 
 export const spacing = {
     none: 0,
@@ -262,13 +235,24 @@ export const spacing = {
     md: unit(2),
     lg: unit(3),
     xl: unit(4),
-    '3xl': unit(5),
-    '4xl': unit(6),
-    '5xl': unit(8),
-    '6xl': unit(10),
+    '2xl': unit(5),
+    '3xl': unit(6),
+    '4xl': unit(8),
+    '5xl': unit(10),
 } as const
 
-// ── Border radii ────────────────────────────────────────────────
+export const spaceHierarchy = {
+    micro: spacing.xxs,
+    inline: spacing.xs,
+    control: spacing.sm,
+    element: spacing.md,
+    group: spacing.lg,
+    card: spacing.xl,
+    gutter: spacing['2xl'],
+    section: spacing['3xl'],
+    major: spacing['4xl'],
+    page: spacing['5xl'],
+} as const
 
 export const borderWidth = {
     thin: 1,
@@ -290,8 +274,6 @@ export const radii = {
     full: 9999,
 } as const
 
-// ── Typography ──────────────────────────────────────────────────
-
 const TYPE_SCALE = [10, 11, 12, 13, 14, 16, 18, 20, 24, 28, 32] as const
 
 export const fontSize = {
@@ -308,19 +290,14 @@ export const fontSize = {
     '5xl': TYPE_SCALE[10],
 } as const
 
-// Display face — Outfit, loaded via useFonts in app/_layout.tsx without
-// blocking first paint. On web the family name gets a system-stack fallback so
-// text renders in sans (not the browser serif default) while @font-face loads.
 const WEB_SANS_FALLBACK =
     "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
 export const fontFamily = {
-    /** Headlines + big numerals (700). */
     display:
         Platform.OS === 'web'
             ? `Outfit_700Bold, ${WEB_SANS_FALLBACK}`
             : 'Outfit_700Bold',
-    /** Display face at medium weight — labels/eyebrows that want the same voice. */
     displayMedium:
         Platform.OS === 'web'
             ? `Outfit_600SemiBold, ${WEB_SANS_FALLBACK}`
@@ -392,13 +369,11 @@ export const textStyles = {
     tableCell: { ...typeScale.small, fontVariant: tabularNums, color: colors.textSecondary },
 } satisfies Record<string, TextStyle>
 
-// Data tables (roster, players, standings, rankings, trades). One spec so
-// every table has the same header, row height, and column rhythm.
 export const table = {
-    headerHeight: 28,
-    rowHeight: 48,
-    rowHeightCompact: 44,
-    statColWidth: 44,
+    headerHeight: unit(7),
+    rowHeight: unit(12),
+    rowHeightCompact: unit(11),
+    statColWidth: unit(11),
     scoreColWidth: unit(8),
     scoreBreakdownRowHeight: unit(10),
     cellPadX: spacing.sm,
@@ -413,7 +388,7 @@ export const controlSize = {
         inline: { height: unit(7), padX: spacing.md, font: typeScale.small.fontSize, line: typeScale.small.lineHeight, icon: unit(4), gap: spacing.xs },
         sm: { height: unit(11), padX: spacing.lg, font: typeScale.small.fontSize, line: typeScale.small.lineHeight, icon: unit(4), gap: spacing.sm },
         md: { height: unit(11), padX: spacing.xl, font: typeScale.body.fontSize, line: typeScale.body.lineHeight, icon: halfUnit(9), gap: spacing.md },
-        lg: { height: unit(12), padX: spacing['3xl'], font: typeScale.title.fontSize, line: typeScale.title.lineHeight, icon: unit(5), gap: spacing.md },
+        lg: { height: unit(12), padX: spacing['2xl'], font: typeScale.title.fontSize, line: typeScale.title.lineHeight, icon: unit(5), gap: spacing.md },
     },
     field: {
         fontSize: fontSize.lg,
@@ -421,43 +396,31 @@ export const controlSize = {
     },
 } as const
 
-// ── Brand dark surfaces ─────────────────────────────────────────
-// The espresso "brand" surfaces (web sidebar + auth hero panel) and the
-// cream text ramp that sits on them. Previously these hexes were hardcoded
-// and duplicated across WebTabShell + sign-in + sign-up; now they live here.
-
 export const brand = {
-    surface:       '#18211D',
-    surfaceDeep:   '#101713',
+    surface: '#18211D',
+    surfaceDeep: '#101713',
     surfaceDeeper: '#0B110E',
-    on:        '#FFF8EA',
-    onStrong:  '#DDE5D7',
-    onMuted:   '#BFC6B4',
-    onSubtle:  '#9FA690',
-    onFaint:   '#8E937F',
-    overlay:      'rgba(255, 248, 234, 0.07)',
+    on: '#FFF8EA',
+    onStrong: '#DDE5D7',
+    onMuted: '#BFC6B4',
+    onSubtle: '#9FA690',
+    onFaint: '#8E937F',
+    overlay: 'rgba(255, 248, 234, 0.07)',
     overlayHover: 'rgba(255, 248, 234, 0.12)',
-    border:       'rgba(255, 248, 234, 0.12)',
+    border: 'rgba(255, 248, 234, 0.12)',
     borderSubtle: 'rgba(255, 248, 234, 0.08)',
-    divider:      'rgba(0, 0, 0, 0.24)',
+    divider: 'rgba(0, 0, 0, 0.24)',
 } as const
 
-// ── Scrim ───────────────────────────────────────────────────────
-// One warm espresso scrim for all modal/sheet backdrops (replaces the
-// 4 drifting rgba black/brown values).
 export const scrim = 'rgba(28, 18, 10, 0.55)' as const
-
-// ── Elevation / shadows ─────────────────────────────────────────
-// Warm-tinted shadow tokens. `elevation(level)` returns a platform-correct
-// style fragment: web boxShadow string, native shadow props.
 
 const SHADOW_WEB = {
     none: 'none',
-    sm:  '0 1px 2px rgba(34, 41, 36, 0.06), 0 1px 3px rgba(34, 41, 36, 0.08)',
-    md:  '0 8px 22px rgba(34, 41, 36, 0.10)',
-    lg:  '0 18px 48px rgba(34, 41, 36, 0.14), 0 4px 14px rgba(34, 41, 36, 0.08)',
-    xl:  '0 24px 70px rgba(34, 41, 36, 0.18)',
-    topNav:    '0 -8px 28px rgba(34, 41, 36, 0.12)',
+    sm: '0 1px 2px rgba(34, 41, 36, 0.06), 0 1px 3px rgba(34, 41, 36, 0.08)',
+    md: '0 8px 22px rgba(34, 41, 36, 0.10)',
+    lg: '0 18px 48px rgba(34, 41, 36, 0.14), 0 4px 14px rgba(34, 41, 36, 0.08)',
+    xl: '0 24px 70px rgba(34, 41, 36, 0.18)',
+    topNav: '0 -8px 28px rgba(34, 41, 36, 0.12)',
     brandGlow: '0 10px 24px rgba(166, 83, 23, 0.26)',
     brandGlowInset: '0 10px 24px rgba(166, 83, 23, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
 } as const
@@ -466,10 +429,10 @@ export type ElevationLevel = 'none' | 'sm' | 'md' | 'lg' | 'xl' | 'topNav' | 'br
 
 const SHADOW_NATIVE: Record<ElevationLevel, object> = {
     none: {},
-    sm:  { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 1 },
-    md:  { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.10, shadowRadius: 16, elevation: 3 },
-    lg:  { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.14, shadowRadius: 34, elevation: 8 },
-    xl:  { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.18, shadowRadius: 46, elevation: 12 },
+    sm: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 1 },
+    md: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.10, shadowRadius: 16, elevation: 3 },
+    lg: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.14, shadowRadius: 34, elevation: 8 },
+    xl: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.18, shadowRadius: 46, elevation: 12 },
     topNav: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.10, shadowRadius: 24, elevation: 8 },
     brandGlow: { shadowColor: palette.maple500, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.40, shadowRadius: 12, elevation: 6 },
     brandGlowInset: { shadowColor: palette.maple500, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.45, shadowRadius: 12, elevation: 6 },
@@ -506,14 +469,12 @@ export const webOverlays = {
     liveGlow: '0 0 14px rgba(166, 83, 23, 0.35)',
 } as const
 
-// Fades the right edge of a scroll strip so more items read as "swipe for more".
 export const webMasks = {
     fadeRight: 'linear-gradient(to right, black calc(100% - 40px), transparent)',
     fadeLeft: 'linear-gradient(to right, transparent, black 40px)',
     fadeBoth: 'linear-gradient(to right, transparent, black 40px, black calc(100% - 40px), transparent)',
 } as const
 
-// Scopes selectors to a web Appearance choice, set as `data-theme` on <html>.
 function themedSelector(theme: 'dark' | 'system', selectors: string): string {
     const root = `:root[data-theme="${theme}"]`
     return selectors.split(',')
@@ -541,68 +502,19 @@ export const tints = {
     selectBackdrop: alpha(palette.espresso, 0.36),
 } as const
 
-export const uiColors = {
-    accentDanger: webColor('ui-accent-danger', palette.red500),
-    accentPick: webColor('ui-accent-pick', palette.indigo500),
-    accentSuccess: webColor('ui-accent-success', palette.green500),
-    brandAccent: webColor('ui-brand-accent', palette.maple500),
-    brandBorder: webColor('ui-brand-border', palette.maple200),
-    brandBorderSoft: webColor('ui-brand-border-soft', palette.maple100),
-    brandSurface: webColor('ui-brand-surface', palette.maple100),
-    brandSurfaceSoft: webColor('ui-brand-surface-soft', palette.maple50),
-    brandText: webColor('ui-brand-text', palette.maple600),
-    brandTextStrong: webColor('ui-brand-text-strong', palette.maple900),
-    borderNeutral: webColor('ui-border-neutral', palette.cream300),
-    dangerBorder: webColor('ui-danger-border', palette.red200),
-    dangerSurface: webColor('ui-danger-surface', palette.red50),
-    dangerText: webColor('ui-danger-text', palette.red900),
-    neutralSolid: webColor('ui-neutral-solid', palette.mocha),
-    neutralTint: webColor('ui-neutral-tint', palette.latte),
-    successBorder: webColor('ui-success-border', palette.green200),
-    successSurface: webColor('ui-success-surface', palette.green50),
-    successSurfaceStrong: webColor('ui-success-surface-strong', palette.green300),
-    successText: webColor('ui-success-text', palette.green800),
-    successTextLive: webColor('ui-success-text-live', palette.green600),
-    successTextStrong: webColor('ui-success-text-strong', palette.green700),
-    surfaceAlt: webColor('ui-surface-alt', palette.cream50),
-    tableText: webColor('ui-table-text', palette.gray900),
-    taxi: webColor('ui-taxi', palette.purple500),
-    textFaint: webColor('ui-text-faint', palette.gray500),
-    textLost: webColor('ui-text-lost', palette.gray650),
-    warningBorder: webColor('ui-warning-border', palette.amber200),
-    warningSurface: webColor('ui-warning-surface', palette.amber300),
-    warningText: webColor('ui-warning-text', palette.amber600),
-    waiverText: webColor('ui-waiver-text', palette.purple600),
-} as const
-
-
-// ── Motion ──────────────────────────────────────────────────────
-// Named durations (ms) for transitions/micro-interactions. Honor
-// prefers-reduced-motion at the call site.
 export const motion = {
     duration: { instant: 80, fast: 140, base: 220, slow: 320 },
     pressedOpacity: 0.76,
 } as const
 
-// ── Layout ──────────────────────────────────────────────────────
-// Shared content-column width so every primary tab fills the desktop
-// content area the same way (Players is the reference at 1280). Applied to
-// the screens that were previously capped narrow (Trades 680, League 760,
-// Profile 640); Roster/Commissioner stay uncapped (already full-width).
 export const layout = {
     contentMaxWidth: 1280,
-    // Readable form/settings column on wide screens (was inlined as 640/720/760).
     formMaxWidth: 720,
-    // Head-to-head lineup column. Wider than this, a player's name drifts away
-    // from the points at the row's outer edge.
     lineupMaxWidth: 680,
-    // Box-score lineup: grows to this when there's room for names and games.
     statLineupMaxWidth: 1120,
-    // Side column on two-pane screens (other matchups, scoreboard, details).
     railWidth: 320,
-    // Web app shell sidebar shown at breakpoints.compact and wider.
     sidebarWidth: 264,
-    pagePadX: { compact: spacing.lg, regular: spacing['3xl'] },
+    pagePadX: { compact: spaceHierarchy.group, regular: spaceHierarchy.gutter },
     pageHeaderHeight: unit(14),
     loadingMinHeight: unit(80),
     shell: {
@@ -620,7 +532,7 @@ export const layout = {
 
 export const componentTokens = {
     playerRow: {
-        compact: { avatarSize: controlSize.avatar.sm, minHeight: table.rowHeightCompact, gap: spacing.md, copyGap: 0, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
+        compact: { avatarSize: controlSize.avatar.sm, minHeight: table.rowHeightCompact, gap: spacing.md, copyGap: spacing.none, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
         standard: { avatarSize: controlSize.avatar.md, minHeight: table.rowHeight, gap: spacing.md, copyGap: spacing.xxs, paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
         name: textStyles.rowTitle,
         metadata: textStyles.meta,
@@ -635,11 +547,11 @@ export const componentTokens = {
         nameLineHeight: unit(9),
         compactNameLineHeight: unit(6),
         gameLineHeight: unit(4),
-        slotWidth: 52,
-        pointsWidth: 52,
-        statWidth: 34,
-        wideStatWidth: 46,
-        nameMinWidth: 130,
+        slotWidth: unit(13),
+        pointsWidth: unit(13),
+        statWidth: halfUnit(17),
+        wideStatWidth: halfUnit(23),
+        nameMinWidth: halfUnit(65),
         compactAvatar: controlSize.icon.lg,
         standardAvatar: controlSize.avatar.sm,
         minHeight: table.rowHeight,
@@ -648,8 +560,8 @@ export const componentTokens = {
     },
     pageHeader: {
         standard: { minHeight: layout.pageHeaderHeight, paddingVertical: spacing.xs, title: textStyles.pageTitle },
-        compact: { minHeight: layout.pageHeaderHeight - 7, paddingVertical: spacing.xxs, title: { ...textStyles.pageTitle, fontSize: fontSize.lg, lineHeight: fontSize['2xl'] } },
-        tabs: { minHeight: controlSize.minTouch + borderWidth.thin, paddingVertical: 0 },
+        compact: { minHeight: layout.pageHeaderHeight - spacing.md, paddingVertical: spacing.xxs, title: { ...textStyles.pageTitle, fontSize: fontSize.lg, lineHeight: fontSize['2xl'] } },
+        tabs: { minHeight: controlSize.minTouch + borderWidth.thin, paddingVertical: spacing.none },
         gap: spacing.md,
         borderWidth: borderWidth.thin,
     },
@@ -662,12 +574,12 @@ export const componentTokens = {
         label: { ...textStyles.body, color: colors.primaryDark, fontWeight: fontWeight.semibold, textAlign: 'center' as const },
     },
     daySelector: {
-        dotSize: 5,
-        dotRadius: 3,
-        dashRadius: 1,
-        indicatorOffset: 1,
+        dotSize: unit(1),
+        dotRadius: radii.full,
+        dashRadius: borderWidth.thin,
+        indicatorOffset: borderWidth.thin,
         standard: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
-        compact: { paddingHorizontal: 0, paddingVertical: spacing.xxs, gap: spacing.xxs },
+        compact: { paddingHorizontal: spacing.none, paddingVertical: spacing.xxs, gap: spacing.xxs },
         target: controlSize.minTouch,
     },
     sectionBand: {
@@ -686,16 +598,16 @@ export const componentTokens = {
         },
     },
     badge: {
-        standard: { paddingHorizontal: spacing.md, paddingVertical: 3, borderRadius: radii.sm },
+        standard: { paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.sm },
         status: { paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.full },
         small: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xxs, borderRadius: radii.sm },
         outlined: { paddingHorizontal: spacing.md, paddingVertical: spacing.xs, borderRadius: radii['3xl'], borderWidth: borderWidth.thin, borderColor: colors.borderLight },
         outlinedCompact: { paddingVertical: spacing.xxs },
         scoreLetterSpacing: textStyles.tableHeader.letterSpacing,
-        ownership: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.sm, paddingVertical: 0, borderRadius: radii.sm, width: 90, maxCompactWidth: 96 },
-        position: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: 0, borderRadius: radii.xs, label: { ...typeScale.micro, fontWeight: fontWeight.extrabold, letterSpacing: 0.3 } },
-        inline: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: 0 },
-        count: { minWidth: 18, minHeight: 18, paddingVertical: 0, paddingHorizontal: spacing.xs, borderRadius: radii.full },
+        ownership: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.sm, paddingVertical: spacing.none, borderRadius: radii.sm, width: halfUnit(45), maxCompactWidth: unit(24) },
+        position: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: spacing.none, borderRadius: radii.xs, label: { ...typeScale.micro, fontWeight: fontWeight.extrabold, letterSpacing: tracking.tight } },
+        inline: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: spacing.none },
+        count: { minWidth: halfUnit(9), minHeight: halfUnit(9), paddingVertical: spacing.none, paddingHorizontal: spacing.xs, borderRadius: radii.full },
         tintOpacity: 0.13,
         label: { ...typeScale.caption, fontWeight: fontWeight.bold },
         countLabel: { ...typeScale.micro, fontWeight: fontWeight.bold },
@@ -727,9 +639,6 @@ export const componentTokens = {
     },
 } as const
 
-// Visually-hidden but screen-reader-available. Use for headings/labels that
-// exist for AT structure but are shown visually by another element. Single
-// source instead of re-inlining the absolute/1px clip in every screen.
 export const srOnly = {
     position: 'absolute' as const,
     width: 1,
@@ -739,22 +648,16 @@ export const srOnly = {
     opacity: 0,
 }
 
-// ── Breakpoints ─────────────────────────────────────────────────
-// One source of truth for width breakpoints (mirrors web CSS + native
-// useWindowDimensions logic).
 export const breakpoints = {
-    phone: 560,    // single-column / dense matchup
-    roster: 760,   // roster card → stat table
-    compact: 780,  // web shell: sidebar ↔ mobile top/bottom nav
-    auth: 860,     // auth split hero ↔ stacked
-    statTable: 920, // players: stacked stats ↔ full stat columns
-    desktop: 1000, // draft room: single column ↔ two-column auction floor
-    wide: 1200,    // extra breathing room
+    phone: 560,
+    roster: 760,
+    compact: 780,
+    auth: 860,
+    statTable: 920,
+    desktop: 1000,
+    wide: 1200,
 } as const
 
-// ── Domain color maps ───────────────────────────────────────────
-
-// Solid-badge backgrounds darkened so the white 11px label clears WCAG AA (>=4.5:1).
 export const INJURY_COLORS: Record<string, string> = {
     Questionable: palette.amber700,
     Doubtful: palette.maple600,
@@ -763,7 +666,6 @@ export const INJURY_COLORS: Record<string, string> = {
     IR: palette.redDark,
 }
 
-// Transaction colors follow the theme so soft badges stay readable in dark mode.
 export const TX_COLORS: Record<string, string> = {
     fa_add: webColor('tx-add', palette.green500),
     waiver_add: webColor('tx-waiver', palette.purple500),
@@ -777,7 +679,6 @@ export const TX_COLORS: Record<string, string> = {
 }
 
 export const TRADE_STATUS_COLORS: Record<string, { bg: string; text: string }> = {
-    // Text shades darkened to clear WCAG AA (>=4.5:1) on their badge backgrounds.
     pending: { bg: webColor('status-pending-bg', palette.amber300), text: webColor('status-pending-text', palette.maple900) },
     accepted: { bg: webColor('status-good-bg', palette.green100), text: webColor('status-good-text', palette.green900) },
     rejected: { bg: webColor('status-bad-bg', palette.red100), text: webColor('status-bad-text', palette.red900) },
@@ -787,22 +688,16 @@ export const TRADE_STATUS_COLORS: Record<string, { bg: string; text: string }> =
     vetoed: { bg: webColor('status-bad-bg', palette.red100), text: webColor('status-bad-text', palette.red900) },
 }
 
-// Position identity hues. Light values keep white chip text >=4.5:1 (WCAG AA);
-// dark values are lifted so tinted chips and labels stay readable on dark.
 export const positionColors: Record<string, string> = {
     PG: webColor('pos-pg', palette.posCoral),
     SG: webColor('pos-sg', palette.posBurnt),
     SF: webColor('pos-sf', palette.posForest),
     PF: webColor('pos-pf', palette.posTeal),
-    C:  webColor('pos-c', palette.posPlum),
-    G:  webColor('pos-g', palette.posAmber),
-    F:  webColor('pos-f', palette.posSage),
+    C: webColor('pos-c', palette.posPlum),
+    G: webColor('pos-g', palette.posAmber),
+    F: webColor('pos-f', palette.posSage),
 }
 
-// ── Web theme CSS variables ─────────────────────────────────────
-// Light values come from the tokens themselves (LIGHT_THEME). Dark values are
-// listed here, one per light value; a test keeps the two sets of names equal.
-// Web follows the system setting; native stays light.
 export const WEB_THEME_VARS: Record<string, string> = LIGHT_THEME
 
 export const WEB_THEME_VARS_DARK: Record<string, string> = {
@@ -811,6 +706,7 @@ export const WEB_THEME_VARS_DARK: Record<string, string> = {
     'text-muted': night.textMuted,
     'text-placeholder': night.textPlaceholder,
     'text-disabled': night.textDisabled,
+    'text-faint': night.textDisabled,
     'input-placeholder': night.textPlaceholder,
     'on-accent': night.bgScreen,
     'bg-screen': night.bgScreen,
@@ -824,52 +720,32 @@ export const WEB_THEME_VARS_DARK: Record<string, string> = {
     'primary': night.mapleFill,
     'primary-light': night.mapleTint,
     'primary-border': night.mapleBorder,
+    'primary-border-soft': night.mapleBorderSoft,
     'primary-dark': night.maple,
     'danger': night.red,
     'danger-light': night.redTint,
+    'danger-surface': night.redTintSoft,
+    'danger-border': night.redBorder,
     'danger-dark': night.redText,
     'success': night.green,
     'success-light': night.greenTint,
+    'success-surface': night.greenTintSoft,
+    'success-surface-strong': night.greenTintStrong,
+    'success-border': night.greenBorder,
+    'success-live': night.greenLive,
+    'success-text-strong': night.greenStrong,
+    'success-text': night.greenText,
     'success-dark': night.greenText,
     'warning': night.amber,
     'warning-light': night.amberTint,
+    'warning-border': night.amberBorder,
     'warning-dark': night.amberText,
     'info': night.purple,
     'info-light': night.purpleTint,
+    'info-dark': night.purpleText,
     'accent': night.blue,
     'overlay-mobile-topbar': night.bgScreen,
     'overlay-mobile-bottom-nav': 'rgba(17, 17, 19, 0.94)',
-    'ui-accent-danger': night.red,
-    'ui-accent-pick': night.indigo,
-    'ui-accent-success': night.green,
-    'ui-brand-accent': night.mapleAccent,
-    'ui-brand-border': night.mapleBorder,
-    'ui-brand-border-soft': night.mapleBorderSoft,
-    'ui-brand-surface': night.mapleTint,
-    'ui-brand-surface-soft': night.mapleTintSoft,
-    'ui-brand-text': night.maple,
-    'ui-brand-text-strong': night.mapleStrong,
-    'ui-border-neutral': night.border,
-    'ui-danger-border': night.redBorder,
-    'ui-danger-surface': night.redTintSoft,
-    'ui-danger-text': night.redText,
-    'ui-neutral-solid': night.textSecondary,
-    'ui-neutral-tint': night.textMuted,
-    'ui-success-border': night.greenBorder,
-    'ui-success-surface': night.greenTintSoft,
-    'ui-success-surface-strong': night.greenTintStrong,
-    'ui-success-text': night.greenText,
-    'ui-success-text-live': night.greenLive,
-    'ui-success-text-strong': night.greenStrong,
-    'ui-surface-alt': night.bgCard,
-    'ui-table-text': night.textPrimary,
-    'ui-taxi': night.purple,
-    'ui-text-faint': night.textDisabled,
-    'ui-text-lost': night.textPlaceholder,
-    'ui-warning-border': night.amberBorder,
-    'ui-warning-surface': night.amberTint,
-    'ui-warning-text': night.amberText,
-    'ui-waiver-text': night.purpleText,
     'status-pending-bg': night.amberTint,
     'status-pending-text': night.amberText,
     'status-good-bg': night.greenTint,
@@ -894,10 +770,6 @@ export const WEB_THEME_VARS_DARK: Record<string, string> = {
     'pos-f': night.posSage,
 }
 
-/**
- * CSS that declares both themes. Light unless the Appearance setting (the
- * `data-theme` attribute on <html>) asks for dark, or for "system" on a dark device.
- */
 export function themeVariablesCss(): string {
     const declarations = (vars: Record<string, string>) =>
         Object.entries(vars).map(([name, value]) => `--pancake-${name}:${value};`).join('')

@@ -11,6 +11,7 @@ const rawColor = /#[\da-f]{3,8}\b|\b(?:rgba?|hsla?|oklch|color)\s*\(/i
 const colorProperty = /(?:color|fill|stroke|background)$/i
 const semanticColor = /^(?:inherit|initial|unset|revert|none|currentColor|var\(|url\()/i
 const rawScale = new Set(['fontSize', 'lineHeight'])
+const bannedTokens = new Set(['palette', 'uiColors'])
 const touchSize = new Set(['minHeight', 'minWidth', 'height', 'width'])
 const TOUCH = 44
 
@@ -58,6 +59,7 @@ export function scanDesignSystem(source, file = 'app/fixture.tsx') {
             for (const item of node.importClause.namedBindings.elements) {
                 const imported = (item.propertyName ?? item.name).text
                 if (rawScale.has(imported)) register(item, 'type', imported, imported)
+                if (bannedTokens.has(imported)) register(item, 'color', imported, imported)
             }
         }
         if (ts.isPropertyAssignment(node) || ts.isJsxAttribute(node)) {

@@ -25,7 +25,7 @@ export function SeasonSelector({ seasons, selectedSeason, onSelect }: Props) {
                     appearance: 'none',
                     WebkitAppearance: 'none',
                     padding: spacing.sm,
-                    paddingRight: spacing['3xl'],
+                    paddingRight: spacing['2xl'],
                     border: `1px solid ${colors.borderLight}`,
                     borderRadius: radii.md,
                     backgroundColor: colors.bgCard,

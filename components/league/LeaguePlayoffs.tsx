@@ -19,7 +19,7 @@ import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { formatPoints } from '@/lib/format'
-import { borderWidth, colors, fontWeight, layout, spacing, table, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, fontWeight, layout, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
 type Round = { key: string; label: string; matchups: (BracketMatchup | ProjectedMatchup)[] }
 type LoadStatus = 'loading' | 'ready' | 'error'
@@ -40,7 +40,7 @@ function roundStatus(round: Round): { label: string; color: string; textColor: s
     if (!actual.length) return { label: 'Upcoming', color: colors.bgMuted, textColor: colors.textPlaceholder }
     if (actual.every(matchup => matchup.isFinalized)) return { label: 'Final', color: colors.bgMuted, textColor: colors.textSecondary }
     if (actual.some(matchup => !matchup.isFinalized && matchup.homePoints != null)) {
-        return { label: 'Live', color: uiColors.successSurfaceStrong, textColor: uiColors.successTextLive }
+        return { label: 'Live', color: colors.successSurfaceStrong, textColor: colors.successLive }
     }
     return { label: 'Upcoming', color: colors.bgMuted, textColor: colors.textPlaceholder }
 }
@@ -239,14 +239,14 @@ const styles = StyleSheet.create({
     awayName: { textAlign: 'left' },
     versus: { ...typeScale.small, color: colors.textMuted, flexShrink: 0 },
     me: { color: colors.primaryDark },
-    won: { color: uiColors.successTextStrong, fontWeight: fontWeight.bold },
+    won: { color: colors.successTextStrong, fontWeight: fontWeight.bold },
     lost: { color: colors.textMuted },
     score: { ...typeScale.small, fontVariant: ['tabular-nums'] as const, color: colors.textSecondary, flexShrink: 0, minWidth: 88, textAlign: 'right' },
-    scoreWon: { color: uiColors.successTextStrong, fontWeight: fontWeight.bold },
+    scoreWon: { color: colors.successTextStrong, fontWeight: fontWeight.bold },
     championRow: {
-        backgroundColor: uiColors.warningSurface,
+        backgroundColor: colors.warningLight,
         borderBottomWidth: borderWidth.thin,
-        borderBottomColor: uiColors.warningBorder,
+        borderBottomColor: colors.warningBorder,
         paddingHorizontal: spacing.lg,
         paddingVertical: spacing.md,
         gap: spacing.xxs,

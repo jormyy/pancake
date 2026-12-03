@@ -126,7 +126,7 @@ const styles = StyleSheet.create({
     container: { flex: 1 },
     content: {
         paddingTop: spacing.xl,
-        paddingBottom: spacing['4xl'],
+        paddingBottom: spacing['3xl'],
         gap: spacing.xl,
         width: '100%',
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,

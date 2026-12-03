@@ -785,7 +785,7 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
         gap: spacing.md,
         paddingTop: spacing.md,
-        paddingBottom: spacing['5xl'],
+        paddingBottom: spacing['4xl'],
     },
     submitButton: {
         backgroundColor: colors.primary,
@@ -793,7 +793,7 @@ const styles = StyleSheet.create({
         minHeight: controlSize.minTouch,
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
-        minWidth: controlSize.minTouch + spacing['3xl'],
+        minWidth: controlSize.minTouch + spacing['2xl'],
         flexShrink: 0,
         alignItems: 'center',
         justifyContent: 'center',
@@ -809,6 +809,6 @@ const styles = StyleSheet.create({
         backgroundColor: colors.warningLight,
     },
     lockBannerText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.warningDark, textAlign: 'center' },
-    emptyCenter: { alignItems: 'center', padding: spacing['5xl'] },
+    emptyCenter: { alignItems: 'center', padding: spacing['4xl'] },
     emptyText: { ...typeScale.body, color: colors.textPlaceholder, textAlign: 'center' },
 })

@@ -36,7 +36,7 @@ export const panelStyles = StyleSheet.create({
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
         alignSelf: 'center',
     },
-    panelScrollCompactLandscape: { paddingBottom: spacing['6xl'] },
+    panelScrollCompactLandscape: { paddingBottom: spacing['5xl'] },
     panelCard: {
         backgroundColor: colors.bgCard,
         borderWidth: 1,

@@ -120,7 +120,7 @@ export function Sheet({
 const styles = StyleSheet.create({
     scrim: { flex: 1, backgroundColor: scrim },
     scrimBottom: { justifyContent: 'flex-end', padding: spacing.lg },
-    scrimCenter: { justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'] },
+    scrimCenter: { justifyContent: 'center', alignItems: 'center', padding: spacing['2xl'] },
     panel: {
         backgroundColor: colors.bgCard,
         overflow: 'hidden',

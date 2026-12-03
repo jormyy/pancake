@@ -4,7 +4,7 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale, uiColors } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 
 export function TradePartnersCard({
@@ -114,14 +114,14 @@ const styles = StyleSheet.create({
     teamName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
     removeButton: {
         flexShrink: 0,
-        width: controlSize.minTouch + spacing['3xl'],
+        width: controlSize.minTouch + spacing['2xl'],
         minHeight: controlSize.minTouch,
         paddingHorizontal: spacing.sm,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: radii.md,
         borderWidth: 1,
-        borderColor: uiColors.borderNeutral,
+        borderColor: colors.borderLight,
     },
     removeText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
     addRow: {

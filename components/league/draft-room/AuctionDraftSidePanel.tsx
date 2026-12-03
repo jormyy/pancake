@@ -140,6 +140,6 @@ const styles = StyleSheet.create({
     historyMeta: { ...textStyles.meta },
     historyPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
     historyNoBid: { ...typeScale.small, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textPlaceholder, backgroundColor: colors.bgMuted, paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.sm, borderCurve: 'continuous' },
-    empty: { alignItems: 'center', paddingVertical: spacing['3xl'] },
+    empty: { alignItems: 'center', paddingVertical: spacing['2xl'] },
     emptyText: { ...textStyles.meta, color: colors.textPlaceholder },
 })

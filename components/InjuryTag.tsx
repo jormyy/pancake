@@ -1,7 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
-import { colors, fontWeight, palette, radii, spacing, typeScale } from '@/constants/tokens'
+import { colors, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
 
-/** Out, injured reserve, and day-to-day show as a tag on the headshot rather than a badge beside the name. */
 export function injuryTagKind(status: string | null | undefined): 'out' | 'ir' | 'dtd' | null {
     const value = status?.trim().toLowerCase()
     if (value === 'out') return 'out'
@@ -11,12 +10,11 @@ export function injuryTagKind(status: string | null | undefined): 'out' | 'ir' |
 }
 
 const TAGS = {
-    out: { text: 'OUT', label: 'Out', color: palette.red600 },
-    ir: { text: 'IR', label: 'Injured reserve', color: palette.red600 },
-    dtd: { text: 'DTD', label: 'Day-To-Day', color: palette.amber600 },
+    out: { text: 'OUT', label: 'Out', color: colors.injuryTagOut },
+    ir: { text: 'IR', label: 'Injured reserve', color: colors.injuryTagOut },
+    dtd: { text: 'DTD', label: 'Day-To-Day', color: colors.injuryTagDtd },
 } as const
 
-/** "OUT", "IR", or "DTD" centred on the headshot's bottom edge; nothing when healthy or another status. */
 export function InjuryTag({ status, avatarSize }: { status: string | null | undefined; avatarSize: number }) {
     const kind = injuryTagKind(status)
     if (!kind) return null
@@ -31,8 +29,6 @@ export function InjuryTag({ status, avatarSize }: { status: string | null | unde
     )
 }
 
-// Fixed (not themed) fills keep white text readable in light and dark mode.
-// Bigger headshots (player page) get a slightly larger tag.
 const LARGE_AVATAR = 48
 
 const styles = StyleSheet.create({

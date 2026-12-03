@@ -57,5 +57,5 @@ export default function NotificationSettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-    content: { paddingTop: spacing.md, paddingBottom: spacing['4xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
+    content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
 })

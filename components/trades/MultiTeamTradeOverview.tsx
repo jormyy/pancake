@@ -7,7 +7,7 @@ import type { TradePickItem } from '@/lib/trades'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { useMemo } from 'react'
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
-import { borderWidth, colors, controlSize, fontWeight, radii, spacing, uiColors, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
 
 type TradeFlowParticipant = {
     memberId: string
@@ -70,7 +70,7 @@ export function MultiTeamTradeOverview({ participants, items, compact = false, c
                                     <MaterialIcons
                                         name={participant.statusComplete ? 'check-circle' : 'schedule'}
                                         size={14}
-                                        color={participant.statusComplete ? uiColors.successText : colors.textMuted}
+                                        color={participant.statusComplete ? colors.successText : colors.textMuted}
                                     />
                                     <Text style={[styles.statusText, participant.statusComplete && styles.statusTextComplete]} numberOfLines={1}>
                                         {participant.statusLabel}
@@ -170,11 +170,11 @@ const styles = StyleSheet.create({
         borderRadius: radii.md,
         backgroundColor: colors.bgMuted,
     },
-    statusComplete: { backgroundColor: uiColors.successSurface },
+    statusComplete: { backgroundColor: colors.successSurface },
     statusText: {
         ...typeScale.caption,
         fontWeight: fontWeight.semibold,
         color: colors.textMuted,
     },
-    statusTextComplete: { color: uiColors.successText },
+    statusTextComplete: { color: colors.successText },
 })

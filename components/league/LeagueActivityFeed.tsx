@@ -207,7 +207,7 @@ const styles = StyleSheet.create({
     meTag: { color: colors.textMuted, fontWeight: fontWeight.regular },
     activityFooterAction: {
         minHeight: controlSize.minTouch,
-        padding: spacing['3xl'],
+        padding: spacing['2xl'],
         alignItems: 'center',
         justifyContent: 'center',
     },
