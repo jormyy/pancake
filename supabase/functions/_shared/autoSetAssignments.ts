@@ -15,6 +15,18 @@ const SLOT_FLEX: Record<string, number> = {
     UTIL: LINEUP_SLOT_ALLOWED_POSITIONS.UTIL.length,
 }
 
+let poolRP = new Float64Array(0)
+let poolCP = new Float64Array(0)
+let poolDR = new Float64Array(0)
+let poolCosts = new Float64Array(0)
+let poolValid = new Uint8Array(0)
+let poolMatch = new Int32Array(0)
+let poolPrev = new Int32Array(0)
+let poolHasD = new Uint8Array(0)
+let poolVis = new Uint8Array(0)
+let poolScratch = new Float64Array(0)
+let poolDelta = new Float64Array(0)
+
 function posMask(positions: readonly string[]): number {
     let mask = 0
     for (let i = 0; i < positions.length; i++) mask |= POS_BIT[positions[i]] ?? 0
@@ -109,8 +121,14 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
     }
 
     const columnCount = nPlayers + rowCount
-    const validEdge = new Uint8Array(rowCount * nPlayers)
-    const costs = new Float64Array(rowCount * nPlayers * width)
+    const edgeLen = rowCount * nPlayers
+    const costLen = edgeLen * width
+    if (poolValid.length < edgeLen) poolValid = new Uint8Array(edgeLen)
+    const validEdge = poolValid.subarray(0, edgeLen)
+    validEdge.fill(0)
+    if (poolCosts.length < costLen) poolCosts = new Float64Array(costLen)
+    const costs = poolCosts.subarray(0, costLen)
+    costs.fill(0)
 
     for (let r = 0; r < rowCount; r++) {
         const slot = sortedSlots[r]
@@ -144,15 +162,27 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
         }
     }
 
-    const rowPotential = new Float64Array((rowCount + 1) * width)
-    const columnPotential = new Float64Array((columnCount + 1) * width)
-    const distanceRows = new Float64Array((columnCount + 1) * width)
-    const matchedRow = new Int32Array(columnCount + 1)
-    const previousColumn = new Int32Array(columnCount + 1)
-    const hasDistance = new Uint8Array(columnCount + 1)
-    const visited = new Uint8Array(columnCount + 1)
-    const scratch = new Float64Array(width)
-    const deltaSnapshot = new Float64Array(width)
+    const rpLen = (rowCount + 1) * width
+    const cpLen = (columnCount + 1) * width
+    const cLen = columnCount + 1
+    if (poolRP.length < rpLen) poolRP = new Float64Array(rpLen)
+    const rowPotential = poolRP.subarray(0, rpLen); rowPotential.fill(0)
+    if (poolCP.length < cpLen) poolCP = new Float64Array(cpLen)
+    const columnPotential = poolCP.subarray(0, cpLen); columnPotential.fill(0)
+    if (poolDR.length < cpLen) poolDR = new Float64Array(cpLen)
+    const distanceRows = poolDR.subarray(0, cpLen); distanceRows.fill(0)
+    if (poolMatch.length < cLen) poolMatch = new Int32Array(cLen)
+    const matchedRow = poolMatch.subarray(0, cLen); matchedRow.fill(0)
+    if (poolPrev.length < cLen) poolPrev = new Int32Array(cLen)
+    const previousColumn = poolPrev.subarray(0, cLen); previousColumn.fill(0)
+    if (poolHasD.length < cLen) poolHasD = new Uint8Array(cLen)
+    const hasDistance = poolHasD.subarray(0, cLen)
+    if (poolVis.length < cLen) poolVis = new Uint8Array(cLen)
+    const visited = poolVis.subarray(0, cLen)
+    if (poolScratch.length < width) poolScratch = new Float64Array(width)
+    const scratch = poolScratch.subarray(0, width)
+    if (poolDelta.length < width) poolDelta = new Float64Array(width)
+    const deltaSnapshot = poolDelta.subarray(0, width)
 
     for (let row = 1; row <= rowCount; row++) {
         matchedRow[0] = row
