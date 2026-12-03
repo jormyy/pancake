@@ -6,6 +6,7 @@ import { refreshScreenVersions } from '@/lib/cache/screen-cache'
 type SavedResponse = { body: string; status: number; headers: [string, string][] }
 
 export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey: string): typeof fetch {
+    const expectedOrigin = new URL(origin).origin
     configureMutationReplay(async job => {
         const { supabase } = await import('@/lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
@@ -24,7 +25,7 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
         const url = new URL(input instanceof Request ? input.url : input.toString())
         const name = url.pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1]
         const accountId = sessionOwner()
-        if (!accountId || !name || !guardedRpcNames.has(name) || typeof init?.body !== 'string' || url.origin !== new URL(origin).origin) return fetcher(input, init)
+        if (!accountId || !name || !guardedRpcNames.has(name) || typeof init?.body !== 'string' || url.origin !== expectedOrigin) return fetcher(input, init)
         const body = JSON.parse(init.body) as Record<string, unknown>
         const leagueId = typeof body.p_league_id === 'string' ? body.p_league_id : null
         if (typeof navigator !== 'undefined' && navigator.onLine === false || pendingMutations(accountId).length > 0) {

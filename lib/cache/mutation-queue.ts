@@ -8,10 +8,19 @@ type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'u
 type DiskSnapshot = { kind: 'available' | 'unavailable'; legacy: LegacySnapshot; entries: Map<string, QueuedMutation>; missing: Set<string> }
 type Sender = (mutation: QueuedMutation) => Promise<unknown>
 const key = 'pancake:offline-mutations:v1'
+const mutationKeyPrefix = 'pancake:offline-mutation'
 const completionPrefix = 'pancake:offline-mutation-done:v1:'
 const entryPrefix = 'pancake:offline-mutation:v1:'
 const failurePrefix = 'pancake:offline-mutation-failure:v1:'
 const retryPrefix = 'pancake:offline-mutation-retry:v1:'
+
+function forEachMutationKey(storage: Storage, visit: (name: string) => void): void {
+    const keys = Object.keys(storage)
+    for (let i = 0; i < keys.length; i++) {
+        const name = keys[i]
+        if (name && name.startsWith(mutationKeyPrefix)) visit(name)
+    }
+}
 const failures = new Map<string, Map<string, string>>()
 const acknowledged = new Map<string, Set<string>>()
 let fallbackFactSequence = 0
@@ -149,20 +158,23 @@ function diskSnapshot(): DiskSnapshot {
         }
     }
     try {
-        for (const name of Object.keys(storage)) {
-            if (!name || ![entryPrefix, failurePrefix, retryPrefix].some(prefix => name.startsWith(prefix))) continue
+        forEachMutationKey(storage, name => {
+            const isEntry = name.startsWith(entryPrefix)
+            const isFailure = !isEntry && name.startsWith(failurePrefix)
+            const isRetry = !isEntry && !isFailure && name.startsWith(retryPrefix)
+            if (!isEntry && !isFailure && !isRetry) return
             try {
-                if (name.startsWith(entryPrefix)) { loadEntry(name); continue }
+                if (isEntry) { loadEntry(name); return }
                 const raw = storage.getItem(name)
-                if (raw === null) continue
+                if (raw === null) return
                 try {
                     const value = JSON.parse(raw ?? 'null')
-                    if (name.startsWith(failurePrefix) && value && typeof value.id === 'string' && typeof value.failureId === 'string' && typeof value.error === 'string' && name === failurePrefix + value.id + ':' + value.failureId) {
+                    if (isFailure && value && typeof value.id === 'string' && typeof value.failureId === 'string' && typeof value.error === 'string' && name === failurePrefix + value.id + ':' + value.failureId) {
                         if (!diskFailures.has(value.id)) diskFailures.set(value.id, new Map())
                         diskFailures.get(value.id)!.set(value.failureId, value.error)
                         observeFailure(value.id, value.failureId, value.error)
                     }
-                    else if (name.startsWith(retryPrefix) && value && typeof value.id === 'string' && Array.isArray(value.failures) && value.failures.every((id: unknown) => typeof id === 'string') && name.startsWith(retryPrefix + value.id + ':')) {
+                    else if (isRetry && value && typeof value.id === 'string' && Array.isArray(value.failures) && value.failures.every((id: unknown) => typeof id === 'string') && name.startsWith(retryPrefix + value.id + ':')) {
                         if (!diskAcknowledged.has(value.id)) diskAcknowledged.set(value.id, new Set())
                         for (const failureId of value.failures) diskAcknowledged.get(value.id)!.add(failureId)
                         acknowledge(value.id, value.failures)
@@ -170,14 +182,19 @@ function diskSnapshot(): DiskSnapshot {
                     else snapshot.kind = 'unavailable'
                 } catch { snapshot.kind = 'unavailable' }
             } catch { snapshot.kind = 'unavailable' }
-        }
+        })
     } catch { snapshot.kind = 'unavailable' }
-    const known = [...legacy.kind === 'available' ? legacy.jobs : [], ...jobs ?? [], ...[...unsaved.values()].filter((job): job is QueuedMutation => job !== null)]
-    for (const id of new Set(known.map(jobKey))) if (!snapshot.entries.has(id)) {
+    const knownIds = new Set<string>()
+    if (legacy.kind === 'available') for (let i = 0; i < legacy.jobs.length; i++) knownIds.add(jobKey(legacy.jobs[i]))
+    if (jobs) for (let i = 0; i < jobs.length; i++) knownIds.add(jobKey(jobs[i]))
+    for (const job of unsaved.values()) if (job !== null) knownIds.add(jobKey(job))
+    for (const id of knownIds) if (!snapshot.entries.has(id)) {
         try { loadEntry(entryPrefix + id) } catch { snapshot.kind = 'unavailable' }
     }
     for (const id of corruptEntries) if (legacy.kind !== 'available' || !legacy.jobs.some(job => jobKey(job) === id)) snapshot.kind = 'unavailable'
-    for (const id of new Set([...known.map(jobKey), ...snapshot.entries.keys(), ...unsaved.keys()])) if (completionState(id) === 'unavailable') snapshot.kind = 'unavailable'
+    for (const id of snapshot.entries.keys()) knownIds.add(id)
+    for (const id of unsaved.keys()) knownIds.add(id)
+    for (const id of knownIds) if (completionState(id) === 'unavailable') snapshot.kind = 'unavailable'
     if (snapshot.kind === 'available') {
         for (const id of failures.keys()) if (!unsaved.get(id)) failures.delete(id)
         for (const [id, observed] of diskFailures) for (const [failureId, error] of observed) observeFailure(id, failureId, error)
@@ -191,11 +208,28 @@ function beforeSend(job: QueuedMutation): QueuedMutation | 'completed' | 'unavai
     const id = jobKey(job)
     try {
         const storage = typeof window === 'undefined' ? undefined : window.localStorage
+        const entryKey = entryPrefix + id
+        const doneKey = completionPrefix + id
+        const failIdPrefix = failurePrefix + id + ':'
+        const retryIdPrefix = retryPrefix + id + ':'
         const revision = () => {
-            const proof = storage?.getItem(completionPrefix + id)
+            if (!storage) return undefined
+            const proof = storage.getItem(doneKey)
             if (Number.isFinite(Number(proof)) && Number(proof) > 0) rememberCompleted(id)
-            const facts = storage && Object.keys(storage).filter(name => [failurePrefix, retryPrefix].some(prefix => name.startsWith(prefix + id + ':'))).sort().map(name => [name, storage.getItem(name)])
-            return storage && JSON.stringify([storage.getItem(key), storage.getItem(entryPrefix + id), proof, facts, Object.keys(storage).filter(name => name === entryPrefix + id || name === completionPrefix + id || [failurePrefix, retryPrefix].some(prefix => name.startsWith(prefix + id + ':'))).sort()])
+            const factNames: string[] = []
+            const allNames: string[] = []
+            forEachMutationKey(storage, name => {
+                if (name.startsWith(failIdPrefix) || name.startsWith(retryIdPrefix)) {
+                    factNames.push(name)
+                    allNames.push(name)
+                } else if (name === entryKey || name === doneKey) {
+                    allNames.push(name)
+                }
+            })
+            factNames.sort()
+            allNames.sort()
+            const facts = factNames.map(name => [name, storage.getItem(name)])
+            return JSON.stringify([storage.getItem(key), storage.getItem(entryKey), proof, facts, allNames])
         }
         for (let attempt = 0; attempt < 3; attempt++) {
             const before = revision()
@@ -220,8 +254,14 @@ function hasLiveJob(id: string): boolean {
 
 function removeFacts(storage: Storage, id: string): void {
     try {
-        for (const name of Object.keys(storage)) if ([failurePrefix, retryPrefix].some(prefix => name.startsWith(prefix + id + ':'))) {
-            try { storage.removeItem(name) } catch {}
+        const failIdPrefix = failurePrefix + id + ':'
+        const retryIdPrefix = retryPrefix + id + ':'
+        const matched: string[] = []
+        forEachMutationKey(storage, name => {
+            if (name.startsWith(failIdPrefix) || name.startsWith(retryIdPrefix)) matched.push(name)
+        })
+        for (let i = 0; i < matched.length; i++) {
+            try { storage.removeItem(matched[i]) } catch {}
         }
     } catch {}
     failures.delete(id)
@@ -232,21 +272,25 @@ function compactFacts(id: string, replacement?: { kind: 'retry'; name: string; f
     if (typeof window === 'undefined') return
     try {
         const storage = window.localStorage
-        const records = Object.keys(storage).filter(name => [failurePrefix, retryPrefix].some(prefix => name.startsWith(prefix + id + ':'))).flatMap(name => {
+        const failIdPrefix = failurePrefix + id + ':'
+        const retryIdPrefix = retryPrefix + id + ':'
+        const records: { name: string; raw: string | null; value: { id: string; failureId?: string; error?: string; failures?: unknown[] } }[] = []
+        forEachMutationKey(storage, name => {
+            if (!name.startsWith(failIdPrefix) && !name.startsWith(retryIdPrefix)) return
             const raw = storage.getItem(name)
             try {
                 const value = JSON.parse(raw ?? 'null')
-                if (value?.id === id) return [{ name, raw, value }]
+                if (value?.id === id) records.push({ name, raw, value })
             } catch {}
-            return []
         })
         const retries = records.filter(record => record.name.startsWith(retryPrefix) && Array.isArray(record.value.failures) && record.value.failures.every((id: unknown) => typeof id === 'string'))
-        const covered = new Set<string>(retries.flatMap(record => record.value.failures))
+        const covered = new Set<string>(retries.flatMap(record => record.value.failures as string[]))
         const retry = replacement?.kind === 'retry' ? replacement : undefined
         const rejected = replacement?.kind === 'failure' && !covered.has(replacement.failureId) && storage.getItem(failurePrefix + id + ':' + replacement.failureId) !== null
         for (const record of records) if (record.name === failurePrefix + id + ':' + record.value.failureId && typeof record.value.failureId === 'string' && typeof record.value.error === 'string' && covered.has(record.value.failureId) && storage.getItem(record.name) === record.raw) storage.removeItem(record.name)
         for (const record of retries) {
-            const superseded = record.name !== retry?.name && (retry ? record.value.failures.every((id: string) => retry.failures.includes(id)) : rejected && record.value.failures.every((failureId: string) => storage.getItem(failurePrefix + id + ':' + failureId) === null))
+            const rFailures = record.value.failures as string[]
+            const superseded = record.name !== retry?.name && (retry ? rFailures.every((id: string) => retry.failures.includes(id)) : rejected && rFailures.every((failureId: string) => storage.getItem(failurePrefix + id + ':' + failureId) === null))
             if (superseded && storage.getItem(record.name) === record.raw) storage.removeItem(record.name)
         }
     } catch {}
@@ -273,24 +317,39 @@ function cleanStorage(): void {
     cleaning = true
     try {
         const storage = window.localStorage
-        for (const name of Object.keys(storage)) {
-            const prefix = [completionPrefix, failurePrefix, retryPrefix].find(prefix => name.startsWith(prefix))
-            if (!prefix) continue
+        const candidates: string[] = []
+        forEachMutationKey(storage, name => {
+            if (name.startsWith(completionPrefix) || name.startsWith(failurePrefix) || name.startsWith(retryPrefix)) candidates.push(name)
+        })
+        const now = Date.now()
+        const cutoff = now - completionMaxAge
+        const legacy = legacySnapshot()
+        const liveIds = legacy.kind === 'unavailable' ? null : new Set<string>()
+        if (liveIds && legacy.kind === 'available') {
+            for (let i = 0; i < legacy.jobs.length; i++) liveIds.add(jobKey(legacy.jobs[i]))
+            if (jobs) for (let i = 0; i < jobs.length; i++) liveIds.add(jobKey(jobs[i]))
+            for (const job of unsaved.values()) if (job !== null) liveIds.add(jobKey(job))
+        }
+        for (let i = 0; i < candidates.length; i++) {
+            const name = candidates[i]
+            const prefix = name.startsWith(completionPrefix) ? completionPrefix : name.startsWith(failurePrefix) ? failurePrefix : retryPrefix
             const raw = storage.getItem(name)
             if (raw === null) continue
             const completion = prefix === completionPrefix
-            const proven = completion && Number.isFinite(Number(raw)) && Number(raw) > 0
+            const numRaw = completion ? Number(raw) : NaN
+            const proven = completion && Number.isFinite(numRaw) && numRaw > 0
             if (proven) rememberCompleted(name.slice(prefix.length))
+            if (proven && numRaw >= cutoff) continue
             let value
-            try { value = JSON.parse(raw) } catch {}
+            if (!proven) { try { value = JSON.parse(raw) } catch {} }
             const id = completion ? name.slice(prefix.length) : typeof value?.id === 'string' && name.startsWith(prefix + value.id + ':') ? value.id : name.slice(prefix.length).split(':').slice(0, 2).join(':')
-            if (hasLiveJob(id) || storage.getItem(entryPrefix + id) !== null) continue
-            const createdAt = proven ? Number(raw) : value?.createdAt
+            if (liveIds === null || liveIds.has(id) || storage.getItem(entryPrefix + id) !== null) continue
+            const createdAt = proven ? numRaw : value?.createdAt
             if (!Number.isFinite(createdAt) || createdAt <= 0) {
-                if (storage.getItem(name) === raw) storage.setItem(name, JSON.stringify({ ...(value && typeof value === 'object' && !Array.isArray(value) ? value : { orphanedValue: raw }), createdAt: Date.now() }))
+                if (storage.getItem(name) === raw) storage.setItem(name, JSON.stringify({ ...(value && typeof value === 'object' && !Array.isArray(value) ? value : { orphanedValue: raw }), createdAt: now }))
                 continue
             }
-            if (createdAt >= Date.now() - completionMaxAge || storage.getItem(name) !== raw) continue
+            if (createdAt >= cutoff || storage.getItem(name) !== raw) continue
             storage.removeItem(name)
             let restore = true
             try { restore = hasLiveJob(id) || storage.getItem(entryPrefix + id) !== null } catch {}
@@ -304,7 +363,7 @@ function cleanStorage(): void {
                 saveCompletions()
             } else storage.setItem(name, raw)
         }
-        for (const [id, observedAt] of completedJobs) if (observedAt < Date.now() - completionMaxAge && !unsavedCompletions.has(id) && !hasLiveJob(id) && storage.getItem(entryPrefix + id) === null) {
+        for (const [id, observedAt] of completedJobs) if (observedAt < cutoff && !unsavedCompletions.has(id) && (liveIds === null || !liveIds.has(id)) && storage.getItem(entryPrefix + id) === null) {
             completedJobs.delete(id)
             savedInputs.delete(id)
             failures.delete(id)
