@@ -48,6 +48,12 @@ function indexPlayers(players: LiveLine[]): Map<string, LiveLine | null> {
     return map
 }
 
+function addTeamEntry(map: Map<string, IndexedGame[]>, key: string, entry: IndexedGame) {
+    let list = map.get(key)
+    if (!list) { list = []; map.set(key, list) }
+    list.push(entry)
+}
+
 function liveLineStats(row: LiveLine): PublicLiveStats | null {
     if (row.length !== 15 || !/^\d+$/.test(row[0]) || row.slice(1).some(value => typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 2147483647)) return null
     if (![0,1].includes(row[14])) return null

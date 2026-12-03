@@ -74,6 +74,12 @@ function indexPlayers(players: LiveLine[]): Map<string, LiveLine | null> {
     return map
 }
 
+function addTeamEntry(map: Map<string, IndexedGame[]>, key: string, entry: IndexedGame) {
+    let list = map.get(key)
+    if (!list) { list = []; map.set(key, list) }
+    list.push(entry)
+}
+
 export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: LiveSnapshot | null, settings: ScoringSettings, now: number) {
     const mode = snapshot?.mode ?? 'public'
     const usable = snapshot?.version === 1 && Number.isFinite(snapshot.capturedAt)
@@ -84,59 +90,75 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
     let byNbaId: Map<string, IndexedGame | null> | null = null
     let byDateTeam: Map<string, IndexedGame[]> | null = null
     let byDateTeamNullNbaId: Map<string, IndexedGame[]> | null = null
+    let entries: IndexedGame[] | null = null
     let hasLiveGame = false
 
     if (usable && mode === 'public' && snapshot) {
         byNbaId = new Map()
-        byDateTeam = new Map()
-        byDateTeamNullNbaId = new Map()
         const snapGames = snapshot.games
+        entries = new Array<IndexedGame>(snapGames.length)
         for (let i = 0; i < snapGames.length; i++) {
             const game = snapGames[i]
             if (game.status === 'InProgress') hasLiveGame = true
             const gameDate = game.gameDate ?? snapshot.date
             const entry: IndexedGame = { game, gameDate, homePlayers: null, awayPlayers: null, onCourtSet: null }
+            entries[i] = entry
             if (game.nbaId) {
                 byNbaId.set(game.nbaId, byNbaId.has(game.nbaId) ? null : entry)
-            }
-            const homeKey = `${gameDate}\0${game.home.team}`
-            let list = byDateTeam.get(homeKey)
-            if (!list) { list = []; byDateTeam.set(homeKey, list) }
-            list.push(entry)
-            if (game.away.team !== game.home.team) {
-                const awayKey = `${gameDate}\0${game.away.team}`
-                let awayList = byDateTeam.get(awayKey)
-                if (!awayList) { awayList = []; byDateTeam.set(awayKey, awayList) }
-                awayList.push(entry)
-            }
-            if (game.nbaId == null) {
-                let nList = byDateTeamNullNbaId.get(homeKey)
-                if (!nList) { nList = []; byDateTeamNullNbaId.set(homeKey, nList) }
-                nList.push(entry)
-                if (game.away.team !== game.home.team) {
-                    const awayKey = `${gameDate}\0${game.away.team}`
-                    let nAway = byDateTeamNullNbaId.get(awayKey)
-                    if (!nAway) { nAway = []; byDateTeamNullNbaId.set(awayKey, nAway) }
-                    nAway.push(entry)
-                }
+            } else {
+                if (!byDateTeamNullNbaId) byDateTeamNullNbaId = new Map()
+                addTeamEntry(byDateTeamNullNbaId, `${gameDate}\0${game.home.team}`, entry)
+                if (game.away.team !== game.home.team) addTeamEntry(byDateTeamNullNbaId, `${gameDate}\0${game.away.team}`, entry)
             }
         }
     }
 
-    const matchups = saved.map(matchup => {
+    const ensureByDateTeam = () => {
+        if (byDateTeam || !entries) return byDateTeam
+        byDateTeam = new Map()
+        for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i]
+            addTeamEntry(byDateTeam, `${entry.gameDate}\0${entry.game.home.team}`, entry)
+            if (entry.game.away.team !== entry.game.home.team) addTeamEntry(byDateTeam, `${entry.gameDate}\0${entry.game.away.team}`, entry)
+        }
+        return byDateTeam
+    }
+
+    const matchups = new Array(saved.length)
+    let anyStale = false
+
+    for (let m = 0; m < saved.length; m++) {
+        const matchup = saved[m]
         let homePoints = matchup.homePoints, awayPoints = matchup.awayPoints
         let stale = !matchup.finalized && mode === 'public' && (!usable || matchup.ready === false)
-        const pendingStats: Record<string, PublicLiveStats> = {}
-        const seen = new Set<string>()
-        const resolved = new Set<string>()
-        if (usable && mode === 'public' && !matchup.finalized && snapshot && byNbaId && byDateTeam && byDateTeamNullNbaId) {
-            const ordered: SavedLivePlayer[] = []
-            for (let i = 0; i < matchup.players.length; i++) if (matchup.players[i].gameId) ordered.push(matchup.players[i])
-            for (let i = 0; i < matchup.players.length; i++) if (!matchup.players[i].gameId) ordered.push(matchup.players[i])
+        const pendingKeys: string[] = []
+        const pendingVals: PublicLiveStats[] = []
+
+        if (usable && mode === 'public' && !matchup.finalized && snapshot && byNbaId) {
+            const rawPlayers = matchup.players
+            let needPartition = false
+            let sawNoGameId = false
+            for (let i = 0; i < rawPlayers.length; i++) {
+                if (!rawPlayers[i].gameId) sawNoGameId = true
+                else if (sawNoGameId) { needPartition = true; break }
+            }
+            let ordered: readonly SavedLivePlayer[] = rawPlayers
+            if (needPartition) {
+                const tmp: SavedLivePlayer[] = []
+                for (let i = 0; i < rawPlayers.length; i++) if (rawPlayers[i].gameId) tmp.push(rawPlayers[i])
+                for (let i = 0; i < rawPlayers.length; i++) if (!rawPlayers[i].gameId) tmp.push(rawPlayers[i])
+                ordered = tmp
+            }
+
+            const seen = new Set<string>()
+            const resolved = new Set<string>()
+            const snapDate = snapshot.date
+            const maxUpdatedAt = now + 5000
+
             for (let i = 0; i < ordered.length; i++) {
                 const player = ordered[i]
                 if (player.final) continue
-                const key = `${player.memberId}:${player.playerId}:${player.gameDate}:${player.gameId}`
+                const key = `${player.memberId}\0${player.playerId}\0${player.gameDate ?? ''}\0${player.gameId ?? ''}`
                 if (seen.has(key)) { stale = true; continue }
                 seen.add(key)
 
@@ -146,14 +168,17 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                     const byId = byNbaId.get(player.gameId)
                     if (byId === null) { stale = true; continue }
                     if (byId) { matched = byId; matchCount = 1 }
-                    const fallback = byDateTeamNullNbaId.get(`${player.gameDate ?? snapshot.date}\0${player.team ?? ''}`)
-                    if (fallback) {
-                        for (let j = 0; j < fallback.length; j++) {
-                            if (fallback[j] !== matched) { matched = fallback[j]; matchCount++ }
+                    if (byDateTeamNullNbaId) {
+                        const fallback = byDateTeamNullNbaId.get(`${player.gameDate ?? snapDate}\0${player.team ?? ''}`)
+                        if (fallback) {
+                            for (let j = 0; j < fallback.length; j++) {
+                                if (fallback[j] !== matched) { matched = fallback[j]; matchCount++ }
+                            }
                         }
                     }
                 } else {
-                    const byTeam = byDateTeam.get(`${player.gameDate ?? snapshot.date}\0${player.team ?? ''}`)
+                    const map = ensureByDateTeam()
+                    const byTeam = map?.get(`${player.gameDate ?? snapDate}\0${player.team ?? ''}`)
                     if (byTeam) {
                         matchCount = byTeam.length
                         if (matchCount === 1) matched = byTeam[0]
@@ -163,17 +188,17 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 if (matchCount !== 1 || !matched) { stale = true; continue }
 
                 const game = matched.game
-                const resolvedKey = `${player.memberId}:${player.playerId}:${matched.gameDate}:${game.id}`
+                const resolvedKey = `${player.memberId}\0${player.playerId}\0${matched.gameDate}\0${game.id}`
                 if (resolved.has(resolvedKey)) continue
                 resolved.add(resolvedKey)
                 if (game.status === 'Scheduled') continue
 
                 const providerId = game.source === 'espn' ? player.espnId : player.nbaId
-                if (game.status === 'InProgress' && providerId && Array.isArray(game.onCourt) && game.onCourt.length) {
+                if (game.status === 'InProgress' && providerId && game.onCourt && game.onCourt.length) {
                     if (!matched.onCourtSet) matched.onCourtSet = new Set(game.onCourt)
                     if (matched.onCourtSet.has(providerId)) onCourt.add(player.playerId)
                 }
-                if (!Number.isFinite(game.updatedAt) || game.updatedAt > now + 5000) { stale = true; continue }
+                if (!Number.isFinite(game.updatedAt) || game.updatedAt > maxUpdatedAt) { stale = true; continue }
                 if (game.updatedAt <= player.savedAt) continue
 
                 let line: LiveLine | null = null
@@ -188,7 +213,10 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 }
                 const values = line ? liveLineStats(line) : null
                 if (!values) { if (player.starter) stale = true; continue }
-                if (matched.gameDate === snapshot.date) pendingStats[player.playerId] = values
+                if (matched.gameDate === snapDate) {
+                    pendingKeys.push(player.playerId)
+                    pendingVals.push(values)
+                }
                 if (!player.starter) continue
                 const delta = calculateFantasyPoints(values, settings) - player.savedPoints
                 if (player.memberId === matchup.homeMemberId) homePoints += delta
@@ -196,10 +224,14 @@ export function overlayLiveScores(saved: readonly SavedLiveMatchup[], snapshot: 
                 else stale = true
             }
         }
-        if (!stale) Object.assign(stats, pendingStats)
-        return { id: matchup.id, homeMemberId: matchup.homeMemberId, awayMemberId: matchup.awayMemberId,
+        if (!stale) {
+            for (let i = 0; i < pendingKeys.length; i++) stats[pendingKeys[i]] = pendingVals[i]
+        } else {
+            anyStale = true
+        }
+        matchups[m] = { id: matchup.id, homeMemberId: matchup.homeMemberId, awayMemberId: matchup.awayMemberId,
             homePoints: stale ? matchup.homePoints : roundFantasyPoints(homePoints),
             awayPoints: stale ? matchup.awayPoints : roundFantasyPoints(awayPoints), stale }
-    })
-    return { mode, matchups, stats, onCourt: [...onCourt], stale: matchups.some(matchup => matchup.stale), live: hasLiveGame }
+    }
+    return { mode, matchups, stats, onCourt: [...onCourt], stale: anyStale, live: hasLiveGame }
 }
