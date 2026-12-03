@@ -13,7 +13,7 @@ const etDate = (value: number | string) => new Date(value).toLocaleDateString('e
 function boardDate(game: NBAGame, now: number) {
   const extra = game as NBAGame & { gameEt?: string; gameCode?: string }
   if (extra.gameEt && Number.isFinite(Date.parse(extra.gameEt))) return etDate(extra.gameEt)
-  const date = /^(\d{4})(\d{2})(\d{2})\
+  const date = /^(\d{4})(\d{2})(\d{2})\//.exec(extra.gameCode ?? '')
   return date ? `${date[1]}-${date[2]}-${date[3]}` : etDate(now)
 }
 
