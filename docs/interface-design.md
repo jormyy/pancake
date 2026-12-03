@@ -7,7 +7,8 @@ Screens pass content, labels, and actions to these components.
 
 ## Rules
 
-- Use semantic tokens such as `colors.primary`, not raw palette values, in screens.
+- Use semantic tokens from `colors` in screens and components. Never import raw `palette` values or add a second color token map.
+- Use the contiguous 4px-grid `spacing` ramp (`none`, `xxs` 2, `xs` 4, `sm` 6, `md` 8, `lg` 12, `xl` 16, `2xl` 20, `3xl` 24, `4xl` 32, `5xl` 40) and `spaceHierarchy` (`micro` through `page`) so spacing scales mathematically with visual hierarchy.
 - Change a token or component token before you add a screen-specific measurement.
 - Keep every touch target at least 44px.
 - Keep input text at 16px so iOS does not zoom.
