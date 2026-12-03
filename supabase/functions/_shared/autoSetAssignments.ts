@@ -30,7 +30,7 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
     const rowCount = slots.length
     if (rowCount === 0) return []
     const sortedSlots = [...slots].sort((a, b) => (SLOT_ORDER[a] ?? -1) - (SLOT_ORDER[b] ?? -1))
-    const available = [...players].sort((a, b) => a.playerId.localeCompare(b.playerId))
+    const available = [...players].sort((a, b) => (a.playerId < b.playerId ? -1 : a.playerId > b.playerId ? 1 : 0))
     const nPlayers = available.length
 
     let stored: Map<string, string> | null = null
@@ -211,16 +211,21 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
             const dOff = deltaCol * width
             for (let k = 0; k < width; k++) deltaSnapshot[k] = distanceRows[dOff + k]
 
-            for (let candidate = 0; candidate <= columnCount; candidate++) {
-                const cpOff = candidate * width
-                if (visited[candidate]) {
-                    const mrOff = matchedRow[candidate] * width
-                    for (let k = 0; k < width; k++) {
-                        rowPotential[mrOff + k] += deltaSnapshot[k]
-                        columnPotential[cpOff + k] -= deltaSnapshot[k]
+            let allZero = true
+            for (let k = 0; k < width; k++) if (deltaSnapshot[k] !== 0) { allZero = false; break }
+            if (!allZero) {
+                for (let candidate = 0; candidate <= columnCount; candidate++) {
+                    const cpOff = candidate * width
+                    if (visited[candidate]) {
+                        const mrOff = matchedRow[candidate] * width
+                        for (let k = 0; k < width; k++) {
+                            const d = deltaSnapshot[k]
+                            rowPotential[mrOff + k] += d
+                            columnPotential[cpOff + k] -= d
+                        }
+                    } else if (hasDistance[candidate]) {
+                        for (let k = 0; k < width; k++) distanceRows[cpOff + k] -= deltaSnapshot[k]
                     }
-                } else if (hasDistance[candidate]) {
-                    for (let k = 0; k < width; k++) distanceRows[cpOff + k] -= deltaSnapshot[k]
                 }
             }
             column = nextColumn
