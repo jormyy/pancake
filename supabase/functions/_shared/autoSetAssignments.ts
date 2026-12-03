@@ -1,35 +1,24 @@
 import { LINEUP_SLOT_ALLOWED_POSITIONS } from './lineupSlots.ts'
 import type { AssignablePlayer } from './lineupAssignments.ts'
 
-type Cost = number[]
-const eligiblePositions: Partial<Record<string, readonly string[]>> = LINEUP_SLOT_ALLOWED_POSITIONS
-
-function compare(a: Cost, b: Cost): number {
-    for (let index = 0; index < a.length; index++) {
-        const difference = a[index] - b[index]
-        if (difference) return difference
-    }
-    return 0
+const SLOT_ORDER: Record<string, number> = { PG: 0, SG: 1, SF: 2, PF: 3, C: 4, G: 5, F: 6, UTIL: 7 }
+const POS_BIT: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16 }
+const SLOT_MASK: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 3, F: 12, UTIL: 31 }
+const SLOT_FLEX: Record<string, number> = {
+    PG: LINEUP_SLOT_ALLOWED_POSITIONS.PG.length,
+    SG: LINEUP_SLOT_ALLOWED_POSITIONS.SG.length,
+    SF: LINEUP_SLOT_ALLOWED_POSITIONS.SF.length,
+    PF: LINEUP_SLOT_ALLOWED_POSITIONS.PF.length,
+    C: LINEUP_SLOT_ALLOWED_POSITIONS.C.length,
+    G: LINEUP_SLOT_ALLOWED_POSITIONS.G.length,
+    F: LINEUP_SLOT_ALLOWED_POSITIONS.F.length,
+    UTIL: LINEUP_SLOT_ALLOWED_POSITIONS.UTIL.length,
 }
 
-function differenceInto(target: Cost, a: Cost, b: Cost): Cost {
-    for (let index = 0; index < target.length; index++) target[index] = a[index] - b[index]
-    return target
-}
-
-function subtractInto(target: Cost, b: Cost): Cost {
-    for (let index = 0; index < target.length; index++) target[index] -= b[index]
-    return target
-}
-
-function addInto(target: Cost, b: Cost): Cost {
-    for (let index = 0; index < target.length; index++) target[index] += b[index]
-    return target
-}
-
-function copyInto(target: Cost, source: Cost): Cost {
-    for (let index = 0; index < target.length; index++) target[index] = source[index]
-    return target
+function posMask(positions: readonly string[]): number {
+    let mask = 0
+    for (let i = 0; i < positions.length; i++) mask |= POS_BIT[positions[i]] ?? 0
+    return mask
 }
 
 export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gameTime?: string | null; lineupPin?: 'start' | 'bench' | null }>(
@@ -38,100 +27,200 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
     hasGame: (player: Player) => boolean,
     current: { playerId: string; slotType: string }[] = [],
 ): { playerId: string; slotType: string }[] {
-    const order = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL']
-    slots = [...slots].sort((a, b) => order.indexOf(a) - order.indexOf(b))
-    const available = [...players].sort((a, b) => a.playerId.localeCompare(b.playerId))
-    const stored = new Map(current.map(entry => [entry.playerId, entry.slotType]))
-    const gameTimes = new Map<Player, number>()
-    const gameTime = (player: Player) => {
-        const cached = gameTimes.get(player)
-        if (cached !== undefined) return cached
-        const time = player.gameTime && hasGame(player) ? Date.parse(player.gameTime) : NaN
-        const resolved = Number.isFinite(time) ? time : Infinity
-        gameTimes.set(player, resolved)
-        return resolved
-    }
-    const cutoffs = [...new Set(available.map(gameTime).filter(Number.isFinite))].sort((a, b) => a - b)
-        .filter(time => available.some(player => hasGame(player) && !player.avoidInLineup && gameTime(player) > time))
-    const futureOptions = new Map([...new Set(slots)].map(slot => [slot, cutoffs.map(time => available.filter(player =>
-        !player.avoidInLineup && hasGame(player) && gameTime(player) > time
-        && player.eligiblePositions.some(position => eligiblePositions[slot]?.includes(position))).length)]))
-    const width = 9 + cutoffs.length * 2
-    const zero: Cost = Array<number>(width).fill(0)
-    const weights = (player: Player, slot: string): Cost => {
-        const playing = !player.avoidInLineup && hasGame(player)
-        const projected = Number.isFinite(player.projected) ? player.projected : 0
-        const time = gameTime(player)
-        const options = futureOptions.get(slot)!
-        const flexibility = eligiblePositions[slot]?.length ?? 0
-        const cost = Array<number>(width)
-        cost[0] = -1
-        cost[1] = player.lineupPin === 'bench' ? 1 : 0
-        cost[2] = playing && player.lineupPin === 'start' ? -1 : 0
-        cost[3] = playing ? -projected : 0
-        cost[4] = playing ? -1 : 0
-        for (let index = 0; index < cutoffs.length; index++) {
-            const inside = time <= cutoffs[index]
-            cost[5 + index * 2] = inside ? options[index] : 0
-            cost[6 + index * 2] = inside ? flexibility : 0
-        }
-        const tail = 5 + cutoffs.length * 2
-        cost[tail] = order.indexOf(slot)
-        cost[tail + 1] = stored.get(player.playerId) === slot ? -1 : 0
-        cost[tail + 2] = player.avoidInLineup ? 0 : -1
-        cost[tail + 3] = -projected
-        return cost
-    }
     const rowCount = slots.length
-    const columnCount = available.length + rowCount
-    const rowPotential = Array.from({ length: rowCount + 1 }, () => Array<number>(width).fill(0))
-    const columnPotential = Array.from({ length: columnCount + 1 }, () => Array<number>(width).fill(0))
-    const matchedRow = Array<number>(columnCount + 1).fill(0)
-    const previousColumn = Array<number>(columnCount + 1).fill(0)
-    const costs = slots.map(slot => available.map(player =>
-        player.eligiblePositions.some(position => eligiblePositions[slot]?.includes(position)) ? weights(player, slot) : null))
-    const distanceRows = Array.from({ length: columnCount + 1 }, () => Array<number>(width).fill(0))
-    const hasDistance = Array<boolean>(columnCount + 1).fill(false)
-    const visited = Array<boolean>(columnCount + 1).fill(false)
-    const scratch: Cost = Array<number>(width).fill(0)
-    const deltaSnapshot: Cost = Array<number>(width).fill(0)
+    if (rowCount === 0) return []
+    const sortedSlots = [...slots].sort((a, b) => (SLOT_ORDER[a] ?? -1) - (SLOT_ORDER[b] ?? -1))
+    const available = [...players].sort((a, b) => a.playerId.localeCompare(b.playerId))
+    const nPlayers = available.length
+
+    let stored: Map<string, string> | null = null
+    if (current.length) {
+        stored = new Map()
+        for (let i = 0; i < current.length; i++) stored.set(current[i].playerId, current[i].slotType)
+    }
+
+    const pHasGame = new Uint8Array(nPlayers)
+    const pPlaying = new Uint8Array(nPlayers)
+    const pMask = new Uint8Array(nPlayers)
+    const pTime = new Float64Array(nPlayers)
+    const pProj = new Float64Array(nPlayers)
+    const pPin = new Int8Array(nPlayers)
+
+    const finiteTimes: number[] = []
+    for (let i = 0; i < nPlayers; i++) {
+        const player = available[i]
+        const hg = hasGame(player) ? 1 : 0
+        pHasGame[i] = hg
+        pPlaying[i] = hg && !player.avoidInLineup ? 1 : 0
+        pMask[i] = posMask(player.eligiblePositions)
+        const parsed = hg && player.gameTime ? Date.parse(player.gameTime) : NaN
+        const t = Number.isFinite(parsed) ? parsed : Infinity
+        pTime[i] = t
+        if (t !== Infinity) finiteTimes.push(t)
+        pProj[i] = Number.isFinite(player.projected) ? player.projected : 0
+        pPin[i] = player.lineupPin === 'bench' ? 1 : player.lineupPin === 'start' ? -1 : 0
+    }
+
+    let maxPlayingTime = -Infinity
+    for (let i = 0; i < nPlayers; i++) {
+        if (pPlaying[i] && pTime[i] > maxPlayingTime) maxPlayingTime = pTime[i]
+    }
+
+    finiteTimes.sort((a, b) => a - b)
+    const cutoffs: number[] = []
+    for (let i = 0; i < finiteTimes.length; i++) {
+        const t = finiteTimes[i]
+        if (t < maxPlayingTime && (cutoffs.length === 0 || cutoffs[cutoffs.length - 1] !== t)) {
+            cutoffs.push(t)
+        }
+    }
+    const nCutoffs = cutoffs.length
+    const width = 9 + nCutoffs * 2
+    const tail = 5 + nCutoffs * 2
+
+    const sMask = new Uint8Array(rowCount)
+    const sFlex = new Uint8Array(rowCount)
+    const sOrder = new Int8Array(rowCount)
+    const futureOptsByRow = new Int32Array(rowCount * nCutoffs)
+    const futureCache = new Map<string, Int32Array>()
+
+    for (let r = 0; r < rowCount; r++) {
+        const slot = sortedSlots[r]
+        const mask = SLOT_MASK[slot] ?? 0
+        sMask[r] = mask
+        sFlex[r] = SLOT_FLEX[slot] ?? 0
+        sOrder[r] = SLOT_ORDER[slot] ?? -1
+        if (nCutoffs > 0) {
+            let cached = futureCache.get(slot)
+            if (!cached) {
+                cached = new Int32Array(nCutoffs)
+                for (let c = 0; c < nCutoffs; c++) {
+                    const cutoff = cutoffs[c]
+                    let count = 0
+                    for (let p = 0; p < nPlayers; p++) {
+                        if (pPlaying[p] && pTime[p] > cutoff && (pMask[p] & mask) !== 0) count++
+                    }
+                    cached[c] = count
+                }
+                futureCache.set(slot, cached)
+            }
+            futureOptsByRow.set(cached, r * nCutoffs)
+        }
+    }
+
+    const columnCount = nPlayers + rowCount
+    const validEdge = new Uint8Array(rowCount * nPlayers)
+    const costs = new Float64Array(rowCount * nPlayers * width)
+
+    for (let r = 0; r < rowCount; r++) {
+        const slot = sortedSlots[r]
+        const mask = sMask[r]
+        const flex = sFlex[r]
+        const ord = sOrder[r]
+        const optBase = r * nCutoffs
+        for (let p = 0; p < nPlayers; p++) {
+            if ((pMask[p] & mask) === 0) continue
+            validEdge[r * nPlayers + p] = 1
+            const base = (r * nPlayers + p) * width
+            const playing = pPlaying[p]
+            const proj = pProj[p]
+            const time = pTime[p]
+            const pin = pPin[p]
+            costs[base] = -1
+            costs[base + 1] = pin === 1 ? 1 : 0
+            costs[base + 2] = playing && pin === -1 ? -1 : 0
+            costs[base + 3] = playing ? -proj : 0
+            costs[base + 4] = playing ? -1 : 0
+            for (let c = 0; c < nCutoffs; c++) {
+                if (time <= cutoffs[c]) {
+                    costs[base + 5 + c * 2] = futureOptsByRow[optBase + c]
+                    costs[base + 6 + c * 2] = flex
+                }
+            }
+            costs[base + tail] = ord
+            costs[base + tail + 1] = stored?.get(available[p].playerId) === slot ? -1 : 0
+            costs[base + tail + 2] = available[p].avoidInLineup ? 0 : -1
+            costs[base + tail + 3] = -proj
+        }
+    }
+
+    const rowPotential = new Float64Array((rowCount + 1) * width)
+    const columnPotential = new Float64Array((columnCount + 1) * width)
+    const distanceRows = new Float64Array((columnCount + 1) * width)
+    const matchedRow = new Int32Array(columnCount + 1)
+    const previousColumn = new Int32Array(columnCount + 1)
+    const hasDistance = new Uint8Array(columnCount + 1)
+    const visited = new Uint8Array(columnCount + 1)
+    const scratch = new Float64Array(width)
+    const deltaSnapshot = new Float64Array(width)
 
     for (let row = 1; row <= rowCount; row++) {
         matchedRow[0] = row
-        hasDistance.fill(false)
-        visited.fill(false)
+        hasDistance.fill(0)
+        visited.fill(0)
         let column = 0
         do {
-            visited[column] = true
+            visited[column] = 1
             const currentRow = matchedRow[column]
-            let delta: Cost | null = null
+            const rpOff = currentRow * width
+            const edgeRowOff = (currentRow - 1) * nPlayers
+            let deltaCol = -1
             let nextColumn = 0
+
             for (let candidate = 1; candidate <= columnCount; candidate++) {
                 if (visited[candidate]) continue
-                const cost = candidate <= available.length ? costs[currentRow - 1][candidate - 1] : zero
-                if (cost) {
-                    differenceInto(scratch, cost, rowPotential[currentRow])
-                    subtractInto(scratch, columnPotential[candidate])
-                    if (!hasDistance[candidate] || compare(scratch, distanceRows[candidate]) < 0) {
-                        copyInto(distanceRows[candidate], scratch)
-                        hasDistance[candidate] = true
+                const cpOff = candidate * width
+                const isDummy = candidate > nPlayers
+                if (isDummy || validEdge[edgeRowOff + candidate - 1]) {
+                    if (isDummy) {
+                        for (let k = 0; k < width; k++) scratch[k] = -rowPotential[rpOff + k] - columnPotential[cpOff + k]
+                    } else {
+                        const cOff = (edgeRowOff + candidate - 1) * width
+                        for (let k = 0; k < width; k++) scratch[k] = costs[cOff + k] - rowPotential[rpOff + k] - columnPotential[cpOff + k]
+                    }
+                    let better = !hasDistance[candidate]
+                    if (!better) {
+                        for (let k = 0; k < width; k++) {
+                            const diff = scratch[k] - distanceRows[cpOff + k]
+                            if (diff !== 0) { better = diff < 0; break }
+                        }
+                    }
+                    if (better) {
+                        for (let k = 0; k < width; k++) distanceRows[cpOff + k] = scratch[k]
+                        hasDistance[candidate] = 1
                         previousColumn[candidate] = column
                     }
                 }
-                const candidateDistance = hasDistance[candidate] ? distanceRows[candidate] : null
-                if (candidateDistance && (!delta || compare(candidateDistance, delta) < 0)) {
-                    delta = candidateDistance
-                    nextColumn = candidate
+                if (hasDistance[candidate]) {
+                    let isMin = deltaCol === -1
+                    if (!isMin) {
+                        const dOff = deltaCol * width
+                        for (let k = 0; k < width; k++) {
+                            const diff = distanceRows[cpOff + k] - distanceRows[dOff + k]
+                            if (diff !== 0) { isMin = diff < 0; break }
+                        }
+                    }
+                    if (isMin) {
+                        deltaCol = candidate
+                        nextColumn = candidate
+                    }
                 }
             }
-            if (!delta) throw new Error('No lineup assignment is available')
-            copyInto(deltaSnapshot, delta)
+
+            if (deltaCol === -1) throw new Error('No lineup assignment is available')
+            const dOff = deltaCol * width
+            for (let k = 0; k < width; k++) deltaSnapshot[k] = distanceRows[dOff + k]
+
             for (let candidate = 0; candidate <= columnCount; candidate++) {
+                const cpOff = candidate * width
                 if (visited[candidate]) {
-                    addInto(rowPotential[matchedRow[candidate]], deltaSnapshot)
-                    subtractInto(columnPotential[candidate], deltaSnapshot)
+                    const mrOff = matchedRow[candidate] * width
+                    for (let k = 0; k < width; k++) {
+                        rowPotential[mrOff + k] += deltaSnapshot[k]
+                        columnPotential[cpOff + k] -= deltaSnapshot[k]
+                    }
                 } else if (hasDistance[candidate]) {
-                    subtractInto(distanceRows[candidate], deltaSnapshot)
+                    for (let k = 0; k < width; k++) distanceRows[cpOff + k] -= deltaSnapshot[k]
                 }
             }
             column = nextColumn
@@ -143,6 +232,10 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
         } while (column !== 0)
     }
 
-    return matchedRow.flatMap((row, column) => row > 0 && column > 0 && column <= available.length
-        ? [{ playerId: available[column - 1].playerId, slotType: slots[row - 1] }] : [])
+    const result: { playerId: string; slotType: string }[] = []
+    for (let col = 1; col <= nPlayers; col++) {
+        const row = matchedRow[col]
+        if (row > 0) result.push({ playerId: available[col - 1].playerId, slotType: sortedSlots[row - 1] })
+    }
+    return result
 }
