@@ -92,6 +92,8 @@ It redefines `private.league_version_capture` in place. The season sweep now joi
 It redefines `public.view_player_search` in place with the same signature and adds the `age` sort: youngest first for `asc`, oldest first for `desc`, unknown birthdates last both ways. Other sorts are unchanged. Apply it before the frontend merge; it runs in a transaction with `lock_timeout` and needs no Edge release.
 `20261231170000_perf_screen_views.sql` follows it, for 826 migrations.
 It adds `idx_nba_games_live_unsynced` and redefines `private.live_score_basis`, `public.view_lineup`, `public.view_home`, `public.view_player_search`, `public.view_players`, and `public.view_league` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
+`20261231180000_perf_views_and_redundant_indexes.sql` follows it, for 827 migrations.
+It drops 17 strictly prefix-redundant non-unique B-tree indexes and redefines `public.view_claim_editor` and `public.view_draft_room` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.
