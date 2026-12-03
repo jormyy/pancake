@@ -7,7 +7,6 @@ type Lineup = { starters: { player: LineupPlayer | null }[]; bench: LineupPlayer
 
 const EMPTY = new Map<string, number>()
 
-/** Sleeper projections, in league points, for both lineups' starters and bench on the selected day; empty until loaded. */
 export function useDayProjections(leagueId: string | null | undefined, date: string | null | undefined, lineups: (Lineup | null | undefined)[],
     settings: Record<string, number>) {
     const players = useMemo(() => {
@@ -32,6 +31,5 @@ export function useDayProjections(leagueId: string | null | undefined, date: str
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [key, scope])
 
-    // Never show another day's projections while this day's load.
     return loaded && loaded.key === key ? loaded.projections : EMPTY
 }

@@ -41,7 +41,7 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, PageHeader, usePageMetrics } from '@/components/ui'
 import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Card } from '@/components/ui/Card'
@@ -335,7 +335,7 @@ export default function ClaimPlayerScreen() {
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
     const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || holdCheck.conflicts.length > 0
     const compactDropMode = isCompactLandscape && needsDrop
-    // Wide screens put the claim beside the drop list instead of stacking them.
+
     const twoColumn = needsDrop && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
     const claimFacts = [
         `Processes ${processDateStr}`,
@@ -362,8 +362,6 @@ export default function ClaimPlayerScreen() {
         )
     }
 
-    // Sits at the top right like every other page's main action. A blocked
-    // add stays pressable so the tap can explain why.
     function renderSubmitButton() {
         return (
             <Pressable
@@ -374,7 +372,7 @@ export default function ClaimPlayerScreen() {
                 {...blockedActionProps(addBlockedReason ?? limitsPendingReason, submitDisabled)}
                 disabled={submitDisabled}
             >
-                {/* Narrow phones drop "Claim" so the page title still fits beside it. */}
+
                 <Text style={styles.submitButtonText} numberOfLines={1}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</Text>
             </Pressable>
         )
@@ -463,7 +461,7 @@ export default function ClaimPlayerScreen() {
         return (
             <View style={styles.dropSection} onLayout={event => { dropSectionY.current = event.nativeEvent.layout.y }}>
                 <View style={styles.dropHeading}>
-                    {/* Literal casing: browser checks read this label verbatim. */}
+
                     <Text style={styles.sectionTitle}>
                         {compactDropMode ? 'DROP A PLAYER FOR CLAIM' : needsDrop ? 'DROP A PLAYER (required)' : 'DROP A PLAYER (optional)'}
                     </Text>
@@ -522,7 +520,6 @@ export default function ClaimPlayerScreen() {
         })
     }
 
-    // Short landscape screens hide the claim card, so the bid moves to a footer.
     const bidFooter = faab && compactDropMode ? (
         <View style={[styles.footer, { paddingHorizontal: padX }]}>
             <View style={[styles.footerInner, styles.footerBidControl]}>
@@ -558,7 +555,7 @@ export default function ClaimPlayerScreen() {
                 {limitsPendingReason ? (
                     <Text role="status" accessibilityLiveRegion="polite" testID="claim-limits-loading" style={{ padding: spacing.lg, color: colors.textSecondary }}>{limitsPendingReason}</Text>
                 ) : null}
-                {/* Until the claim loads, its facts (date, drop rule) would be guesses. */}
+
                 {loading && !player ? <LoadingState /> : !player ? (
                     <EmptyState
                         icon="person-off"
@@ -622,8 +619,8 @@ const styles = StyleSheet.create({
         gap: spacing.md,
     },
     bodyContentWide: { maxWidth: layout.contentMaxWidth },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['3xl'] },
-    // Sticky on web so the claim stays in view while the drop list scrolls.
+    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
+
     sideColumn: {
         width: 380,
         flexShrink: 0,
@@ -634,7 +631,7 @@ const styles = StyleSheet.create({
 
     limitCard: {
         padding: spacing.lg,
-        backgroundColor: uiColors.brandSurfaceSoft,
+        backgroundColor: colors.primaryLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
@@ -642,7 +639,7 @@ const styles = StyleSheet.create({
         gap: spacing.xs,
     },
     limitBody: { ...textStyles.body },
-    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: uiColors.brandText },
+    limitMeta: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
     claimCard: { gap: spacing.lg },
     claimPlayerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -681,7 +678,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing.lg,
     },
     rosterRowDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    rosterRowSelected: { backgroundColor: uiColors.dangerSurface },
+    rosterRowSelected: { backgroundColor: colors.dangerSurface },
     rosterRowNoRoom: { opacity: 0.58 },
     rosterInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
     rosterName: { ...textStyles.rowTitle },
@@ -700,13 +697,13 @@ const styles = StyleSheet.create({
 
     spaceNote: {
         padding: spacing.lg,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
-    spaceNoteText: { ...typeScale.row, color: uiColors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
+    spaceNoteText: { ...typeScale.row, color: colors.successText, fontWeight: fontWeight.semibold, textAlign: 'center' },
 
     footer: {
         paddingTop: spacing.md,

@@ -25,7 +25,7 @@ type IRModalState = {
     ineligible: RosterPlayer[]
     roster: RosterPlayer[]
     pendingPlayer: QuickAddPlayer
-    /** What continues once IR is resolved: the add itself, or the claim flow. */
+
     action: PickupAction
     limits: RosterLimits | null
     serverMessage?: string
@@ -36,10 +36,10 @@ type QuickAddOptions = {
     allowIR?: boolean
     memberId: string | undefined
     leagueId: string | null
-    /** Reloads whatever the screen shows about ownership and the weekly add state, after a change or a block. */
+
     onChanged: () => void
     transactionState?: MemberTransactionState | null
-    /** Opens the claim flow: for a claim once IR is clear, or when the server says an added player is still on waivers. */
+
     onClaimInstead?: (player: QuickAddPlayer, selection?: PickupClaimSelection) => void
 }
 
@@ -113,8 +113,6 @@ export function useQuickAdd({
         }
     }, [ownerIdentity])
 
-    // Resolves to the roster when it has no ineligible IR players; otherwise
-    // opens the IR modal, which continues the pickup once IR is clear.
     const checkIR = useCallback(
         async (player: QuickAddPlayer, lid: string, action: PickupAction, excludeRosterId?: string): Promise<RosterPlayer[] | null> => {
             if (!memberId || rosterSize == null || taxiSlots == null) return null
@@ -149,8 +147,6 @@ export function useQuickAdd({
             : undefined,
     }), [onChanged, onClaimInstead, leagueId, checkIR, knownLimits])
 
-    // The server decides between an add and a full roster; a full roster opens
-    // the drop picker with the roster already in hand.
     const addFreeAgent = useCallback(async (player: QuickAddPlayer, lid: string, roster: RosterPlayer[], toTaxi = false) => {
         if (!memberId || !limitsStillHold(knownLimits)) return
         const generation = generationRef.current
@@ -226,8 +222,6 @@ export function useQuickAdd({
         }
     }, [memberId, leagueId, ownerIdentity, checkIR, onClaimInstead, explainBlock, isCurrent])
 
-    // A claim runs the same IR gate as an add and then hands off to the claim
-    // flow, which owns the add-limit gate with fresh state.
     const handleClaim = useCallback(async (player: QuickAddPlayer) => {
         if (!memberId || !leagueId) return
         const roster = await checkIR(player, leagueId, 'claim')

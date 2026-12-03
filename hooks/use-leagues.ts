@@ -161,12 +161,12 @@ export function useLeagues() {
             if (!isCurrent()) return
             pending = true
             if (inFlight) {
-                // A changed row makes the pending read stale, but needs only one follow-up.
+
                 scope.supersede()
                 return
             }
             if (!canRefresh() || timer) return
-            // Start the window on the first event. Later events cannot postpone it.
+
             timer = setTimeout(() => {
                 timer = null
                 if (canRefresh()) void run()

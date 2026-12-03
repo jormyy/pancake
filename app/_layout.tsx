@@ -24,30 +24,25 @@ export const unstable_settings = {
     anchor: '(tabs)',
 }
 
+const NAV_THEME = {
+    ...DefaultTheme,
+    colors: {
+        ...DefaultTheme.colors,
+        background: colors.bgScreen,
+        card: colors.bgCard,
+        text: colors.textPrimary,
+        border: colors.borderLight,
+        primary: colors.primary,
+    },
+}
+
+const STACK_STYLE = { flex: 1 } as const
+
 export default function RootLayout() {
     useFonts(criticalFonts)
 
-    // Navigation chrome (stack headers, card backgrounds) uses the app's own
-    // tokens. On web those are CSS variables, so headers follow the system
-    // theme with the rest of the page.
-    //
-    // The default theme's background is a neutral grey, and the static export
-    // prerenders it into the root element — so a signed-out launch flashed grey
-    // over the page before React painted the real screen background.
-    const navTheme = {
-        ...DefaultTheme,
-        colors: {
-            ...DefaultTheme.colors,
-            background: colors.bgScreen,
-            card: colors.bgCard,
-            text: colors.textPrimary,
-            border: colors.borderLight,
-            primary: colors.primary,
-        },
-    }
-
     return (
-        <ThemeProvider value={navTheme}>
+        <ThemeProvider value={NAV_THEME}>
             <FeedbackProvider>
                 <AuthProvider>
                     <RootContent />
@@ -81,7 +76,7 @@ function RootContent() {
     const webChrome = !!session && !inAuthGroup
 
     const stack = (
-        <View style={{ flex: 1 }}>
+        <View style={STACK_STYLE}>
             <LeagueAccessNotice />
             <OfflineMutationNotice />
             <Stack>
@@ -89,9 +84,7 @@ function RootContent() {
                 <Stack.Screen name="(auth)" options={{ headerShown: false }} />
                 <Stack.Screen name="(modals)" options={{ headerShown: false }} />
                 <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                {/* Declare the dynamic player route so a cold deep-link (/player/<id>)
-                    rehydrates a valid navigation state instead of crashing in
-                    getRehydratedState. The screen sets its own header options. */}
+
                 <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
             </Stack>
         </View>

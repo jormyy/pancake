@@ -726,7 +726,6 @@ export async function getTradeById(tradeId: string, memberId: string): Promise<T
     return trade ?? null
 }
 
-/** Attaches season averages to listed players; the caller loads the averages once for listings and roster together. */
 export function withTradeBlockStats(
     items: TradeBlockItem[],
     avgMap: Map<string, number>,

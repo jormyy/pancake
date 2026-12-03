@@ -40,7 +40,7 @@ export function waitForLeagueChanges(leagueId: string): Promise<void> {
     })
 }
 
-export function invalidateLeagueSnapshot(leagueId: string, topic = 'catchup'): void {
+function invalidateLeagueSnapshot(leagueId: string, topic = 'catchup'): void {
     let group = revisions.get(leagueId)
     if (!group) { group = new Map(); revisions.set(leagueId, group) }
     group.set(topic, (group.get(topic) ?? 0) + 1)
@@ -130,10 +130,6 @@ export function leagueResourceAffects(change: LeagueChange, resources: ResourceD
     return !change.details || change.details.some(detail => resources.includes(detail.resource)
         && (!selection.seasonId || detail.resource === 'picks' || detail.season_id === selection.seasonId)
         && (!detail.member_id || !selection.memberId || detail.member_id === selection.memberId))
-}
-
-export function leagueActivityChanged(change: LeagueChange): boolean {
-    return change.topic === 'roster' || leagueResourceAffects(change, ['activity', 'season', 'picks', 'waivers', 'priority', 'faab', 'scoring'])
 }
 
 export function leagueChangeReceiver(leagueId: string, receive: Listener) {

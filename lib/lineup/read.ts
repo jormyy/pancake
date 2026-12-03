@@ -38,14 +38,14 @@ export type LineupContext = {
     seasonId: string
     seasonYear: number
     weekNumber: number
-    today: string // 'YYYY-MM-DD'
+    today: string
 }
 
 export type WeekDay = {
-    date: string         // 'YYYY-MM-DD'
-    dayLabel: string     // 'Mon', 'Tue', …
-    dateNum: number      // day of month
-    hasGames: boolean    // any NBA games scheduled
+    date: string
+    dayLabel: string
+    dateNum: number
+    hasGames: boolean
     isToday: boolean
     playingTeams: string[]
 }
@@ -59,7 +59,7 @@ export async function getLineupContext(
             .select('id').eq('id', owner.memberId).eq('league_id', leagueId).eq('user_id', owner.userId).maybeSingle()
         if (error) throw error
         if (!data) return null
-        // Snapshot recovery must validate context, not reuse the short-lived lookup caches.
+
         invalidateSeasonCache(leagueId)
         invalidateWeekNumberCache()
     }
@@ -71,8 +71,7 @@ export async function getLineupContext(
 }
 
 export async function getWeekDays(weekNumber: number, seasonYear: number, timezone?: string): Promise<WeekDay[]> {
-    // Querying by week_number on nba_games is unreliable — rows can have stale/incorrect
-    // week_number values if the schedule was synced out of order or re-seeded.
+
     const dates = await getSeasonWeekDates(seasonYear, weekNumber, timezone)
 
     const today = todayLeague(timezone)
@@ -145,10 +144,6 @@ export async function getWeekDays(weekNumber: number, seasonYear: number, timezo
     return result
 }
 
-// Silent live refreshes re-read lineups every few seconds, but slot templates
-// and rosters are near-static (settings edits; trades/waivers). Short-TTL
-// promise caches let that path skip the redundant queries; fresh reads still
-// repopulate the caches so cached refreshes stay recent.
 const TEMPLATE_CACHE_TTL_MS = 5 * 60_000
 const ROSTER_CACHE_TTL_MS = 60_000
 
@@ -181,8 +176,6 @@ onSessionCachesCleared(() => {
     rosterCache.clear()
 })
 
-// A realtime lineup event can follow a roster change (add then slot) inside the
-// TTL; dropping the member's cached roster keeps the next silent refresh honest.
 export function invalidateCachedRoster(memberId: string, leagueId: string, seasonId: string): void {
     rosterCache.delete(`${memberId}:${leagueId}:${seasonId}`)
 }
@@ -197,8 +190,7 @@ function ttlCached<T>(
 ): Promise<T> {
     const now = Date.now()
     const hit = cache.get(key)
-    // A read still in flight is as fresh as a new one, so the two lineups of a
-    // full matchup load share one slot-template request.
+
     if (hit && ((!hit.settled && sharePending) || (hit.settled && allowCached && now - hit.at < ttlMs))) return hit.promise
     const entry: CachedRead<T> = { at: now, promise: fetcher(), settled: false }
     cache.set(key, entry)
@@ -249,8 +241,7 @@ export async function getWeeklyLineup(
     const reservePlayerIds = new Set(roster.filter(row => rosterLocation(row) !== 'active').map(row => row.player_id))
     const rosterByPlayerId = new Map<string, LineupPlayer>()
     for (const r of roster) {
-        // Supabase types `players` as a possible array | object | null depending on relationship inference.
-        // The join is one-to-one, so we normalize to a single record.
+
         const playersRel = r.players
         const p = Array.isArray(playersRel) ? (playersRel[0] ?? null) : playersRel
         rosterByPlayerId.set(r.player_id, {
@@ -267,8 +258,6 @@ export async function getWeeklyLineup(
         })
     }
 
-    // A drop preserves locked starters, including today's. Read those players
-    // directly so their occupied slots remain visible.
     let addedAfterDate = new Set<string>()
     const missingPlayerIds = [...assignmentMap.keys()].filter((pid) => !rosterByPlayerId.has(pid))
     if (isPastDate || missingPlayerIds.length > 0) {

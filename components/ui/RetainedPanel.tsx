@@ -3,7 +3,6 @@ import { PanelActivityContext, usePanelActivity } from '@/contexts/panel-activit
 import { Platform, StyleSheet, View } from 'react-native'
 import { spacing } from '@/constants/tokens'
 
-// Keep list dimensions while hidden so browsers retain their scroll position.
 export function RetainedPanel({ active, children }: PropsWithChildren<{ active: boolean }>) {
     const parentActive = usePanelActivity()
     const content = <PanelActivityContext.Provider value={parentActive && active}>{children}</PanelActivityContext.Provider>

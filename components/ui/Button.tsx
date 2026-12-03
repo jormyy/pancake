@@ -38,7 +38,7 @@ function variantColors(variant: ButtonVariant) {
         case 'secondary':
             return { bg: colors.bgMuted, bgHover: colors.bgCard, fg: colors.textPrimary, border: colors.borderLight }
         case 'outline':
-            // primaryDark (maple600) clears WCAG AA on cream; primary (maple500) does not.
+
             return { bg: 'transparent', bgHover: colors.primaryLight, fg: colors.primaryDark, border: colors.primaryBorder }
         case 'ghost':
             return { bg: 'transparent', bgHover: colors.bgMuted, fg: colors.textSecondary, border: 'transparent' }

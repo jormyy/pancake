@@ -73,10 +73,6 @@ export type SleeperProjectionRow = {
 const SLEEPER_COLUMNS = 'player_id,team,game_date,last_modified,points,rebounds,assists,steals,blocks,three_pointers_made,turnovers,'
     + 'field_goals_made,field_goals_attempted,free_throws_made,free_throws_attempted,double_doubles,triple_doubles'
 
-/**
- * A Sleeper projected stat line in league points, matching the server's projection_stat_fantasy_points:
- * fractional double/triple-double expectations count as given; without them, 10+ categories decide.
- */
 export function sleeperProjectionPoints(row: SleeperProjectionRow, settings: Record<string, number>): number {
     const weight = (key: string) => Number(settings[key] ?? 0) || 0
     const tens = [row.points, row.rebounds, row.assists, row.steals, row.blocks].filter(value => Number(value) >= 10).length
@@ -90,10 +86,6 @@ export function sleeperProjectionPoints(row: SleeperProjectionRow, settings: Rec
     return Math.round(total * 100) / 100
 }
 
-/**
- * Sleeper fantasy projections for these players on one date, in this league's scoring. Like the server, a row
- * counts only for the player's current team, so a traded player's old-team game never shows.
- */
 export async function getDayProjections(leagueId: string, date: string, players: { playerId: string; nbaTeam: string | null }[],
     settings: Record<string, number>): Promise<Map<string, number>> {
     const teams = new Map(players.filter(player => player.playerId && player.nbaTeam).map(player => [player.playerId, player.nbaTeam!]))

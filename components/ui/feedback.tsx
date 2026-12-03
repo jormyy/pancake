@@ -40,8 +40,6 @@ type FeedbackApi = {
 
 const FeedbackContext = createContext<FeedbackApi | null>(null)
 
-// Module-level bridge so non-React code (lib/alert.ts) can reach the mounted
-// provider. Falls back to native dialogs when no provider is mounted.
 export const feedbackBridge: { api: FeedbackApi | null } = { api: null }
 
 const VARIANT_META: Record<ToastVariant, { icon: ComponentIcon; color: string; bg: string }> = {
@@ -56,8 +54,7 @@ let toastSeq = 1
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
     const insets = useSafeAreaInsets()
-    // Confirms follow the shared pop-up rule: up from the bottom on phones,
-    // a centered window on wider screens.
+
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
     const [toasts, setToasts] = useState<Toast[]>([])
     const reduced = useReducedMotion()
@@ -160,12 +157,9 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         const focusDialog = () => {
             const dialog = document.getElementById(dialogContainerId)
             if (!(dialog instanceof HTMLElement)) return
-            // Once focus is inside the dialog (user tabbed to Confirm, or a
-            // recovery already landed), leave it alone — the delayed retries
-            // only exist to win against RN Modal's own focus juggling.
+
             if (dialog.contains(document.activeElement)) return
-            // Cancel renders first in the actions row, so initial focus lands
-            // on the safe action instead of the dialog container div.
+
             const firstAction = focusableDialogElements(dialog)[0]
             if (firstAction) firstAction.focus()
             else dialog.focus()
@@ -258,7 +252,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     )
 }
 
-
 function ToastView({ toast, onExited, children }: { toast: Toast; onExited: () => void; children: ReactNode }) {
     const reduced = useReducedMotion()
     const [opacity] = useState(() => new Animated.Value(reduced ? 1 : 0))
@@ -321,9 +314,9 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         borderRadius: radii['2xl'],
         borderCurve: 'continuous',
-        padding: spacing['3xl'],
+        padding: spacing['2xl'],
         gap: spacing.md,
-        // Focus lands here only as a fallback; it isn't a control, so no ring.
+
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
         ...(elevation('xl') as object),
     },

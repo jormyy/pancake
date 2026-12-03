@@ -8,10 +8,6 @@ import { keepScrollOnFocusReturn, scheduleWebFocusRecovery } from './webFocus'
 
 type WebKeyDownProps = { onKeyDown?: (event: DialogKeyboardEvent) => void }
 
-/**
- * The one pop-up surface. On phones it rises from the bottom, within thumb
- * reach. On wider screens it is a centered window that leaves the page in view.
- */
 export function Sheet({
     visible,
     suspended = false,
@@ -62,8 +58,7 @@ export function Sheet({
     const keyProps: WebKeyDownProps = Platform.OS === 'web'
         ? { onKeyDown: (event) => trapDialogTabFocus(dialogId, event) }
         : {}
-    // React Native Web's Modal is already the dialog element (role and
-    // aria-modal); naming it here avoids a second, nested dialog.
+
     const modalLabel = Platform.OS === 'web'
         ? (title ? { 'aria-labelledby': titleId } : { 'aria-label': accessibilityLabel }) as object
         : { accessibilityLabel: accessibilityLabel ?? title }
@@ -120,12 +115,11 @@ export function Sheet({
 const styles = StyleSheet.create({
     scrim: { flex: 1, backgroundColor: scrim },
     scrimBottom: { justifyContent: 'flex-end', padding: spacing.lg },
-    scrimCenter: { justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'] },
+    scrimCenter: { justifyContent: 'center', alignItems: 'center', padding: spacing['2xl'] },
     panel: {
         backgroundColor: colors.bgCard,
         overflow: 'hidden',
-        // The panel takes focus so keyboard users start inside it; it isn't a control, so no ring.
-        // Chrome ignores the outline width for its focus ring, so drop the style.
+
         ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
         ...elevation('xl'),
     },

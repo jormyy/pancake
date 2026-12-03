@@ -13,8 +13,7 @@ import {
 import { activateRosterPlayerWithLineup, toggleIR } from '@/lib/roster'
 import { todayET } from '@/lib/shared/dates'
 import { rosterLimits, sameRosterLimits, staleRosterLimitsNotice, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
-// RN's Alert.alert is a silent no-op on web; showAlert/confirmAction route
-// through the in-app feedback system on every platform.
+
 import { showAlert } from '@/lib/alert'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
 import { getErrorMessage } from '@/lib/shared/errors'
@@ -139,8 +138,7 @@ export function useLineupActions({
         }
 
         if (!selected) {
-            // A player whose game has started can't move anywhere, so explain
-            // now instead of selecting him and disabling every other slot.
+
             const player = myLineup ? selectionPlayer(myLineup, newSel) : null
             if (player?.nbaTeam && startedTeams.has(player.nbaTeam)) {
                 showAlert('Lineup locked', `${player.displayName}'s game has already started. No lineup changes are allowed once a game begins.`, 'info')

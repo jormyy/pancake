@@ -3,16 +3,16 @@ import { colors, controlSize, fontWeight, layout, radii, spacing, textStyles, ty
 
 export const styles = StyleSheet.create({
     loadingFrame: { flex: 1 },
-    // Screens add the page's side padding from usePageMetrics().
+
     scroll: {
         paddingTop: spacing.xl,
-        paddingBottom: spacing['6xl'],
+        paddingBottom: spacing['5xl'],
         gap: spacing.sm,
         width: '100%',
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
         alignSelf: 'center',
     },
-    scrollCompact: { paddingTop: spacing.md, gap: spacing.sm, paddingBottom: spacing['5xl'] },
+    scrollCompact: { paddingTop: spacing.md, gap: spacing.sm, paddingBottom: spacing['4xl'] },
 
     headerSave: {
         minHeight: controlSize.minTouch,

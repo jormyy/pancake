@@ -33,7 +33,7 @@ export type LeagueSettingsUpdate = {
     trade_veto_mode?: TradeVetoMode
     trade_veto_window_hours?: number
     trade_veto_threshold_percent?: number
-    /** "MM-DD", repeated every season; null removes the deadline. */
+
     trade_deadline?: string | null
 }
 
@@ -282,11 +282,11 @@ export type MemberTransactionState = {
     waiverMode: WaiverMode
     faabStartingBudget: number
     faabBalance: number
-    /** When the current add week ends and the count resets; null when the league has no schedule yet. */
+
     addLimitResetsAt: string | null
-    /** The sentence the server raises while this week's adds are used up; null otherwise. */
+
     addLimitMessage: string | null
-    /** The weekly reset boundary; null when the league has no schedule yet. */
+
     addLimitResetsLabel: string | null
 }
 

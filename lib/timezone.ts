@@ -17,14 +17,21 @@ export function resolveLeagueTimezone(timezone?: string | null): string {
   return resolved
 }
 
+const DEFAULT_DATETIME_OPTIONS: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+const genericZoneLabels = new Map<string, string | null>()
+const shortZoneLabels = new Map<string, string>()
+
 export function formatLeagueDateTime(
   value: string | number | Date,
   timezone: string = DEFAULT_LEAGUE_TIMEZONE,
-  options: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' },
+  options?: Intl.DateTimeFormatOptions,
 ): string {
   const date = value instanceof Date ? value : new Date(value)
   if (!Number.isFinite(date.getTime())) return 'unknown'
   const zone = resolveLeagueTimezone(timezone)
+  if (!options) {
+    return `${cachedFormatter('datetime', zone, DEFAULT_DATETIME_OPTIONS).format(date)} ${leagueTimezoneLabel(zone, date)}`
+  }
   const formatted = optionFormatter(zone, options).format(date)
   return options.hour || options.timeStyle ? `${formatted} ${leagueTimezoneLabel(zone, date)}` : formatted
 }
@@ -66,7 +73,6 @@ function cachedFormatter(kind: string, timezone: string, options: Intl.DateTimeF
   return formatter
 }
 
-/** "7:00 PM" in the league's timezone, without the zone label, for tight rows where every time shares it. */
 export function formatLeagueClock(value: string | number | Date, timezone: string = DEFAULT_LEAGUE_TIMEZONE): string {
   const date = value instanceof Date ? value : new Date(value)
   if (!Number.isFinite(date.getTime())) return 'unknown'
@@ -77,8 +83,14 @@ export function todayLeague(timezone?: string | null, now: Date = new Date()): s
   const parts = cachedFormatter('day', resolveLeagueTimezone(timezone), {
     year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(now)
-  const part = (type: string) => parts.find(value => value.type === type)!.value
-  return `${part('year')}-${part('month')}-${part('day')}`
+  let year = '', month = '', day = ''
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.type === 'year') year = p.value
+    else if (p.type === 'month') month = p.value
+    else if (p.type === 'day') day = p.value
+  }
+  return `${year}-${month}-${day}`
 }
 
 export function endOfLeagueDayUTC(day: string, timezone?: string | null): string {
@@ -99,11 +111,24 @@ export function endOfLeagueDayUTC(day: string, timezone?: string | null): string
 
 export function leagueTimezoneLabel(timezone?: string | null, now: Date = new Date()): string {
   const zone = resolveLeagueTimezone(timezone)
-  const label = cachedFormatter(`label:generic`, zone, { timeZoneName: 'shortGeneric' })
-    .formatToParts(now).find(part => part.type === 'timeZoneName')?.value
-  if (label && !label.includes(' ')) return label
-  return cachedFormatter(`label:short`, zone, { timeZoneName: 'short' })
-    .formatToParts(now).find(part => part.type === 'timeZoneName')?.value ?? zone
+  let generic = genericZoneLabels.get(zone)
+  if (generic === undefined) {
+    const label = cachedFormatter('label:generic', zone, { timeZoneName: 'shortGeneric' })
+      .formatToParts(now).find(part => part.type === 'timeZoneName')?.value
+    generic = label && !label.includes(' ') ? label : null
+    genericZoneLabels.set(zone, generic)
+  }
+  if (generic !== null) return generic
+  const hourBucket = Math.floor(now.getTime() / 3_600_000)
+  const shortKey = `${zone}:${hourBucket}`
+  let shortLabel = shortZoneLabels.get(shortKey)
+  if (shortLabel === undefined) {
+    shortLabel = cachedFormatter('label:short', zone, { timeZoneName: 'short' })
+      .formatToParts(now).find(part => part.type === 'timeZoneName')?.value ?? zone
+    if (shortZoneLabels.size > 256) shortZoneLabels.clear()
+    shortZoneLabels.set(shortKey, shortLabel)
+  }
+  return shortLabel
 }
 
 export function startOfLeagueDayUTC(day: string, timezone?: string | null): Date {
@@ -112,12 +137,27 @@ export function startOfLeagueDayUTC(day: string, timezone?: string | null): Date
 }
 
 export function leagueDateTimeInput(value: Date, timezone?: string | null): string {
-  const parts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: resolveLeagueTimezone(timezone), year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
-  }).formatToParts(value)
-  const part = (type: string) => parts.find(value => value.type === type)!.value
-  return `${part('year')}-${part('month')}-${part('day')} ${part('hour')}:${part('minute')}`
+  const zone = resolveLeagueTimezone(timezone)
+  const key = `input-ca:${zone}`
+  let formatter = formatterCache.get(key)
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    })
+    formatterCache.set(key, formatter)
+  }
+  const parts = formatter.formatToParts(value)
+  let year = '', month = '', day = '', hour = '', minute = ''
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.type === 'year') year = p.value
+    else if (p.type === 'month') month = p.value
+    else if (p.type === 'day') day = p.value
+    else if (p.type === 'hour') hour = p.value
+    else if (p.type === 'minute') minute = p.value
+  }
+  return `${year}-${month}-${day} ${hour}:${minute}`
 }
 
 export function parseLeagueDateTime(value: string, timezone?: string | null): Date | null {

@@ -46,7 +46,7 @@ export default function HomeScreen() {
     const router = useRouter()
     const { width, height } = useWindowDimensions()
     const { padX, usableWidth } = usePageMetrics()
-    // Short screens tighten vertical spacing; only narrow screens shorten names.
+
     const narrow = width < breakpoints.phone
     const compact = narrow || height < 840
     const dense = height < 620
@@ -109,8 +109,6 @@ export default function HomeScreen() {
         [league?.scoring_settings],
     )
 
-    // Wide screens show a box score per row; the side column only joins when
-    // the lineup still fits next to it.
     const statColumns = useMemo(() => lineupStatColumns(scoringSettings), [scoringSettings])
     const statLineupMin = statLineupWidth(statColumns)
     const showStatColumns = !narrow && usableWidth >= statLineupMin
@@ -124,10 +122,6 @@ export default function HomeScreen() {
         if (id && id !== matchup?.id) router.push({ pathname: '/(modals)/matchup', params: { matchupId: id, date: selectedDate } })
     }
 
-
-    // Stay blank while auth/league context loads — flashing the NoLeagueState
-    // welcome (or any placeholder) and then swapping it for the real screen is
-    // exactly the layout jump this screen must avoid.
     if (authLoading || (leagueLoading && memberships.length === 0)) {
         return <View style={styles.blank} />
     }
@@ -138,7 +132,7 @@ export default function HomeScreen() {
         <Page title="Matchup" width="full">
             <ScrollView {...railPullRefresh} {...pageScroll} ref={pageRef} testID="matchup-page-scroll" style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: spacing.xl }}
                 refreshControl={<RefreshControl refreshing={refreshingHome} onRefresh={refreshHome} tintColor={colors.primaryDark} />}>
-            {/* The error card owns the retry when there is no matchup to show; the banner covers a failed refresh over live data. */}
+
             {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
 
             {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void handleDaySelect(selectedDate) }} /> : null}
@@ -198,8 +192,7 @@ export default function HomeScreen() {
                     />
                 </View>
             ) : homeSurface === 'error' ? (
-                // A failed load is not an empty week: never tell the manager no
-                // matchup exists when the request simply failed (offline, cold cache).
+
                 <View style={styles.playSurface}>
                     <EmptyState
                         fullScreen={false}

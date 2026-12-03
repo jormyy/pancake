@@ -33,7 +33,7 @@ export function AuctionIdlePanel({
 
     let content
     if (draft.status === 'pending') {
-        // Before the start, no one holds the nomination yet.
+
         content = <View style={styles.waitingRow}>
             <Text style={styles.waitingTeam}>Draft hasn&apos;t started</Text>
             <Text style={styles.waitingText}>{draft.scheduledAt ? `Starts ${formatLeagueDateTime(draft.scheduledAt, timezone)}` : 'The commissioner starts the draft.'}</Text>

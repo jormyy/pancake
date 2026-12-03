@@ -1,7 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native'
 import type { SnakePick } from '@/lib/rookieDraft'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { colors, componentTokens, fontWeight, spacing, table, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, fontWeight, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
 export function RookiePickRow({
     item,
@@ -80,18 +80,18 @@ export const rookiePickRowStyles = StyleSheet.create({
         gap: spacing.md,
     },
     pickRowMe: { backgroundColor: colors.primaryLight },
-    pickRowOnClock: { backgroundColor: uiColors.successSurface },
+    pickRowOnClock: { backgroundColor: colors.successSurface },
     pickNum: { ...typeScale.small, width: 28, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
     pickTeam: { width: '25%', maxWidth: 140, minWidth: 0, flexShrink: 0, gap: spacing.xxs },
     pickTeamName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
     pickRoundStart: { ...textStyles.tableHeader },
     pickVia: { ...typeScale.caption, color: colors.textMuted },
     pickSwap: { ...typeScale.caption, fontWeight: fontWeight.semibold, color: colors.textMuted },
-    pickSwapUsed: { color: uiColors.successText },
+    pickSwapUsed: { color: colors.successText },
     pickPlayer: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textPlaceholder },
     pickSkipped: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textMuted, fontWeight: fontWeight.semibold },
     pickPlayerCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    onClockText: { color: uiColors.successText, fontWeight: fontWeight.bold },
+    onClockText: { color: colors.successText, fontWeight: fontWeight.bold },
     meText: { color: colors.primaryDark, fontWeight: fontWeight.bold }
 })
 

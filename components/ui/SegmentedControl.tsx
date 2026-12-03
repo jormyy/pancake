@@ -24,7 +24,7 @@ type Props<T extends string> = {
     controlledPanelId?: string
     equalWidth?: boolean
     scrollable?: boolean
-    /** `pills` filter a list; `tabs` switch between a page's sections. */
+
     variant?: 'pills' | 'tabs'
     style?: StyleProp<ViewStyle>
 }
@@ -75,8 +75,6 @@ export function SegmentedControl<T extends string>({
 
     useEffect(() => () => cancelFocusRecovery.current?.(), [])
 
-    // Scrollable tracks keep the selected tab in view, so a deep link to a
-    // far-right section never opens with its tab hidden off screen.
     const scrollRef = useRef<ScrollView>(null)
     const segmentLayouts = useRef<Record<string, { x: number; width: number }>>({})
     const keepSelectedInView = useRef<() => void>(() => {})
@@ -230,7 +228,7 @@ const styles = StyleSheet.create({
     trackScrollable: {
         flexWrap: 'nowrap',
     },
-    // Clip to the space the parent gives, so a header action never sits on top of tabs.
+
     scrollTrack: { width: '100%', flexGrow: 0 },
     segment: {
         flexDirection: 'row',

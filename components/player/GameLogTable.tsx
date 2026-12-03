@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
         overflow: 'hidden',
     },
     tableFrameEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
-    // Fill the frame on wide screens; scroll sideways when the columns don't fit.
+
     tableContent: { flexGrow: 1 },
     tableInner: { flexGrow: 1 },
     compactTableInner: { minWidth: 360 },
@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
     dateCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.lg },
     oppCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.xl, flexGrow: 1 },
-    numCell: { ...textStyles.tableCell, width: spacing['4xl'] + spacing.xs, textAlign: 'center' },
+    numCell: { ...textStyles.tableCell, width: spacing['3xl'] + spacing.xs, textAlign: 'center' },
     shotCell: { ...textStyles.tableCell, width: controlSize.button.lg.height, textAlign: 'center' },
     fptsCell: { ...textStyles.tableCell, width: controlSize.field.md, textAlign: 'center', color: colors.textPlaceholder },
     fptsValue: { color: colors.primaryDark, fontWeight: fontWeight.bold },
@@ -235,8 +235,8 @@ const styles = StyleSheet.create({
     loadMoreBtn: {
         alignSelf: 'center',
         minHeight: table.rowHeightCompact,
-        minWidth: controlSize.minTouch * 2 + spacing['4xl'],
-        paddingHorizontal: spacing['3xl'],
+        minWidth: controlSize.minTouch * 2 + spacing['3xl'],
+        paddingHorizontal: spacing['2xl'],
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         backgroundColor: colors.bgMuted,

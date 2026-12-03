@@ -3,9 +3,6 @@ import { internalServerError, logInternalError } from './responses.ts'
 import { runEdgeInvocation } from './syncRuns.ts'
 import { withWorkContext } from './workContext.ts'
 
-// Standard runtime for internal (cron/service) functions: token auth, then a
-// single catch that logs and returns a 500. Mirrors handleApiRequest in
-// apiRuntime.ts, which serves the user-facing API instead.
 export function serveInternal(
   scope: string,
   handler: (req: Request) => Promise<Response>,

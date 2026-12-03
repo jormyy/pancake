@@ -7,7 +7,6 @@ type ScoredStat = {
     count: (stats: LiveStatLine) => number
 }
 
-// Same stats and setting keys as calculateFantasyPoints in @pancake/core.
 const SCORED_STATS: ScoredStat[] = [
     { key: 'points', label: 'Points', count: (s) => s.points },
     { key: 'rebounds', label: 'Rebounds', count: (s) => s.rebounds },
@@ -68,11 +67,6 @@ const COUNT_COLUMNS: (StatColumn & { settings: string[] })[] = [
     { key: 'ft', label: 'FT', wide: true, settings: ['free_throws_made', 'free_throws_attempted'], value: (s) => `${s.ftMade}/${s.ftAttempted}` },
 ]
 
-/**
- * Box-score columns for wide lineups: only the stats this league scores, with
- * made/attempted pairs folded into one column. Falls back to the counting
- * stats when the league has no scoring settings loaded.
- */
 export function lineupStatColumns(settings: Record<string, number>): StatColumn[] {
     const scored = COUNT_COLUMNS.filter((column) => column.settings.some((key) => (settings[key] ?? 0) !== 0))
     const columns = scored.length > 0 ? scored : COUNT_COLUMNS.filter((column) => !column.wide)

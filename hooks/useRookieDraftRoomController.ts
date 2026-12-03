@@ -3,6 +3,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import { subscribeLeagueVersion } from '@/lib/league-version'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
+import { onLifecycle } from '@/lib/lifecycle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
@@ -341,7 +342,7 @@ export function useRookieDraftRoomController({
             pending = true
             if (inFlight) { invalidate(); return }
             if (!canRefresh() || timer) return
-            // Later notifications cannot extend the first notification's deadline.
+
             timer = setTimeout(() => { timer = null; if (canRefresh()) void run() }, 250)
         }
         return {
@@ -440,12 +441,29 @@ export function useRookieDraftRoomController({
             return
         }
         if (!canRefresh()) return
-        const tick = () => {
-            if (canRefresh()) setSecondsLeft(Math.max(0, Math.ceil((clockEnd - Date.now()) / 1000)))
+        let id: ReturnType<typeof setInterval> | null = null
+        const stop = () => {
+            if (id !== null) { clearInterval(id); id = null }
         }
-        tick()
-        const id = setInterval(tick, 1_000)
-        return () => clearInterval(id)
+        const tick = () => {
+            if (!canRefresh()) return
+            const remaining = Math.max(0, Math.ceil((clockEnd - Date.now()) / 1000))
+            setSecondsLeft(remaining)
+            if (remaining === 0) stop()
+        }
+        const start = () => {
+            tick()
+            if (id === null && clockEnd > Date.now()) id = setInterval(tick, 1_000)
+        }
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
+        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
+            if (event === 'hidden') stop()
+            else start()
+        })
+        return () => {
+            stop()
+            unsubscribe()
+        }
     }, [clockEnd, canRefresh, epoch])
 
     useEffect(() => {

@@ -11,7 +11,7 @@ import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 import { buildTradeComposerPayload } from '@/lib/trade-composer'
 import type { LeagueStatus } from '@/types/database'
@@ -300,7 +300,7 @@ const styles = StyleSheet.create({
         paddingTop: spacing.lg,
         gap: spacing.xs,
         borderTopWidth: 1,
-        borderTopColor: uiColors.borderNeutral,
+        borderTopColor: colors.borderLight,
     },
     reviewTermsLabel: { ...textStyles.sectionLabel, marginTop: spacing.sm },
     reviewTermsValue: {
@@ -314,7 +314,7 @@ const styles = StyleSheet.create({
     notesInput: {
         ...typeScale.title,
         borderWidth: 1,
-        borderColor: uiColors.borderNeutral,
+        borderColor: colors.borderLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         paddingHorizontal: spacing.lg,
@@ -338,10 +338,10 @@ const styles = StyleSheet.create({
     termInput: {
         ...typeScale.title,
         flexShrink: 0,
-        width: controlSize.minTouch + spacing['6xl'],
+        width: controlSize.minTouch + spacing['5xl'],
         minHeight: controlSize.minTouch,
         borderWidth: 1,
-        borderColor: uiColors.borderNeutral,
+        borderColor: colors.borderLight,
         borderRadius: radii.md,
         borderCurve: 'continuous' as const,
         paddingHorizontal: spacing.md,

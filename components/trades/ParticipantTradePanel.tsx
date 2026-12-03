@@ -12,7 +12,7 @@ import { Sheet } from '@/components/ui/Sheet'
 import { pickLabel } from '@/lib/picks'
 import { yearShort } from '@/lib/format'
 import { playerSeasonContextText } from '@/lib/player-context'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale, uiColors } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { canUpdateTradeFaabInput, MAX_TRADE_FAAB_DIGITS, validateTradeFaabInput } from '@/lib/multi-team-trade-state'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 
@@ -381,14 +381,14 @@ const styles = StyleSheet.create({
     pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
     removeButton: {
         flexShrink: 0,
-        width: controlSize.minTouch + spacing['3xl'],
+        width: controlSize.minTouch + spacing['2xl'],
         minHeight: controlSize.minTouch,
         paddingHorizontal: spacing.sm,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: radii.md,
         borderWidth: 1,
-        borderColor: uiColors.borderNeutral,
+        borderColor: colors.borderLight,
     },
     removeText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
     routeChip: {
@@ -435,10 +435,10 @@ const styles = StyleSheet.create({
     faabInput: {
         ...typeScale.title,
         flexShrink: 0,
-        width: controlSize.minTouch + spacing['6xl'],
+        width: controlSize.minTouch + spacing['5xl'],
         minHeight: controlSize.minTouch,
         borderWidth: 1,
-        borderColor: uiColors.borderNeutral,
+        borderColor: colors.borderLight,
         borderRadius: radii.md,
         paddingHorizontal: spacing.md,
         fontWeight: fontWeight.bold,

@@ -236,10 +236,6 @@ function StandingsHeader({
     )
 }
 
-// Mirrors the server bracket seeding convention (supabase/migrations/
-// 20260628000008_edge_atomic_playoffs.sql): leagues with 10+ teams send 6 to
-// the bracket, smaller leagues send the top 4. A saved entrant count takes
-// priority over this legacy fallback.
 function playoffTeamCount(teamCount: number) {
     return teamCount >= 10 ? 6 : 4
 }
@@ -282,8 +278,7 @@ export function StandingsTable({
     const [sortBy, setSortBy] = useState<StandingsSortKey>('wins')
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc')
     const { padX, usableWidth } = usePageMetrics()
-    // Columns give way to the team name as the screen narrows: Max PF goes
-    // first, then the columns tighten, and the smallest phones drop PA.
+
     const showMaxPf = usableWidth >= 520
     const narrow = usableWidth < 440
     const showPa = usableWidth >= 340
@@ -317,8 +312,7 @@ export function StandingsTable({
         }
     }
     const listAccessibilityLabel = standingsListAccessibilityLabel(leagueStatus, sorted.length, sortBy, sortDir)
-    // The cut line only makes sense while the table reads in seed order
-    // (default wins-desc sort); any other sort scrambles seeding.
+
     const cutTeamCount = playoffEntrants ?? playoffTeamCount(sorted.length)
     const playoffCutIndex =
         sortBy === 'wins' && sortDir === 'desc' && sorted.length > cutTeamCount ? cutTeamCount : -1
@@ -333,7 +327,7 @@ export function StandingsTable({
               description: 'Invite managers to fill the standings table before the draft.',
               accessibilityLabel: 'No league members yet. Invite managers to fill the standings table before the draft.',
           }
-    // The header stays visible (and sortable) even before any team joins.
+
     const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} padX={spacing.lg} />
 
     const tableBody = sorted.length ? (
@@ -419,7 +413,7 @@ const styles = StyleSheet.create({
     fixed: { flexShrink: 0 },
     rank: { ...typeScale.small, width: RANK_W, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted, fontVariant: ['tabular-nums'] as const },
     teamWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    // Link-colored so every row (not just "You") reads as a tappable roster.
+
     teamName: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0, color: colors.primaryDark },
     cell: { ...textStyles.tableCell, flexShrink: 0, textAlign: 'right' },
     bandDetail: { ...textStyles.meta, color: colors.info },

@@ -24,12 +24,34 @@ const contextListeners = new Set<() => void>()
 const revisions = new Map<string, number>()
 const forecastReads = new Set<string>()
 const scoreReads = new Set<string>()
+const entryBytes = new Map<string, number>()
+const scopeKeyByLookup = new Map<string, string>()
+const lookupByScopeKey = new Map<string, string>()
+const textEncoder = new TextEncoder()
+let totalBytes = 0
+let restoredStorage: Storage | null = null
+let restoredStorageLength = -1
 let epoch = 0
 let streamGeneration = sessionGeneration()
 
+function byteLength(text: string): number {
+    return textEncoder.encode(text).length
+}
+
 function canonical(value: unknown): unknown {
     if (Array.isArray(value)) return value.map(canonical)
-    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, canonical(item)]))
+    if (value && typeof value === 'object') {
+        const record = value as Record<string, unknown>
+        const keys = Object.keys(record)
+        keys.sort()
+        const out: Record<string, unknown> = {}
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            const v = record[k]
+            if (v !== undefined) out[k] = canonical(v)
+        }
+        return out
+    }
     return value
 }
 
@@ -51,12 +73,50 @@ function savedKeys(): string[] {
     try { return Array.from({ length: local.length }, (_, index) => local.key(index)).filter((key): key is string => key?.startsWith(prefix) === true) } catch { return [] }
 }
 
+function setEntry(lookup: string, scopeKey: string, entry: ScreenEnvelope<unknown>, serializedLength: number): void {
+    const prevBytes = entryBytes.get(lookup)
+    if (prevBytes !== undefined) totalBytes -= prevBytes
+    const prevScopeKey = scopeKeyByLookup.get(lookup)
+    if (prevScopeKey && prevScopeKey !== scopeKey && lookupByScopeKey.get(prevScopeKey) === lookup) {
+        lookupByScopeKey.delete(prevScopeKey)
+    }
+    entries.delete(lookup)
+    entries.set(lookup, entry)
+    entryBytes.set(lookup, serializedLength)
+    totalBytes += serializedLength
+    scopeKeyByLookup.set(lookup, scopeKey)
+    lookupByScopeKey.set(scopeKey, lookup)
+}
+
+function deleteEntry(lookup: string): void {
+    const prevBytes = entryBytes.get(lookup)
+    if (prevBytes !== undefined) {
+        totalBytes -= prevBytes
+        entryBytes.delete(lookup)
+    }
+    const prevScopeKey = scopeKeyByLookup.get(lookup)
+    if (prevScopeKey) {
+        scopeKeyByLookup.delete(lookup)
+        if (lookupByScopeKey.get(prevScopeKey) === lookup) lookupByScopeKey.delete(prevScopeKey)
+    }
+    entries.delete(lookup)
+}
+
 function restore(): void {
     const local = storage()
+    if (!local) return
+    const len = local.length
+    if (local === restoredStorage && len === restoredStorageLength) return
     for (const key of savedKeys()) {
-        if ([...entries.values()].some(entry => screenCacheKey(entry.scope) === key && !(entry.scope.screen === 'home' && entry.version === '0' && entry.dirty))) continue
+        const existingLookup = lookupByScopeKey.get(key)
+        if (existingLookup !== undefined) {
+            const existing = entries.get(existingLookup)
+            if (existing && !(existing.scope.screen === 'home' && existing.version === '0' && existing.dirty)) continue
+        }
         try {
-            const entry = JSON.parse(local!.getItem(key)!) as ScreenEnvelope<unknown>
+            const raw = local.getItem(key)
+            if (!raw) continue
+            const entry = JSON.parse(raw) as ScreenEnvelope<unknown>
             const valid = entry.schema === 1 && entry.scope?.accountId && /^\d+$/.test(entry.version) && Number.isFinite(entry.savedAt)
             const currentKey = valid ? screenCacheKey(entry.scope) : ''
             const legacyHome = valid && entry.scope.screen === 'home' && key === prefix + JSON.stringify(canonical(cacheScope(entry.scope)))
@@ -67,11 +127,15 @@ function restore(): void {
                 }
                 const lookup = screenCacheKey(entry.lookupScope ?? entry.scope)
                 const existing = entries.get(lookup)
-                if (!existing || existing.savedAt < entry.savedAt) entries.set(lookup, entry)
+                if (!existing || existing.savedAt < entry.savedAt) {
+                    setEntry(lookup, currentKey, entry, byteLength(raw))
+                }
             }
-            else local?.removeItem(key)
-        } catch { try { local?.removeItem(key) } catch {} }
+            else local.removeItem(key)
+        } catch { try { local.removeItem(key) } catch {} }
     }
+    restoredStorage = local
+    restoredStorageLength = local.length
 }
 
 export function cachedScreenView<T>(scope: ScreenScope): ScreenEnvelope<T> | undefined {
@@ -96,27 +160,29 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     const resolvedScope = context?.seasonId ? { ...scope, seasonId: context.seasonId } : scope
     const entry: ScreenEnvelope<T> = { schema: 1, scope: resolvedScope, lookupScope: scope, value, version, savedAt: Date.now(), dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
     const serialized = JSON.stringify(entry)
-    const size = (text: string) => new TextEncoder().encode(text).length
-    if (size(serialized) > maxBytes) return
-    if (previous && screenCacheKey(previous.scope) !== screenCacheKey(resolvedScope)) { try { storage()?.removeItem(screenCacheKey(previous.scope)) } catch {} }
-    entries.delete(key)
-    entries.set(key, entry)
-    let bytes = [...entries.values()].reduce((sum, item) => sum + size(JSON.stringify(item)), 0)
-    for (const [oldKey, oldEntry] of [...entries].sort((a, b) => a[1].savedAt - b[1].savedAt)) {
-        if (entries.size <= maxEntries && bytes <= maxBytes) break
-        entries.delete(oldKey)
-        bytes -= size(JSON.stringify(oldEntry))
-        try { storage()?.removeItem(screenCacheKey(oldEntry.scope)) } catch {}
+    const serializedBytes = byteLength(serialized)
+    if (serializedBytes > maxBytes) return
+    const currentKey = screenCacheKey(resolvedScope)
+    const previousScopeKey = previous ? (scopeKeyByLookup.get(key) ?? screenCacheKey(previous.scope)) : undefined
+    if (previousScopeKey && previousScopeKey !== currentKey) { try { storage()?.removeItem(previousScopeKey) } catch {} }
+    setEntry(key, currentKey, entry, serializedBytes)
+    if (entries.size > maxEntries || totalBytes > maxBytes) {
+        for (const [oldKey] of [...entries].sort((a, b) => a[1].savedAt - b[1].savedAt)) {
+            if (entries.size <= maxEntries && totalBytes <= maxBytes) break
+            const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
+            deleteEntry(oldKey)
+            try { storage()?.removeItem(oldScopeKey) } catch {}
+        }
     }
     try {
         const local = storage()
-        const currentKey = screenCacheKey(resolvedScope)
         local?.setItem(currentKey, serialized)
         if (local && scope.screen === 'home') for (const item of [scope, resolvedScope, previous?.scope]) {
             if (!item) continue
             const legacyKey = prefix + JSON.stringify(canonical(cacheScope(item)))
             if (legacyKey !== currentKey) local.removeItem(legacyKey)
         }
+        if (local) { restoredStorage = local; restoredStorageLength = local.length }
     } catch {}
     publish(key)
     for (const listener of contextListeners) listener()
@@ -141,10 +207,17 @@ const dependencies: Record<ScreenName, string[]> = {
     profile: ['profile'],
 }
 
+const KNOWN_TOPICS = new Set([...Object.values(dependencies).flat(), 'members', 'players', 'projections', 'claims'])
+const DEPENDENCY_SETS: Record<ScreenName, Set<string>> = Object.fromEntries(
+    Object.entries(dependencies).map(([k, v]) => [k, new Set(v)])
+) as Record<ScreenName, Set<string>>
+const PLAYERS_IGNORED_TABLES = new Set(['standings_current', 'matchup_totals', 'matchup_forecasts', 'trade_value_cache'])
+
 function screenAffected(scope: ScreenScope, snapshot: LeagueVersionSnapshot, previous: string, value?: unknown): boolean {
     if (compareLeagueVersions(snapshot.version, previous) <= 0) return false
     const changes = snapshot.changes.filter(change => compareLeagueVersions(change.version, previous) > 0)
     if (!changes.length || BigInt(changes[0].version) > BigInt(previous) + 1n) return true
+    const screenDeps = DEPENDENCY_SETS[scope.screen]
     return changes.some(change => {
         if (scope.screen === 'home') {
             const view = value as { context?: ViewContext; selectedDate?: string; matchup?: { id?: string; myMemberId?: string; opponentMemberId?: string; roundStartWeek?: number; roundEndWeek?: number } } | undefined
@@ -154,13 +227,17 @@ function screenAffected(scope: ScreenScope, snapshot: LeagueVersionSnapshot, pre
         }
         if (change.topic === 'catchup') return true
         const rawTopics = Array.isArray(change.scope.topics) ? change.scope.topics : [change.topic]
-        const topics = rawTopics.map(topic => topic === 'members' ? 'member' : topic === 'players' ? 'resources' : topic === 'projections' ? 'resources' : topic === 'claims' ? 'inventory' : topic)
-        const known = new Set([...Object.values(dependencies).flat(), 'members', 'players', 'projections', 'claims'])
-        if (topics.some(topic => typeof topic !== 'string' || !known.has(topic))) return true
+        let affects = false
+        for (let i = 0; i < rawTopics.length; i++) {
+            const raw = rawTopics[i]
+            const topic = raw === 'members' ? 'member' : raw === 'players' ? 'resources' : raw === 'projections' ? 'resources' : raw === 'claims' ? 'inventory' : raw
+            if (typeof topic !== 'string' || !KNOWN_TOPICS.has(topic)) return true
+            if (screenDeps.has(topic)) affects = true
+        }
         const tables = change.scope.tables
         if (scope.screen === 'players' && Array.isArray(tables) && tables.length > 0
-            && tables.every(table => ['standings_current', 'matchup_totals', 'matchup_forecasts', 'trade_value_cache'].includes(table))) return false
-        return topics.some(topic => dependencies[scope.screen].includes(String(topic)))
+            && tables.every(table => typeof table === 'string' && PLAYERS_IGNORED_TABLES.has(table))) return false
+        return affects
     })
 }
 
@@ -218,6 +295,12 @@ export function clearScreenViews(): void {
     }
     epoch += 1
     entries.clear()
+    entryBytes.clear()
+    scopeKeyByLookup.clear()
+    lookupByScopeKey.clear()
+    totalBytes = 0
+    restoredStorage = null
+    restoredStorageLength = -1
     pending.clear()
     readTokens.clear()
     checks.clear()

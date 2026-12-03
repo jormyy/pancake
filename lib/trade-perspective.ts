@@ -48,7 +48,7 @@ export function tradeParticipantIds(
     return [...new Set([
         trade.proposerMemberId,
         trade.recipientMemberId,
-        // Tolerate legacy/cached trades saved before `participants` existed.
+
         ...(trade.participants ?? []).map((participant) => participant.memberId),
     ].filter(Boolean))]
 }

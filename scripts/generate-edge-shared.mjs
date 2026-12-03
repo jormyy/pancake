@@ -186,7 +186,7 @@ async function liveSnapshotCore() {
   for (const specifier of ['../scoring/formula', '../scoring/types', './codec']) types = dropImportDeclaration(types, 'liveSnapshotTypes', specifier)
   types = types.replace("export { liveLineStats } from './codec'\n", '')
   types = pruneEdgeExports(types, 'liveSnapshotTypes', ['LiveLine', 'PublicLiveGame', 'PublicLiveStats'], ['overlayLiveScores', 'SavedLivePlayer', 'SavedLiveMatchup'])
-  const codec = pruneEdgeExports(dropImportDeclaration(await read('core/src/live/codec.ts'), 'liveSnapshotCodec', './overlay'), 'liveSnapshotCodec', ['liveLineStats'])
+  const codec = pruneEdgeExports(dropImportDeclaration(await read('core/src/live/codec.ts'), 'liveSnapshotCodec', './overlay'), 'liveSnapshotCodec', ['liveLineStats', 'isValidLiveLine'])
   let reader = await read('core/src/live/poll.ts')
   for (const specifier of ['./codec', './overlay']) reader = dropImportDeclaration(reader, 'liveSnapshotReader', specifier)
   reader = pruneEdgeExports(reader, 'liveSnapshotReader', ['LiveResponse'], ['createLivePoller', 'PollScope', 'LIVE_PHONE_POLL_MS'])
@@ -219,7 +219,7 @@ async function matchupForecast() {
 
 const outputs = [
   ['supabase/functions/_shared/dynastyEngine.ts', await dynastyEngine()],
-  ['supabase/functions/_shared/dynastyEngineTradeValues.ts', `${HEADER}${pruneEdgeExports(rewriteImportDeclarations(await read('core/src/dynasty/tradeScoring.ts'), 'dynastyEngineTradeValues', { './decisionEngine': './dynastyEngine.ts' }), 'dynastyEngineTradeValues', ['scoreTradeSides'])}`],
+  ['supabase/functions/_shared/dynastyEngineTradeValues.ts', `${HEADER}${pruneEdgeExports(rewriteImportDeclarations(await read('core/src/dynasty/tradeScoring.ts'), 'dynastyEngineTradeValues', { './decisionEngine': './dynastyEngine.ts' }), 'dynastyEngineTradeValues', ['scoreTradeSides', 'curveTradeValue', 'compareTradeTotals'])}`],
   ['supabase/functions/_shared/matchupForecast.ts', await matchupForecast()],
   ['supabase/functions/_shared/lineupAssignments.ts', await lineupAssignments()],
   ['supabase/functions/_shared/lineupSlots.ts', `${HEADER}${await read('core/src/positions/lineupSlots.ts')}`],

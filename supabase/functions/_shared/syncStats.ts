@@ -26,8 +26,6 @@ const FINAL_NUMERIC_STATS = [
 ] as const satisfies readonly (keyof NBABoxScorePlayer['statistics'])[]
 type PlayerGameStatsInsert = Database['public']['Tables']['player_game_stats']['Insert']
 
-// nba_games.game_date is ET-keyed; using UTC here misses prime-time games
-// between 0:00 and 5:00 UTC (= 19:00–00:00 ET) where UTC is one day ahead.
 function toETDate(date: Date): string {
   return date.toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 }
@@ -108,8 +106,7 @@ async function statsGamesForDate(dateStr: string, afterGameId?: string, limit?: 
     .like('nba_game_id', '002%')
     .order('id', { ascending: true })
   if (!isPast) query = query.neq('status', 'Scheduled')
-  // Skip Final games whose stats were synced within the recheck window; they
-  // get re-fetched (for stat corrections) once the fence expires.
+
   const recheckCutoff = new Date(Date.now() - FINAL_STATS_RECHECK_MS).toISOString()
   query = query.or(`status.neq.Final,stats_synced_at.is.null,stats_synced_at.lt.${recheckCutoff}`)
   if (afterGameId) query = query.gt('id', afterGameId)
@@ -174,10 +171,6 @@ type BoxScorePlayers = {
   awayTeam?: { players?: NBABoxScorePlayer[] }
 }
 
-// A box lists each player under his side. His game membership keeps it, so when this game is the stored
-// evidence that he left his team, the ESPN release sweep moves him to this side rather than to no team and
-// he stays startable on its game days (resolve_player_imports_atomic). It is recorded before the box's own
-// import, so no membership of this box is stored without its side; every path that stores a box does so.
 export async function recordBoxSides(
   boxScore: { homeTeam?: { teamTricode?: unknown; players?: NBABoxScorePlayer[] }; awayTeam?: { teamTricode?: unknown; players?: NBABoxScorePlayer[] } },
   providerGameId: string,
@@ -260,7 +253,6 @@ export function validateBoxScorePlayers(boxScore: BoxScorePlayers, providerGameI
   return allPlayers
 }
 
-// Final imports must map every complete provider row before any stats are saved.
 export async function resolveBoxScorePlayers(
   boxScore: BoxScorePlayers,
   providerGameId: string,
@@ -314,8 +306,7 @@ export function buildStatRow(
   const s = p.statistics
   const parsedMinutes = typeof s.minutes === 'string' ? parseNBAMinutes(s.minutes) : null
   const minutesPlayed = parsedMinutes != null && Number.isFinite(parsedMinutes) ? parsedMinutes : null
-  // The CDN includes zero-minute rows for both DNPs and players who appeared.
-  // Only explicit provider flags override the legacy minutes fallback.
+
   const dnp = p.played === '0' || p.played === 0
     ? true
     : p.played === '1' || p.played === 1

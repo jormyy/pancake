@@ -10,11 +10,6 @@ function captureBrowserAlert(title: string, message?: string) {
     if (Array.isArray(alerts)) alerts.push(message ? `${title}\n\n${message}` : title)
 }
 
-/**
- * Info/error notice. Routes through the in-app toast/feedback system when a
- * FeedbackProvider is mounted; falls back to a native alert otherwise.
- * `variant` lets callers signal success vs error; defaults to error-styled.
- */
 export function showAlert(title: string, message?: string, variant: 'info' | 'success' | 'error' = 'error') {
     const api = feedbackBridge.api
     if (api) {
@@ -33,10 +28,6 @@ export function showSuccess(title: string, message?: string) {
     showAlert(title, message, 'success')
 }
 
-/**
- * Destructive confirmation. Routes through the in-app confirm dialog when a
- * FeedbackProvider is mounted; falls back to native Alert / window.confirm.
- */
 export function confirmAction(
     title: string,
     message: string,

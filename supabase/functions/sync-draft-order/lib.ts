@@ -48,7 +48,6 @@ export function defaultDraftOrderSeasonYear(now = new Date()): number {
   return currentSeasonYear(now)
 }
 
-/** The most recent June draft class in US Eastern time: this year's from June on, last year's before June. */
 function latestDraftClassYear(now = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric' }).formatToParts(now)
   const year = Number(parts.find((part) => part.type === 'year')?.value)
@@ -58,8 +57,7 @@ function latestDraftClassYear(now = new Date()): number {
 }
 
 export async function syncDraftOrder(seasonYear: number, now = new Date()) {
-  // A board replaces every current rookie draft number, so only the latest class may replace it. A past board
-  // would turn veterans back into rookies and clear the current class; it is refused, not reinterpreted.
+
   const latestClass = latestDraftClassYear(now)
   if (seasonYear !== latestClass) {
     throw new Error(`Refusing the ${seasonYear} draft board: only the latest draft class (${latestClass}) can replace the rookie board`)
@@ -121,8 +119,6 @@ async function recordDraftClassImport(
 async function fetchDraftOrder(seasonYear: number): Promise<{ source: DraftOrderSource; picks: NBADraftPick[] }> {
   const errors: string[] = []
 
-  // This function runs from Supabase cloud IPs, where stats.nba.com commonly
-  // stalls. Prefer NBA.com's public draft-order pages for the scheduled path.
   try {
     const picks = await fetchNbaComDraftOrder(seasonYear)
     if (picks.length >= MIN_COMPLETE_DRAFT_PICKS) return { source: 'nba.com', picks }
@@ -228,8 +224,7 @@ async function fetchNbaComDraftOrder(seasonYear: number): Promise<NBADraftPick[]
 }
 
 function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-  // Per-attempt timeout for headers, plus an overall deadline that also covers
-  // the body read (same shape as cdnGet).
+
   return fetchWithRetry(url, { ...init, signal: AbortSignal.timeout(45_000) }, { attemptTimeoutMs: 20_000 })
 }
 

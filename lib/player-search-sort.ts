@@ -1,6 +1,3 @@
-// ESPN-style stat sorting: the Players list sorts the ENTIRE filtered pool
-// server-side by the chosen stat column, then paginates. These are the columns
-// a manager can sort by (every visible stat column on the desktop table).
 export type PlayerSearchSortMode = 'dynasty' | 'age' | 'fpts' | 'min' | 'pts' | 'reb' | 'ast' | 'stl' | 'blk' | 'tpm' | 'to' | 'gp'
 export type PlayerSearchSortDir = 'asc' | 'desc'
 
@@ -60,11 +57,20 @@ export function savePlayerSort(value: PlayerSortPreference): void {
 }
 
 export function compareDynastyPlayers(a: { id: string; display_name: string; dynasty_rank?: number | null; avg_fantasy_points?: number | null }, b: typeof a): number {
-    const rank = (a.dynasty_rank ?? Infinity) - (b.dynasty_rank ?? Infinity)
-    if (rank) return rank
-    if (a.dynasty_rank == null && b.dynasty_rank == null) {
-        const average = (b.avg_fantasy_points ?? -Infinity) - (a.avg_fantasy_points ?? -Infinity)
-        if (average) return average
+    const ar = a.dynasty_rank
+    const br = b.dynasty_rank
+    if (ar != null) {
+        if (br == null) return -1
+        if (ar !== br) return ar - br
+    } else if (br != null) {
+        return 1
+    } else {
+        const aa = a.avg_fantasy_points
+        const ba = b.avg_fantasy_points
+        if (aa != null && ba != null) {
+            if (ba !== aa) return ba - aa
+        } else if (ba != null) return 1
+        else if (aa != null) return -1
     }
-    return a.display_name.localeCompare(b.display_name) || a.id.localeCompare(b.id)
+    return a.display_name === b.display_name ? a.id.localeCompare(b.id) : a.display_name.localeCompare(b.display_name)
 }

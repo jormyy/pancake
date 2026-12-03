@@ -11,8 +11,6 @@ import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, ty
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
-// The section bands and AUTO control label the lineup on screen; this heading
-// keeps the page outline intact for screen readers.
 function LineupHeading() {
     return (
         <Text style={srOnly} role="heading" aria-level={2} accessibilityRole="header">
@@ -54,14 +52,14 @@ export function MatchupLineupView({
     statColumns: StatColumn[] | null
     onOpenDetails: (row: DetailsRow) => void
     onOpenPlayer: (player: LineupPlayer) => void
-    /** League slot counts; every slot shows, filled or empty, so open room is visible. */
+
     capacity: { bench: number; ir: number; taxi: number }
     compact: boolean
     dense: boolean
     daySelector?: ReactNode
     hideSlotCounts?: boolean
     footer?: ReactNode
-    /** Fantasy projections for the selected day, shown faintly until each player's game starts. */
+
     projections?: Map<string, number>
 }) {
     const noStarters = !myLineup.starters.some((slot) => slot.player) && !oppLineup.starters.some((slot) => slot.player)
@@ -98,8 +96,7 @@ export function MatchupLineupView({
                     oppPlayer: oppLineup.bench[i] ?? null,
                     slotType: 'BE',
                     slotIndex: i,
-                    // Rows past my bench size still show my empty side; only rows past
-                    // the league's bench size belong to the opponent alone.
+
                     isExtraOppRow: i >= Math.max(myLineup.bench.length, capacity.bench),
                 })),
             },
@@ -145,7 +142,7 @@ export function MatchupLineupView({
             <View style={styles.lineupRowsContent}>
                 {sections.map((section) => (
                     <View key={section.key} style={styles.lineupSection}>
-                        {/* Slot counts describe your own lineup; another team's matchup is view-only, so they are hidden. */}
+
                         <SectionBand label={section.label}
                             variant="matchup"
                             labelStyle={{ color: section.color }}

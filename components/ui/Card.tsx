@@ -1,4 +1,4 @@
-import { ReactNode } from 'react'
+import { type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
 import { colors, elevation, motion, radii, spacing, type ElevationLevel } from '@/constants/tokens'
 
@@ -25,6 +25,24 @@ const SURFACE_BG: Record<CardSurface, string> = {
 
 type PressableState = { hovered?: boolean; pressed?: boolean }
 
+const BASE_STYLE_CACHE = new Map<string, StyleProp<ViewStyle>>()
+
+function cachedCardBase(surface: CardSurface, elevated: ElevationLevel, bordered: boolean, pad: number, radius: keyof typeof radii): StyleProp<ViewStyle> {
+    const key = `${surface}:${elevated}:${bordered ? 1 : 0}:${pad}:${radius}`
+    let cached = BASE_STYLE_CACHE.get(key)
+    if (!cached) {
+        const dynamic: ViewStyle = {
+            backgroundColor: SURFACE_BG[surface],
+            borderWidth: bordered ? 1 : 0,
+            borderRadius: radii[radius],
+            padding: pad,
+        }
+        cached = elevated !== 'none' ? [styles.base, dynamic, elevation(elevated) as ViewStyle] : [styles.base, dynamic]
+        BASE_STYLE_CACHE.set(key, cached)
+    }
+    return cached
+}
+
 export function Card({
     children,
     surface = 'card',
@@ -37,17 +55,8 @@ export function Card({
     accessibilityLabel,
 }: Props) {
     const pad = typeof padding === 'number' ? padding : spacing[padding]
-    const base: StyleProp<ViewStyle> = [
-        styles.base,
-        {
-            backgroundColor: SURFACE_BG[surface],
-            borderWidth: bordered ? 1 : 0,
-            borderRadius: radii[radius],
-            padding: pad,
-        },
-        elevated !== 'none' && (elevation(elevated) as ViewStyle),
-        style,
-    ]
+    const cached = cachedCardBase(surface, elevated, bordered, pad, radius)
+    const base: StyleProp<ViewStyle> = style ? [cached, style] : cached
 
     if (onPress) {
         return (

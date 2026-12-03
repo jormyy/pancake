@@ -24,9 +24,7 @@ export const styles = StyleSheet.create({
     sidebar: {
         width: layout.sidebarWidth,
         flexShrink: 0,
-        // Pin to the viewport height so the nav ScrollView scrolls on short
-        // screens (landscape phones) instead of clipping the lower items when
-        // the content column stretches the row taller than the viewport.
+
         height: '100vh',
         maxHeight: '100vh',
         backgroundColor: brand.surface,
@@ -40,7 +38,7 @@ export const styles = StyleSheet.create({
     },
     sidebarScrollContent: {
         paddingHorizontal: spacing.xl,
-        paddingTop: spacing['3xl'],
+        paddingTop: spacing['2xl'],
         gap: spacing.md,
     },
     brandRow: {
@@ -99,11 +97,9 @@ export const styles = StyleSheet.create({
         color: brand.onSubtle,
     },
     commissionerSlot: { height: controlSize.minTouch },
-    // Light variant for the mobile top bar (web is light-themed). Kept at the
-    // touch-target floor while staying visually aligned with the compact brand mark.
+
     leagueSwitchWrapLight: {
-        // The sidebar spacing below the switcher misaligns the fixed-height
-        // mobile top bar; the topbar centers a strict 44px control instead.
+
         marginBottom: spacing.none,
     },
     leagueSwitchLight: {
@@ -126,7 +122,7 @@ export const styles = StyleSheet.create({
         ...typeScale.caption,
         color: colors.textMuted,
     },
-    // Full-screen layer for the open league menu; its backdrop catches outside taps.
+
     leagueMenuLayer: {
         position: 'fixed',
         top: spacing.none,
@@ -135,7 +131,7 @@ export const styles = StyleSheet.create({
         left: spacing.none,
         zIndex: 1000,
     } as unknown as WebOnlyViewStyle,
-    // Positioned by the switcher from its measured place on screen.
+
     leagueMenu: {
         position: 'absolute',
         zIndex: 100,
@@ -201,7 +197,7 @@ export const styles = StyleSheet.create({
     sideNavItemHover: {
         backgroundColor: brand.overlay,
     },
-    // No glow: matches the boot shell's active item, so nothing shifts on mount.
+
     sideNavItemActive: {
         backgroundColor: colors.primary,
     },
@@ -217,8 +213,7 @@ export const styles = StyleSheet.create({
     sideNavTextActive: {
         color: brand.on,
     },
-    // Pending-count pill on nav items — same dimensions as the
-    // SegmentedControl badge so counts read consistently across the app.
+
     navBadge: {
         minWidth: controlSize.button.md.icon,
         height: controlSize.button.md.icon,
@@ -264,7 +259,7 @@ export const styles = StyleSheet.create({
     userChipHover: {
         backgroundColor: brand.overlay,
     },
-    // Same fill as the active nav item, so the current page reads the same way.
+
     userChipActive: {
         backgroundColor: colors.primary,
     },
@@ -286,9 +281,7 @@ export const styles = StyleSheet.create({
         minWidth: 0,
         backgroundColor: colors.bgScreen,
     },
-    // The document opts into viewport-fit=cover, so the fixed bars must pad by
-    // the safe-area insets or standalone-PWA launches put the top bar under the
-    // notch and the bottom tabs under the home indicator.
+
     contentCompact: {
         paddingTop: `var(--pancake-mobile-topbar-height, calc(${MOBILE_TOPBAR_HEIGHT}px + env(safe-area-inset-top, ${spacing.none}px)))`,
     } as unknown as WebOnlyViewStyle,

@@ -2,7 +2,6 @@ import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/s
 import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
-import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { useIsFocused } from '@react-navigation/native'
 import {
@@ -28,7 +27,6 @@ import { Card, FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, us
 import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
-import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 import { playerListStyles as styles } from '@/components/ui/playerListStyles'
 import { NBA_TEAM_OPTIONS } from '@/constants/nba'
@@ -51,13 +49,11 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 
-
-
-
-
+const WaiversSection = lazy(() => import('@/components/waivers/WaiversSection').then(m => ({ default: m.WaiversSection })))
+const DynastyHub = lazy(() => import('@/components/dynasty/DynastyHub').then(m => ({ default: m.DynastyHub })))
 
 const SEASON_YEAR = currentSeasonYear()
 const SEASON_FILTERS = playerSeasonFilterOptions(SEASON_YEAR)
@@ -69,10 +65,6 @@ const STAT_LABELS: Record<string, string> = {
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
-
-
-
-
 
 function PlayerTableHeader({
     activeSort,
@@ -158,7 +150,6 @@ function PlayerSearchSection() {
         retrySearch()
         return support
     }, [retrySearch, refreshPlayerSupport])
-
 
     const handleColumnSort = (mode: PlayerSearchSortMode) => {
         if (search.sort.mode === mode) {
@@ -559,11 +550,11 @@ function PlayersScreen() {
                         <PlayerSearchSection />
                     </RetainedPanel>
                 ) : null}
-                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
-                {/* Rankings and News share one instance, so each loads its data once. */}
+                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><Suspense fallback={null}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></Suspense></RetainedPanel> : null}
+
                 {opened.has('rankings') || opened.has('news') ? (
                     <RetainedPanel active={focused && (section === 'rankings' || section === 'news')}>
-                        <DynastyHub section={section === 'news' || (section === 'players' && lastDynasty === 'news') ? 'news' : 'rankings'} />
+                        <Suspense fallback={null}><DynastyHub section={section === 'news' || (section === 'players' && lastDynasty === 'news') ? 'news' : 'rankings'} /></Suspense>
                     </RetainedPanel>
                 ) : null}
             </View>

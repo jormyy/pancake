@@ -4,86 +4,135 @@ exports.MATCHUP_FORECAST_VERSION = void 0;
 exports.sampleScoringVariation = sampleScoringVariation;
 exports.estimateMatchup = estimateMatchup;
 exports.MATCHUP_FORECAST_VERSION = 'independent-games-v1';
+const SQRT_2PI = Math.sqrt(2 * Math.PI);
 function sampleScoringVariation(values) {
-    if (values.some(value => !Number.isFinite(value)))
-        throw new Error('Scoring observations must be finite.');
-    if (values.length < 5)
+    const n = values.length;
+    let sum = 0;
+    for (let i = 0; i < n; i++) {
+        const v = values[i];
+        if (!Number.isFinite(v))
+            throw new Error('Scoring observations must be finite.');
+        sum += v;
+    }
+    if (n < 5)
         return null;
-    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
-    const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (values.length - 1);
-    return { mean, variance, samples: values.length };
+    const mean = sum / n;
+    let sq = 0;
+    for (let i = 0; i < n; i++) {
+        const diff = values[i] - mean;
+        sq += diff * diff;
+    }
+    return { mean, variance: sq / (n - 1), samples: n };
 }
 function normalCdf(value) {
     if (value === 0)
         return 0.5;
     const magnitude = Math.abs(value);
     const t = 1 / (1 + 0.2316419 * magnitude);
-    const tail = Math.exp(-magnitude * magnitude / 2) / Math.sqrt(2 * Math.PI) * t *
+    const tail = Math.exp(-magnitude * magnitude / 2) / SQRT_2PI * t *
         (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
-    return Math.min(1, Math.max(0, value > 0 ? 1 - tail : tail));
+    const p = value > 0 ? 1 - tail : tail;
+    return p < 0 ? 0 : p > 1 ? 1 : p;
 }
 function estimateMatchup(scores, games, missingInputs = []) {
-    if (scores.length !== 2 || new Set(scores.map(team => team.memberId)).size !== 2 ||
-        scores.some(team => !team.memberId || !Number.isFinite(team.currentPoints))) {
+    if (scores.length !== 2) {
         throw new Error('A forecast requires two distinct teams and finite current scores.');
     }
-    const members = new Set(scores.map(team => team.memberId));
-    const seen = new Set();
-    for (const game of games) {
-        const identity = `${game.playerId}:${game.gameId}`;
-        if (!game.playerId || !game.gameId || !members.has(game.memberId) || seen.has(identity)) {
+    const s0 = scores[0], s1 = scores[1];
+    const m0 = s0.memberId, m1 = s1.memberId;
+    if (!m0 || !m1 || m0 === m1 || !Number.isFinite(s0.currentPoints) || !Number.isFinite(s1.currentPoints)) {
+        throw new Error('A forecast requires two distinct teams and finite current scores.');
+    }
+    const seen = new Map();
+    let missing = missingInputs.length > 0 ? new Set(missingInputs) : null;
+    let rem0 = 0, cov0 = 0, pts0 = 0, var0 = 0, hasAllVar0 = true;
+    let rem1 = 0, cov1 = 0, pts1 = 0, var1 = 0, hasAllVar1 = true;
+    for (let i = 0; i < games.length; i++) {
+        const game = games[i];
+        const pid = game.playerId, gid = game.gameId, mid = game.memberId;
+        const isTeam0 = mid === m0;
+        if (!pid || !gid || (!isTeam0 && mid !== m1)) {
             throw new Error('A forecast game must identify one player, game, and participating owner.');
         }
-        if (game.expectedPoints !== null && !Number.isFinite(game.expectedPoints) ||
-            game.variance !== null && (!Number.isFinite(game.variance) || game.variance < 0)) {
+        let playerGames = seen.get(pid);
+        if (!playerGames) {
+            playerGames = new Set();
+            seen.set(pid, playerGames);
+        }
+        else if (playerGames.has(gid)) {
+            throw new Error('A forecast game must identify one player, game, and participating owner.');
+        }
+        const ep = game.expectedPoints;
+        const gv = game.variance;
+        if ((ep !== null && !Number.isFinite(ep)) || (gv !== null && (!Number.isFinite(gv) || gv < 0))) {
             throw new Error('Forecast points and scoring variation must be valid numbers.');
         }
-        seen.add(identity);
-    }
-    const missing = new Set(missingInputs);
-    const teams = scores.map(team => {
-        const remaining = games.filter(game => game.memberId === team.memberId && game.eligible && !game.completed);
-        const covered = remaining.filter(game => game.expectedPoints !== null);
-        for (const game of remaining) {
-            if (game.expectedPoints === null)
-                missing.add(`Projection unavailable: ${game.playerId}`);
-            if (game.variance === null)
-                missing.add(`Scoring history unavailable: ${game.playerId}`);
-        }
-        return {
-            ...team,
-            projectedFinal: covered.length === remaining.length
-                ? team.currentPoints + covered.reduce((sum, game) => sum + (game.expectedPoints ?? 0), 0) : null,
-            winProbability: null,
-            remainingGames: remaining.length,
-            coveredGames: covered.length,
-            variance: remaining.every(game => game.variance !== null)
-                ? remaining.reduce((sum, game) => sum + (game.variance ?? 0), 0) : null,
-        };
-    });
-    let tieProbability = null;
-    if (missing.size === 0) {
-        const left = teams[0].projectedFinal;
-        const right = teams[1].projectedFinal;
-        const variance = (teams[0].variance ?? 0) + (teams[1].variance ?? 0);
-        if (left !== null && right !== null) {
-            if (variance === 0) {
-                teams[0].winProbability = left > right ? 1 : 0;
-                teams[1].winProbability = right > left ? 1 : 0;
-                tieProbability = left === right ? 1 : 0;
+        playerGames.add(gid);
+        if (!game.eligible || game.completed)
+            continue;
+        if (isTeam0) {
+            rem0++;
+            if (ep !== null) {
+                cov0++;
+                pts0 += ep;
             }
             else {
-                teams[0].winProbability = normalCdf((left - right) / Math.sqrt(variance));
-                teams[1].winProbability = 1 - teams[0].winProbability;
-                tieProbability = 0;
+                (missing ??= new Set()).add(`Projection unavailable: ${pid}`);
             }
+            if (gv !== null) {
+                var0 += gv;
+            }
+            else {
+                hasAllVar0 = false;
+                (missing ??= new Set()).add(`Scoring history unavailable: ${pid}`);
+            }
+        }
+        else {
+            rem1++;
+            if (ep !== null) {
+                cov1++;
+                pts1 += ep;
+            }
+            else {
+                (missing ??= new Set()).add(`Projection unavailable: ${pid}`);
+            }
+            if (gv !== null) {
+                var1 += gv;
+            }
+            else {
+                hasAllVar1 = false;
+                (missing ??= new Set()).add(`Scoring history unavailable: ${pid}`);
+            }
+        }
+    }
+    const pf0 = cov0 === rem0 ? s0.currentPoints + pts0 : null;
+    const pf1 = cov1 === rem1 ? s1.currentPoints + pts1 : null;
+    const tv0 = hasAllVar0 ? var0 : null;
+    const tv1 = hasAllVar1 ? var1 : null;
+    const teams = [
+        { memberId: m0, currentPoints: s0.currentPoints, projectedFinal: pf0, winProbability: null, remainingGames: rem0, coveredGames: cov0, variance: tv0 },
+        { memberId: m1, currentPoints: s1.currentPoints, projectedFinal: pf1, winProbability: null, remainingGames: rem1, coveredGames: cov1, variance: tv1 },
+    ];
+    const hasMissing = missing !== null && missing.size > 0;
+    let tieProbability = null;
+    if (!hasMissing && pf0 !== null && pf1 !== null) {
+        const variance = (tv0 ?? 0) + (tv1 ?? 0);
+        if (variance === 0) {
+            teams[0].winProbability = pf0 > pf1 ? 1 : 0;
+            teams[1].winProbability = pf1 > pf0 ? 1 : 0;
+            tieProbability = pf0 === pf1 ? 1 : 0;
+        }
+        else {
+            teams[0].winProbability = normalCdf((pf0 - pf1) / Math.sqrt(variance));
+            teams[1].winProbability = 1 - teams[0].winProbability;
+            tieProbability = 0;
         }
     }
     return {
         modelVersion: exports.MATCHUP_FORECAST_VERSION,
-        status: missing.size === 0 ? 'available' : teams.some(team => team.coveredGames > 0) ? 'limited' : 'unavailable',
+        status: !hasMissing ? 'available' : (cov0 > 0 || cov1 > 0) ? 'limited' : 'unavailable',
         teams,
         tieProbability,
-        missingInputs: [...missing].sort(),
+        missingInputs: hasMissing ? [...missing].sort() : [],
     };
 }

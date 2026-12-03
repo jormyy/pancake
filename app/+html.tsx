@@ -120,10 +120,6 @@ const BOOT_HOME_SCRIPT = process.env.NODE_ENV === 'production' ? `
   } catch (error) {}
 })();` : ''
 
-
-// Dev is excluded: Metro serves unhashed bundles, so the service worker's
-// stale-while-revalidate would replay outdated module graphs after every edit
-// ("Requiring unknown module"). Registration is a production-build concern only.
 const SW_REGISTER = process.env.NODE_ENV === 'production' ? `
 if (window.isSecureContext) {
   (function () {
@@ -158,7 +154,7 @@ if (window.isSecureContext) {
       var notice = document.getElementById('pancake-update-notice') || document.createElement('div');
       notice.id = 'pancake-update-notice';
       notice.setAttribute('role', 'status');
-      notice.style.cssText = 'position:fixed;bottom:${spacing['6xl'] * 2}px;left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
+      notice.style.cssText = 'position:fixed;bottom:${spacing['5xl'] * 2}px;left:${spacing.xl}px;right:${spacing.xl}px;max-width:440px;margin:${spacing.none}px auto;z-index:10000;box-sizing:border-box;display:flex;align-items:center;gap:${spacing.md}px;padding:${spacing.lg}px;border-radius:${radii.xl}px;border:${borderWidth.thin}px solid ${colors.borderLight};border-left:${borderWidth.accent}px solid ${colors.accent};background:${colors.bgCard};color:${colors.textPrimary};box-shadow:${shadows.lg};font-family:${cssFont(fontFamily.control)};font-size:${typeScale.row.fontSize}px;line-height:${typeScale.row.lineHeight}px';
       notice.textContent = held() ? 'An update is ready. Finish your current work, then reload.' :
         navigator.onLine === false ? 'Reconnect to update this screen.' :
         retry ? 'Update could not finish. Reload to retry.' : assetMissed ? 'Updating…' : 'An update is ready. Reload to continue.';
@@ -316,10 +312,6 @@ if ('serviceWorker' in navigator) {
 }
 `
 
-// Inlined at build time by Expo's static export; fall back to the production
-// project so the preconnect never renders an empty href.
-// Focus rings are for keyboard users. A mouse or finger tap marks the page so
-// the ring stays hidden; the next key press brings it back.
 const POINTER_FOCUS_SCRIPT = `
 (function () {
   var root = document.documentElement;
@@ -358,25 +350,20 @@ export default function Root({ children }: PropsWithChildren) {
                     <link key={name} rel="preload" href={Asset.fromModule(source.uri).uri} as="font" type="font/woff2" crossOrigin="anonymous" />
                 ))}
                 <meta name="pancake-release" content="pancake-build" />
-                {/* Warm up the Supabase connection (DNS + TLS) before the first
-                    auth/data request fires from the JS bundle. */}
+
                 <link rel="preconnect" href={SUPABASE_ORIGIN} crossOrigin="anonymous" />
                 <meta
                     name="description"
                     content="Dynasty fantasy basketball — drafts, lineups, trades, waivers, and live scoring."
                 />
 
-                {/* PWA — theme-color matches the app surface in each theme so the
-                    installed status bar blends with the header; the body background
-                    prevents a white flash before first paint. */}
                 <link rel="manifest" href="/manifest.webmanifest" />
                 <meta name="color-scheme" content="light dark" />
                 <meta name="theme-color" content={webChrome.themeColor} />
-                {/* Applies the saved Appearance choice before first paint. */}
+
                 <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
                 <style dangerouslySetInnerHTML={{ __html: webChrome.rootBackgroundCss }} />
-                {/* Paints the real app chrome from static HTML, before the JS
-                    bundle mounts React. Removed by WebAppShell on mount. */}
+
                 <style dangerouslySetInnerHTML={{ __html: BOOT_SHELL_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: SHELL_GEOMETRY_CSS }} />
                 <style dangerouslySetInnerHTML={{ __html: AUTH_SCAFFOLD_CSS }} />

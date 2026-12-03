@@ -26,8 +26,7 @@ export const panelStyles = StyleSheet.create({
         flexShrink: 0,
     },
     secondaryDraftButtonText: { ...typeScale.row, color: colors.textSecondary, fontWeight: fontWeight.bold },
-    // Left-aligned readable column under the page tabs. Panels add the page's
-    // side padding from usePageMetrics().
+
     panelScroll: {
         paddingTop: spacing.md,
         paddingBottom: spacing.md,
@@ -36,7 +35,7 @@ export const panelStyles = StyleSheet.create({
         maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
         alignSelf: 'center',
     },
-    panelScrollCompactLandscape: { paddingBottom: spacing['6xl'] },
+    panelScrollCompactLandscape: { paddingBottom: spacing['5xl'] },
     panelCard: {
         backgroundColor: colors.bgCard,
         borderWidth: 1,

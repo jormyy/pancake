@@ -50,7 +50,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     function handleEnable() {
         const current = captureAction()
-        // No await before enableWebPush(): Safari only prompts inside the tap.
+
         setBusy(true)
         enableWebPush()
             .then((next) => { if (current()) setStatus(next) })
@@ -119,7 +119,6 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
     )
 }
 
-// Same row rhythm as SettingsRow so it sits in a SettingsGroup without a seam.
 const styles = StyleSheet.create({
     row: {
         minHeight: 60,

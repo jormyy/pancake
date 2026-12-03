@@ -6,10 +6,6 @@ class SessionChangedError extends Error {
 
 const NULL_BODY_STATUSES = new Set([101, 204, 205, 304])
 
-// A database response belongs to the session that sent it. One that arrives
-// after the signed-in user changed is discarded, so a request started before a
-// sign-out, account switch, or re-login cannot fill a cache for the next
-// session. The body is read here so the check covers the whole response.
 export function fenceDataRequests(fetchImpl: typeof fetch): typeof fetch {
     return async (input, init) => {
         const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url

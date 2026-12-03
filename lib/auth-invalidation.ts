@@ -13,8 +13,6 @@ function sentRefreshToken(init: RequestInit | undefined): string | null {
     }
 }
 
-// This records local logout, not server revocation. Only a new successful
-// password/signup response may replace the signed-out state.
 export function createAuthInvalidation(
     storage: ReturnType<typeof createAuthStorage>,
     fallback: ReturnType<typeof createAuthStorage>,
@@ -37,8 +35,7 @@ export function createAuthInvalidation(
         }
         const [shared, tab] = candidates
         let next = memory
-        // A failed primary write must not override a newer local logout.
-        // At the same generation, shared storage carries a subsequent login.
+
         if (shared && shared.generation >= next.generation) next = shared
         if (tab && tab.generation > next.generation) next = tab
         memory = next
@@ -53,7 +50,7 @@ export function createAuthInvalidation(
         const stored = storage.read(name)
         return name === key && revision().signedOut ? { ...stored, value: null } : stored
     }
-    // The refresh token of the session this device holds now, or undefined when storage cannot say.
+
     const heldRefreshToken = (): string | null | undefined => {
         const saved = read(key)
         if (!saved.available) return undefined
@@ -74,7 +71,7 @@ export function createAuthInvalidation(
             }
             storage.setItem(name, value)
             if (ticket?.login && storage.read(name).value === value) {
-                // A refresh started before this explicit login cannot replace its account.
+
                 save({ id: crypto.randomUUID(), generation: current.generation + 1, signedOut: false })
                 changed()
             }
@@ -101,8 +98,7 @@ export function createAuthInvalidation(
             changed()
         },
         receive: (value: Revision) => {
-            // Storage is authoritative when readable. The message is a fallback
-            // for another open tab whose browser denies storage operations.
+
             if (value.generation > memory.generation) memory = value
             revision()
             changed()
@@ -115,17 +111,14 @@ export function createAuthInvalidation(
             const refreshing = url.pathname === '/auth/v1/token' && url.searchParams.get('grant_type') === 'refresh_token'
                 ? sentRefreshToken(init) ?? '' : null
             if (refreshing !== null) {
-                // The SDK retries fetch rejections with the original refresh token. Storage that cannot
-                // answer (denied storage keeps the session in memory) leaves the refresh to the SDK.
+
                 const stored = heldRefreshToken()
                 if (!refreshing || (stored !== undefined && refreshing !== stored)) throw new Error('Authentication changed before token refresh.')
             }
             const response = await fetchImpl(input, init)
             const body = response.status === 204 ? null : await response.text()
             if (revision().id !== started) throw new Error('Authentication changed while this request was in flight.')
-            // A refresh answers only for the session it was sent for. If another account signed in
-            // meanwhile, its result must not be saved and its failure must not sign the current
-            // account out, so it surfaces as a transient error the SDK retries and then drops.
+
             const held = refreshing === null ? undefined : heldRefreshToken()
             if (held !== undefined && held !== refreshing) {
                 throw new Error('A token refresh answered for a session this device no longer holds.')

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui/Button'
-import { radii, spacing, textStyles, uiColors } from '@/constants/tokens'
+import { colors, radii, spacing, textStyles } from '@/constants/tokens'
 import type { RosterHoldConflict } from '@/lib/waivers'
 
 export function RosterHoldWarning({
@@ -56,23 +56,23 @@ const styles = StyleSheet.create({
     stack: { gap: spacing.md },
     noticeCard: {
         padding: spacing.lg,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
-    noticeText: { ...textStyles.body, color: uiColors.successText },
+    noticeText: { ...textStyles.body, color: colors.successText },
     card: {
         padding: spacing.lg,
-        backgroundColor: uiColors.warningSurface,
+        backgroundColor: colors.warningLight,
         borderRadius: radii.lg,
         borderCurve: 'continuous' as const,
         borderWidth: 1,
-        borderColor: uiColors.warningBorder,
+        borderColor: colors.warningBorder,
         gap: spacing.md,
     },
     conflict: { gap: spacing.sm },
-    message: { ...textStyles.body, color: uiColors.warningText },
+    message: { ...textStyles.body, color: colors.warningDark },
     actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
 })

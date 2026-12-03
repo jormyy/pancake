@@ -8,18 +8,18 @@ import {
 } from '@/lib/web-push-state'
 
 export type WebPushStatus =
-    | 'unsupported'   // browser has no Push API
-    | 'needs-install' // iOS Safari tab: push only exists once added to the Home Screen
-    | 'unavailable'   // server has no VAPID keys configured
-    | 'off'           // supported, not yet enabled on this device
-    | 'denied'        // user blocked notifications in the browser/OS
+    | 'unsupported'
+    | 'needs-install'
+    | 'unavailable'
+    | 'off'
+    | 'denied'
     | 'on'
 
 let publicKeyRequest: Promise<string | null> | null = null
 
 function isIos(): boolean {
     if (typeof navigator === 'undefined') return false
-    // iPadOS reports a desktop Mac user agent; touch support tells them apart.
+
     return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
         (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
@@ -30,8 +30,6 @@ function isStandalone(): boolean {
         (navigator as Navigator & { standalone?: boolean }).standalone === true
 }
 
-// Feature-detected rather than Platform-gated so lib/auth.ts can import this
-// without pulling react-native into its tests; native has no PushManager.
 function hasPushApi(): boolean {
     return typeof window !== 'undefined' &&
         typeof navigator !== 'undefined' &&
@@ -50,13 +48,12 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
 
 function sameKey(subscription: PushSubscription, publicKey: string): boolean {
     const current = subscription.options?.applicationServerKey
-    if (!current) return true // older engines do not expose it; assume unchanged
+    if (!current) return true
     const expected = base64UrlToBytes(publicKey)
     const actual = new Uint8Array(current)
     return actual.length === expected.length && actual.every((byte, index) => byte === expected[index])
 }
 
-/** Fetches (once per session) the server's VAPID public key; null when web push is unconfigured. */
 export function getWebPushPublicKey(): Promise<string | null> {
     publicKeyRequest ??= apiPost<{ publicKey: string | null }>('/profile/web-push/config', {})
         .then((result) => result.publicKey)
@@ -68,7 +65,7 @@ export function getWebPushPublicKey(): Promise<string | null> {
 }
 
 async function registration(): Promise<ServiceWorkerRegistration | null> {
-    // The worker is only registered in production builds (see app/+html.tsx).
+
     const existing = await navigator.serviceWorker.getRegistration()
     if (!existing) return null
     return navigator.serviceWorker.ready
@@ -169,7 +166,6 @@ export async function getWebPushStatus(): Promise<WebPushStatus> {
     } catch { return 'off' }
 }
 
-/** The permission prompt starts in the tap, before any network request. */
 export async function enableWebPush(): Promise<WebPushStatus> {
     if (!hasPushApi()) return getWebPushStatus()
     const captured = identity()
@@ -211,14 +207,13 @@ export async function completeWebPushLogin(previous: WebPushIntent | null, owner
     } catch (error) { console.warn('Notification registration remains off.', error) }
 }
 
-/** Logout runs after this device already cleared its session: it acts for the captured account. */
 type LogoutCleanup = { ownerId: string; accessToken: string | null }
 
 async function detach(reason: 'logout' | 'disabled', authCurrent: () => boolean = () => true, logout?: LogoutCleanup): Promise<void> {
     if (!hasPushApi() || !authCurrent()) return
     operationGeneration += 1
     const ownerId = logout ? logout.ownerId : sessionOwner() ?? null
-    // After local sign-out this tab holds no owner; a later sign-in changes the generation and stops the cleanup.
+
     const sessionOwnerNow = logout ? null : ownerId
     const capturedGeneration = sessionGeneration()
     const capturedOperation = operationGeneration
@@ -252,12 +247,12 @@ async function detach(reason: 'logout' | 'disabled', authCurrent: () => boolean 
     }
     try {
         if (!ownerId) throw new Error('Sign in to remove this notification registration.')
-        // Without a usable session the server row cannot be removed; the local unsubscribe below still stops delivery here.
+
         if (logout && !logout.accessToken) throw new Error('Server notification cleanup needs a session.')
         const beforeSend = async () => { if (!await stillCurrent()) throw new Error('Your notification action changed. Please retry.') }
         const receipt = await apiPost<RegistrationReceipt>('/profile/web-push/unsubscribe', { endpoint: subscription.endpoint },
             logout ? { accessToken: logout.accessToken ?? undefined, beforeSend } : { expectedUserId: ownerId, beforeSend })
-        // Failed closure must never publish new authority to tabs that still see an open gate.
+
         if (closedIntent) await remember(subscription.endpoint, receipt, null)
     } catch (error) {
         await unsubscribe()
@@ -267,17 +262,12 @@ async function detach(reason: 'logout' | 'disabled', authCurrent: () => boolean 
     if (closeError) throw closeError
 }
 
-/**
- * Logout runs after local sign-out (lib/auth.ts): it closes this account's registration for every tab, removes the
- * server row with the captured session when one is usable, and otherwise unsubscribes this browser locally.
- */
 export async function detachWebPushFromAccount(logout: LogoutCleanup, stillCurrent?: () => boolean): Promise<void> {
     await detach('logout', stillCurrent, logout)
 }
 
 export async function disableWebPush(): Promise<void> { await detach('disabled') }
 
-/** Restored sessions use existing admitted state; only explicit actions can reopen it. */
 export async function syncWebPushSubscription(): Promise<void> {
     if (!hasPushApi() || Notification.permission !== 'granted') return
     const captured = identity()

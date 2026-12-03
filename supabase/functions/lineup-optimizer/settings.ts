@@ -35,8 +35,7 @@ export async function loadEnabledOptimizerSettings(
     if (page.length < PAGE_SIZE) break
     cursor = page[page.length - 1]
   }
-  // Read all stable-key pages before writes can reorder the work. Preserve
-  // least-recently-attempted fairness when the platform stops a partial run.
+
   settings.sort((a, b) => {
     if (a.last_optimized_at === b.last_optimized_at) return 0
     if (a.last_optimized_at === null) return -1

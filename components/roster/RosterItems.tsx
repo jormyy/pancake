@@ -20,7 +20,6 @@ import { scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/wai
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { rosterLocation } from '@/lib/roster-capacity'
 
-
 import { MotionPressable, MotionView } from '@/components/Motion'
 
 const ROW_AVATAR = controlSize.avatar.md
@@ -28,10 +27,9 @@ const ROSTER_TAG_HEIGHT = 22
 export const ROSTER_SLOT_TAG_WIDTH = controlSize.minTouch
 export const rosterActionDisabledStyle = { opacity: 0.5 }
 
-/** Fixed-width lineup role for a roster row (PG, BE, TX…), tinted like the Matchup slot chips. Section headers spell out Bench and Taxi. */
 export function RosterSlotTag({ slotType }: { slotType: string }) {
     const color = slotColor(slotType)
-    // Starter and IR labels are heavier than bench and taxi, as in Matchup.
+
     const strong = slotType !== 'BE' && slotType !== 'TX'
     return (
         <View style={[styles.slotTag, { backgroundColor: alpha(color, 0.13) }]}>
@@ -122,8 +120,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
             ? 'Failed: roster full'
             : 'Failed: outbid'
     return (
-        // Name and Cancel share the top line; the edit controls get a full-width
-        // line below, so nothing wraps on a narrow phone.
+
         <MotionView style={styles.claimRow} preset="rise">
             <View style={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
@@ -307,7 +304,6 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
 }) {
     const player = item.players
     const positions = getEligiblePositions(player)
-
 
     return (
         <MotionPressable

@@ -13,10 +13,6 @@ type Props = ComponentProps<typeof TextInput> & {
     containerStyle?: StyleProp<ViewStyle>
 }
 
-/**
- * The single text-input primitive. Renders a programmatic label (associated for
- * screen readers), ≥16px font (no iOS focus-zoom), and inline error/hint.
- */
 export const Input = forwardRef<TextInput, Props>(function Input(
     { label, error, hint, leftIcon, containerStyle, style, ...rest },
     ref,

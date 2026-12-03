@@ -9,7 +9,6 @@ import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 import { RULE_CODES, errorCode } from '@/lib/shared/errors'
 import { rosterLocation } from '@/lib/roster-capacity'
 
-
 import type { MemberTransactionState } from '@/lib/league'
 
 export async function loadRosterAddGate(
@@ -24,7 +23,6 @@ export async function loadRosterAddGate(
     return { roster, taxiExitIds, problems, ineligible: problems.flatMap(problem => problem.player ? [problem.player] : []) }
 }
 
-/** Roster status first; the weekly add state only once the player turns out to be pick-up-able. */
 export async function loadPickupState(
     playerId: string,
     memberId: string,

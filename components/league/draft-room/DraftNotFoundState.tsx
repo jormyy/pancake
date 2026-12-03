@@ -13,7 +13,7 @@ export function DraftNotFoundState({ onBack }: { onBack: () => void }) {
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['4xl'], gap: spacing.lg },
+    container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'], gap: spacing.lg },
     title: { ...typeScale.headline, fontWeight: fontWeight.extrabold, color: colors.textPrimary, textAlign: 'center' },
     description: { ...typeScale.body, color: colors.textMuted, textAlign: 'center' },
 })

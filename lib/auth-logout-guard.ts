@@ -17,7 +17,7 @@ export function createAuthLogoutGuard(storage: AuthStorage, key: string, project
         const raw = storage.read(key)
         let session = null
         try { session = inspectSession(JSON.parse(raw.value ?? 'null'), projectUrl).session }
-        catch { /* Invalid stored data has no server revocation authority. */ }
+        catch {}
         return { ...raw, revision: storage.current().id, session }
     }
     const matches = (expected: ReturnType<typeof capture>) => {

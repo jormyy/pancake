@@ -1,3 +1,4 @@
+import { onLifecycle } from '@/lib/lifecycle'
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native'
@@ -28,10 +29,29 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
     const [focusedEntity, setFocusedEntity] = useState(entityId)
     const [now, setNow] = useState(Date.now)
     useEffect(() => { setFilter(initialFilter); setFocusedEntity(entityId) }, [entityId, initialFilter, leagueId, memberId])
+    const hasEvents = timeline.events.length > 0
     useEffect(() => {
-        const timer = setInterval(() => setNow(Date.now()), 60_000)
-        return () => clearInterval(timer)
-    }, [])
+        if (!enabled || !hasEvents) return
+        let timer: ReturnType<typeof setInterval> | null = null
+        const start = () => {
+            if (timer !== null) return
+            timer = setInterval(() => setNow(Date.now()), 60_000)
+        }
+        const stop = () => {
+            if (timer === null) return
+            clearInterval(timer)
+            timer = null
+        }
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
+        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
+            if (event === 'hidden') stop()
+            else { setNow(Date.now()); start() }
+        })
+        return () => {
+            stop()
+            unsubscribe()
+        }
+    }, [enabled, hasEvents])
     const focusedThread = timeline.events.find(event => event.entityId === focusedEntity || event.threadId === focusedEntity)?.threadId
     const events = timeline.events.filter(event => timelineMatches(event, filter)
         && (!focusedEntity || event.entityId === focusedEntity || Boolean(focusedThread && event.threadId === focusedThread)))
@@ -53,12 +73,15 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
                 {timeline.hasMore ? 'No matching activity on this page. Load older activity to continue.' : 'No activity here yet. Team results appear here when they happen.'}
             </Text> : null}
             <View>
-                {events.map(event => <View key={event.id} style={{ borderLeftWidth: borderWidth.strong, borderColor: colors.borderLight, paddingLeft: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm }}>
-                    <Text accessibilityLabel={formatLeagueDateTime(event.createdAt, timezone)} style={textStyles.meta}>{`${timelineRelativeTime(event.createdAt, now, timezone)} · ${formatLeagueDateTime(event.createdAt, timezone)}`}</Text>
+                {events.map(event => {
+                    const formattedDate = formatLeagueDateTime(event.createdAt, timezone)
+                    return <View key={event.id} style={{ borderLeftWidth: borderWidth.strong, borderColor: colors.borderLight, paddingLeft: spacing.lg, paddingBottom: spacing.xl, gap: spacing.sm }}>
+                    <Text accessibilityLabel={formattedDate} style={textStyles.meta}>{`${timelineRelativeTime(event.createdAt, now, timezone)} · ${formattedDate}`}</Text>
                     <Text style={textStyles.rowTitle}>{event.summary}</Text>
                     {event.reason !== null ? <Text selectable style={{ ...textStyles.body, color: colors.textPrimary }}>{event.reason}</Text> : null}
                     {typeof event.detail.bid_amount === 'number' ? <Text style={textStyles.body}>Bid: ${event.detail.bid_amount}</Text> : null}
-                </View>)}
+                </View>
+                })}
             </View>
             {timeline.hasMore ? <Button variant="outline" size="sm" style={{ alignSelf: 'flex-start' }} disabled={timeline.loadingMore || timeline.loading}
                 title={timeline.loadingMore ? 'Loading older activity…' : 'Load older activity'} onPress={() => { void timeline.loadMore() }} /> : null}

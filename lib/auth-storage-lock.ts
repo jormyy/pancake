@@ -1,6 +1,5 @@
 import { authNavigatorLock } from '@/lib/auth-lock'
 
-/** Serialize synchronous session writes, including password login outside the SDK lock. */
 export function createAuthStorageLock(key: string) {
     let opening: Promise<IDBDatabase> | null = null
     const database = () => {
@@ -42,7 +41,7 @@ export function createAuthStorageLock(key: string) {
                 clearTimeout(timer)
                 reject(failure ?? tx.error ?? new Error('Session storage is busy. Please retry.'))
             }
-            // A queued transaction has not acquired its lock until this request runs.
+
             tx.objectStore('lock').get('barrier').onsuccess = () => {
                 try { result = work() }
                 catch (error) { failure = error; tx.abort() }

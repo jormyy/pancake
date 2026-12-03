@@ -45,13 +45,10 @@ import { ROSTER_SLOT_TAG_WIDTH, RosterClaimItem, RosterPickItem, RosterPlayerIte
 import { RosterPlayerSheet, type RosterSheetAction } from '@/components/roster/RosterPlayerSheet'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 
-
-
 import { ClaimsPill } from '@/components/roster/ClaimsPill'
 import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import { activeRosterOverflow, createRosterRecoveryRunner } from '@/lib/roster-overflow'
 import { ActivationOverflowModal } from '@/components/ActivationOverflowModal'
-
 
 import { arrangeActiveRoster, compareRosterBySlot } from '@/lib/roster-slots'
 import { isTradingClosed } from '@/lib/league'
@@ -67,8 +64,6 @@ type RosterListItem = (
     | (WaiverClaim & { _isHeader: false; _isEmpty: false; _section: 'claims' })
 ) & { _sectionEnd?: boolean }
 
-// Each roster section renders as one card: the header opens it, the last row
-// closes it. Marks the closing item so the flat list can draw the card edges.
 function closeSection(items: RosterListItem[]): RosterListItem[] {
     if (items.length === 0) return items
     const last = items[items.length - 1]
@@ -77,25 +72,15 @@ function closeSection(items: RosterListItem[]): RosterListItem[] {
 
 const TABLE_STATS = ['FP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'TO', 'GP'] as const
 const TABLE_SLOT_W = ROSTER_SLOT_TAG_WIDTH + spacing.md
-// The slot tag is 20px wider than the old slot text; the player column gives
-// it up so the table and two-pane breakpoints stay where they were.
+
 const TABLE_PLAYER_MIN_W = 220 - (TABLE_SLOT_W - 44)
 const TABLE_ACTIONS_W = 128
-// Narrowest width that fits every stat column; below it rows stay two-line.
+
 const TABLE_MIN_WIDTH = TABLE_SLOT_W + TABLE_PLAYER_MIN_W + TABLE_STATS.length * table.statColWidth + TABLE_ACTIONS_W + 2 * spacing.lg
 
 const EMPTY_ROSTER: RosterPlayer[] = []
 const EMPTY_PICKS: TradePickItem[] = []
 const EMPTY_CLAIMS: WaiverClaim[] = []
-
-
-
-
-
-
-
-
-
 
 function fmtStat(value?: number | null, integer = false): string {
     if (value != null && integer) return String(Math.round(Number(value)))
@@ -207,7 +192,6 @@ function RosterTablePlayerItem({
     )
 }
 
-
 export default function RosterScreen() {
     const online = useOnlineStatus()
     const onlineRef = useRef(online)
@@ -218,7 +202,6 @@ export default function RosterScreen() {
     const { user } = useAuth()
     const { current, currentLeague, loading: leagueLoading, membershipStatus } = useLeagueContext()
     const leagueId = currentLeague?.id
-
 
     const listRef = useRef<ScrollView>(null)
     const scrollRestoration = useScrollRestoration(JSON.stringify(['roster', user?.id, current?.id, leagueId]), listRef)
@@ -241,9 +224,7 @@ export default function RosterScreen() {
     }
     const isCurrentAction = useCallback((generation: number, identity: string | null) =>
         actionGenerationRef.current === generation && activeOwnerRef.current === identity, [])
-    // Effects run post-commit, so mask cross-league leakage for the one commit
-    // between a league switch and the reset effect below (mirrors the
-    // ownsActionState pattern in use-lineup-actions).
+
     const [stateOwnerIdentity, setStateOwnerIdentity] = useState(ownerIdentity)
     const ownsActionState = stateOwnerIdentity === ownerIdentity
     const sheetPlayer = ownsActionState ? sheetPlayerRaw : null
@@ -283,7 +264,6 @@ export default function RosterScreen() {
     const { loading, refreshing, error } = rosterView
     const refresh = useCallback(async () => { await refreshRosterView(true) }, [refreshRosterView])
 
-
     const roster = useMemo(() => data?.roster ?? EMPTY_ROSTER, [data?.roster])
     const picks = useMemo(() => data?.picks ?? EMPTY_PICKS, [data?.picks])
     const claims = useMemo(() => data?.claims ?? EMPTY_CLAIMS, [data?.claims])
@@ -313,11 +293,10 @@ export default function RosterScreen() {
         ? `$${data?.faabBalance ?? '—'} left · Tiebreak #${waiverPriority ?? '—'}`
         : `Priority #${waiverPriority ?? '—'}`
     const load = refresh
-    // Inner width of the capped page column: the stat table needs every
-    // column; the side column joins only when the table still fits beside it.
+
     const columnWidth = Math.min(usableWidth + 2 * padX, layout.contentMaxWidth) - 2 * padX
     const showRosterTable = columnWidth >= TABLE_MIN_WIDTH
-    const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['3xl'] + layout.railWidth
+    const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['2xl'] + layout.railWidth
     const { openDraftRoom } = useDraftRoomLauncher(leagueId, { notifyOnError: true })
 
     const partitioned = useMemo(() => partitionRoster(roster), [roster])
@@ -342,8 +321,7 @@ export default function RosterScreen() {
     const benchCapacity = Math.max(rosterSize - lineup.starters.length, 0)
 
     const listData = useMemo<RosterListItem[]>(() => {
-        // Every slot is listed, filled or empty, so the manager sees each
-        // lineup role and how much room is left before a move or stash.
+
         const result: RosterListItem[] = []
         const slotSection = (section: RosterSlotSection, rows: { slotType: string; player: RosterPlayer | null }[]) => {
             if (rows.length === 0) return
@@ -359,7 +337,7 @@ export default function RosterScreen() {
         slotSection('bench', lineup.bench)
         slotSection('ir', reserveRows('IR', ir, irSlots))
         slotSection('taxi', reserveRows('TX', taxi, taxiSlots))
-        // Wide screens show picks in the side column instead.
+
         if (!twoPane) {
             result.push(...closeSection([
                 { _isHeader: true, _section: 'picks' },
@@ -595,7 +573,7 @@ export default function RosterScreen() {
         if (!sheetPlayer) return []
         const item = sheetPlayer
         const name = item.players.display_name
-        // Close the sheet first so any confirmation opens over the roster.
+
         const run = (action: () => void) => () => {
             setSheetPlayer(null)
             action()
@@ -791,8 +769,7 @@ export default function RosterScreen() {
     ), [renderRosterContent])
 
     if (!current) {
-        // No loading placeholder — stay blank until the league context is
-        // known so the real screen appears fully formed without reflow.
+
         if (leagueLoading) {
             return <View style={styles.container} />
         }
@@ -931,14 +908,12 @@ const styles = StyleSheet.create({
     summaryText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] as const },
     headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 0, marginLeft: 'auto' },
 
-
     body: { flex: 1, minHeight: 0 },
-    bodyTwoPane: { flexDirection: 'row', gap: spacing['3xl'] },
+    bodyTwoPane: { flexDirection: 'row', gap: spacing['2xl'] },
     main: { flex: 1, minWidth: 0, minHeight: 0 },
     rail: { width: layout.railWidth, flexGrow: 0, flexShrink: 0 },
-    listContent: { paddingBottom: spacing['3xl'] },
+    listContent: { paddingBottom: spacing['2xl'] },
 
-    // One card per roster section, drawn across the flat list's items.
     cardSlice: {
         backgroundColor: colors.bgCard,
         borderLeftWidth: 1,
@@ -1033,8 +1008,7 @@ const styles = StyleSheet.create({
         gap: spacing.md,
         paddingHorizontal: spacing.lg,
     },
-    // Phone player rows inset their slot tag by spacing.sm; match it, and widen the gap by the
-    // same amount so the "Empty … slot" text keeps its place.
+
     emptySlotPhone: { paddingHorizontal: spacing.sm, gap: spacing.md + spacing.lg - spacing.sm },
     emptySlotText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, color: colors.textPlaceholder, fontStyle: 'italic' },
     taxiEmpty: {

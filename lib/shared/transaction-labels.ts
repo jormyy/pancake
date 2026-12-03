@@ -1,9 +1,3 @@
-/**
- * Leaf module: human-readable labels for roster transaction types.
- *
- * Kept dependency-free so it can be imported by both `lib/players.ts` and
- * `lib/transactions.ts` without creating a cycle.
- */
 export const TRANSACTION_LABELS: Record<string, string> = {
     fa_add: 'Added',
     fa_drop: 'Dropped',
@@ -19,9 +13,6 @@ export const TRANSACTION_LABELS: Record<string, string> = {
     carry_over: 'Carried Over',
 }
 
-// Human category chips for system `league_activity` events. Covers every
-// event_type written by the canonical SQL function sources; unknown types fall
-// back to 'Activity'.
 const ACTIVITY_EVENT_CATEGORIES: Record<string, string> = {
     trade_block_updated: 'Trade',
     trade_offered: 'Trade',

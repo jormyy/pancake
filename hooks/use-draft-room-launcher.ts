@@ -13,8 +13,6 @@ onSessionCachesCleared(() => draftLaunchCache.clear())
 
 type LaunchResult = 'opened' | 'missing' | 'error' | 'stale' | 'deferred'
 
-// The "No active draft" page. It has its own URL so it never collides with the
-// auction room at /draft-room.
 const NO_DRAFT_ROUTE = '/draft'
 
 export function useDraftRoomLauncher(

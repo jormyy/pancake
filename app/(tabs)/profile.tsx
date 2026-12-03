@@ -52,7 +52,7 @@ export default function ProfileScreen() {
     const [avatarOwners, setAvatarOwners] = useState<Set<string>>(() => new Set())
     const pickingAvatarOwnersRef = useRef(new Set<string>())
     const avatarUploading = avatarOwners.has(user?.id ?? '')
-    // Read after mount: the prerendered page cannot know this device's choice.
+
     const [theme, setTheme] = useState<ThemePreference>(DEFAULT_THEME)
     useEffect(() => { setTheme(readThemePreference()) }, [])
     const preferenceUserId = user?.id
@@ -298,7 +298,6 @@ export default function ProfileScreen() {
                     <SettingsRow label="Notification settings" onPress={() => router.push('/(modals)/notification-settings')} />
                 </SettingsGroup>
 
-                {/* Native screens are light only, so Appearance is a web setting. */}
                 {Platform.OS === 'web' ? (
                     <SettingsGroup title="Appearance">
                         <View style={styles.themeRow}>
@@ -331,7 +330,7 @@ const styles = StyleSheet.create({
     formColumn: { width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
     scroll: { flex: 1 },
     pendingContent: { opacity: 0 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['3xl'], gap: spacing.lg },
+    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg },
     identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
     identityText: { flex: 1, minWidth: 0, gap: spacing.xxs },
     themeRow: { padding: spacing.md },

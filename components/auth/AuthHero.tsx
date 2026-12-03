@@ -43,7 +43,7 @@ const styles = StyleSheet.create({
     panel: {
         flex: 1.16,
         minWidth: 0,
-        padding: spacing['6xl'],
+        padding: spacing['5xl'],
         justifyContent: 'center',
         backgroundColor: brand.surfaceDeep,
     },
@@ -56,7 +56,7 @@ const styles = StyleSheet.create({
         gap: spacing.lg,
     },
     content: {
-        marginTop: spacing['4xl'],
+        marginTop: spacing['3xl'],
         maxWidth: 640,
     },
     title: {
@@ -72,7 +72,7 @@ const styles = StyleSheet.create({
         maxWidth: 560,
     },
     proofGrid: {
-        marginTop: spacing['4xl'],
+        marginTop: spacing['3xl'],
         flexDirection: 'row',
         flexWrap: 'wrap',
         gap: spacing.md,

@@ -121,10 +121,6 @@ function RankingRowImpl({
 
 const RankingRow = memo(RankingRowImpl)
 
-/**
- * Dynasty rankings or news, shown as a section of the Players page. The
- * Players page owns the heading and the section tabs.
- */
 export function DynastyHub({ section }: { section: DynastySection }) {
     const timezone = useLeagueTimezone()
     const router = useRouter()
@@ -274,8 +270,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                         {newsError ? (
                             <ErrorBanner message="Failed to load news. Tap to retry." onRetry={() => void refreshNews()} />
                         ) : null}
-                        {/* Blank until hydrated — the card appears fully formed
-                            instead of swapping a loading line for news rows. */}
+
                         <DeferredContent ready={activeNewsHydrated}>
                         {activeNewsHydrated ? (
                             <Card padding="none" elevated="none" style={styles.listCard}>
@@ -311,8 +306,7 @@ const styles = StyleSheet.create({
         paddingTop: spacing.md,
     },
     body: { flex: 1, gap: spacing.md },
-    // Ranking views or news feeds use the full
-    // width so the scrollable track has a definite size when it overflows.
+
     controlRow: {
         width: '100%',
         flexDirection: 'row',
@@ -377,7 +371,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         gap: spacing.md,
-        padding: spacing['4xl'],
+        padding: spacing['3xl'],
     },
     errorTitle: {
         ...typeScale.title,

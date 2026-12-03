@@ -58,9 +58,9 @@ const DEFAULT_TIMEOUT_MS = 30_000
 interface ApiRequestOptions {
     requestId?: string
     timeoutMs?: number
-    /** Act as this session instead of the stored one (cleanup after local sign-out). */
+
     accessToken?: string
-    /** Refuse to send when the stored session belongs to someone else (ignored with accessToken). */
+
     expectedUserId?: string
     beforeSend?: () => Promise<void>
 }

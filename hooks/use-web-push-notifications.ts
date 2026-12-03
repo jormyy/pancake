@@ -46,8 +46,6 @@ export function useWebPushNotifications() {
         }
     }, [userId])
 
-    // The service worker posts tap targets to an already-open window so the SPA
-    // routes client-side instead of reloading the document.
     useEffect(() => {
         if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
         const onMessage = (event: MessageEvent) => {

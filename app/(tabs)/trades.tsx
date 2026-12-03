@@ -318,7 +318,7 @@ function TradesScreen() {
             }}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
-            contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['3xl'] })}
+            contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
             onEndReached={tab === 'history' && historyHasMore
                 ? loadMoreHistory
                 : tab === 'offers' && offersHaveMore && !offersLoadingMore ? loadMoreOffers : undefined}
@@ -360,7 +360,7 @@ function TradesScreen() {
         <DeferredContent ready={!activeTabLoading}>
         {activeTabLoading ? <View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
-                        <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['3xl'] }}>
+                        <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
                             {(offersEmpty ? [] : listData).map((item, index) => <View key={tradeListKey(item, index)}>
                                 {renderItem({ item, index })}
@@ -377,7 +377,7 @@ const styles = StyleSheet.create({
     freshness: { ...typeScale.small, color: colors.textSecondary, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm },
     needsHeader: { paddingBottom: spacing.md },
     cardGap: { height: spacing.md },
-    tradeDetails: { padding: spacing.lg, paddingBottom: spacing['3xl'] },
+    tradeDetails: { padding: spacing.lg, paddingBottom: spacing['2xl'] },
     loading: { flex: 1, minHeight: layout.loadingMinHeight },
 })
 

@@ -55,7 +55,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, saving, e
 }
 
 const styles = StyleSheet.create({
-    submit: { flexShrink: 0, minHeight: controlSize.minTouch, minWidth: controlSize.minTouch + spacing['6xl'] + spacing.lg, paddingHorizontal: spacing.lg, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+    submit: { flexShrink: 0, minHeight: controlSize.minTouch, minWidth: controlSize.minTouch + spacing['5xl'] + spacing.lg, paddingHorizontal: spacing.lg, borderRadius: radii.md, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
     disabled: { backgroundColor: colors.bgMuted },
     root: { flex: 1, minHeight: 0, backgroundColor: colors.bgScreen },
     content: { width: '100%', maxWidth: 900, alignSelf: 'center', padding: spacing.lg, gap: spacing.lg },

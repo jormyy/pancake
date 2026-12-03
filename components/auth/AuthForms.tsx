@@ -75,7 +75,7 @@ const signinStyles = StyleSheet.create({
     },
     formBlock: { gap: spacing.lg },
     submit: { marginTop: spacing.sm },
-    // Padded to a 44px tap target.
+
     link: {
         ...componentTokens.textLink,
         ...typeScale.row,
@@ -175,7 +175,7 @@ const signupStyles = StyleSheet.create({
     },
     formBlock: { gap: spacing.lg },
     submit: { marginTop: spacing.sm },
-    // Padded to a 44px tap target.
+
     link: {
         ...componentTokens.textLink,
         ...typeScale.row,

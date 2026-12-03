@@ -22,7 +22,7 @@ vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => 
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: undefined }) }))
 vi.mock('@/components/league/prefetchLeagueViews', () => ({ prefetchLeagueViews: mocks.prefetch }))
 vi.mock('@/components/league/LeaguePlayoffs', () => ({ LeaguePlayoffs: 'LeaguePlayoffs' }))
-vi.mock('@/components/league/LeagueActivityFeed', () => ({ ActivityFeed: 'ActivityFeed' }))
+vi.mock('@/components/league/LeagueActivityFeed', () => ({ ActivityFeed: (props: Record<string, unknown>) => React.createElement('ActivityFeed', props) }))
 vi.mock('@/components/league/LeagueHistory', () => ({ LeagueHistory: 'LeagueHistory' }))
 vi.mock('@/components/league/LeagueStandings', () => ({ StandingsTable: 'StandingsTable' }))
 vi.mock('@/components/league/LeagueSchedule', () => ({ LeagueSchedule: 'LeagueSchedule' }))

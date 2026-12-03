@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20261231160000_player_search_age_sort.sql",
-    "sha256": "ccd1ce7c80fe58dbdb93140607071e243979210179ae7fc2c1f85d7f6f25a580"
+    "through": "20261231180000_perf_views_and_redundant_indexes.sql",
+    "sha256": "3a02b536fcafc79fbe550d06ca32e4d5e1bb961fbc684727fc3c1c31c4c5aef5"
   }
 }

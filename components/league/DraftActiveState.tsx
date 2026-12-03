@@ -50,8 +50,6 @@ export function ActiveDraftEntry({
     const { height } = useWindowDimensions()
     const compactActiveDraft = height < 500
 
-    // No loading placeholder — the card renders only once the draft status is
-    // known, so nothing collapses or shifts when the fetch resolves.
     if (activeDraftLoading) {
         return null
     }

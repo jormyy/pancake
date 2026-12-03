@@ -73,8 +73,6 @@ export async function prepareEspnIdentities(records: Parameters<typeof corrobora
   return { data, linked }
 }
 
-// The index includes all active NBA players with their PERSON_ID, first name, and last name
-// (last name includes suffix, e.g. "Jackson Jr.", "Payton II").
 export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise<{ mapped: number; merged: number; failures: string[]; roster: { provider_id: string; nba_team: string }[]; rosterGaps: string[]; draftsUpdated: number; draftUnlisted: string[] }> {
   console.log('[sync-players] Syncing NBA person IDs from CDN index...')
 
@@ -97,8 +95,6 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
   links.sort((a, b) => a.index - b.index)
   const linkFailures = links.filter(row => row.action === 'ambiguous').map(row => `NBA roster provider ${rosterRecords[row.index].provider_id}: ambiguous`)
 
-  // Build maps from the active CDN index. Exact names are preferred; normalized
-  // names are used only when unique on both the CDN and DB sides.
   const byExactName = new Map<string, string>()
   const byNormName = new Map<string, string>()
   for (const row of rows) {
@@ -186,7 +182,6 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
     }
   }
 
-  // Jersey numbers for active players. A number changes when a player moves, so stored values follow the index.
   const jerseyIndex = headers.indexOf('JERSEY_NUMBER')
   const jerseys = new Map<string, string>()
   if (jerseyIndex >= 0) {

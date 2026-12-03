@@ -21,45 +21,56 @@ BEGIN
     'remaining', budget.remaining, 'initialBudget', budget.initial_budget) ORDER BY entry.position), '[]') INTO budgets
     FROM public.draft_budgets budget LEFT JOIN public.league_members member ON member.id = budget.member_id
       LEFT JOIN public.draft_orders entry ON entry.draft_id = budget.draft_id AND entry.member_id = budget.member_id WHERE budget.draft_id = draft.id;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', nomination.id, 'status', nomination.status,
-    'nominatingMemberId', nomination.nominating_member_id, 'currentBidAmount', nomination.current_bid_amount,
-    'currentBidderId', nomination.current_bidder_id, 'currentBidToTaxi', nomination.current_bid_to_taxi,
-    'countdownExpiresAt', nomination.countdown_expires_at, 'winningMemberId', nomination.winning_member_id,
-    'finalPrice', nomination.final_price, 'nominatedAt', nomination.nominated_at, 'nominationOrder', nomination.nomination_order,
-    'player', jsonb_build_object('displayName', COALESCE(player.display_name, 'Unknown'), 'nbaTeam', player.nba_team,
-      'position', player.position, 'nbaId', player.nba_id, 'yearsExp', player.years_exp,
-      'careerGames', player.career_regular_season_games, 'injuryStatus', player.injury_status,
-      'age', (SELECT age FROM public.dynasty_rankings WHERE player_id = player.id AND source = 'hashtagbasketball.com' AND age IS NOT NULL ORDER BY fetched_at DESC NULLS LAST LIMIT 1)))
-    ORDER BY nomination.nomination_order, nomination.id), '[]') INTO nominations
-  FROM (SELECT * FROM public.nominations WHERE draft_id = draft.id ORDER BY nomination_order DESC LIMIT 500) nomination
-    LEFT JOIN public.players player ON player.id = nomination.player_id;
-  SELECT item INTO open_nomination FROM jsonb_array_elements(nominations) item WHERE item->>'status' = 'open' LIMIT 1;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('id', bid.id, 'nominationId', bid.nomination_id, 'memberId', bid.member_id,
-    'teamName', COALESCE(member.team_name, 'Unknown'), 'amount', bid.amount, 'placedAt', bid.placed_at)
-    ORDER BY bid.placed_at DESC, bid.id), '[]') INTO active_bids
-  FROM (SELECT * FROM public.bids WHERE nomination_id = (open_nomination->>'id')::uuid ORDER BY placed_at DESC LIMIT 100) bid
-    LEFT JOIN public.league_members member ON member.id = bid.member_id;
-  SELECT COALESCE(jsonb_agg(jsonb_build_object('overallPick', pick.overall_pick, 'round', pick.round, 'pickInRound', pick.pick_in_round,
-    'memberId', pick.member_id, 'teamName', COALESCE(member.team_name, 'Unknown'), 'pickedAt', pick.picked_at,
-    'skippedAt', pick.skipped_at, 'skipReason', pick.skip_reason, 'timerExpiresAt', pick.timer_expires_at,
-    'player', CASE WHEN player.id IS NOT NULL THEN jsonb_build_object('id', player.id, 'displayName', COALESCE(player.display_name, 'Unknown'),
-      'nbaTeam', player.nba_team, 'position', player.position, 'nbaId', player.nba_id, 'yearsExp', player.years_exp,
-      'careerGames', player.career_regular_season_games, 'injuryStatus', player.injury_status) END,
-    'originalMemberId', asset.original_owner_id, 'originalTeamName', original_member.team_name,
-    'swap', (SELECT jsonb_build_object('status', swap.status, 'holderMemberId', swap.holder_member_id,
-        'holderTeamName', holder.team_name, 'counterpartyMemberId', swap.counterparty_member_id,
-        'counterpartyTeamName', counterparty.team_name,
-        'side', CASE WHEN swap.holder_overall_pick = pick.overall_pick THEN 'holder' ELSE 'counterparty' END)
-      FROM public.draft_pick_swaps swap
-      LEFT JOIN public.league_members holder ON holder.id = swap.holder_member_id
-      LEFT JOIN public.league_members counterparty ON counterparty.id = swap.counterparty_member_id
-      WHERE swap.draft_id = draft.id AND pick.overall_pick IN (swap.holder_overall_pick, swap.counterparty_overall_pick)
-      ORDER BY swap.created_at LIMIT 1)) ORDER BY pick.overall_pick), '[]') INTO picks
-    FROM public.snake_draft_picks pick LEFT JOIN public.league_members member ON member.id = pick.member_id
-      LEFT JOIN public.players player ON player.id = pick.player_id
-      LEFT JOIN public.draft_picks asset ON asset.id = pick.draft_pick_id
-      LEFT JOIN public.league_members original_member ON original_member.id = asset.original_owner_id
-    WHERE pick.draft_id = draft.id;
+  IF draft.draft_type = 'snake'::public.draft_type THEN
+    nominations := '[]'::jsonb;
+    open_nomination := NULL;
+    active_bids := '[]'::jsonb;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('overallPick', pick.overall_pick, 'round', pick.round, 'pickInRound', pick.pick_in_round,
+      'memberId', pick.member_id, 'teamName', COALESCE(member.team_name, 'Unknown'), 'pickedAt', pick.picked_at,
+      'skippedAt', pick.skipped_at, 'skipReason', pick.skip_reason, 'timerExpiresAt', pick.timer_expires_at,
+      'player', CASE WHEN player.id IS NOT NULL THEN jsonb_build_object('id', player.id, 'displayName', COALESCE(player.display_name, 'Unknown'),
+        'nbaTeam', player.nba_team, 'position', player.position, 'nbaId', player.nba_id, 'yearsExp', player.years_exp,
+        'careerGames', player.career_regular_season_games, 'injuryStatus', player.injury_status) END,
+      'originalMemberId', asset.original_owner_id, 'originalTeamName', original_member.team_name,
+      'swap', (SELECT jsonb_build_object('status', swap.status, 'holderMemberId', swap.holder_member_id,
+          'holderTeamName', holder.team_name, 'counterpartyMemberId', swap.counterparty_member_id,
+          'counterpartyTeamName', counterparty.team_name,
+          'side', CASE WHEN swap.holder_overall_pick = pick.overall_pick THEN 'holder' ELSE 'counterparty' END)
+        FROM public.draft_pick_swaps swap
+        LEFT JOIN public.league_members holder ON holder.id = swap.holder_member_id
+        LEFT JOIN public.league_members counterparty ON counterparty.id = swap.counterparty_member_id
+        WHERE swap.draft_id = draft.id AND pick.overall_pick IN (swap.holder_overall_pick, swap.counterparty_overall_pick)
+        ORDER BY swap.created_at LIMIT 1)) ORDER BY pick.overall_pick), '[]') INTO picks
+      FROM public.snake_draft_picks pick LEFT JOIN public.league_members member ON member.id = pick.member_id
+        LEFT JOIN public.players player ON player.id = pick.player_id
+        LEFT JOIN public.draft_picks asset ON asset.id = pick.draft_pick_id
+        LEFT JOIN public.league_members original_member ON original_member.id = asset.original_owner_id
+      WHERE pick.draft_id = draft.id;
+  ELSE
+    picks := '[]'::jsonb;
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('id', nomination.id, 'status', nomination.status,
+      'nominatingMemberId', nomination.nominating_member_id, 'currentBidAmount', nomination.current_bid_amount,
+      'currentBidderId', nomination.current_bidder_id, 'currentBidToTaxi', nomination.current_bid_to_taxi,
+      'countdownExpiresAt', nomination.countdown_expires_at, 'winningMemberId', nomination.winning_member_id,
+      'finalPrice', nomination.final_price, 'nominatedAt', nomination.nominated_at, 'nominationOrder', nomination.nomination_order,
+      'player', jsonb_build_object('displayName', COALESCE(player.display_name, 'Unknown'), 'nbaTeam', player.nba_team,
+        'position', player.position, 'nbaId', player.nba_id, 'yearsExp', player.years_exp,
+        'careerGames', player.career_regular_season_games, 'injuryStatus', player.injury_status,
+        'age', (SELECT age FROM public.dynasty_rankings WHERE player_id = player.id AND source = 'hashtagbasketball.com' AND age IS NOT NULL ORDER BY fetched_at DESC NULLS LAST LIMIT 1)))
+      ORDER BY nomination.nomination_order, nomination.id), '[]') INTO nominations
+    FROM (SELECT * FROM public.nominations WHERE draft_id = draft.id ORDER BY nomination_order DESC LIMIT 500) nomination
+      LEFT JOIN public.players player ON player.id = nomination.player_id;
+    SELECT item INTO open_nomination FROM jsonb_array_elements(nominations) item WHERE item->>'status' = 'open' LIMIT 1;
+    IF open_nomination IS NOT NULL THEN
+      SELECT COALESCE(jsonb_agg(jsonb_build_object('id', bid.id, 'nominationId', bid.nomination_id, 'memberId', bid.member_id,
+        'teamName', COALESCE(member.team_name, 'Unknown'), 'amount', bid.amount, 'placedAt', bid.placed_at)
+        ORDER BY bid.placed_at DESC, bid.id), '[]') INTO active_bids
+      FROM (SELECT * FROM public.bids WHERE nomination_id = (open_nomination->>'id')::uuid ORDER BY placed_at DESC LIMIT 100) bid
+        LEFT JOIN public.league_members member ON member.id = bid.member_id;
+    ELSE
+      active_bids := '[]'::jsonb;
+    END IF;
+  END IF;
   IF jsonb_array_length(orders) > 0 THEN current_member := (orders->((draft.current_nomination_order - 1) % jsonb_array_length(orders))->>'memberId')::uuid; END IF;
   IF draft.draft_type = 'snake'::public.draft_type THEN
     class_year := private.draft_class_year(draft.id);

@@ -129,10 +129,6 @@ function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean })
     )
 }
 
-// Deterministic pick order: year asc → round asc → owner name → original team
-// name → id. Without the name/id tiebreakers, picks sharing a year+round (a
-// team holding multiple same-round picks via trades) come back in arbitrary,
-// run-to-run order from Postgres and the list visibly shuffles.
 function comparePicks(a: LeaguePickItem, b: LeaguePickItem): number {
     return (
         a.seasonYear - b.seasonYear ||
@@ -190,8 +186,6 @@ function PicksLedgerHeader({
         return { ...option, badge: loading ? undefined : badge, reserveBadge: true, accessibilityLabel }
     })
 
-    // The filter counts already say how many picks there are, so the header is
-    // just the filters; the summary stays available to screen readers.
     return (
         <>
             <View
@@ -423,7 +417,7 @@ export function PicksBankList({
                                         pick={item.pick}
                                         locks={[...readAssetLocks(item.pick), ...locks.filter(lock => lock.assetKind === 'pick' && lock.assetId === item.pick.id)]}
                                         isMine={item.pick.currentOwnerMemberId === myMemberId}
-                                        // Every row in "Mine" is yours; tint only where it tells rows apart.
+
                                         highlightMine={activeFilter !== 'mine'}
                                         compact={compactRows}
                                         landscapeDense={landscapeDenseRows}
@@ -457,7 +451,7 @@ const styles = StyleSheet.create({
     column: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
     picksBankHeaderRound: { width: 56 },
     picksBankHeaderFrom: { flex: 1, marginLeft: spacing.lg },
-    // Owner takes only the width its name needs (at most 45%); From gets the rest.
+
     picksBankHeaderOwner: { flexShrink: 0, marginLeft: spacing.md, textAlign: 'right' },
     picksBankRow: {
         minHeight: table.rowHeightCompact,

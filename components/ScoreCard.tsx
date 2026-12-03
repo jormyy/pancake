@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Platform, Pressable, View, Text, StyleSheet } from 'react-native'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import type { Matchup } from '@/lib/scoring'
-import { alpha, componentTokens, borderWidth, colors, controlSize, fontWeight, radii, shadows, spacing, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { alpha, componentTokens, borderWidth, colors, controlSize, fontWeight, radii, shadows, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { formatPoints } from '@/lib/format'
 
 export function ScoreCard({ matchup, compact = false, children, onPreviousMatchup, onNextMatchup }: {
@@ -19,20 +19,20 @@ export function ScoreCard({ matchup, compact = false, children, onPreviousMatchu
     const oppWinning = oppPts > myPts
 
     let statusLabel = 'In Progress'
-    let statusTint: string = uiColors.brandAccent
+    let statusTint: string = colors.primary
     let statusText: string = colors.primaryDark
     if (matchup.isFinalized) {
         if (matchup.iWon === true) {
             statusLabel = 'Win'
-            statusTint = uiColors.accentSuccess
+            statusTint = colors.success
             statusText = colors.successDark
         } else if (matchup.iWon === false) {
             statusLabel = 'Loss'
-            statusTint = uiColors.accentDanger
+            statusTint = colors.danger
             statusText = colors.dangerDark
         } else {
             statusLabel = 'Tie'
-            statusTint = uiColors.neutralTint
+            statusTint = colors.textMuted
             statusText = colors.textMuted
         }
     }

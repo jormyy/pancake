@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { DaySelector } from '@/components/DaySelector'
-import { spacing } from '@/constants/tokens'
+import { componentTokens, spacing } from '@/constants/tokens'
 import { getWeekDays } from '@/lib/lineup/read'
 
 const fixture = vi.hoisted(() => ({ dates: [] as string[] }))
@@ -37,14 +37,15 @@ it.each([
     const days = await getWeekDays(1, 2026)
     const render = (value = days) => React.createElement(DaySelector, { days: value, selectedDate: '2099-01-01', onSelect: () => {} })
     await act(async () => { screen = create(render()) })
-    expect(indicator(oldLabel, 5, 5)).toBe(true)
+    const dot = componentTokens.daySelector.dotSize
+    expect(indicator(oldLabel, dot, dot)).toBe(true)
     vi.setSystemTime(new Date(after))
     await act(async () => screen.update(render()))
-    const withoutResourceReload = { oldToday: indicator(oldLabel, 5, 5), newToday: indicator(newLabel, 5, 5) }
+    const withoutResourceReload = { oldToday: indicator(oldLabel, dot, dot), newToday: indicator(newLabel, dot, dot) }
     const refreshed = await getWeekDays(1, 2026)
     await act(async () => screen.update(render(refreshed)))
     expect(withoutResourceReload).toEqual({ oldToday: false, newToday: true })
-    expect(indicator(oldLabel, 5, 5)).toBe(false)
-    expect(indicator(newLabel, 5, 5)).toBe(true)
+    expect(indicator(oldLabel, dot, dot)).toBe(false)
+    expect(indicator(newLabel, dot, dot)).toBe(true)
     expect(indicator(oldLabel, spacing.lg, spacing.xxs)).toBe(true)
 })

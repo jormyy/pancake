@@ -18,7 +18,7 @@ import { type RookieClassStatus, type RookieDestination, type RookieProspect, ty
 import { type RookieSelection, type RookieSelectionOutcome } from '@/hooks/useRookieDraftRoomController'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, table, textStyles, uiColors, typeScale } from '@/constants/tokens'
+import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { MotionPressable } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
@@ -44,7 +44,7 @@ export default function RookieDraftRoomScreen() {
     const router = useRouter()
     const { width, height } = useWindowDimensions()
     const compactLandscape = width >= 600 && height < 500
-    // Wide screens keep one readable column and move admin controls into the header.
+
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
 
@@ -496,8 +496,6 @@ function ProspectRow({
     )
 }
 
-
-
 function prospectDraftLabel(player: RookieProspect): string | undefined {
     const overall = player.draft_overall_pick ?? player.nba_draft_number
     if (overall == null) return undefined
@@ -705,7 +703,7 @@ const styles = StyleSheet.create({
     banner: {
         backgroundColor: colors.primaryLight,
         borderBottomWidth: 1,
-        borderBottomColor: uiColors.brandBorderSoft,
+        borderBottomColor: colors.primaryBorderSoft,
         paddingHorizontal: spacing.xl,
         paddingVertical: spacing.lg,
         gap: spacing.xs,
@@ -719,7 +717,7 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.xs,
         borderBottomWidth: 0,
     },
-    bannerDone: { backgroundColor: uiColors.successSurface, borderBottomColor: uiColors.successBorder },
+    bannerDone: { backgroundColor: colors.successSurface, borderBottomColor: colors.successBorder },
     bannerPaused: { backgroundColor: colors.bgSubtle, borderBottomColor: colors.border },
     adminBarWide: { paddingHorizontal: spacing.xl },
     adminBarCompact: {
@@ -772,15 +770,15 @@ const styles = StyleSheet.create({
     },
     searchInput: { flex: 1, height: controlSize.field.md, fontSize: controlSize.field.fontSize, color: colors.textPrimary },
 
-    emptyProspects: { paddingVertical: spacing['5xl'], alignItems: 'center' },
+    emptyProspects: { paddingVertical: spacing['4xl'], alignItems: 'center' },
     pickErrorBanner: {
         marginHorizontal: spacing.lg,
         marginBottom: spacing.sm,
         padding: spacing.md,
-        backgroundColor: uiColors.dangerSurface,
+        backgroundColor: colors.dangerSurface,
         borderRadius: radii.md,
         borderWidth: 1,
-        borderColor: uiColors.dangerBorder,
+        borderColor: colors.dangerBorder,
     },
     pickErrorText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
 
@@ -798,23 +796,10 @@ const styles = StyleSheet.create({
     resultTeam: { ...textStyles.meta },
     pickBtn: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
-
     separator: { height: 1, backgroundColor: colors.separator },
 
     pickHeader: { paddingHorizontal: spacing.xl, gap: spacing.md },
     headerText: { ...textStyles.tableHeader },
-
-
-
-
-
-
-
-
-
-
-
-
 
     pickedName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
     pickedTeam: { ...typeScale.caption, color: colors.textMuted },
@@ -838,7 +823,7 @@ const styles = StyleSheet.create({
         borderBottomColor: colors.separator,
     },
     overflowDropInfo: { flex: 1, minWidth: 0 },
-    dropRowChosen: { backgroundColor: uiColors.dangerSurface },
+    dropRowChosen: { backgroundColor: colors.dangerSurface },
     dropMark: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
     dropMarkChosen: { color: colors.dangerDark },
     preview: {
@@ -859,10 +844,10 @@ const styles = StyleSheet.create({
         marginTop: spacing.md,
         padding: spacing.md,
         gap: spacing.xxs,
-        backgroundColor: uiColors.successSurface,
+        backgroundColor: colors.successSurface,
         borderRadius: radii.md,
         borderWidth: 1,
-        borderColor: uiColors.successBorder,
+        borderColor: colors.successBorder,
     },
     outcomeTitle: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
     outcomeBody: { ...typeScale.small, color: colors.textSecondary },
@@ -876,13 +861,13 @@ const styles = StyleSheet.create({
         borderColor: colors.borderLight,
         backgroundColor: colors.bgSubtle,
     },
-    classNoticeWarning: { backgroundColor: uiColors.warningSurface, borderColor: uiColors.warningBorder },
+    classNoticeWarning: { backgroundColor: colors.warningLight, borderColor: colors.warningBorder },
     classNoticeTitle: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
     classNoticeBody: { ...typeScale.small, color: colors.textSecondary },
     overflowDropName: {
         ...typeScale.row,
         fontWeight: fontWeight.semibold,
-        color: uiColors.dangerText,
+        color: colors.dangerDark,
     },
     overflowDropPos: {
         ...typeScale.caption,
