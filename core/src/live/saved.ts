@@ -1,60 +1,145 @@
 import type { SavedLiveMatchup } from './overlay'
 
+function unpackPlayer(row: unknown) {
+    if (!Array.isArray(row) || (row.length !== 12 && row.length !== 13)) throw new Error('Invalid compact Home row')
+    const base = {
+        rosterPlayerId: row[0],
+        playerId: row[1],
+        displayName: row[2],
+        position: row[3],
+        eligiblePositions: row[4],
+        nbaTeam: row[5],
+        yearsExp: row[6],
+        careerGames: row[7],
+        injuryStatus: row[8],
+        nbaId: row[9],
+        espnId: row[10],
+        assetLocks: row[11],
+    }
+    return row.length === 13 ? { ...base, lineupPin: row[12] } : base
+}
+
+function unpackStat(row: unknown) {
+    if (!Array.isArray(row) || row.length !== 16) throw new Error('Invalid compact Home row')
+    return {
+        points: row[0],
+        rebounds: row[1],
+        assists: row[2],
+        steals: row[3],
+        blocks: row[4],
+        turnovers: row[5],
+        threeMade: row[6],
+        fgMade: row[7],
+        fgAttempted: row[8],
+        ftMade: row[9],
+        ftAttempted: row[10],
+        fouls: row[11],
+        doubleDouble: row[12],
+        tripleDouble: row[13],
+        minutesPlayed: row[14],
+        didNotPlay: row[15],
+    }
+}
+
+function unpackLineup(lineup: Record<string, unknown>) {
+    const rawStarters = lineup.starters
+    const rawBench = lineup.bench
+    const rawIr = lineup.ir
+    const rawTaxi = lineup.taxi
+    if (!Array.isArray(rawStarters) || !Array.isArray(rawBench) || !Array.isArray(rawIr) || !Array.isArray(rawTaxi)) {
+        throw new Error('Invalid compact Home lineup')
+    }
+    const starters = new Array(rawStarters.length)
+    for (let i = 0; i < rawStarters.length; i++) {
+        const row = rawStarters[i]
+        if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string') throw new Error('Invalid compact Home starter')
+        starters[i] = { slotType: row[0], player: row[1] === null ? null : unpackPlayer(row[1]) }
+    }
+    const bench = new Array(rawBench.length)
+    for (let i = 0; i < rawBench.length; i++) bench[i] = unpackPlayer(rawBench[i])
+    const ir = new Array(rawIr.length)
+    for (let i = 0; i < rawIr.length; i++) ir[i] = unpackPlayer(rawIr[i])
+    const taxi = new Array(rawTaxi.length)
+    for (let i = 0; i < rawTaxi.length; i++) taxi[i] = unpackPlayer(rawTaxi[i])
+    return { ...lineup, starters, bench, ir, taxi }
+}
+
+function num(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid saved live score')
+    return value
+}
+
+function str(value: unknown): string {
+    if (typeof value !== 'string') throw new Error('Invalid saved live identity')
+    return value
+}
+
+function nullableStr(value: unknown): string | null {
+    return value === null ? null : str(value)
+}
+
+function flag(value: unknown, nullable = false): boolean {
+    if (nullable && value === null) return false
+    if (typeof value !== 'boolean') throw new Error('Invalid saved live flag')
+    return value
+}
+
 export function decodeSavedLiveView<T>(value: T): T {
     if (value && typeof value === 'object' && 'wireVersion' in value && value.wireVersion !== 1) throw new Error('Unsupported compact Home version')
     if (value && typeof value === 'object' && 'wireVersion' in value && value.wireVersion === 1) {
         const result = { ...value } as Record<string, unknown>
-        const playerFields = ['rosterPlayerId', 'playerId', 'displayName', 'position', 'eligiblePositions', 'nbaTeam', 'yearsExp', 'careerGames', 'injuryStatus', 'nbaId', 'espnId', 'assetLocks']
-        const statFields = ['points', 'rebounds', 'assists', 'steals', 'blocks', 'turnovers', 'threeMade', 'fgMade', 'fgAttempted', 'ftMade', 'ftAttempted', 'fouls', 'doubleDouble', 'tripleDouble', 'minutesPlayed', 'didNotPlay']
-        const pinnedPlayerFields = [...playerFields, 'lineupPin']
-        const unpack = (row: unknown, fields: string[]) => {
-            if (!Array.isArray(row) || row.length !== fields.length) throw new Error('Invalid compact Home row')
-            return Object.fromEntries(fields.map((field, index) => [field, row[index]]))
+        if (result.myLineup) result.myLineup = unpackLineup(result.myLineup as Record<string, unknown>)
+        if (result.oppLineup) result.oppLineup = unpackLineup(result.oppLineup as Record<string, unknown>)
+        const rawStats = result.liveStats
+        if (!rawStats || typeof rawStats !== 'object' || Array.isArray(rawStats)) throw new Error('Invalid compact Home stats')
+        const decodedStats: Record<string, ReturnType<typeof unpackStat>> = {}
+        const statKeys = Object.keys(rawStats)
+        for (let i = 0; i < statKeys.length; i++) {
+            const id = statKeys[i]
+            decodedStats[id] = unpackStat((rawStats as Record<string, unknown>)[id])
         }
-        const unpackPlayer = (row: unknown) => unpack(row, Array.isArray(row) && row.length === pinnedPlayerFields.length ? pinnedPlayerFields : playerFields)
-        for (const name of ['myLineup', 'oppLineup']) {
-            const lineup = result[name] as Record<string, unknown> | null
-            if (!lineup) continue
-            result[name] = { ...lineup, ...Object.fromEntries(['starters', 'bench', 'ir', 'taxi'].map(group => {
-                if (!Array.isArray(lineup[group])) throw new Error('Invalid compact Home lineup')
-                return [group, lineup[group].map(row => {
-                    if (group !== 'starters') return unpackPlayer(row)
-                    if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string') throw new Error('Invalid compact Home starter')
-                    return { slotType: row[0], player: row[1] === null ? null : unpackPlayer(row[1]) }
-                })]
-            })) }
-        }
-        if (!result.liveStats || typeof result.liveStats !== 'object' || Array.isArray(result.liveStats)) throw new Error('Invalid compact Home stats')
-        result.liveStats = Object.fromEntries(Object.entries(result.liveStats).map(([id, row]) => [id, unpack(row, statFields)]))
+        result.liveStats = decodedStats
         delete result.wireVersion
         value = result as T
     }
     if (!value || typeof value !== 'object' || !('liveBasis' in value) || !Array.isArray(value.liveBasis)
         || !value.liveBasis.length || !Array.isArray(value.liveBasis[0])) return value
-    const number = (value: unknown) => {
-        if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error('Invalid saved live score')
-        return value
-    }
-    const text = (value: unknown) => {
-        if (typeof value !== 'string') throw new Error('Invalid saved live identity')
-        return value
-    }
-    const nullable = (value: unknown) => value === null ? null : text(value)
-    const flag = (value: unknown, nullable = false) => {
-        if (nullable && value === null) return false
-        if (typeof value !== 'boolean') throw new Error('Invalid saved live flag')
-        return value
-    }
-    const liveBasis: SavedLiveMatchup[] = value.liveBasis.map(row => {
+    const rawBasis = value.liveBasis
+    const liveBasis: SavedLiveMatchup[] = new Array(rawBasis.length)
+    for (let i = 0; i < rawBasis.length; i++) {
+        const row = rawBasis[i]
         if (!Array.isArray(row) || row.length !== 8 || !Array.isArray(row[7])) throw new Error('Invalid saved live matchup')
-        const homeMemberId = text(row[1]), awayMemberId = text(row[2])
-        return { id: text(row[0]), homeMemberId, awayMemberId, homePoints: number(row[3]), awayPoints: number(row[4]),
-            finalized: flag(row[5]), ready: flag(row[6]), players: row[7].map((player: unknown) => {
-                if (!Array.isArray(player) || ![10,11].includes(player.length) || ![0, 1].includes(player[1])) throw new Error('Invalid saved live player')
-                return { playerId: text(player[0]), memberId: player[1] === 0 ? homeMemberId : awayMemberId,
-                    nbaId: nullable(player[2]), espnId: nullable(player[3]), team: nullable(player[4]), gameId: nullable(player[5]),
-                    savedPoints: number(player[6]), savedAt: number(player[7]), starter: flag(player[8]), final: flag(player[9], true), ...(player.length === 11 ? { gameDate: text(player[10]) } : {}) }
-            }) }
-    })
+        const homeMemberId = str(row[1])
+        const awayMemberId = str(row[2])
+        const rawPlayers = row[7]
+        const players = new Array(rawPlayers.length)
+        for (let j = 0; j < rawPlayers.length; j++) {
+            const p = rawPlayers[j]
+            if (!Array.isArray(p) || (p.length !== 10 && p.length !== 11) || (p[1] !== 0 && p[1] !== 1)) throw new Error('Invalid saved live player')
+            const base = {
+                playerId: str(p[0]),
+                memberId: p[1] === 0 ? homeMemberId : awayMemberId,
+                nbaId: nullableStr(p[2]),
+                espnId: nullableStr(p[3]),
+                team: nullableStr(p[4]),
+                gameId: nullableStr(p[5]),
+                savedPoints: num(p[6]),
+                savedAt: num(p[7]),
+                starter: flag(p[8]),
+                final: flag(p[9], true),
+            }
+            players[j] = p.length === 11 ? { ...base, gameDate: str(p[10]) } : base
+        }
+        liveBasis[i] = {
+            id: str(row[0]),
+            homeMemberId,
+            awayMemberId,
+            homePoints: num(row[3]),
+            awayPoints: num(row[4]),
+            finalized: flag(row[5]),
+            ready: flag(row[6]),
+            players,
+        }
+    }
     return { ...value, liveBasis }
 }
