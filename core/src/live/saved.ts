@@ -1,22 +1,22 @@
 import type { SavedLiveMatchup } from './overlay'
 
 function unpackPlayer(row: unknown) {
-    if (!Array.isArray(row) || (row.length !== 12 && row.length !== 13)) throw new Error('Invalid compact Home row')
-    const base = {
-        rosterPlayerId: row[0],
-        playerId: row[1],
-        displayName: row[2],
-        position: row[3],
-        eligiblePositions: row[4],
-        nbaTeam: row[5],
-        yearsExp: row[6],
-        careerGames: row[7],
-        injuryStatus: row[8],
-        nbaId: row[9],
-        espnId: row[10],
-        assetLocks: row[11],
+    if (!Array.isArray(row)) throw new Error('Invalid compact Home row')
+    if (row.length === 13) {
+        return {
+            rosterPlayerId: row[0], playerId: row[1], displayName: row[2], position: row[3],
+            eligiblePositions: row[4], nbaTeam: row[5], yearsExp: row[6], careerGames: row[7],
+            injuryStatus: row[8], nbaId: row[9], espnId: row[10], assetLocks: row[11], lineupPin: row[12],
+        }
     }
-    return row.length === 13 ? { ...base, lineupPin: row[12] } : base
+    if (row.length === 12) {
+        return {
+            rosterPlayerId: row[0], playerId: row[1], displayName: row[2], position: row[3],
+            eligiblePositions: row[4], nbaTeam: row[5], yearsExp: row[6], careerGames: row[7],
+            injuryStatus: row[8], nbaId: row[9], espnId: row[10], assetLocks: row[11],
+        }
+    }
+    throw new Error('Invalid compact Home row')
 }
 
 function unpackStat(row: unknown) {
@@ -116,19 +116,15 @@ export function decodeSavedLiveView<T>(value: T): T {
         for (let j = 0; j < rawPlayers.length; j++) {
             const p = rawPlayers[j]
             if (!Array.isArray(p) || (p.length !== 10 && p.length !== 11) || (p[1] !== 0 && p[1] !== 1)) throw new Error('Invalid saved live player')
-            const base = {
-                playerId: str(p[0]),
-                memberId: p[1] === 0 ? homeMemberId : awayMemberId,
-                nbaId: nullableStr(p[2]),
-                espnId: nullableStr(p[3]),
-                team: nullableStr(p[4]),
-                gameId: nullableStr(p[5]),
-                savedPoints: num(p[6]),
-                savedAt: num(p[7]),
-                starter: flag(p[8]),
-                final: flag(p[9], true),
+            players[j] = p.length === 11 ? {
+                playerId: str(p[0]), memberId: p[1] === 0 ? homeMemberId : awayMemberId,
+                nbaId: nullableStr(p[2]), espnId: nullableStr(p[3]), team: nullableStr(p[4]), gameId: nullableStr(p[5]),
+                savedPoints: num(p[6]), savedAt: num(p[7]), starter: flag(p[8]), final: flag(p[9], true), gameDate: str(p[10]),
+            } : {
+                playerId: str(p[0]), memberId: p[1] === 0 ? homeMemberId : awayMemberId,
+                nbaId: nullableStr(p[2]), espnId: nullableStr(p[3]), team: nullableStr(p[4]), gameId: nullableStr(p[5]),
+                savedPoints: num(p[6]), savedAt: num(p[7]), starter: flag(p[8]), final: flag(p[9], true),
             }
-            players[j] = p.length === 11 ? { ...base, gameDate: str(p[10]) } : base
         }
         liveBasis[i] = {
             id: str(row[0]),
