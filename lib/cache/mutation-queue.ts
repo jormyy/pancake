@@ -321,6 +321,8 @@ function cleanStorage(): void {
         forEachMutationKey(storage, name => {
             if (name.startsWith(completionPrefix) || name.startsWith(failurePrefix) || name.startsWith(retryPrefix)) candidates.push(name)
         })
+        if (candidates.length === 0 && completedJobs.size === 0) return
+        saveCompletions()
         const now = Date.now()
         const cutoff = now - completionMaxAge
         const legacy = legacySnapshot()

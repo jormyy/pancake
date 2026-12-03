@@ -80,14 +80,17 @@ export function formatLeagueClock(value: string | number | Date, timezone: strin
 }
 
 export function todayLeague(timezone?: string | null, now: Date = new Date()): string {
-  const zone = resolveLeagueTimezone(timezone)
-  const key = `day-ca:${zone}`
-  let formatter = formatterCache.get(key)
-  if (!formatter) {
-    formatter = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' })
-    formatterCache.set(key, formatter)
+  const parts = cachedFormatter('day', resolveLeagueTimezone(timezone), {
+    year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now)
+  let year = '', month = '', day = ''
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.type === 'year') year = p.value
+    else if (p.type === 'month') month = p.value
+    else if (p.type === 'day') day = p.value
   }
-  return formatter.format(now)
+  return `${year}-${month}-${day}`
 }
 
 export function endOfLeagueDayUTC(day: string, timezone?: string | null): string {

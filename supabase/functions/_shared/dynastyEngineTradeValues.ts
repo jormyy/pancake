@@ -15,9 +15,7 @@ const decimal = (value: number) => Math.round((value + Number.EPSILON * (value <
 
 export function curveTradeValue(value: number): number {
   if (!validValue(value) || value > 1000) return 0
-  const r = value * 0.001
-  const r2 = r * r
-  return 1000 * r2 * r2 * r
+  return 1000 * (value / 1000) ** TRADE_SCORING.exponent
 }
 
 export function compareTradeTotals(totals: number[]) {
