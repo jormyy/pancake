@@ -4,6 +4,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import { subscribeLeagueVersion } from '@/lib/league-version'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
+import { onLifecycle } from '@/lib/lifecycle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { closeExpiredNominations, nominatePlayer, placeBid, subscribeToDraft, unsubscribeFromDraft, withdrawNomination, type DraftSearchPlayer, type DraftState, type NominationOrderMode } from '@/lib/draft'
@@ -287,16 +288,15 @@ export function useAuctionDraftRoomController({
                 timerRef.current = setInterval(computeDiff, 1_000)
             }
         }
-        const onVisibility = () => {
-            if (document.visibilityState === 'hidden') stop()
-            else start()
-        }
         if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
-        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
+            if (event === 'hidden') stop()
+            else start()
+        })
 
         return () => {
             stop()
-            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+            unsubscribe()
         }
     }, [countdownNomination, draftId, load, canAct, canRead, epoch])
 

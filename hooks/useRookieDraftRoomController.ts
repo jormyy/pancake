@@ -3,6 +3,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import { subscribeLeagueVersion } from '@/lib/league-version'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
+import { onLifecycle } from '@/lib/lifecycle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
@@ -454,15 +455,14 @@ export function useRookieDraftRoomController({
             tick()
             if (id === null && clockEnd > Date.now()) id = setInterval(tick, 1_000)
         }
-        const onVisibility = () => {
-            if (document.visibilityState === 'hidden') stop()
-            else start()
-        }
         if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
-        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
+            if (event === 'hidden') stop()
+            else start()
+        })
         return () => {
             stop()
-            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+            unsubscribe()
         }
     }, [clockEnd, canRefresh, epoch])
 

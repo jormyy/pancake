@@ -1,3 +1,4 @@
+import { onLifecycle } from '@/lib/lifecycle'
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, RefreshControl, ScrollView, Text, View } from 'react-native'
@@ -41,15 +42,14 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
             clearInterval(timer)
             timer = null
         }
-        const onVisibility = () => {
-            if (document.visibilityState === 'hidden') stop()
-            else { setNow(Date.now()); start() }
-        }
         if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
-        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+        const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
+            if (event === 'hidden') stop()
+            else { setNow(Date.now()); start() }
+        })
         return () => {
             stop()
-            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+            unsubscribe()
         }
     }, [enabled, hasEvents])
     const focusedThread = timeline.events.find(event => event.entityId === focusedEntity || event.threadId === focusedEntity)?.threadId
