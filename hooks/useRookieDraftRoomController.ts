@@ -440,12 +440,30 @@ export function useRookieDraftRoomController({
             return
         }
         if (!canRefresh()) return
-        const tick = () => {
-            if (canRefresh()) setSecondsLeft(Math.max(0, Math.ceil((clockEnd - Date.now()) / 1000)))
+        let id: ReturnType<typeof setInterval> | null = null
+        const stop = () => {
+            if (id !== null) { clearInterval(id); id = null }
         }
-        tick()
-        const id = setInterval(tick, 1_000)
-        return () => clearInterval(id)
+        const tick = () => {
+            if (!canRefresh()) return
+            const remaining = Math.max(0, Math.ceil((clockEnd - Date.now()) / 1000))
+            setSecondsLeft(remaining)
+            if (remaining === 0) stop()
+        }
+        const start = () => {
+            tick()
+            if (id === null && clockEnd > Date.now()) id = setInterval(tick, 1_000)
+        }
+        const onVisibility = () => {
+            if (document.visibilityState === 'hidden') stop()
+            else start()
+        }
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+        return () => {
+            stop()
+            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+        }
     }, [clockEnd, canRefresh, epoch])
 
     useEffect(() => {

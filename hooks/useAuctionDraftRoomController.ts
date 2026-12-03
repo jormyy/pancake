@@ -241,31 +241,39 @@ export function useAuctionDraftRoomController({
     }, [viewLeagueId, load])
 
     useEffect(() => {
-        if (timerRef.current) clearInterval(timerRef.current)
+        if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
         if (!countdownNomination || !canRead()) return
+        const exp = countdownNomination.countdownExpiresAt
+        if (!exp) return
+        const expMs = new Date(exp).getTime()
+
+        const stop = () => {
+            if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
+        }
 
         const computeDiff = () => {
             if (!canRead()) return
-            const exp = countdownNomination.countdownExpiresAt
-            if (!exp) return
-            const diff = Math.max(0, Math.floor((new Date(exp).getTime() - Date.now()) / 1000))
+            const nowMs = Date.now()
+            const diff = Math.max(0, Math.floor((expMs - nowMs) / 1000))
             setTimeLeft(diff)
-            if (diff !== 0 || Date.now() < new Date(exp).getTime() + 1_000 || !draftId || !canAct()) return
+            if (diff !== 0 || nowMs < expMs + 1_000 || !draftId || !canAct()) return
             const key = `${draftId}:${countdownNomination.id}:${exp}`
             if (expiryAttemptRef.current?.key !== key) {
                 expiryAttemptRef.current = { key, attempts: 0, nextAt: 0, inFlight: false, completed: false }
             }
             const attempt = expiryAttemptRef.current
-            if (attempt.completed || attempt.inFlight || attempt.attempts >= 5 || Date.now() < attempt.nextAt) return
+            if (attempt.completed || attempt.attempts >= 5) { stop(); return }
+            if (attempt.inFlight || nowMs < attempt.nextAt) return
             const requestedDraftId = draftId
             attempt.inFlight = true
             attempt.attempts += 1
-            attempt.nextAt = Date.now() + [2_000, 5_000, 10_000, 30_000, 30_000][attempt.attempts - 1]
+            attempt.nextAt = nowMs + [2_000, 5_000, 10_000, 30_000, 30_000][attempt.attempts - 1]
             void closeExpiredNominations(requestedDraftId)
                 .then(async ({ closed }) => {
                     if (activeDraftIdRef.current !== requestedDraftId || expiryAttemptRef.current !== attempt) return
                     if (closed > 0) {
                         attempt.completed = true
+                        stop()
                         await load()
                     }
                 })
@@ -273,11 +281,22 @@ export function useAuctionDraftRoomController({
                 .finally(() => { attempt.inFlight = false })
         }
 
-        computeDiff()
-        timerRef.current = setInterval(computeDiff, 1_000)
+        const start = () => {
+            computeDiff()
+            if (!timerRef.current && !(expiryAttemptRef.current?.completed || (expiryAttemptRef.current?.attempts ?? 0) >= 5)) {
+                timerRef.current = setInterval(computeDiff, 1_000)
+            }
+        }
+        const onVisibility = () => {
+            if (document.visibilityState === 'hidden') stop()
+            else start()
+        }
+        if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
+        if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
 
         return () => {
-            if (timerRef.current) clearInterval(timerRef.current)
+            stop()
+            if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
         }
     }, [countdownNomination, draftId, load, canAct, canRead, epoch])
 
