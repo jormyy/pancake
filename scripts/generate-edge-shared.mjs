@@ -219,7 +219,7 @@ async function matchupForecast() {
 
 const outputs = [
   ['supabase/functions/_shared/dynastyEngine.ts', await dynastyEngine()],
-  ['supabase/functions/_shared/dynastyEngineTradeValues.ts', `${HEADER}${pruneEdgeExports(rewriteImportDeclarations(await read('core/src/dynasty/tradeScoring.ts'), 'dynastyEngineTradeValues', { './decisionEngine': './dynastyEngine.ts' }), 'dynastyEngineTradeValues', ['scoreTradeSides'])}`],
+  ['supabase/functions/_shared/dynastyEngineTradeValues.ts', `${HEADER}${pruneEdgeExports(rewriteImportDeclarations(await read('core/src/dynasty/tradeScoring.ts'), 'dynastyEngineTradeValues', { './decisionEngine': './dynastyEngine.ts' }), 'dynastyEngineTradeValues', ['scoreTradeSides', 'curveTradeValue', 'compareTradeTotals'])}`],
   ['supabase/functions/_shared/matchupForecast.ts', await matchupForecast()],
   ['supabase/functions/_shared/lineupAssignments.ts', await lineupAssignments()],
   ['supabase/functions/_shared/lineupSlots.ts', `${HEADER}${await read('core/src/positions/lineupSlots.ts')}`],

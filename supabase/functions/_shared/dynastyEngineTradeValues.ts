@@ -13,12 +13,12 @@ const TRADE_SCORING = {
 const validValue = (value: number | null | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0
 const decimal = (value: number) => Math.round((value + Number.EPSILON * (value < 0 ? -1 : 1)) * 1e6) / 1e6
 
-export function curveTradeValue(value: number): number {
+function curveTradeValue(value: number): number {
   if (!validValue(value) || value > 1000) return 0
   return 1000 * (value / 1000) ** TRADE_SCORING.exponent
 }
 
-export function compareTradeTotals(totals: number[]) {
+function compareTradeTotals(totals: number[]) {
   let largest = 0
   let maxVal = -Infinity
   let minVal = Infinity

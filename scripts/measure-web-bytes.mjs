@@ -42,7 +42,7 @@ export function documentAssets(html) {
 const walk = async (root, prefix = '') => (await Promise.all((await readdir(path.join(root, prefix), { withFileTypes: true }))
   .map(entry => entry.isDirectory() ? walk(root, path.join(prefix, entry.name)) : path.join(prefix, entry.name)))).flat().sort()
 
-export async function measureExport(root, moduleFile) {
+async function measureExport(root, moduleFile) {
   const files = await walk(root)
   const records = new Map()
   for (const file of files) {
