@@ -14,20 +14,41 @@ const TRADE_SCORING = {
     faabQuality: 105,
 };
 const validValue = (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
-const decimal = (value) => Number(value.toFixed(6));
-const sum = (values) => decimal(values.reduce((total, value) => total + value, 0));
+const decimal = (value) => Math.round((value + Number.EPSILON * (value < 0 ? -1 : 1)) * 1e6) / 1e6;
 function curveTradeValue(value) {
-    return validValue(value) && value <= 1000 ? 1000 * (value / 1000) ** TRADE_SCORING.exponent : 0;
+    if (!validValue(value) || value > 1000)
+        return 0;
+    const r = value * 0.001;
+    const r2 = r * r;
+    return 1000 * r2 * r2 * r;
 }
 function compareTradeTotals(totals) {
-    const largest = Math.max(0, ...totals.map(Math.abs));
-    const gap = totals.length ? Math.max(...totals) - Math.min(...totals) : 0;
+    let largest = 0;
+    let maxVal = -Infinity;
+    let minVal = Infinity;
+    for (let i = 0; i < totals.length; i++) {
+        const v = totals[i];
+        const av = v < 0 ? -v : v;
+        if (av > largest)
+            largest = av;
+        if (v > maxVal)
+            maxVal = v;
+        if (v < minVal)
+            minVal = v;
+    }
+    const gap = totals.length ? maxVal - minVal : 0;
     const gapPercent = largest ? gap / largest * 100 : 0;
     return { gapPercent, fair: gapPercent <= TRADE_SCORING.fairnessTolerance * 100 + 1e-9 };
 }
 function scoreTradeSides(sent, received, rosterSlotEffect = 0, sentFaab = 0, receivedFaab = 0) {
-    const valuesSent = sum([...sent.map(curveTradeValue), sentFaab]);
-    const valuesReceived = sum([...received.map(curveTradeValue), receivedFaab]);
+    let sentTotal = sentFaab;
+    for (let i = 0; i < sent.length; i++)
+        sentTotal += curveTradeValue(sent[i]);
+    const valuesSent = decimal(sentTotal);
+    let receivedTotal = receivedFaab;
+    for (let i = 0; i < received.length; i++)
+        receivedTotal += curveTradeValue(received[i]);
+    const valuesReceived = decimal(receivedTotal);
     const adjustedReceived = decimal(valuesReceived + rosterSlotEffect);
     const netValue = decimal(adjustedReceived - valuesSent);
     const comparison = compareTradeTotals([valuesSent, adjustedReceived]);
@@ -47,14 +68,16 @@ function valueDynastyAsset(_context, asset) {
     }
     else if (asset.kind === 'pick') {
         const bands = asset.valueBands;
-        if (bands && Object.values(bands).every(value => validValue(value) && value <= 1000)) {
+        if (bands && validValue(bands.early) && bands.early <= 1000 && validValue(bands.mid) && bands.mid <= 1000 && validValue(bands.late) && bands.late <= 1000) {
             const known = asset.slot != null && asset.slot >= 1 && asset.slot <= asset.teams;
             value = !known ? bands.mid : asset.slot <= Math.ceil(asset.teams / 3) ? bands.early
                 : asset.slot <= Math.ceil(asset.teams * 2 / 3) ? bands.mid : bands.late;
             if (!known) {
                 missing = ['pick slot'];
-                for (const strategy of ['overall', 'contend', 'rebuild'])
-                    ranges[strategy] = { low: bands.late, high: bands.early };
+                const range = { low: bands.late, high: bands.early };
+                ranges.overall = range;
+                ranges.contend = { low: bands.late, high: bands.early };
+                ranges.rebuild = { low: bands.late, high: bands.early };
             }
         }
         else
@@ -69,7 +92,7 @@ function valueDynastyAsset(_context, asset) {
             missing = ['FAAB budget'];
         assumptions = ['FAAB uses amount / budget × (45 + 105 × free-agent quality); a missing budget gives zero value.'];
     }
-    if (missing.some(name => name.startsWith('imported')))
+    if (missing.length && missing[0].startsWith('imported'))
         assumptions.push('Assets without imported values contribute zero; no age, health, rank, or scoring formula replaces them.');
     const values = { overall: value, contend: value, rebuild: value };
     return {
@@ -83,56 +106,192 @@ function valueDynastyAsset(_context, asset) {
 }
 function analyzeDynastyTrade(context, strategy, routes) {
     const seen = new Set();
-    for (const route of routes) {
+    const memberSet = new Set();
+    const assets = new Array(routes.length);
+    const sentIndicesByMember = new Map();
+    const receivedIndicesByMember = new Map();
+    const sentPlayerIdsByMember = new Map();
+    for (let i = 0; i < routes.length; i++) {
+        const route = routes[i];
         if (!route.fromMemberId || !route.toMemberId || route.fromMemberId === route.toMemberId)
             throw new Error('Each asset must move between two different teams.');
         const identity = `${route.asset.kind}:${route.asset.id}`;
         if (!route.asset.id || seen.has(identity))
             throw new Error('Each trade asset must appear exactly once.');
         seen.add(identity);
+        memberSet.add(route.fromMemberId);
+        memberSet.add(route.toMemberId);
+        assets[i] = valueDynastyAsset(context, route.asset);
+        let sentList = sentIndicesByMember.get(route.fromMemberId);
+        if (!sentList) {
+            sentList = [];
+            sentIndicesByMember.set(route.fromMemberId, sentList);
+        }
+        sentList.push(i);
+        let recList = receivedIndicesByMember.get(route.toMemberId);
+        if (!recList) {
+            recList = [];
+            receivedIndicesByMember.set(route.toMemberId, recList);
+        }
+        recList.push(i);
+        if (route.asset.kind === 'player') {
+            let sentPlayers = sentPlayerIdsByMember.get(route.fromMemberId);
+            if (!sentPlayers) {
+                sentPlayers = new Set();
+                sentPlayerIdsByMember.set(route.fromMemberId, sentPlayers);
+            }
+            sentPlayers.add(route.asset.id);
+        }
     }
-    const assets = routes.map(route => valueDynastyAsset(context, route.asset));
-    const teams = [...new Set(routes.flatMap(route => [route.fromMemberId, route.toMemberId]))].sort().map(memberId => {
-        const sent = assets.filter((_, index) => routes[index].fromMemberId === memberId);
-        const received = assets.filter((_, index) => routes[index].toMemberId === memberId);
-        const roster = context.rosters?.find(team => team.memberId === memberId);
+    let rosterByMember = null;
+    let playerLocationById = null;
+    if (context.rosters && context.rosters.length) {
+        rosterByMember = new Map();
+        playerLocationById = new Map();
+        for (let r = 0; r < context.rosters.length; r++) {
+            const team = context.rosters[r];
+            rosterByMember.set(team.memberId, team);
+            for (let p = 0; p < team.players.length; p++) {
+                const pl = team.players[p];
+                if (!playerLocationById.has(pl.playerId))
+                    playerLocationById.set(pl.playerId, pl.location);
+            }
+        }
+    }
+    const sortedMembers = [...memberSet].sort();
+    const teams = new Array(sortedMembers.length);
+    for (let t = 0; t < sortedMembers.length; t++) {
+        const memberId = sortedMembers[t];
+        const sentIdx = sentIndicesByMember.get(memberId) ?? [];
+        const recIdx = receivedIndicesByMember.get(memberId) ?? [];
+        const roster = rosterByMember?.get(memberId);
         let openRosterSpots = 0;
         let cutValue = 0;
         if (roster) {
-            const after = roster.players.filter(player => !routes.some(route => route.fromMemberId === memberId && route.asset.kind === 'player' && route.asset.id === player.playerId));
-            for (const route of routes.filter(route => route.toMemberId === memberId && route.asset.kind === 'player')) {
-                const original = context.rosters?.flatMap(team => team.players).find(player => player.playerId === route.asset.id);
-                after.push({ playerId: route.asset.id, tradeValue: valueDynastyAsset(context, route.asset).values.overall,
-                    location: original?.location === 'taxi' ? 'taxi' : route.destination ?? 'active' });
+            const sentPlayers = sentPlayerIdsByMember.get(memberId);
+            const activeVals = [];
+            const irVals = [];
+            const taxiVals = [];
+            for (let p = 0; p < roster.players.length; p++) {
+                const player = roster.players[p];
+                if (sentPlayers?.has(player.playerId))
+                    continue;
+                const curved = curveTradeValue(player.tradeValue ?? 0);
+                if (player.location === 'active')
+                    activeVals.push(curved);
+                else if (player.location === 'ir')
+                    irVals.push(curved);
+                else if (player.location === 'taxi')
+                    taxiVals.push(curved);
             }
-            for (const location of ['active', 'ir', 'taxi']) {
-                const values = after.filter(player => player.location === location).map(player => curveTradeValue(player.tradeValue ?? 0)).sort((a, b) => a - b);
-                cutValue += sum(values.slice(0, Math.max(0, values.length - roster.limits[location])));
-                if (location === 'active')
-                    openRosterSpots = Math.max(0, roster.limits.active - values.length);
+            for (let k = 0; k < recIdx.length; k++) {
+                const idx = recIdx[k];
+                const route = routes[idx];
+                if (route.asset.kind !== 'player')
+                    continue;
+                const origLoc = playerLocationById?.get(route.asset.id);
+                const loc = origLoc === 'taxi' ? 'taxi' : route.destination ?? 'active';
+                const curved = curveTradeValue(assets[idx].values.overall);
+                if (loc === 'active')
+                    activeVals.push(curved);
+                else if (loc === 'ir')
+                    irVals.push(curved);
+                else if (loc === 'taxi')
+                    taxiVals.push(curved);
+            }
+            const activeExcess = activeVals.length - roster.limits.active;
+            if (activeExcess > 0) {
+                activeVals.sort((a, b) => a - b);
+                let s = 0;
+                for (let i = 0; i < activeExcess; i++)
+                    s += activeVals[i];
+                cutValue += decimal(s);
+            }
+            else {
+                openRosterSpots = -activeExcess;
+            }
+            const irExcess = irVals.length - roster.limits.ir;
+            if (irExcess > 0) {
+                irVals.sort((a, b) => a - b);
+                let s = 0;
+                for (let i = 0; i < irExcess; i++)
+                    s += irVals[i];
+                cutValue += decimal(s);
+            }
+            const taxiExcess = taxiVals.length - roster.limits.taxi;
+            if (taxiExcess > 0) {
+                taxiVals.sort((a, b) => a - b);
+                let s = 0;
+                for (let i = 0; i < taxiExcess; i++)
+                    s += taxiVals[i];
+                cutValue += decimal(s);
             }
         }
+        let sentCurved = 0, sentFaab = 0, sentShortTerm = 0;
+        for (let k = 0; k < sentIdx.length; k++) {
+            const asset = assets[sentIdx[k]];
+            sentShortTerm += asset.components.shortTermPoints;
+            if (asset.kind === 'faab')
+                sentFaab += asset.values.overall;
+            else
+                sentCurved += curveTradeValue(asset.values.overall);
+        }
+        let recCurved = 0, recFaab = 0, recShortTerm = 0;
+        for (let k = 0; k < recIdx.length; k++) {
+            const asset = assets[recIdx[k]];
+            recShortTerm += asset.components.shortTermPoints;
+            if (asset.kind === 'faab')
+                recFaab += asset.values.overall;
+            else
+                recCurved += curveTradeValue(asset.values.overall);
+        }
         const rosterSlotEffect = decimal(-cutValue);
-        const score = scoreTradeSides(sent.filter(asset => asset.kind !== 'faab').map(asset => asset.values.overall), received.filter(asset => asset.kind !== 'faab').map(asset => asset.values.overall), rosterSlotEffect, sum(sent.filter(asset => asset.kind === 'faab').map(asset => asset.values.overall)), sum(received.filter(asset => asset.kind === 'faab').map(asset => asset.values.overall)));
-        return { memberId, valuesSent: score.valuesSent, valuesReceived: score.valuesReceived,
-            shortTermPoints: decimal(sum(received.map(asset => asset.components.shortTermPoints)) - sum(sent.map(asset => asset.components.shortTermPoints))),
-            longTermValue: decimal(score.valuesReceived - score.valuesSent), packageEffect: score.packageEffect,
-            replacementEffect: 0, rosterSlotEffect, netValue: score.netValue, adjustedValue: score.adjustedReceived,
-            openRosterSpots, rosterCutValue: cutValue, gapPercent: score.gapPercent, fair: score.fair, impact: score.impact };
-    });
-    if (teams.length === 2) {
-        const comparison = compareTradeTotals(teams.map(team => team.adjustedValue));
-        for (const team of teams)
-            Object.assign(team, comparison, { impact: comparison.fair ? 0 : team.netValue });
+        const valuesSent = decimal(sentCurved + decimal(sentFaab));
+        const valuesReceived = decimal(recCurved + decimal(recFaab));
+        const adjustedReceived = decimal(valuesReceived + rosterSlotEffect);
+        const netValue = decimal(adjustedReceived - valuesSent);
+        const comparison = compareTradeTotals([valuesSent, adjustedReceived]);
+        teams[t] = {
+            memberId, valuesSent, valuesReceived,
+            shortTermPoints: decimal(decimal(recShortTerm) - decimal(sentShortTerm)),
+            longTermValue: decimal(valuesReceived - valuesSent), packageEffect: 0,
+            replacementEffect: 0, rosterSlotEffect, netValue, adjustedValue: adjustedReceived,
+            openRosterSpots, rosterCutValue: cutValue, gapPercent: comparison.gapPercent,
+            fair: comparison.fair, impact: comparison.fair ? 0 : netValue,
+        };
     }
+    if (teams.length === 2) {
+        const comparison = compareTradeTotals([teams[0].adjustedValue, teams[1].adjustedValue]);
+        for (let i = 0; i < 2; i++) {
+            teams[i].gapPercent = comparison.gapPercent;
+            teams[i].fair = comparison.fair;
+            teams[i].impact = comparison.fair ? 0 : teams[i].netValue;
+        }
+    }
+    const sourceMap = new Map();
+    const missingSet = new Set();
+    const assumptionSet = new Set();
+    let confidenceSum = 0;
+    for (let i = 0; i < assets.length; i++) {
+        const asset = assets[i];
+        confidenceSum += asset.confidence;
+        for (let j = 0; j < asset.sources.length; j++) {
+            const src = asset.sources[j];
+            sourceMap.set(`${src.name}:${src.fetchedAt}`, src);
+        }
+        for (let j = 0; j < asset.missingInputs.length; j++)
+            missingSet.add(asset.missingInputs[j]);
+        for (let j = 0; j < asset.assumptions.length; j++)
+            assumptionSet.add(asset.assumptions[j]);
+    }
+    assumptionSet.add(`Player and pick totals use 1000 × (source value / 1000)^${TRADE_SCORING.exponent}. FAAB retains its existing value.`);
+    assumptionSet.add('Open roster spots add no value; excess players cost their lowest curved values.');
+    assumptionSet.add(`Fair means the adjusted package totals differ by at most ${TRADE_SCORING.fairnessTolerance * 100}% of the larger total.`);
     return {
         strategy, teams, assets,
-        sources: [...new Map(assets.flatMap(asset => asset.sources).map(source => [`${source.name}:${source.fetchedAt}`, source])).values()],
-        confidence: assets.length ? decimal(sum(assets.map(asset => asset.confidence)) / assets.length) : 0,
-        missingInputs: [...new Set(assets.flatMap(asset => asset.missingInputs))],
-        assumptions: [...new Set(assets.flatMap(asset => asset.assumptions)),
-            `Player and pick totals use 1000 × (source value / 1000)^${TRADE_SCORING.exponent}. FAAB retains its existing value.`,
-            'Open roster spots add no value; excess players cost their lowest curved values.',
-            `Fair means the adjusted package totals differ by at most ${TRADE_SCORING.fairnessTolerance * 100}% of the larger total.`],
+        sources: [...sourceMap.values()],
+        confidence: assets.length ? decimal(decimal(confidenceSum) / assets.length) : 0,
+        missingInputs: [...missingSet],
+        assumptions: [...assumptionSet],
     };
 }
