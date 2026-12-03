@@ -36,12 +36,14 @@ var __export = (target, all) => {
     });
 };
 
+// server/live/vercel.ts
 var exports_vercel = {};
 __export(exports_vercel, {
   default: () => handler
 });
 module.exports = __toCommonJS(exports_vercel);
 
+// supabase/functions/_shared/gameId.ts
 function isRegularSeasonGameId(gameId) {
   const id = gameId?.trim();
   if (!id)
@@ -53,6 +55,7 @@ function isRegularSeasonGameId(gameId) {
   return true;
 }
 
+// supabase/functions/_shared/workContext.ts
 var import_node_async_hooks = require("node:async_hooks");
 var workContext = new import_node_async_hooks.AsyncLocalStorage;
 function currentWorkContext() {
@@ -129,6 +132,7 @@ async function workFetch(input, init) {
   }
 }
 
+// supabase/functions/_shared/retry.ts
 function shouldRetry(res) {
   return !res.ok && (res.status >= 500 || res.status === 429);
 }
@@ -170,6 +174,7 @@ async function fetchWithRetry(url, init, options = {}) {
   return (await attempt(url, init, timeoutMs)).response;
 }
 
+// supabase/functions/_shared/sourceTimestamp.ts
 function sourceTimestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value.trim()))
     return;
@@ -178,11 +183,13 @@ function sourceTimestamp(value) {
   return Number.isFinite(Date.parse(timestamp)) ? timestamp : undefined;
 }
 
+// supabase/functions/_shared/sourceEnvironment.ts
 function sourceEnvironment(name) {
   const runtime = globalThis;
   return runtime.Deno?.env.get(name) ?? runtime.process?.env[name];
 }
 
+// supabase/functions/_shared/nba.ts
 var NBA_CDN = sourceEnvironment("NBA_CDN_BASE_URL") ?? "https://cdn.nba.com/static/json";
 var NBA_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36",
@@ -243,6 +250,7 @@ async function fetchBoxScore(gameId, timeoutMs) {
   return { ...data.game, ...revision ? { sourceUpdatedAt: revision } : {}, liveSourceUpdatedAt: localTime ?? modified };
 }
 
+// supabase/functions/_shared/gameProgress.ts
 function gameElapsedSeconds(game) {
   if (game.gameStatus === 1)
     return 0;
@@ -257,6 +265,7 @@ function gameElapsedSeconds(game) {
   return Math.min(period - 1, 4) * 720 + Math.max(period - 5, 0) * 300 + length - remaining;
 }
 
+// supabase/functions/_shared/liveSourceChoice.ts
 function newerNbaSource(nba, espn) {
   if (!nba)
     return false;
@@ -268,6 +277,7 @@ function newerNbaSource(nba, espn) {
   return (timestamp ? Date.parse(timestamp) : NaN) >= Date.parse(espn.sourceUpdatedAt ?? "") || gameElapsedSeconds(nba) > gameElapsedSeconds(espn);
 }
 
+// supabase/functions/_shared/runBounded.ts
 async function runBounded(jobs, concurrency) {
   if (!Number.isInteger(concurrency) || concurrency < 1) {
     throw new RangeError("concurrency must be a positive integer");
@@ -290,6 +300,7 @@ async function runBounded(jobs, concurrency) {
   }
 }
 
+// supabase/functions/live-poll/espn.ts
 var ESPN = sourceEnvironment("ESPN_LIVE_BASE_URL") ?? "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 var teamCode = (code) => ({ GS: "GSW", NY: "NYK", NO: "NOP", SA: "SAS", UTAH: "UTA", WSH: "WAS" })[code] ?? code;
 async function get(path, timeoutMs = 2500) {
@@ -508,6 +519,7 @@ function parseEspnSummary(summary, event) {
   return { game: { ...game, sourceUpdatedAt }, players, sourceUpdatedAt };
 }
 
+// core/src/live/codec.ts
 function liveLineStats(row) {
   if (row.length !== 15 || !/^\d+$/.test(row[0]) || row.slice(1).some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 2147483647))
     return null;
@@ -534,6 +546,7 @@ function liveLineStats(row) {
   };
 }
 
+// server/live/snapshot.ts
 var etDate = (value) => new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 function boardDate(game, now) {
   const extra = game;
@@ -753,6 +766,7 @@ function createSnapshotSource(now = Date.now) {
   };
 }
 
+// server/live/handler.ts
 var REFRESH_MS = 20000;
 var cachePolicy = "public, max-age=0, s-maxage=20, stale-while-revalidate=10, stale-if-error=90";
 function offSwitch() {
@@ -829,9 +843,10 @@ function createLiveHandler(options = {}) {
   };
 }
 
+// server/live/vercel.ts
 var liveHandler = createLiveHandler();
 async function handler(request, response) {
-  const result = await liveHandler(new Request(`http:
+  const result = await liveHandler(new Request(`http://localhost${request.url ?? "/"}`, { method: request.method ?? "GET" }));
   response.statusCode = result.status;
   for (const [name, value] of result.headers)
     response.setHeader(name, value);
