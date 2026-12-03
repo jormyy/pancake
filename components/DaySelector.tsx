@@ -5,10 +5,6 @@ import { colors, componentTokens, controlSize, fontWeight, radii, spacing, tints
 import { MotionPressable } from '@/components/Motion'
 import { dateFormatter } from '@/lib/date-format'
 
-// react-native-web forwards aria-* props to the DOM, but React Native's prop
-// types don't model aria-current — spread this constant on the selected day so
-// assistive tech hears the selection (accessibilityState.selected is not
-// mapped to aria for role=button on web).
 const ARIA_CURRENT_DATE = Platform.OS === 'web' ? ({ 'aria-current': 'date' } as const) : undefined
 
 const fullWeekday = dateFormatter('en-US', { weekday: 'long', month: 'long', day: 'numeric' })

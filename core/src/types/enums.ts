@@ -1,5 +1,3 @@
-// Mirrors Database['public']['Enums'] in types/database.ts without making
-// @pancake/core depend on the generated Supabase client.
 export const LEAGUE_STATUSES = ['setup', 'drafting', 'active', 'playoffs', 'offseason', 'archived'] as const
 export type LeagueStatus = typeof LEAGUE_STATUSES[number]
 

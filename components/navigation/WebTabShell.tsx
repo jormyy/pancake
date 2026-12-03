@@ -41,7 +41,6 @@ const SECTION_TITLES: { label: string; href: RouteHref }[] = [
     { label: 'Profile', href: '/profile' },
 ]
 
-// Pages opened on top of a section name themselves in the browser tab.
 const PAGE_TITLES: { prefix: string; label: string }[] = [
     { prefix: '/timeline', label: 'Season timeline' },
     { prefix: '/lineup', label: 'Lineup' },
@@ -59,10 +58,6 @@ const PAGE_TITLES: { prefix: string; label: string }[] = [
     { prefix: '/draft', label: 'Draft Room' },
 ]
 
-// react-native-web forwards aria-* props to the DOM, but React Native's prop
-// types don't model aria-current — spread this constant so the active nav item
-// emits a real signal for assistive tech (accessibilityState.selected is not
-// mapped to aria for role=button on web).
 const ARIA_CURRENT_PAGE = { 'aria-current': 'page' } as const
 
 const webStackRouter: typeof StackRouter = (options) => {
@@ -498,7 +493,6 @@ function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () =
         { key: 'notifications', label: 'Notification settings', icon: 'notifications-active' as IconName, onPress: () => router.push('/(modals)/notification-settings') },
         { key: 'profile', label: 'Profile', icon: 'person' as IconName, onPress: () => router.push('/profile') },
     ]
-
 
     return (
         <Sheet visible={visible} accessibilityLabel="Menu" onClose={onClose}>

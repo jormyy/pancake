@@ -1,6 +1,5 @@
 import { authNavigatorLock } from '@/lib/auth-lock'
 
-/** Serialize synchronous session writes, including password login outside the SDK lock. */
 export function createAuthStorageLock(key: string) {
     let opening: Promise<IDBDatabase> | null = null
     const database = () => {

@@ -285,9 +285,7 @@ export async function searchPlayers(
     draftId: string,
     mode: NominationOrderMode = 'user_nominated',
 ): Promise<DraftSearchPlayer[]> {
-    // Nomination board order follows the draft's mode: alphabetical sorts A→Z;
-    // by_projection / user_nominated use dynasty rank (Hashtag's list isn't every
-    // NBA player, so unranked players fall back alphabetically).
+
     let playerQuery = supabase
         .from('players')
         .select('id, display_name, nba_team, position, nba_id, injury_status, years_exp, career_regular_season_games, dynasty_rank, dynasty_rank_source, dynasty_rank_fetched_at, nominated:nominations!nominations_player_id_fkey()')

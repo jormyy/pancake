@@ -21,11 +21,6 @@ import {
 } from '@/components/trades/TradeCard'
 import { colors, fontWeight, foundation, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 
-/**
- * The whole trade: every asset with its season context, the multi-team routing,
- * the full note, and the same responses as the card. Shown beside the list on
- * wide screens and in a sheet on phones.
- */
 export function TradeDetailsPanel({
     context,
     actions,
@@ -37,7 +32,7 @@ export function TradeDetailsPanel({
     actions: TradeCardActions
     onAnalyze: () => void
     analysisDisabled?: boolean
-    /** The sheet already titles the trade, so it hides this header. */
+
     showHeader?: boolean
 }) {
     const { currentLeague } = useLeagueContext()

@@ -38,7 +38,7 @@ type DynastyAnalyzerCacheIdentity = Pick<
 
 const DYNASTY_DECISION_CACHE_PREFIX = 'pancake:dynasty-forecast-snapshot:v3:'
 const DYNASTY_DECISION_LATEST_PREFIX = 'pancake:dynasty-forecast-latest:v3:'
-// Older snapshots can omit unavailable routes or contain another selection’s values.
+
 const DYNASTY_ANALYZER_CACHE_PREFIX = 'pancake:dynasty-analyzer-snapshot:v7:'
 const DYNASTY_ANALYZER_SCOPE_PREFIX = 'pancake:dynasty-analyzer-scope:v1:'
 

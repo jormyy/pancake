@@ -20,7 +20,7 @@ export function TradeAnalysisSummary({
     participantName: (memberId: string) => string
     loading?: boolean
     cached?: boolean
-    /** Outer margin for full-width placement; a side column sets this false. */
+
     inset?: boolean
     calculatedAt?: string
     saved?: boolean

@@ -26,7 +26,7 @@ export function resolveProjectionWeek(weeks: ProjectionWeekRow[], date: string):
 }
 
 export async function syncSleeperProjections(client: SupabaseClient<Database>, context: SleeperSyncContext, fetcher: (url: string, init?: RequestInit) => Promise<Response>) {
-  const url = `https://api.sleeper.app/projections/nba/${context.seasonYear - 1}/${context.sleeperWeek}?season_type=regular`
+  const url = `https:
   const { data: run, error: runError } = await client.from('projection_sync_runs').insert({
     source: 'sleeper', projection_type: 'weekly_total', source_url: url, season_year: context.seasonYear,
     week_number: context.weekNumber, parser_version: 'sleeper-rotowire-v2', status: 'running',

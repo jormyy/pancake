@@ -2,7 +2,6 @@ import { View, Text, StyleSheet } from 'react-native'
 import { slotColor } from '@/constants/positions'
 import { alpha, componentTokens, fontWeight } from '@/constants/tokens'
 
-/** Small position tag, tinted like the Matchup and Roster slot chips. */
 export function PosTag({ position }: { position: string }) {
     const color = slotColor(position)
     return (

@@ -13,8 +13,6 @@ function sentRefreshToken(init: RequestInit | undefined): string | null {
     }
 }
 
-// This records local logout, not server revocation. Only a new successful
-// password/signup response may replace the signed-out state.
 export function createAuthInvalidation(
     storage: ReturnType<typeof createAuthStorage>,
     fallback: ReturnType<typeof createAuthStorage>,

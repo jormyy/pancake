@@ -50,15 +50,11 @@ export type PlayerPreview = {
     careerGames?: number | null
     injuryStatus?: string | null
     onTaxi?: boolean
-    /** Appended to the averages line, e.g. "On IR". */
+
     status?: string | null
     locks?: readonly AssetLock[]
 }
 
-/**
- * A player at a glance, one tap from a list: season averages up top, then each
- * action that applies. Actions other than the player page respect asset locks.
- */
 export function PlayerPreviewSheet({
     player,
     avgFpts,

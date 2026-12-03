@@ -13,8 +13,7 @@ import {
 import { activateRosterPlayerWithLineup, toggleIR } from '@/lib/roster'
 import { todayET } from '@/lib/shared/dates'
 import { rosterLimits, sameRosterLimits, staleRosterLimitsNotice, type LeagueRosterLimits, type RosterLimits } from '@/lib/roster-capacity'
-// RN's Alert.alert is a silent no-op on web; showAlert/confirmAction route
-// through the in-app feedback system on every platform.
+
 import { showAlert } from '@/lib/alert'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
 import { getErrorMessage } from '@/lib/shared/errors'

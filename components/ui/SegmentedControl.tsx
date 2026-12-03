@@ -24,7 +24,7 @@ type Props<T extends string> = {
     controlledPanelId?: string
     equalWidth?: boolean
     scrollable?: boolean
-    /** `pills` filter a list; `tabs` switch between a page's sections. */
+
     variant?: 'pills' | 'tabs'
     style?: StyleProp<ViewStyle>
 }

@@ -1,6 +1,3 @@
-// ESPN-style stat sorting: the Players list sorts the ENTIRE filtered pool
-// server-side by the chosen stat column, then paginates. These are the columns
-// a manager can sort by (every visible stat column on the desktop table).
 export type PlayerSearchSortMode = 'dynasty' | 'age' | 'fpts' | 'min' | 'pts' | 'reb' | 'ast' | 'stl' | 'blk' | 'tpm' | 'to' | 'gp'
 export type PlayerSearchSortDir = 'asc' | 'desc'
 

@@ -17,7 +17,7 @@ export function DraftAdminBar({
     isPaused: boolean
     showPause?: boolean
     showLabel?: boolean
-    /** Sit inside a header row instead of drawing its own bar. */
+
     inline?: boolean
     disabled?: boolean
     onPause: () => void

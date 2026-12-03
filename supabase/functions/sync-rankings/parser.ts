@@ -90,10 +90,6 @@ export function parseDynastyRankingOrderHtml(html: string): RankingRow[] {
   return dedupeRankings(rankings)
 }
 
-// Hashtag's 2026-08 redesign: one .dyn-card per player instead of one table
-// row. Badges run [positions..., TEAM, AGEyo]; the nine per-game stats live in
-// .dyn-mini; GP comes from the current-season row of the embedded stat table;
-// the writeup lives in .dyn-outlook. Player source ids no longer exist.
 function parseDynastyCards($: cheerio.CheerioAPI): RankingRow[] {
   const rankings: RankingRow[] = []
 

@@ -25,9 +25,6 @@ const TRANSIENT_TRANSPORT_CODES = new Set([
 
 const TRANSIENT_NAMES = new Set(['TimeoutError', 'AbortError'])
 
-// Only the client's own transport prefix counts. A database or application
-// message that happens to contain a word such as "terminated" must not be
-// reclassified as a retryable transport failure.
 const TRANSPORT_MESSAGE = /^(?:TypeError: )?(?:fetch failed|Failed to fetch|network error|socket hang up|other side closed|Headers Timeout Error|The operation was aborted|This operation was aborted|FetchError: TimeoutError:|TimeoutError:|AbortError:)/i
 
 export function isTransientError(error: unknown): boolean {

@@ -36,14 +36,12 @@ var __export = (target, all) => {
     });
 };
 
-// server/live/vercel.ts
 var exports_vercel = {};
 __export(exports_vercel, {
   default: () => handler
 });
 module.exports = __toCommonJS(exports_vercel);
 
-// supabase/functions/_shared/gameId.ts
 function isRegularSeasonGameId(gameId) {
   const id = gameId?.trim();
   if (!id)
@@ -55,7 +53,6 @@ function isRegularSeasonGameId(gameId) {
   return true;
 }
 
-// supabase/functions/_shared/workContext.ts
 var import_node_async_hooks = require("node:async_hooks");
 var workContext = new import_node_async_hooks.AsyncLocalStorage;
 function currentWorkContext() {
@@ -132,7 +129,6 @@ async function workFetch(input, init) {
   }
 }
 
-// supabase/functions/_shared/retry.ts
 function shouldRetry(res) {
   return !res.ok && (res.status >= 500 || res.status === 429);
 }
@@ -174,7 +170,6 @@ async function fetchWithRetry(url, init, options = {}) {
   return (await attempt(url, init, timeoutMs)).response;
 }
 
-// supabase/functions/_shared/sourceTimestamp.ts
 function sourceTimestamp(value) {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$/.test(value.trim()))
     return;
@@ -846,7 +841,7 @@ function createLiveHandler(options = {}) {
 // server/live/vercel.ts
 var liveHandler = createLiveHandler();
 async function handler(request, response) {
-  const result = await liveHandler(new Request(`http://localhost${request.url ?? "/"}`, { method: request.method ?? "GET" }));
+  const result = await liveHandler(new Request(`http:
   response.statusCode = result.status;
   for (const [name, value] of result.headers)
     response.setHeader(name, value);

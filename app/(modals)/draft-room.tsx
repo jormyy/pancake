@@ -147,7 +147,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                     />
                 ) : null}
                 {myBudget?.remaining != null ? (
-                    // A plain figure, not a chip, so it never reads as a button.
+
                     <View style={styles.budgetStat} accessible accessibilityLabel={`$${myBudget.remaining} budget left`}>
                         <Text style={styles.budgetValue} numberOfLines={1}>${myBudget.remaining}</Text>
                         <Text style={styles.budgetLabel}>left</Text>
@@ -240,8 +240,7 @@ const styles = StyleSheet.create({
         paddingBottom: spacing['3xl'],
         gap: spacing.sm,
     },
-    // Wide screens open up to the shared content width so the auction floor
-    // fills the canvas instead of a narrow centered strip.
+
     scrollContentDesktop: {
         maxWidth: layout.contentMaxWidth,
         paddingTop: spacing['2xl'],
@@ -254,8 +253,6 @@ const styles = StyleSheet.create({
     myPickMeta: { ...textStyles.meta },
     myPickPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
 
-    // Single column on phones; block card + activity left, budgets/history
-    // right once `isDesktop` flips the outer wrapper to a row.
     columns: { gap: spacing.lg },
     columnsCompact: { gap: spacing.sm },
     columnsDesktop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },

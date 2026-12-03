@@ -7,7 +7,6 @@ import { rosterLocation } from '@/lib/roster-capacity'
 
 export type { RosterSheetAction } from '@/components/player/PlayerPreviewSheet'
 
-/** Everything you can do with one of your players, one tap from the roster. */
 export function RosterPlayerSheet({
     player,
     avgFpts,

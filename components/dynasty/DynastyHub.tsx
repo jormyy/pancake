@@ -121,10 +121,6 @@ function RankingRowImpl({
 
 const RankingRow = memo(RankingRowImpl)
 
-/**
- * Dynasty rankings or news, shown as a section of the Players page. The
- * Players page owns the heading and the section tabs.
- */
 export function DynastyHub({ section }: { section: DynastySection }) {
     const timezone = useLeagueTimezone()
     const router = useRouter()

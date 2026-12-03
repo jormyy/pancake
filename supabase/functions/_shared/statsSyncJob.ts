@@ -117,8 +117,6 @@ export async function runStatsSyncJobUnit(
       if (scanned + 1 === MAX_EMPTY_DATE_SCANS * MAX_EMPTY_DATE_BATCHES
         || performance.now() - startedAt >= EMPTY_DATE_SCAN_BUDGET_MS) break
 
-      // Renew the fenced claim before reading another batch. A failed checkpoint
-      // must stop this invocation before it reads or writes any later date.
       await dependencies.checkpoint(completedItems, metadata)
     }
   }

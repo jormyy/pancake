@@ -75,7 +75,7 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgScreen,
     },
     shell: { flex: 1 },
-    // Stretch so the scroll area spans the panel; the scroll content centers the card.
+
     formPanel: {
         flex: 1,
         justifyContent: 'center',
@@ -89,7 +89,7 @@ const styles = StyleSheet.create({
         paddingHorizontal: spacing['2xl'],
         paddingVertical: spacing['3xl'],
     },
-    // Phones: the card fills the width so the form starts above the fold.
+
     formScrollCompact: {
         justifyContent: 'flex-start',
         paddingHorizontal: spacing.lg,

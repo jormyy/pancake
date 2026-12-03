@@ -64,7 +64,6 @@ import { takeTradeAnalyzerDraft } from '@/lib/trade-analyzer-session'
 import { clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { useGoBack } from '@/components/ui/useGoBack'
 
-// Inside the web shell the page is already clear of the notch; only native needs the inset.
 function PageFrame({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
     return Platform.OS === 'web'
         ? <View style={style}>{children}</View>

@@ -26,7 +26,7 @@ type TradeListInput = {
     picks: TradePickItem[]
     tradesLoading: boolean
     tradesSettled?: boolean
-    /** A failed trades load: the error banner owns the message, so no empty rows. */
+
     tradesError?: boolean
     myBlockItems: TradeBlockItem[]
     blockLoading: boolean

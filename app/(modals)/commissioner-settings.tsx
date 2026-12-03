@@ -47,7 +47,6 @@ export default function CommissionerSettingsScreen() {
         tradeVetoThresholdPercent, tradeDeadline, playoffRoundWeeks,
     } = draft
 
-    // Save stays in reach at the top while the long form scrolls under it.
     const saveAction = loadState === 'ready' || loadState === 'loading' ? (
                 <Pressable
                     style={[styles.headerSave, saveStyles.stable, (saving || !authorityReady || loadState !== 'ready') && styles.headerSaveDisabled]}
@@ -69,8 +68,7 @@ export default function CommissionerSettingsScreen() {
     )
 
     if ((!hasDraft && loadState !== 'ready') || loadState === 'unauthorized') {
-        // While loading, only the header (identical to the loaded chrome)
-        // renders — no placeholder card that would swap for the settings form.
+
         return <>
             <Stack.Screen options={{ title: 'League Settings', presentation: 'modal', headerShown: false }} />
             {frame(<View style={styles.loadingFrame} aria-busy={loadState === 'loading'} accessibilityState={{ busy: loadState === 'loading' }}>

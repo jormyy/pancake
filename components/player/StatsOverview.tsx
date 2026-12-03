@@ -8,7 +8,7 @@ import type { PlayerSeasonAverages } from '@/lib/players'
 type Props = {
     averages: PlayerSeasonAverages | null
     seasonYear: number
-    /** League fantasy points per game; shown first when the league scores this season. */
+
     avgFantasyPoints?: number | null
     showFantasy?: boolean
     loading?: boolean

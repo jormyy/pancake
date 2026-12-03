@@ -44,7 +44,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             else if (!next.session && stored.session) next = stored
             else if (!next.session && next.status === 'missing' && ['expired', 'invalid'].includes(stored.status)) next = stored
             else if (!next.session && next.status === 'expired' && stored.status === 'expired') next = stored
-            // The SDK removes a rejected refresh before publishing SIGNED_OUT.
+
             if (next.status === 'missing' && current.status === 'expired') next = { session: null, status: 'expired' }
             clearTimeout(expiryTimer)
             const pending = !settled && next.status === 'expired' && !!next.refreshIdentity && online()
@@ -88,14 +88,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 commit(checked.session ? checked : { session: null, status: current.status === 'expired' ? 'expired' : 'unavailable' }, false, rejected)
             } finally {
                 restoring = false
-                // Resume/account events can invalidate a pending read. Restore the latest storage next.
+
                 if (active && sequence !== started && current.refreshIdentity) void restore()
             }
         }
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
             const next = inspectAuthSession(session)
-            // A late initial/refresh event cannot restore another stored owner.
+
             const stored = readStoredAuthState()
             if (next.session && stored.status !== 'unavailable'
                 && stored.session?.access_token !== next.session.access_token) return

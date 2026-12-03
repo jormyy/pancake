@@ -11,7 +11,6 @@ import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
 import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 
-
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { blockedActionProps } from '@/lib/a11y'
 import {
@@ -48,7 +47,7 @@ function PlayerSearchItemImpl({
     showCompactStats?: boolean
     statMode?: 'season' | 'projection' | 'window'
     animate?: boolean
-    /** Why a free-agent add is unavailable right now (weekly add limit). The button stays pressable so the tap explains it; claims are gated by the claim modal. */
+
     addBlockedReason?: string | null
     onAdd: (player: PlayerRow) => void
     onPress: (player: PlayerRow) => void

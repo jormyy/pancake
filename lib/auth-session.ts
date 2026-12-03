@@ -3,7 +3,7 @@ import type { Session } from '@supabase/supabase-js'
 export type StoredAuthState = {
     session: Session | null
     status: 'valid' | 'expired' | 'invalid' | 'missing' | 'unavailable'
-    // Identifies a checked expired session for restoration, never for data access.
+
     refreshIdentity?: { userId: string }
 }
 

@@ -7,7 +7,6 @@ type ScoredStat = {
     count: (stats: LiveStatLine) => number
 }
 
-// Same stats and setting keys as calculateFantasyPoints in @pancake/core.
 const SCORED_STATS: ScoredStat[] = [
     { key: 'points', label: 'Points', count: (s) => s.points },
     { key: 'rebounds', label: 'Rebounds', count: (s) => s.rebounds },

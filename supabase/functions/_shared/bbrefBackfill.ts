@@ -45,7 +45,6 @@ type GameRecord = {
   schedule_complete?: boolean
 }
 
-/** Returns true when the next chunk was queued with this run's claim. */
 export async function runBBRefChunk(run: BackfillRun, offset: number): Promise<boolean> {
   const { jobId, seasonYear } = run
   const resolver = await loadNamePlayerResolver()

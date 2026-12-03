@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { useScope } from '@/hooks/use-scope'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
-// List screens don't carry jersey numbers, so rows batch one read per tick and share the cache.
 const jerseys = new Map<string, Promise<string | null>>()
 let pending = new Map<string, (jersey: string | null) => void>()
 

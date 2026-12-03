@@ -19,7 +19,7 @@ export type PlayerRowProps = {
     locks?: readonly AssetLock[]
     playerId?: string | null
     name: string
-    /** Shown as #N on the second line; looked up by player when omitted. */
+
     jerseyNumber?: string | null
     nbaId?: string | null
     headshotUrl?: string | null

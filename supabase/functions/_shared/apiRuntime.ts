@@ -31,7 +31,7 @@ type RosterHoldConflict = {
 
 class ApiError extends Error {
   status: number
-  /** SQLSTATE of the database error this wraps, when the client may classify on it. */
+
   code?: string
   conflicts?: RosterHoldConflict[]
 

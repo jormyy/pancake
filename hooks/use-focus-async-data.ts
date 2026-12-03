@@ -59,8 +59,6 @@ export function useFocusAsyncData<T>(
         }
     }, [])
 
-    // Effects run after a render. Advance ownership during render so consumers
-    // never observe the previous identity's data for one committed frame.
     if (!dependenciesEqual(renderedDepsRef.current, deps)) {
         renderedDepsRef.current = deps
         genRef.current += 1

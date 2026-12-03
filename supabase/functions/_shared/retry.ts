@@ -1,12 +1,5 @@
 import { workFetch } from './workContext.ts'
 
-// One bounded retry with small jitter for flaky upstream (CDN/provider)
-// fetches in the sync functions. Retries a single time on network errors,
-// 429s, and 5xx responses; anything else is returned as-is.
-//
-// Each attempt gets its own timeout. A caller-supplied signal still cancels the
-// whole call, but a per-attempt abort (the classic CDN hang) must not poison the
-// retry: re-issuing fetch with an already-aborted signal fails instantly.
 type FetchRetryOptions = {
   attemptTimeoutMs?: number
   retryDelayMs?: () => number
@@ -30,9 +23,7 @@ async function attempt(url: string | URL, init: RequestInit | undefined, timeout
     : setTimeout(() => controller.abort(new DOMException('Attempt timed out.', 'TimeoutError')), timeoutMs)
   try {
     const response = await workFetch(url, { ...init, signal: controller.signal })
-    // The per-attempt timer only guards the wait for headers. The caller's own
-    // signal stays linked so a later abort (an overall deadline) still cancels
-    // the body stream the caller is reading; a discarded attempt unlinks it.
+
     return { response, unlink: () => outer?.removeEventListener('abort', onOuterAbort) }
   } catch (error) {
     outer?.removeEventListener('abort', onOuterAbort)
@@ -47,8 +38,7 @@ export async function fetchWithRetry(
   init?: RequestInit,
   options: FetchRetryOptions = {},
 ): Promise<Response> {
-  // No per-attempt timeout unless the caller asks for one (callers without a
-  // budget keep their previous behaviour).
+
   const timeoutMs = options.attemptTimeoutMs
   const delay = options.retryDelayMs ?? (() => 300 + Math.random() * 400)
 
@@ -62,7 +52,6 @@ export async function fetchWithRetry(
     firstError = error
   }
 
-  // A caller cancelling the whole call is not a transient upstream failure.
   if (init?.signal?.aborted) throw firstError ?? init.signal.reason
 
   await new Promise((resolve) => setTimeout(resolve, delay()))

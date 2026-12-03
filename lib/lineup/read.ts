@@ -38,14 +38,14 @@ export type LineupContext = {
     seasonId: string
     seasonYear: number
     weekNumber: number
-    today: string // 'YYYY-MM-DD'
+    today: string
 }
 
 export type WeekDay = {
-    date: string         // 'YYYY-MM-DD'
-    dayLabel: string     // 'Mon', 'Tue', …
-    dateNum: number      // day of month
-    hasGames: boolean    // any NBA games scheduled
+    date: string
+    dayLabel: string
+    dateNum: number
+    hasGames: boolean
     isToday: boolean
     playingTeams: string[]
 }
@@ -59,7 +59,7 @@ export async function getLineupContext(
             .select('id').eq('id', owner.memberId).eq('league_id', leagueId).eq('user_id', owner.userId).maybeSingle()
         if (error) throw error
         if (!data) return null
-        // Snapshot recovery must validate context, not reuse the short-lived lookup caches.
+
         invalidateSeasonCache(leagueId)
         invalidateWeekNumberCache()
     }
@@ -71,8 +71,7 @@ export async function getLineupContext(
 }
 
 export async function getWeekDays(weekNumber: number, seasonYear: number, timezone?: string): Promise<WeekDay[]> {
-    // Querying by week_number on nba_games is unreliable — rows can have stale/incorrect
-    // week_number values if the schedule was synced out of order or re-seeded.
+
     const dates = await getSeasonWeekDates(seasonYear, weekNumber, timezone)
 
     const today = todayLeague(timezone)

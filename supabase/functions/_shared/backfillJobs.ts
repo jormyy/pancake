@@ -14,13 +14,12 @@ type BackfillLedgerProgress = {
   failed_items: number
   missing_items: number
 }
-// A chunk of 30 paced games finishes well inside this; a crashed chunk frees the job after it.
+
 const BACKFILL_CLAIM_LEASE_MS = 5 * 60_000
 
 export const BACKFILL_SOURCES = ['cdn', 'cdn-enum', 'bbref'] as const
 export type BackfillSource = typeof BACKFILL_SOURCES[number]
 
-/** One admitted run of a registered job: stored source/season, the held claim, and an explicit-retry cutoff. */
 export type BackfillRun = {
   jobId: string
   source: BackfillSource
@@ -43,7 +42,6 @@ function jobMetadata(job: StoredBackfillJob): Record<string, unknown> {
     : {}
 }
 
-/** The registered job's stored source and season are authoritative; a request may only restate them. */
 export function backfillJobAuthority(
   job: StoredBackfillJob,
   supplied: { source?: unknown; seasonYear?: unknown },

@@ -29,7 +29,7 @@ export const playerListStyles = StyleSheet.create({
         fontWeight: fontWeight.bold,
         color: colors.textSecondary,
     },
-    // Each width mirrors PlayerSearchItem's row geometry so columns line up.
+
     tableHeader: {
         paddingLeft: spacing.sm,
         borderTopWidth: 1,

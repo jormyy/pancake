@@ -24,7 +24,6 @@ const notificationReceiptDelaySeconds = Number.isInteger(configuredReceiptDelay)
 
 const EXPO_PUSH_URL = Deno.env.get('EXPO_PUSH_URL') ?? 'https://exp.host/--/api/v2/push/send'
 
-/** VAPID credentials for PWA push; null (web push disabled) until all three secrets are set. */
 export function webPushVapidKeys(): VapidKeys | null {
   const publicKey = Deno.env.get('WEB_PUSH_VAPID_PUBLIC_KEY')?.trim()
   const privateKey = Deno.env.get('WEB_PUSH_VAPID_PRIVATE_KEY')?.trim()

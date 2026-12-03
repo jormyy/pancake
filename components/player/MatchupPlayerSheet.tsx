@@ -4,7 +4,6 @@ import { useScope } from '@/hooks/use-scope'
 import type { LineupPlayer } from '@/lib/lineup'
 import { getRosterStatsMaps, type RosterStatsMaps } from '@/lib/roster-stats'
 
-/** Matchup's player preview: the same sheet as Roster, with only the player page action. */
 export function MatchupPlayerSheet({ player, leagueId, onOpenPage, onClose }: {
     player: LineupPlayer | null
     leagueId: string | null | undefined
@@ -23,7 +22,6 @@ export function MatchupPlayerSheet({ player, leagueId, onOpenPage, onClose }: {
             .catch(() => {})
     }, [playerId, leagueId, scope])
 
-    // Never show a previous player's averages while the next player's load.
     const maps = loaded && loaded.playerId === playerId ? loaded.maps : null
     return (
         <PlayerPreviewSheet

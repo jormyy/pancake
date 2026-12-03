@@ -10,7 +10,6 @@ export type RankingViewDefinition = {
   minimumRows: number
 }
 
-// Write the five-year list last so players.dynasty_rank uses the canonical forecast.
 export const RANKING_VIEWS_IN_WRITE_ORDER: RankingViewDefinition[] = [
   { type: 'POINT_3', hashtagType: 'POINT', forecastSeasons: 3, source: `${RANKINGS_SOURCE}/points-3`, minimumRows: 300 },
   { type: 'ROOKIE', hashtagType: 'ROOKIE', forecastSeasons: 5, source: `${RANKINGS_SOURCE}/rookie`, minimumRows: 30 },

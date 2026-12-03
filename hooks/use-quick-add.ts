@@ -25,7 +25,7 @@ type IRModalState = {
     ineligible: RosterPlayer[]
     roster: RosterPlayer[]
     pendingPlayer: QuickAddPlayer
-    /** What continues once IR is resolved: the add itself, or the claim flow. */
+
     action: PickupAction
     limits: RosterLimits | null
     serverMessage?: string
@@ -36,10 +36,10 @@ type QuickAddOptions = {
     allowIR?: boolean
     memberId: string | undefined
     leagueId: string | null
-    /** Reloads whatever the screen shows about ownership and the weekly add state, after a change or a block. */
+
     onChanged: () => void
     transactionState?: MemberTransactionState | null
-    /** Opens the claim flow: for a claim once IR is clear, or when the server says an added player is still on waivers. */
+
     onClaimInstead?: (player: QuickAddPlayer, selection?: PickupClaimSelection) => void
 }
 

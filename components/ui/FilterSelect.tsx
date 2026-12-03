@@ -10,11 +10,6 @@ type Variant = 'field' | 'chip'
 
 type PressableState = { hovered?: boolean; pressed?: boolean }
 
-/**
- * The control that opens a filter. `field` is a labeled select for stacked
- * forms; `chip` is a compact pill for toolbars. A chip names the filter while
- * it is at its first ("All") option and names the choice once one is set.
- */
 function FilterTrigger({
     variant,
     label,

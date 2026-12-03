@@ -45,13 +45,10 @@ import { ROSTER_SLOT_TAG_WIDTH, RosterClaimItem, RosterPickItem, RosterPlayerIte
 import { RosterPlayerSheet, type RosterSheetAction } from '@/components/roster/RosterPlayerSheet'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 
-
-
 import { ClaimsPill } from '@/components/roster/ClaimsPill'
 import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import { activeRosterOverflow, createRosterRecoveryRunner } from '@/lib/roster-overflow'
 import { ActivationOverflowModal } from '@/components/ActivationOverflowModal'
-
 
 import { arrangeActiveRoster, compareRosterBySlot } from '@/lib/roster-slots'
 import { isTradingClosed } from '@/lib/league'
@@ -67,8 +64,6 @@ type RosterListItem = (
     | (WaiverClaim & { _isHeader: false; _isEmpty: false; _section: 'claims' })
 ) & { _sectionEnd?: boolean }
 
-// Each roster section renders as one card: the header opens it, the last row
-// closes it. Marks the closing item so the flat list can draw the card edges.
 function closeSection(items: RosterListItem[]): RosterListItem[] {
     if (items.length === 0) return items
     const last = items[items.length - 1]
@@ -77,25 +72,15 @@ function closeSection(items: RosterListItem[]): RosterListItem[] {
 
 const TABLE_STATS = ['FP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'TO', 'GP'] as const
 const TABLE_SLOT_W = ROSTER_SLOT_TAG_WIDTH + spacing.md
-// The slot tag is 20px wider than the old slot text; the player column gives
-// it up so the table and two-pane breakpoints stay where they were.
+
 const TABLE_PLAYER_MIN_W = 220 - (TABLE_SLOT_W - 44)
 const TABLE_ACTIONS_W = 128
-// Narrowest width that fits every stat column; below it rows stay two-line.
+
 const TABLE_MIN_WIDTH = TABLE_SLOT_W + TABLE_PLAYER_MIN_W + TABLE_STATS.length * table.statColWidth + TABLE_ACTIONS_W + 2 * spacing.lg
 
 const EMPTY_ROSTER: RosterPlayer[] = []
 const EMPTY_PICKS: TradePickItem[] = []
 const EMPTY_CLAIMS: WaiverClaim[] = []
-
-
-
-
-
-
-
-
-
 
 function fmtStat(value?: number | null, integer = false): string {
     if (value != null && integer) return String(Math.round(Number(value)))
@@ -207,7 +192,6 @@ function RosterTablePlayerItem({
     )
 }
 
-
 export default function RosterScreen() {
     const online = useOnlineStatus()
     const onlineRef = useRef(online)
@@ -218,7 +202,6 @@ export default function RosterScreen() {
     const { user } = useAuth()
     const { current, currentLeague, loading: leagueLoading, membershipStatus } = useLeagueContext()
     const leagueId = currentLeague?.id
-
 
     const listRef = useRef<ScrollView>(null)
     const scrollRestoration = useScrollRestoration(JSON.stringify(['roster', user?.id, current?.id, leagueId]), listRef)
@@ -282,7 +265,6 @@ export default function RosterScreen() {
     }, [data, user?.id, current?.id, leagueId, currentLeague?.timezone])
     const { loading, refreshing, error } = rosterView
     const refresh = useCallback(async () => { await refreshRosterView(true) }, [refreshRosterView])
-
 
     const roster = useMemo(() => data?.roster ?? EMPTY_ROSTER, [data?.roster])
     const picks = useMemo(() => data?.picks ?? EMPTY_PICKS, [data?.picks])
@@ -930,7 +912,6 @@ const styles = StyleSheet.create({
     },
     summaryText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] as const },
     headerActions: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: spacing.sm, flexShrink: 0, marginLeft: 'auto' },
-
 
     body: { flex: 1, minHeight: 0 },
     bodyTwoPane: { flexDirection: 'row', gap: spacing['2xl'] },

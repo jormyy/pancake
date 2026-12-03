@@ -8,10 +8,6 @@ import { keepScrollOnFocusReturn, scheduleWebFocusRecovery } from './webFocus'
 
 type WebKeyDownProps = { onKeyDown?: (event: DialogKeyboardEvent) => void }
 
-/**
- * The one pop-up surface. On phones it rises from the bottom, within thumb
- * reach. On wider screens it is a centered window that leaves the page in view.
- */
 export function Sheet({
     visible,
     suspended = false,

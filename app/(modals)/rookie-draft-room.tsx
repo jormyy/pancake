@@ -44,7 +44,7 @@ export default function RookieDraftRoomScreen() {
     const router = useRouter()
     const { width, height } = useWindowDimensions()
     const compactLandscape = width >= 600 && height < 500
-    // Wide screens keep one readable column and move admin controls into the header.
+
     const isDesktop = width >= breakpoints.desktop && !compactLandscape
     const myMemberId = current?.id
 
@@ -496,8 +496,6 @@ function ProspectRow({
     )
 }
 
-
-
 function prospectDraftLabel(player: RookieProspect): string | undefined {
     const overall = player.draft_overall_pick ?? player.nba_draft_number
     if (overall == null) return undefined
@@ -798,23 +796,10 @@ const styles = StyleSheet.create({
     resultTeam: { ...textStyles.meta },
     pickBtn: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
-
     separator: { height: 1, backgroundColor: colors.separator },
 
     pickHeader: { paddingHorizontal: spacing.xl, gap: spacing.md },
     headerText: { ...textStyles.tableHeader },
-
-
-
-
-
-
-
-
-
-
-
-
 
     pickedName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
     pickedTeam: { ...typeScale.caption, color: colors.textMuted },

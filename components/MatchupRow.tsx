@@ -31,7 +31,6 @@ function statColumnsWidth(columns: StatColumn[]): number {
     return columns.reduce((total, column) => total + (column.wide ? STAT_COL_WIDE_W : STAT_COL_W), 0)
 }
 
-/** Narrowest lineup that fits box-score columns on both sides of every row. */
 export function statLineupWidth(columns: StatColumn[]): number {
     const side = FPTS_W + spacing.sm + statColumnsWidth(columns) + NAME_MIN_W + spacing.sm
     return 2 * side + SLOT_W + 2 * spacing.md
@@ -44,7 +43,6 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
-/** "Q3 5:23" → "Q3", "OT1 2:00" → "OT", "2OT 1:04" → "2OT", "Halftime" → "Half"; null when unreadable. */
 export function gamePeriodLabel(statusText: string | null | undefined): string | null {
     const text = statusText?.trim() ?? ''
     if (/^half/i.test(text)) return 'Half'
@@ -73,7 +71,6 @@ function matchupLine(parts: ReturnType<typeof matchupParts>): string {
 }
 
 const GAME_LOGO_SIZE = 14
-
 
 // The name and game lines stack beside the headshot, which is as tall as both together.
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight

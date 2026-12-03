@@ -120,10 +120,6 @@ const BOOT_HOME_SCRIPT = process.env.NODE_ENV === 'production' ? `
   } catch (error) {}
 })();` : ''
 
-
-// Dev is excluded: Metro serves unhashed bundles, so the service worker's
-// stale-while-revalidate would replay outdated module graphs after every edit
-// ("Requiring unknown module"). Registration is a production-build concern only.
 const SW_REGISTER = process.env.NODE_ENV === 'production' ? `
 if (window.isSecureContext) {
   (function () {

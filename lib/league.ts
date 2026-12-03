@@ -33,7 +33,7 @@ export type LeagueSettingsUpdate = {
     trade_veto_mode?: TradeVetoMode
     trade_veto_window_hours?: number
     trade_veto_threshold_percent?: number
-    /** "MM-DD", repeated every season; null removes the deadline. */
+
     trade_deadline?: string | null
 }
 

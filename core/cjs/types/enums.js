@@ -1,8 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.NBA_POSITIONS = exports.ROSTER_SLOT_TYPES = exports.WAIVER_CLAIM_STATUSES = exports.MATCHUP_TYPES = exports.TRADE_SIDES = exports.TRADE_STATUSES = exports.NOMINATION_STATUSES = exports.DRAFT_TYPES = exports.DRAFT_STATUSES = exports.LEAGUE_STATUSES = void 0;
-// Mirrors Database['public']['Enums'] in types/database.ts without making
-// @pancake/core depend on the generated Supabase client.
 exports.LEAGUE_STATUSES = ['setup', 'drafting', 'active', 'playoffs', 'offseason', 'archived'];
 exports.DRAFT_STATUSES = ['pending', 'in_progress', 'paused', 'completed', 'cancelled'];
 exports.DRAFT_TYPES = ['auction', 'snake'];

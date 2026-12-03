@@ -41,7 +41,6 @@ import {
 } from 'react-native'
 import { useGoBack } from '@/components/ui/useGoBack'
 
-// Wide enough for a side column of profile stats next to a full game log.
 const TWO_COLUMN_MIN = breakpoints.desktop
 const SIDE_COLUMN_WIDTH = layout.railWidth
 
@@ -77,7 +76,6 @@ export default function PlayerDetailScreen() {
         generationRef.current += 1
     }
 
-
     const {
         player: loadedPlayer, loading, canRead, readEpoch, isCurrentRead, rosterRevision, includesLive,
         playerError,
@@ -100,8 +98,7 @@ export default function PlayerDetailScreen() {
     const ownsRosterStatus = rosterStatusResource.ownerIdentity === ownerIdentity
     const rosterStatus = ownsRosterStatus ? rosterStatusResource.status : null
     const rosterStatusError = ownsRosterStatus ? rosterStatusResource.error : null
-    // Loaded only once the player turns out to be pick-up-able; a failure here
-    // must not hide the roster status, so it is its own resource.
+
     const [pickupStateResource, setPickupStateResource] = useState<{
         ownerIdentity: string | null
         transactionState: MemberTransactionState | null

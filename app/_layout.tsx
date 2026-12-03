@@ -27,13 +27,6 @@ export const unstable_settings = {
 export default function RootLayout() {
     useFonts(criticalFonts)
 
-    // Navigation chrome (stack headers, card backgrounds) uses the app's own
-    // tokens. On web those are CSS variables, so headers follow the system
-    // theme with the rest of the page.
-    //
-    // The default theme's background is a neutral grey, and the static export
-    // prerenders it into the root element — so a signed-out launch flashed grey
-    // over the page before React painted the real screen background.
     const navTheme = {
         ...DefaultTheme,
         colors: {
@@ -89,9 +82,7 @@ function RootContent() {
                 <Stack.Screen name="(auth)" options={{ headerShown: false }} />
                 <Stack.Screen name="(modals)" options={{ headerShown: false }} />
                 <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                {/* Declare the dynamic player route so a cold deep-link (/player/<id>)
-                    rehydrates a valid navigation state instead of crashing in
-                    getRehydratedState. The screen sets its own header options. */}
+
                 <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
             </Stack>
         </View>

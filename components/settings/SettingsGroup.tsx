@@ -6,10 +6,6 @@ import { notificationSwitchKeyboardProps } from './NotificationSwitchKeyboard'
 
 type PressableState = { hovered?: boolean; pressed?: boolean }
 
-/**
- * A titled card of settings rows, like iOS Settings. Rows are separated
- * automatically, so screens only list them.
- */
 export function SettingsGroup({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
     const rows = Children.toArray(children).filter(isValidElement)
     return (
@@ -32,10 +28,6 @@ export function SettingsGroup({ title, footer, children }: { title?: string; foo
     )
 }
 
-/**
- * One settings line: a label, an optional value or control on the right, and
- * a chevron when the row opens something.
- */
 export function SettingsRow({
     label,
     detail,

@@ -3,11 +3,6 @@ import { supabase } from './supabase.ts'
 import { startLeaseHeartbeat } from './leaseHeartbeat.ts'
 import { withWorkContext, withoutWorkContext } from './workContext.ts'
 
-// Best-effort sync_runs bookkeeping keeps cron health queryable without putting
-// observability writes on the critical path of the sync itself.
-// `failure` lets a job that completed its loop but had per-item failures (for
-// example one league out of many) record the run as failed with the summary
-// while still returning its partial result to the caller.
 export async function recordSyncRun<T>(
   functionName: string,
   run: () => Promise<{ result: T; rowsAffected: number | null; failure?: string | null }>,
@@ -32,7 +27,7 @@ export async function recordSyncRun<T>(
     const { result, rowsAffected, failure } = await run()
     if (failure) logInternalError(functionName, new Error(failure))
     if (failure && !startedId) {
-      // The run row could not be opened, so the summary has nowhere to land; say so.
+
       logInternalError(functionName, new Error(`run finished with failures but no sync_runs row could be recorded: ${failure}`))
     }
     if (startedId && failure) {

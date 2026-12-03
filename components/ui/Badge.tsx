@@ -58,8 +58,7 @@ export function Badge({
                 style,
             ]}
         >
-            {/* Soft tint via an opacity layer so any color works — including the
-                CSS-var semantic tokens on web, which hex concatenation breaks. */}
+
             {variant === 'soft' ? (
                 <View style={[StyleSheet.absoluteFill, { backgroundColor: color, opacity: componentTokens.badge.tintOpacity }]} />
             ) : null}

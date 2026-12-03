@@ -1,11 +1,7 @@
 const MAX_CHARS = 14
-/** Characters a text-sized team logo (plus its gap) takes from the name's budget. */
+
 export const LOGO_CHARS = 2
 
-/**
- * "Shai Gilgeous-Alexander" → "S. Gilgeous…": first initial always kept, long names end in an ellipsis.
- * Pass `reservedChars` when something shares the name's line, e.g. `LOGO_CHARS` for a team logo.
- */
 export function compactPlayerName(name: string, reservedChars = 0): string {
     const maxChars = MAX_CHARS - reservedChars
     const parts = name.trim().split(/\s+/).filter(Boolean)

@@ -12,9 +12,9 @@ export type AddLimitSource = Pick<MemberTransactionState, 'weeklyAddLimit' | 'we
 type AddLimitStatus = {
     limit: number
     used: number
-    /** The reported week already ended; the count belongs to it and the server opens a fresh week on the next request. */
+
     weekEnded: boolean
-    /** The server's verdict: its rejection sentence, present exactly while the week's adds are used up. */
+
     message: string | null
     resetsLabel: string | null
 }
@@ -34,12 +34,10 @@ function getAddLimitStatus(state: AddLimitSource | null | undefined, now = Date.
     }
 }
 
-/** The server's explanation while a pickup is blocked by the weekly add limit, or null when adds are available. */
 export function addLimitBlockedReason(state: AddLimitSource | null | undefined, now = Date.now()): string | null {
     return getAddLimitStatus(state, now)?.message ?? null
 }
 
-/** Compact header status: "Adds 7/7 · new week", "Adds 2/∞", or "Adds —/—" before state loads. */
 export function addLimitSummary(state: AddLimitSource | null | undefined, now = Date.now(), timezone?: string): string {
     if (!state) return 'Adds —/—'
     const status = getAddLimitStatus(state, now)

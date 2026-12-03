@@ -40,8 +40,6 @@ type FeedbackApi = {
 
 const FeedbackContext = createContext<FeedbackApi | null>(null)
 
-// Module-level bridge so non-React code (lib/alert.ts) can reach the mounted
-// provider. Falls back to native dialogs when no provider is mounted.
 export const feedbackBridge: { api: FeedbackApi | null } = { api: null }
 
 const VARIANT_META: Record<ToastVariant, { icon: ComponentIcon; color: string; bg: string }> = {
@@ -56,8 +54,7 @@ let toastSeq = 1
 
 export function FeedbackProvider({ children }: { children: ReactNode }) {
     const insets = useSafeAreaInsets()
-    // Confirms follow the shared pop-up rule: up from the bottom on phones,
-    // a centered window on wider screens.
+
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
     const [toasts, setToasts] = useState<Toast[]>([])
     const reduced = useReducedMotion()
@@ -257,7 +254,6 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         </FeedbackContext.Provider>
     )
 }
-
 
 function ToastView({ toast, onExited, children }: { toast: Toast; onExited: () => void; children: ReactNode }) {
     const reduced = useReducedMotion()

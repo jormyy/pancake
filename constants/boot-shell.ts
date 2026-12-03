@@ -17,26 +17,8 @@ import {
 import { inspectSession } from '@/lib/auth-session'
 import { SHELL_BACK_HEADER_ROUTES, SHELL_SECTION_CHILDREN } from './navigation'
 
-// The instant boot shell.
-//
-// The web build is a client-rendered SPA: its exported HTML has an empty #root,
-// so nothing at all is on screen until ~550KB of compressed JavaScript has
-// downloaded, parsed, and mounted React. On an installed PWA over a mobile link
-// that is seconds of blank screen on every cold launch.
-//
-// This module emits static markup + CSS for the persistent app chrome (sidebar
-// on desktop, top/bottom bars on mobile) so first paint shows the real app.
-// It is built from the same design tokens as WebTabShell, so the two cannot
-// drift apart in color, size, or spacing.
-//
-// The shell is plain HTML with real <a href> links, so it paints and navigates
-// without any JavaScript beyond the small inline script that reveals it.
-// WebAppShell removes it before its own first paint, so the handoff has no
-// flicker and no duplicated chrome.
-
-/** Marks the shell as painted; the paint probe and E2E gates assert on this. */
 export const BOOT_SHELL_READY_ATTR = 'data-pancake-shell'
-/** Performance marks for the two moments the launch gate measures. */
+
 export const BOOT_SHELL_MARK = 'pancake-boot-shell'
 
 const SIDEBAR_WIDTH = layout.sidebarWidth
@@ -46,8 +28,6 @@ const SANS = "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
 type BootNavItem = { label: string; mobileLabel: string; href: string; icon: string }
 
-// Material Design 24x24 outlines, inlined so the chrome never waits on the icon
-// font. Mirrors the MaterialIcons glyphs WebTabShell uses for the same routes.
 const ICONS: Record<string, string> = {
     home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
     assignment:
@@ -64,7 +44,6 @@ const ICONS: Record<string, string> = {
         'M19 5h-2V3H7v2H5c-1.1 0-2 .9-2 2v1c0 2.55 1.92 4.63 4.39 4.94.63 1.5 1.98 2.63 3.61 2.96V19H7v2h10v-2h-4v-3.1c1.63-.33 2.98-1.46 3.61-2.96C19.08 12.63 21 10.55 21 8V7c0-1.1-.9-2-2-2zM5 8V7h2v3.82C5.84 10.4 5 9.3 5 8zm14 0c0 1.3-.84 2.4-2 2.82V7h2v1z',
 }
 
-// Mirrors PRIMARY_NAV in WebTabShell; the sidebar groups these together.
 const PRIMARY_NAV: BootNavItem[] = [
     { label: 'Matchup', mobileLabel: 'Matchup', href: '/', icon: 'home' },
     { label: 'Roster', mobileLabel: 'Roster', href: '/roster', icon: 'assignment' },
@@ -72,10 +51,8 @@ const PRIMARY_NAV: BootNavItem[] = [
     { label: 'Trades', mobileLabel: 'Trades', href: '/trades', icon: 'swap-horiz' },
 ]
 
-// League sits in its own sidebar group, and joins the primary items on mobile.
 const LEAGUE_NAV: BootNavItem = { label: 'League', mobileLabel: 'League', href: '/league', icon: 'emoji-events' }
 const NAV: BootNavItem[] = [...PRIMARY_NAV, LEAGUE_NAV]
-
 
 export const BOOT_SHELL_CSS = `
 ${themeVariablesCss()}
@@ -232,8 +209,7 @@ export const BOOT_SHELL_HTML = `
 // from the persistent cache, and marks the active route.
 export const BOOT_SHELL_SCRIPT = `
 (function () {
-  // Everything here is cosmetic and runs before the app. Any unexpected stored
-  // shape must leave the launch untouched, so the whole body is guarded.
+
   try { paint() } catch (e) {}
 
   function paint() {
@@ -253,17 +229,15 @@ export const BOOT_SHELL_SCRIPT = `
     return null;
   };
 
-  // Auth routes render their own screen, never the app chrome.
   var path = location.pathname;
   if (path.indexOf('/sign-in') === 0 || path.indexOf('/sign-up') === 0) return;
 
-  // Resolve the same project as the auth client; other projects cannot paint identity.
   var projectUrl = ${JSON.stringify(process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://ceeytbfmwsnzalxlkalc.supabase.co')};
   ${process.env.NODE_ENV === 'production' ? '' : `
   projectUrl = new URLSearchParams(location.search).get('pancake_supabase_url') || store.getItem('PANCAKE_SUPABASE_URL') || projectUrl;
   `}
   var authKey = 'sb-' + new URL(projectUrl).hostname.split('.')[0] + '-auth-token';
-  // The shared marker wins ties, as it does in the auth storage layer.
+
   var logout = null;
   var stores = [store, window.sessionStorage];
   for (var s = 0; s < stores.length; s++) {
@@ -280,7 +254,6 @@ export const BOOT_SHELL_SCRIPT = `
   if (checked.status !== 'valid' && checked.status !== 'expired') return;
   var userId = session.user.id;
 
-  // Memberships match the app's thirty-day cache. The per-user choice is durable.
   var MAX_IDENTITY_AGE_MS = 30 * 24 * 60 * 60 * 1000;
   var envelope = function (hit, maxAge) {
     if (!hit) return null;
@@ -294,7 +267,7 @@ export const BOOT_SHELL_SCRIPT = `
   var memberships = envelope(read(function (k) { return k === 'pancake:league-memberships:v1:' + userId }), MAX_IDENTITY_AGE_MS) || [];
   var selectedId = envelope(read(function (k) { return k === 'pancake:selected-league:v1:' + userId }), Infinity);
   if (typeof selectedId !== 'string') selectedId = null;
-  // A stale list cannot replace a saved choice. React validates server results.
+
   var current = null;
   for (var i = 0; i < memberships.length; i++) {
     var membership = memberships[i];
@@ -313,7 +286,7 @@ export const BOOT_SHELL_SCRIPT = `
     var nodes = el.querySelectorAll('[data-pbs="' + name + '"]');
     for (var i = 0; i < nodes.length; i++) nodes[i].textContent = value;
   };
-  // Mirrors getInitials in lib/format.ts, so the chip does not change on mount.
+
   var initials = function (name) {
     var safe = (name || '').trim();
     var words = safe.split(/\\s+/).filter(function (w) { return /[a-zA-Z0-9]/.test(w) });
@@ -339,7 +312,6 @@ export const BOOT_SHELL_SCRIPT = `
     }
   }
 
-  // Mark the active route the same way WebTabShell's isRouteActive does.
   var active = function (href) {
     var children = ${JSON.stringify(SHELL_SECTION_CHILDREN)}[href] || [];
     for (var i = 0; i < children.length; i++) {
@@ -360,8 +332,7 @@ export const BOOT_SHELL_SCRIPT = `
   el.setAttribute(${JSON.stringify(BOOT_SHELL_READY_ATTR)}, '1');
   document.documentElement.setAttribute('data-pancake-boot', 'shell');
   try { performance.mark(${JSON.stringify(BOOT_SHELL_MARK)}) } catch (e) {}
-  // What the shell actually painted, kept after the element is removed so the
-  // launch gate can assert on it without racing the handoff.
+
   window.__PANCAKE_BOOT__ = {
     league: leagueName,
     team: teamName,

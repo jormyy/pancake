@@ -24,11 +24,6 @@ export function usePageMetrics() {
     }
 }
 
-/**
- * The frame every screen sits in: screen background, one centered column with
- * a width cap, and the page's h1. The h1 is screen-reader only because the
- * navigation already shows which page is open.
- */
 export function Page({
     title,
     width = 'content',
@@ -43,8 +38,7 @@ export function Page({
     style?: StyleProp<ViewStyle>
 }) {
     const { padX } = usePageMetrics()
-    // The web shell already pads for the notch and home indicator. A
-    // SafeAreaView here would add the same inset twice in the installed iPhone app.
+
     const Frame = Platform.OS === 'web' ? View : SafeAreaView
     return (
         <Frame style={styles.screen}>
@@ -56,10 +50,6 @@ export function Page({
     )
 }
 
-/**
- * The back control for screens opened on top of a tab. The installed iPhone
- * app has no back swipe, so every such screen shows one in the same place.
- */
 export function BackButton({ onPress, label = 'Back', icon = 'arrow-back' }: { onPress: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
     return (
         <Pressable
@@ -73,10 +63,6 @@ export function BackButton({ onPress, label = 'Back', icon = 'arrow-back' }: { o
     )
 }
 
-/**
- * One row at the top of a page: an optional back control, then section tabs
- * or a title (with an optional meta line), then the page's main action.
- */
 export function PageHeader({
     title,
     meta,
@@ -98,7 +84,7 @@ export function PageHeader({
     actions?: ReactNode
     onBack?: () => void
     backLabel?: string
-    /** Make the visible title the page's h1 (screens not wrapped in Page). */
+
     titleIsPageHeading?: boolean
     showTitle?: boolean
     divider?: boolean

@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { Image, Text, type StyleProp, type TextStyle } from 'react-native'
 
-// ESPN serves PNG logos (the NBA CDN only has SVG, which native Image can't draw).
 const ESPN_CODES: Record<string, string> = {
     ATL: 'atl', BOS: 'bos', BKN: 'bkn', CHA: 'cha', CHI: 'chi', CLE: 'cle', DAL: 'dal', DEN: 'den', DET: 'det', GSW: 'gs',
     HOU: 'hou', IND: 'ind', LAC: 'lac', LAL: 'lal', MEM: 'mem', MIA: 'mia', MIL: 'mil', MIN: 'min', NOP: 'no', NYK: 'ny',

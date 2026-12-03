@@ -41,7 +41,7 @@ async function syncStats(body: Record<string, unknown>): Promise<Record<string, 
 }
 
 async function syncBackfill(body: Record<string, unknown>): Promise<unknown> {
-  // Explicit retry of one registered job's failed games; the job keeps its own season and source.
+
   const jobId = optionalStringField(body, 'jobId')
   if (jobId) {
     assertUuid(jobId, 'jobId')
@@ -58,11 +58,10 @@ async function syncBackfill(body: Record<string, unknown>): Promise<unknown> {
   })
 }
 
-
 async function backfillProgress(jobId: string): Promise<unknown> {
   const { data, error } = await supabase
     .from('sync_jobs')
-    // The progress poll needs counters and status, not the payload/log jsonb.
+
     .select('id, job_type, status, total_items, completed_items, failed_items, created_at, started_at, completed_at, claimed_at')
     .eq('id', jobId)
     .single()

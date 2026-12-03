@@ -19,7 +19,6 @@ import {
 } from './backfillJobs.ts'
 import { fetchCdnGameOrMiss as fetchGameOrMiss, type CdnGame } from './cdnGameFetch.ts'
 
-
 const NBA_CDN_BASE_URL = Deno.env.get('NBA_CDN_BASE_URL') ?? 'https://cdn.nba.com/static/json'
 const CDN_CHUNK = 30
 const CDN_DELAY_MS = 200
@@ -30,7 +29,6 @@ type DbGame = {
   week_number: number
 }
 
-/** Returns true when the next chunk was queued with this run's claim. */
 export async function runCDNChunk(run: BackfillRun, offset: number): Promise<boolean> {
   const { jobId, seasonYear } = run
   const allGames = await loadFinalCdnGames(seasonYear)

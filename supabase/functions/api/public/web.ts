@@ -115,7 +115,7 @@ export function renderPage(page: WebPage): string {
   lines.push(`- limit: 1 to ${policy.maxLimit} records per page. Default ${policy.defaultLimit}.`)
   lines.push('- cursor: copy it from the Next page link; keep the other options unchanged.', '')
   lines.push('## Privacy', '', 'Pages show only public league data: no accounts, emails, claims, bids, lineups, pending offers, votes or estimates. Only completed trades appear.', '')
-  lines.push(`Start page: ${base}/public/web`, `Agent guide: https://pancakedynasty.vercel.app/agents.md`)
+  lines.push(`Start page: ${base}/public/web`, `Agent guide: https:
   return `${lines.join('\n')}\n`
 }
 

@@ -34,9 +34,7 @@ serveInternal('lineup-optimizer', async (req) => {
     return Response.json({ ok: true, ...await processManualRestOfSeason(manual) })
   }
   const requestedDate = typeof body.date === 'string' ? body.date : null
-  // Per-member failures are isolated (one throwing member must not stall the
-  // rest) but they must still reach monitoring: the run is recorded as failed
-  // in sync_runs with a summary whenever any member failed.
+
   const result = await recordSyncRun('lineup-optimizer', async () => {
     const outcome = await processEnabledLineupOptimizers(requestedDate)
     return {

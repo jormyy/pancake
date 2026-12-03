@@ -3,7 +3,7 @@ import { colors, controlSize, fontWeight, layout, radii, spacing, textStyles, ty
 
 export const styles = StyleSheet.create({
     loadingFrame: { flex: 1 },
-    // Screens add the page's side padding from usePageMetrics().
+
     scroll: {
         paddingTop: spacing.xl,
         paddingBottom: spacing['5xl'],

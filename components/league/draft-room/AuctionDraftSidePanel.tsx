@@ -22,7 +22,7 @@ type Props = {
     myMemberId?: string
     compact: boolean
     desktop: boolean
-    /** Show budgets and history together instead of behind tabs. */
+
     stacked?: boolean
     historyListHeight: number
 }

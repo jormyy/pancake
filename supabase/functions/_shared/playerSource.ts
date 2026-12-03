@@ -1,6 +1,3 @@
-// Keyless player master-list source (ESPN public JSON), replacing the Sleeper
-// API (commercial API use moving behind negotiated licensing, Aug 2026).
-// Sleeper remains a dormant fallback behind PLAYER_SYNC_SOURCE=sleeper.
 import { fetchWithRetry } from './retry.ts'
 import { runBounded } from './runBounded.ts'
 import { normalizeName } from './nameMatch.ts'
@@ -18,22 +15,14 @@ const ESPN_HEADERS = {
   Origin: 'https://www.espn.com',
 }
 
-// Minimum plausible payload sizes. A truncated or reshaped response is
-// refused outright so a degraded scrape can never blank existing players;
-// the next good sync self-heals.
 const MIN_TEAMS = 28
 const MIN_PLAYERS = 350
 
-// The franchises a listing must cover before it can name anyone's absence,
-// in players.nba_team codes. Covering them is necessary, not sufficient: a
-// page can answer 200 and still omit a signed player.
 const NBA_TEAM_CODES = [
   'ATL', 'BOS', 'BKN', 'CHA', 'CHI', 'CLE', 'DAL', 'DEN', 'DET', 'GSW', 'HOU', 'IND', 'LAC', 'LAL', 'MEM',
   'MIA', 'MIL', 'MIN', 'NOP', 'NYK', 'OKC', 'ORL', 'PHI', 'PHX', 'POR', 'SAC', 'SAS', 'TOR', 'UTA', 'WAS',
 ]
 
-// ESPN team abbreviations that differ from the NBA/Sleeper codes stored in
-// players.nba_team.
 const ESPN_TEAM_CODES: Record<string, string> = {
   GS: 'GSW',
   NO: 'NOP',
@@ -43,8 +32,6 @@ const ESPN_TEAM_CODES: Record<string, string> = {
   WSH: 'WAS',
 }
 
-// ESPN injury statuses mapped to the vocabulary the app already uses
-// (isDTD/isIREligible + INJURY_COLORS).
 const ESPN_INJURY_STATUSES: Record<string, string> = {
   'Out': 'Out',
   'Day-To-Day': 'DTD',
@@ -146,9 +133,6 @@ function extractEspnInjuryStatuses(payload: EspnInjuriesPayload): Map<string, st
   return byName
 }
 
-// Coarse ESPN positions map to eligibility sets the lineup engine can start:
-// literal G/F are startable at their own slot plus UTIL, and the specific
-// guard/forward slots accept the coarse label via LINEUP_SLOT_ALLOWED_POSITIONS.
 function eligibleForPosition(position: string | null): string[] {
   if (position === 'G') return ['G']
   if (position === 'F') return ['F']
@@ -159,12 +143,6 @@ type EspnRoster = { teamCode: string | null; athletes: EspnAthlete[]; seasonYear
 
 const identified = (athlete: EspnAthlete) => athlete.id != null && Boolean(athlete.firstName || athlete.lastName)
 
-/**
- * Reasons the fetched rosters cannot name every signed NBA player: a team
- * missing, repeated or unknown, an empty roster page, or an athlete the
- * import cannot key. No reasons means only that no gap is visible; a page
- * that silently omits a player looks the same.
- */
 export function espnListingGaps(rosters: EspnRoster[]): string[] {
   const gaps: string[] = []
   const pages = new Map<string, number>()
