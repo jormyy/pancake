@@ -231,7 +231,10 @@ function buildRosterEligibilityAtCutoff(
 function canPlayStarterSlot(eligiblePositions: string[], slotType: string): boolean {
     const allowed = SLOT_ALLOWED_POSITIONS[slotType]
     if (!allowed || eligiblePositions.length === 0) return false
-    return eligiblePositions.some((position) => allowed.includes(position))
+    for (let i = 0; i < eligiblePositions.length; i += 1) {
+        if (allowed.includes(eligiblePositions[i])) return true
+    }
+    return false
 }
 
 function sortSlotsByFlexibility(slots: string[]): string[] {
@@ -264,33 +267,51 @@ async function loadStarterSlots(leagueId: string): Promise<string[]> {
 const EXHAUSTIVE_LINEUP_CANDIDATE_LIMIT = 8
 
 function assignedLineupPoints(candidates: LineupCandidate[], starterSlots: string[]): number {
+    const posBit: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 32, F: 64 }
+    const slotMaskMap: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 35, F: 76, UTIL: 127 }
     const slotCount = starterSlots.length
-    const columnCount = candidates.length + slotCount
-    const gain = starterSlots.map((slotType) => {
-        const row = new Array<number>(columnCount).fill(0)
-        candidates.forEach((candidate, index) => {
-            if (candidate.points > 0 && canPlayStarterSlot(candidate.eligible_positions, slotType)) row[index] = candidate.points
-        })
-        return row
-    })
+    const candCount = candidates.length
+    const columnCount = candCount + slotCount
+    const slotMasks = new Uint8Array(slotCount)
+    for (let r = 0; r < slotCount; r++) slotMasks[r] = slotMaskMap[starterSlots[r]] ?? 0
+    const candMasks = new Uint8Array(candCount)
+    const candPts = new Float64Array(candCount)
+    for (let i = 0; i < candCount; i++) {
+        let m = 0
+        const pos = candidates[i].eligible_positions
+        for (let k = 0; k < pos.length; k++) m |= posBit[pos[k]] ?? 0
+        candMasks[i] = m
+        const p = candidates[i].points
+        candPts[i] = p > 0 ? p : 0
+    }
 
-    const rowPotential = new Array<number>(slotCount + 1).fill(0)
-    const columnPotential = new Array<number>(columnCount + 1).fill(0)
-    const rowForColumn = new Array<number>(columnCount + 1).fill(0)
-    const previousColumn = new Array<number>(columnCount + 1).fill(0)
+    const rowPotential = new Float64Array(slotCount + 1)
+    const columnPotential = new Float64Array(columnCount + 1)
+    const slack = new Float64Array(columnCount + 1)
+    const visited = new Uint8Array(columnCount + 1)
+    const rowForColumn = new Int32Array(columnCount + 1)
+    const previousColumn = new Int32Array(columnCount + 1)
+
     for (let row = 1; row <= slotCount; row += 1) {
         rowForColumn[0] = row
         let column = 0
-        const slack = new Array<number>(columnCount + 1).fill(Infinity)
-        const visited = new Array<boolean>(columnCount + 1).fill(false)
+        slack.fill(Infinity)
+        visited.fill(0)
         do {
-            visited[column] = true
+            visited[column] = 1
             const currentRow = rowForColumn[column]
+            const rp = rowPotential[currentRow]
+            const sMask = slotMasks[currentRow - 1]
             let delta = Infinity
             let nextColumn = 0
             for (let candidateColumn = 1; candidateColumn <= columnCount; candidateColumn += 1) {
                 if (visited[candidateColumn]) continue
-                const reduced = -gain[currentRow - 1][candidateColumn - 1] - rowPotential[currentRow] - columnPotential[candidateColumn]
+                let g = 0
+                if (candidateColumn <= candCount) {
+                    const idx = candidateColumn - 1
+                    if ((candMasks[idx] & sMask) !== 0) g = candPts[idx]
+                }
+                const reduced = -g - rp - columnPotential[candidateColumn]
                 if (reduced < slack[candidateColumn]) {
                     slack[candidateColumn] = reduced
                     previousColumn[candidateColumn] = column
@@ -300,12 +321,14 @@ function assignedLineupPoints(candidates: LineupCandidate[], starterSlots: strin
                     nextColumn = candidateColumn
                 }
             }
-            for (let candidateColumn = 0; candidateColumn <= columnCount; candidateColumn += 1) {
-                if (visited[candidateColumn]) {
-                    rowPotential[rowForColumn[candidateColumn]] += delta
-                    columnPotential[candidateColumn] -= delta
-                } else {
-                    slack[candidateColumn] -= delta
+            if (delta !== 0) {
+                for (let candidateColumn = 0; candidateColumn <= columnCount; candidateColumn += 1) {
+                    if (visited[candidateColumn]) {
+                        rowPotential[rowForColumn[candidateColumn]] += delta
+                        columnPotential[candidateColumn] -= delta
+                    } else {
+                        slack[candidateColumn] -= delta
+                    }
                 }
             }
             column = nextColumn
@@ -317,14 +340,15 @@ function assignedLineupPoints(candidates: LineupCandidate[], starterSlots: strin
         } while (column !== 0)
     }
 
-    const candidateForSlot = new Array<number>(slotCount).fill(-1)
-    for (let column = 1; column <= columnCount; column += 1) {
-        if (rowForColumn[column] !== 0 && column <= candidates.length) candidateForSlot[rowForColumn[column] - 1] = column - 1
+    const candidateForSlot = new Int32Array(slotCount).fill(-1)
+    for (let column = 1; column <= candCount; column += 1) {
+        const r = rowForColumn[column]
+        if (r !== 0) candidateForSlot[r - 1] = column - 1
     }
     let total = 0
     for (let slot = slotCount - 1; slot >= 0; slot -= 1) {
         const index = candidateForSlot[slot]
-        if (index >= 0 && gain[slot][index] > 0) total = candidates[index].points + total
+        if (index >= 0 && (candMasks[index] & slotMasks[slot]) !== 0 && candPts[index] > 0) total = candidates[index].points + total
     }
     return total
 }
@@ -335,8 +359,6 @@ function bestLineupPointsForDate(candidates: LineupCandidate[], starterSlots: st
     if (candidates.length > starterSlots.length
         && starterSlots.every((slot) => slot === 'UTIL')
         && candidates.every((candidate) => Number.isFinite(candidate.points))) {
-        // Identical slots need only the strongest eligible positive entries.
-        // Keep their input order and the DFS's addition order, including ties.
         candidates = candidates
             .map((candidate, index) => ({ candidate, index }))
             .filter(({ candidate }) => candidate.points > 0
@@ -347,30 +369,67 @@ function bestLineupPointsForDate(candidates: LineupCandidate[], starterSlots: st
             .map(({ candidate }) => candidate)
     }
 
-    if (candidates.length > EXHAUSTIVE_LINEUP_CANDIDATE_LIMIT
+    const candCount = candidates.length
+    if (candCount > EXHAUSTIVE_LINEUP_CANDIDATE_LIMIT
         && candidates.every((candidate) => Number.isFinite(candidate.points))) {
         return assignedLineupPoints(candidates, starterSlots)
+    }
+
+    const posBit: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 32, F: 64 }
+    const slotMaskMap: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 35, F: 76, UTIL: 127 }
+    const slotCount = starterSlots.length
+    const slotMasks = new Uint8Array(slotCount)
+    for (let s = 0; s < slotCount; s++) slotMasks[s] = slotMaskMap[starterSlots[s]] ?? 0
+    const candMasks = new Uint8Array(candCount)
+    const candPts = new Float64Array(candCount)
+    for (let i = 0; i < candCount; i++) {
+        let m = 0
+        const pos = candidates[i].eligible_positions
+        for (let k = 0; k < pos.length; k++) m |= posBit[pos[k]] ?? 0
+        candMasks[i] = m
+        candPts[i] = candidates[i].points
+    }
+
+    if (candCount <= EXHAUSTIVE_LINEUP_CANDIDATE_LIMIT) {
+        const maskSize = 1 << candCount
+        const memo = new Float64Array(slotCount * maskSize)
+        const seen = new Uint8Array(slotCount * maskSize)
+        const dfsInt = (slotIndex: number, usedMask: number): number => {
+            if (slotIndex >= slotCount) return 0
+            const key = slotIndex * maskSize + usedMask
+            if (seen[key]) return memo[key]
+            const sMask = slotMasks[slotIndex]
+            let best = dfsInt(slotIndex + 1, usedMask)
+            for (let i = 0; i < candCount; i += 1) {
+                const bit = 1 << i
+                if ((usedMask & bit) !== 0) continue
+                if ((candMasks[i] & sMask) === 0) continue
+                best = Math.max(best, candPts[i] + dfsInt(slotIndex + 1, usedMask | bit))
+            }
+            seen[key] = 1
+            memo[key] = best
+            return best
+        }
+        return dfsInt(0, 0)
     }
 
     const memo = new Map<string, number>()
 
     function dfs(slotIndex: number, usedMask: bigint): number {
-        if (slotIndex >= starterSlots.length) return 0
+        if (slotIndex >= slotCount) return 0
 
         const key = `${slotIndex}:${usedMask.toString()}`
         const cached = memo.get(key)
         if (cached != null) return cached
 
-        const slotType = starterSlots[slotIndex]
+        const sMask = slotMasks[slotIndex]
         let best = dfs(slotIndex + 1, usedMask)
-        for (let i = 0; i < candidates.length; i += 1) {
+        for (let i = 0; i < candCount; i += 1) {
             const bit = 1n << BigInt(i)
             if ((usedMask & bit) !== 0n) continue
+            if ((candMasks[i] & sMask) === 0) continue
 
-            const candidate = candidates[i]
-            if (!canPlayStarterSlot(candidate.eligible_positions, slotType)) continue
-
-            best = Math.max(best, candidate.points + dfs(slotIndex + 1, usedMask | bit))
+            best = Math.max(best, candPts[i] + dfs(slotIndex + 1, usedMask | bit))
         }
 
         memo.set(key, best)
