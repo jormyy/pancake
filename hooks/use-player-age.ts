@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { playerAge } from '@/lib/player-context'
+import { playerAgeDecimal } from '@/lib/player-context'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 
 const birthdates = new Map<string, Promise<string | null>>()
@@ -47,7 +47,8 @@ function readBirthdate(playerId: string) {
     return request
 }
 
-export function usePlayerAge(playerId?: string | null, birthdate?: string | null, age?: number | null, nbaId?: string | null) {
+/** Age to one decimal from the birthdate (fetched when not supplied), else the supplied whole age. */
+export function usePlayerAge(playerId?: string | null, birthdate?: string | null, age?: number | null, nbaId?: string | null): { value: number; decimal: boolean } | null {
     const key = playerId ? `id:${playerId}` : nbaId ? `nba_id:${nbaId}` : null
     const generation = sessionGeneration()
     const [loaded, setLoaded] = useState<{ playerId: string; generation: number; birthdate: string | null } | null>(null)
@@ -60,5 +61,6 @@ export function usePlayerAge(playerId?: string | null, birthdate?: string | null
         return () => { active = false }
     }, [key, birthdate, age, generation])
     const value = birthdate !== undefined ? birthdate : loaded && loaded.playerId === key && loaded.generation === generation ? loaded.birthdate : null
-    return age ?? (value ? playerAge(value) : null)
+    const decimal = value ? playerAgeDecimal(value) : null
+    return decimal != null ? { value: decimal, decimal: true } : age != null ? { value: age, decimal: false } : null
 }
