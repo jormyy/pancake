@@ -1,3 +1,4 @@
+import { sheetListStyles } from '@/components/ui/sheetListStyles'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { View, Text, StyleSheet } from 'react-native'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -5,7 +6,7 @@ import { isIREligible } from '@pancake/core'
 import type { RosterPlayer } from '@/lib/roster'
 import { orderRosterOptions } from '@/lib/player-roster-options'
 import { rosterLocation } from '@/lib/roster-capacity'
-import { colors, fontWeight, spacing, table, textStyles } from '@/constants/tokens'
+import { colors, fontWeight, spacing, textStyles } from '@/constants/tokens'
 
 import { Button } from '@/components/ui/Button'
 import { Sheet } from '@/components/ui/Sheet'
@@ -29,7 +30,7 @@ type Props = {
 
 function PlayerLine({ player, message, action }: { player: RosterPlayer; message?: string; action: ReactNode }) {
     const p = player.players
-    return <View style={styles.row}>
+    return <View style={[sheetListStyles.row, styles.rowTight]}>
         <PlayerRowContent name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
             positions={p.eligible_positions?.length ? p.eligible_positions : p.position ? [p.position] : []}
             birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} stats={message} />
@@ -81,14 +82,14 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
     return <Sheet visible={visible} onClose={() => { if (loadingId === null) onCancel() }} title={activatingPlayer ? 'Drop to activate' : 'Resolve roster'}>
         {activatingPlayer ? <>
             <Text style={styles.sub}>Drop a player to activate <Text style={styles.playerName}>{activatingPlayer.players.display_name}</Text> from {rosterLocation(activatingPlayer) === 'taxi' ? 'taxi' : 'IR'}.</Text>
-            <View style={styles.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onPress={() => run(player, () => onDropAndActivate(player, activatingPlayer))} disabled={loadingId !== null} loading={loadingId === player.id} accessibilityLabel={`Drop ${player.players.display_name}`} />} />)}</View>
+            <View style={sheetListStyles.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onPress={() => run(player, () => onDropAndActivate(player, activatingPlayer))} disabled={loadingId !== null} loading={loadingId === player.id} accessibilityLabel={`Drop ${player.players.display_name}`} />} />)}</View>
         </> : <>
             <Text style={styles.sub}>Fix your roster before continuing{pendingPlayerName ? ` with ${pendingPlayerName}` : ''}.</Text>
             {serverMessage ? <Text style={styles.sub}>{serverMessage}</Text> : null}
-            <View style={styles.list}>{reserveOptions.map(player => <PlayerLine key={player.id} player={player} message={`No longer eligible for ${rosterLocation(player) === 'taxi' ? 'taxi' : 'IR'}.`} action={fixes(player, true)} />)}</View>
+            <View style={sheetListStyles.list}>{reserveOptions.map(player => <PlayerLine key={player.id} player={player} message={`No longer eligible for ${rosterLocation(player) === 'taxi' ? 'taxi' : 'IR'}.`} action={fixes(player, true)} />)}</View>
             {excess > 0 ? <>
                 <Text style={styles.sub}>Active roster is {excess} over the limit.</Text>
-                <View style={styles.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={fixes(player, false)} />)}</View>
+                <View style={sheetListStyles.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={fixes(player, false)} />)}</View>
             </> : null}
             {serverMessage && onRefresh ? <Button title="Refresh roster" variant="outline" onPress={onRefresh} /> : null}
         </>}
@@ -98,8 +99,6 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
 const styles = StyleSheet.create({
     sub: { ...textStyles.body, marginBottom: spacing.md },
     playerName: { color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    list: { borderTopWidth: 1, borderTopColor: colors.separator },
-    row: { flexDirection: 'row', alignItems: 'center', minHeight: table.rowHeight, paddingVertical: spacing.sm, borderBottomWidth: 1, borderBottomColor: colors.separator, gap: spacing.sm },
-    info: { flex: 1, minWidth: 0, gap: spacing.xxs },
+    rowTight: { gap: spacing.sm },
     actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs, maxWidth: '60%' },
 })
