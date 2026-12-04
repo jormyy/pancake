@@ -397,7 +397,6 @@ const styles = StyleSheet.create({
 
     info: { flex: 1, minWidth: 0, gap: spacing.xxs },
     name: { ...textStyles.rowTitle, flexShrink: 1 },
-    metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
     meta: { ...textStyles.meta, color: colors.textSecondary },
     averages: { ...textStyles.stat },
     fantasyPoints: { fontWeight: fontWeight.bold, color: colors.primaryDark },

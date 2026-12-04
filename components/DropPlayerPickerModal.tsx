@@ -100,5 +100,4 @@ const styles = StyleSheet.create({
     subtitle: { ...textStyles.body, marginBottom: spacing.md },
     group: { marginTop: spacing.md, gap: spacing.xs },
     groupLabel: { ...textStyles.sectionLabel },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
 })

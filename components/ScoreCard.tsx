@@ -181,13 +181,6 @@ const styles = StyleSheet.create({
         ...typeScale.caption,
     },
     teamNameRight: { textAlign: 'right' },
-    compactMeta: {
-        ...typeScale.micro,
-        marginTop: spacing.none,
-        color: colors.textPlaceholder,
-        fontWeight: fontWeight.semibold,
-    },
-    textRight: { textAlign: 'right' },
     record: {
         ...typeScale.caption,
         color: colors.textPlaceholder,

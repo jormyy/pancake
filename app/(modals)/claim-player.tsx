@@ -41,7 +41,7 @@ import { blockedActionProps } from '@/lib/a11y'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
-import { colors, controlSize, fontFamily, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, PageHeader, usePageMetrics } from '@/components/ui'
 import { SwitchRow } from '@/components/ui/SwitchRow'
 import { Card } from '@/components/ui/Card'
@@ -634,7 +634,6 @@ const styles = StyleSheet.create({
     claimCard: { gap: spacing.lg },
     claimPlayerRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     claimPlayerCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    claimName: { ...textStyles.rowTitle },
     claimMeta: { ...textStyles.meta },
     claimFacts: { ...textStyles.meta, color: colors.textSecondary },
     bidRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
@@ -670,8 +669,6 @@ const styles = StyleSheet.create({
     rosterRowDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
     rosterRowSelected: { backgroundColor: colors.dangerSurface },
     rosterRowNoRoom: { opacity: 0.58 },
-    rosterInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    rosterName: { ...textStyles.rowTitle },
     rosterMeta: { ...textStyles.meta },
     check: {
         flexShrink: 0,
@@ -729,37 +726,4 @@ const styles = StyleSheet.create({
     },
     submitButtonDisabled: { opacity: 0.55 },
     submitButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
-
-    blockCard: {
-        padding: spacing.xl,
-        backgroundColor: colors.bgCard,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        alignItems: 'center',
-        gap: spacing.md,
-    },
-    blockTitle: { ...typeScale.heading, fontFamily: fontFamily.display, fontWeight: fontWeight.bold, color: colors.textPrimary, textAlign: 'center' },
-    blockSub: { ...textStyles.body, textAlign: 'center' },
-    blockPlayerRow: {
-        alignSelf: 'stretch',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        minHeight: table.rowHeight,
-        borderTopWidth: 1,
-        borderTopColor: colors.separator,
-    },
-    blockPlayerName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    blockPlayerStatus: { ...typeScale.small, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.dangerDark },
-    blockButton: {
-        height: controlSize.button.lg.height,
-        backgroundColor: colors.primary,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    blockButtonText: { ...typeScale.title, color: colors.textWhite, fontWeight: fontWeight.bold },
 })

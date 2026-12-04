@@ -786,19 +786,12 @@ const styles = StyleSheet.create({
         paddingVertical: componentTokens.playerRow.compact.paddingVertical,
         gap: spacing.md,
     },
-    resultInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    resultNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    resultName: { ...textStyles.rowTitle, flexShrink: 1 },
-    resultTeam: { ...textStyles.meta },
     pickBtn: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
     separator: { height: 1, backgroundColor: colors.separator },
 
     pickHeader: { paddingHorizontal: spacing.xl, gap: spacing.md },
     headerText: { ...textStyles.tableHeader },
-
-    pickedName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    pickedTeam: { ...typeScale.caption, color: colors.textMuted },
     overflowCard: { gap: spacing.md },
     overflowBody: {
         ...typeScale.body,
@@ -818,7 +811,6 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: colors.separator,
     },
-    overflowDropInfo: { flex: 1, minWidth: 0 },
     dropRowChosen: { backgroundColor: colors.dangerSurface },
     dropMark: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
     dropMarkChosen: { color: colors.dangerDark },
@@ -860,15 +852,6 @@ const styles = StyleSheet.create({
     classNoticeWarning: { backgroundColor: colors.warningLight, borderColor: colors.warningBorder },
     classNoticeTitle: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
     classNoticeBody: { ...typeScale.small, color: colors.textSecondary },
-    overflowDropName: {
-        ...typeScale.row,
-        fontWeight: fontWeight.semibold,
-        color: colors.dangerDark,
-    },
-    overflowDropPos: {
-        ...typeScale.caption,
-        color: colors.textMuted,
-    },
 })
 
 const PickBoardHeader = (

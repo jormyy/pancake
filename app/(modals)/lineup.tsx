@@ -830,10 +830,6 @@ const styles = StyleSheet.create({
     },
 
     pinNote: { ...textStyles.meta, color: colors.primaryDark, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
-    playerInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    playerName: { ...textStyles.rowTitle },
-    playerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    playerMeta: { ...textStyles.meta, flexShrink: 1 },
     rowStatus: { width: controlSize.minTouch, flexShrink: 0, textAlign: 'right' },
 
     emptySlot: { ...textStyles.body, color: colors.textMuted, fontStyle: 'italic' },

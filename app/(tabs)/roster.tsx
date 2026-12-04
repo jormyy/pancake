@@ -960,10 +960,6 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: spacing.md,
     },
-    rosterTablePlayerInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    rosterTableNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: 0 },
-    rosterTableName: { ...textStyles.rowTitle, flexShrink: 1 },
-    rosterTableMeta: { ...textStyles.meta },
     rosterTableStat: {
         ...textStyles.tableCell,
         width: table.statColWidth,
@@ -1011,12 +1007,6 @@ const styles = StyleSheet.create({
 
     emptySlotPhone: { paddingHorizontal: spacing.sm, gap: spacing.md + spacing.lg - spacing.sm },
     emptySlotText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, color: colors.textPlaceholder, fontStyle: 'italic' },
-    taxiEmpty: {
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.lg,
-    },
-    taxiEmptyText: { ...textStyles.meta, color: colors.textPlaceholder, fontStyle: 'italic' },
 })
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'

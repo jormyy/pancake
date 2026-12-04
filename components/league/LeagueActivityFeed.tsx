@@ -187,7 +187,6 @@ const styles = StyleSheet.create({
     },
     txRowMe: { backgroundColor: colors.primaryLight },
     txInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    txNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' },
     txPlayer: { ...textStyles.rowTitle, flexShrink: 1 },
     txTeam: { ...textStyles.meta },
     txRight: { alignItems: 'flex-end', gap: spacing.xxs, flexShrink: 0 },

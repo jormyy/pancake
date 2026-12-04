@@ -448,9 +448,7 @@ const styles = StyleSheet.create({
     assetLink: { minHeight: controlSize.minTouch, borderRadius: radii.sm },
     assetCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
     assetName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    assetMetaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
     assetMeta: { ...typeScale.caption, color: colors.textMuted },
-    assetContext: { ...typeScale.caption, color: colors.primaryDark, fontWeight: fontWeight.semibold },
     assetIcon: {
         flexShrink: 0,
         width: 28,
