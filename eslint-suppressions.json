@@ -234,11 +234,6 @@
       "count": 11
     }
   },
-  "hooks/use-player-age.ts": {
-    "pancake/scoped-resource": {
-      "count": 1
-    }
-  },
   "hooks/use-player-screen-data.ts": {
     "pancake/scoped-resource": {
       "count": 1
