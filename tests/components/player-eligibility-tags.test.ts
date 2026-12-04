@@ -1,5 +1,5 @@
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { compactBadgeTokens } from '@/components/ui/Badge'
 import { palette } from '@/constants/tokens'
@@ -34,6 +34,8 @@ const details = (screen: ReactTestRenderer) => screen.root.findAllByProps({ test
 const taxiTags = (screen: ReactTestRenderer, line?: string) => (line ? screen.root.findAllByProps({ testID: line }) : [screen.root])
     .flatMap(root => root.findAll(node => node.props?.testID === 'player-eligibility-tags' && typeof node.type === 'string'))
     .map(tag => `T:${tag.findAllByType('Text' as React.ElementType).map(node => node.props.children).filter(text => text !== '·').join('')}`)
+// R and Yr N are plain colored text, found by their test ID.
+const experienceTags = (root: ReactTestInstance) => root.findAll(node => node.props?.testID === 'player-experience-tag' && typeof node.type === 'string').map(node => String(node.props.children))
 const labels = (screen: ReactTestRenderer) => screen.root.findAllByType(Badge).map(node => node.props.label)
 const render = async (child: React.ReactNode, slots = 2) => {
     let screen!: ReactTestRenderer
@@ -47,10 +49,10 @@ it.each([[0, null, 2], [0, 65, 2], [2, 0, 2], [2, 64, 2], [0, 90, 0], [null, nul
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
     }), slots)
     // R and Yr tags sit beside the name, as on Roster.
-    const shown = screen.root.findByProps({ testID: 'player-name-line' }).parent!.findAllByType(Badge).map(node => node.props.label)
+    const shown = experienceTags(screen.root.findByProps({ testID: 'player-name-line' }).parent!)
     expect(shown.includes('R')).toBe(years === 0)
-    // A rookie's R tag already means taxi eligible, so rookies get no taxi tag. The taxi tag ends the stats line.
-    expect(taxiTags(screen, 'player-stats-line')).toEqual(slots > 0 && years !== 0 && isTaxiEligible(years, games) ? [`T:${games ?? '—'}`] : [])
+    // Every taxi-eligible player, rookies included, gets the taxi tag at the end of the stats line.
+    expect(taxiTags(screen, 'player-stats-line')).toEqual(slots > 0 && isTaxiEligible(years, games) ? [`T:${games ?? '—'}`] : [])
     expect(taxiTags(screen, 'player-meta-line')).toEqual([])
     // Rookies carry the R tag alone; the year tag starts at Yr 2.
     const yearTags = shown.filter(label => String(label).startsWith('Yr '))
@@ -64,7 +66,7 @@ it('shows eligibility badges on roster rows but not on the player page header or
         React.createElement(PlayerHeader, { player: { ...source, years_exp: 0, career_regular_season_games: null, jersey_number: null, dynasty_rank: null, headshot_url: null }, rosterStatus: null, leagueActive: true }),
         React.createElement(AssetList, { items: [{ kind: 'player', playerId: 'trade', playerName: 'Trade', nbaTeam: 'BOS', position: 'PG', yearsExp: 0 }], label: 'Assets' }),
     ))
-    expect(labels(quiet).filter(label => label === 'R')).toHaveLength(0)
+    expect(experienceTags(quiet.root)).toHaveLength(0)
     expect(taxiTags(quiet)).toHaveLength(0)
     await act(async () => quiet.unmount())
     const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: 1, career_regular_season_games: 64 } }), onPress: () => {} }))
@@ -77,9 +79,9 @@ it.each([[0, 'R'], [3, 'Yr 4']] as const)('puts the experience tag beside the na
     // Tags beside the name share a line container with it; otherwise the name sits alone above the meta line.
     const besideName = (screen: ReactTestRenderer) => {
         const line = screen.root.findByProps({ testID: 'player-name-line' }).parent!
-        return line.findAllByProps({ testID: 'player-meta-line' }).length ? [] : line.findAllByType(Badge).map(node => node.props.label)
+        return line.findAllByProps({ testID: 'player-meta-line' }).length ? [] : experienceTags(line)
     }
-    const metaLine = (screen: ReactTestRenderer) => screen.root.findByProps({ testID: 'player-meta-line' }).findAllByType(Badge).map(node => node.props.label)
+    const metaLine = (screen: ReactTestRenderer) => experienceTags(screen.root.findByProps({ testID: 'player-meta-line' }))
     const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: years, career_regular_season_games: 10 } }), onPress: () => {} }))
     expect(besideName(roster)).toEqual([label])
     expect(metaLine(roster)).not.toContain(label)

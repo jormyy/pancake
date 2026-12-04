@@ -10,9 +10,7 @@ import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens
 export function PlayerEligibilityTags({ yearsExp, careerGames, onTaxi = false, separated = false }: { yearsExp?: number | null; careerGames?: number | null; onTaxi?: boolean; separated?: boolean }) {
     const taxiSlots = useContext(PlayerEligibilityContext)
     const eligible = isTaxiEligible(yearsExp ?? null, careerGames ?? null)
-    // Rookies are always taxi eligible, so their R tag (shown by the player row) already says so and the taxi tag is left off.
-    const rookie = yearsExp === 0
-    if (!(taxiSlots > 0 && !rookie && (eligible || onTaxi))) return null
+    if (!(taxiSlots > 0 && (eligible || onTaxi))) return null
     const description = `${eligible ? 'Taxi eligible' : careerGames == null ? 'On taxi, eligibility unknown' : 'On taxi, no longer eligible'}, ${careerGames == null ? 'career games unknown' : `${careerGames} career regular-season games`}`
     const warning = onTaxi && !eligible && careerGames != null
     const foreground = warning ? colors.warningDark : colors.infoDark
