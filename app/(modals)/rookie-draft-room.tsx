@@ -178,18 +178,7 @@ export default function RookieDraftRoomScreen() {
                             <Text style={styles.overflowDropLabel}>Drop a player:</Text>
                             <View>
                                 {rosterForDrop.map((rp) => (
-                                    <MotionPressable
-                                        key={rp.id}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Drop ${rp.players?.display_name ?? 'Player'}`}
-                                        style={styles.overflowDropRow}
-                                        onPress={() => resolveByDrop(rp.id)}
-                                        disabled={resolvingOverflow || !actionsReady}
-                                    >
-                                        <PlayerRowContent name={rp.players?.display_name ?? 'Player'} nbaId={rp.players?.nba_id} team={rp.players?.nba_team}
-                                            positions={rp.players?.position ? [rp.players.position] : []}
-                                            birthdate={rp.players?.birthdate} yearsExp={rp.players?.years_exp} careerGames={rp.players?.career_regular_season_games} injuryStatus={rp.players?.injury_status} />
-                                    </MotionPressable>
+                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onPress={() => resolveByDrop(rp.id)} />
                                 ))}
                             </View>
                         </>
@@ -216,18 +205,7 @@ export default function RookieDraftRoomScreen() {
                     {trimOverflow ? <Text style={styles.overflowDropLabel}>Select a player to drop:</Text> : null}
                     <View>
                         {trimOverflow?.dropList.map((rp) => (
-                            <MotionPressable
-                                key={rp.id}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Drop ${rp.players?.display_name ?? 'Player'}`}
-                                style={styles.overflowDropRow}
-                                onPress={() => handleTrimDrop(rp.id)}
-                                disabled={!!trimmingId || !actionsReady}
-                            >
-                                <PlayerRowContent name={rp.players?.display_name ?? 'Player'} nbaId={rp.players?.nba_id} team={rp.players?.nba_team}
-                                            positions={rp.players?.position ? [rp.players.position] : []}
-                                            birthdate={rp.players?.birthdate} yearsExp={rp.players?.years_exp} careerGames={rp.players?.career_regular_season_games} injuryStatus={rp.players?.injury_status} />
-                            </MotionPressable>
+                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onPress={() => handleTrimDrop(rp.id)} />
                         ))}
                     </View>
                 </View>
@@ -464,6 +442,24 @@ export default function RookieDraftRoomScreen() {
 }
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
+
+// A roster player the manager can tap to drop, in the roster-full and trim sheets.
+function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disabled: boolean; onPress: () => void }) {
+    const info = player.players
+    return (
+        <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel={`Drop ${info?.display_name ?? 'Player'}`}
+            style={styles.overflowDropRow}
+            onPress={onPress}
+            disabled={disabled}
+        >
+            <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
+                positions={info?.position ? [info.position] : []}
+                birthdate={info?.birthdate} yearsExp={info?.years_exp} careerGames={info?.career_regular_season_games} injuryStatus={info?.injury_status} />
+        </MotionPressable>
+    )
+}
 
 function ProspectRow({
     player,
