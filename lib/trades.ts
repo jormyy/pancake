@@ -379,6 +379,20 @@ export async function proposeTrade(
     return result.tradeId
 }
 
+// The request body shared by proposing, countering and editing a multi-team trade.
+function multiTeamTradeBody(memberId: string, payload: MultiTeamTradeProposalPayload) {
+    return {
+        ...(payload.estimateId ? { estimateId: payload.estimateId } : {}),
+        ...(payload.rosterPlan ? { rosterPlan: payload.rosterPlan } : {}),
+        requestId: payload.requestId,
+        memberId,
+        participantMemberIds: payload.participantMemberIds,
+        items: multiTeamTradeWireItems(payload.items),
+        notes: payload.notes ?? '',
+        expiresAt: payload.expiresAt ?? null,
+    }
+}
+
 export async function proposeMultiTeamTrade(
     memberId: string,
     leagueId: string,
@@ -386,17 +400,10 @@ export async function proposeMultiTeamTrade(
     payload: MultiTeamTradeProposalPayload,
 ): Promise<string> {
     const result = await apiPost<{ tradeId: string }>('/trades/propose-multi', {
-        ...(payload.estimateId ? { estimateId: payload.estimateId } : {}),
-        ...(payload.rosterPlan ? { rosterPlan: payload.rosterPlan } : {}),
+        ...multiTeamTradeBody(memberId, payload),
         ...(payload.rosterPlans ? { rosterPlans: payload.rosterPlans } : {}),
-        requestId: payload.requestId,
-        memberId,
         leagueId,
         leagueSeasonId: seasonId,
-        participantMemberIds: payload.participantMemberIds,
-        items: multiTeamTradeWireItems(payload.items),
-        notes: payload.notes ?? '',
-        expiresAt: payload.expiresAt ?? null,
     })
 
     return result.tradeId
@@ -407,16 +414,7 @@ export async function counterMultiTeamTrade(
     memberId: string,
     payload: MultiTeamTradeProposalPayload,
 ): Promise<string> {
-    const result = await apiPost<{ tradeId: string }>(`/trades/${tradeId}/counter-multi`, {
-        ...(payload.estimateId ? { estimateId: payload.estimateId } : {}),
-        ...(payload.rosterPlan ? { rosterPlan: payload.rosterPlan } : {}),
-        requestId: payload.requestId,
-        memberId,
-        participantMemberIds: payload.participantMemberIds,
-        items: multiTeamTradeWireItems(payload.items),
-        notes: payload.notes ?? '',
-        expiresAt: payload.expiresAt ?? null,
-    })
+    const result = await apiPost<{ tradeId: string }>(`/trades/${tradeId}/counter-multi`, multiTeamTradeBody(memberId, payload))
 
     return result.tradeId
 }
@@ -426,16 +424,7 @@ export async function editMultiTeamTrade(
     memberId: string,
     payload: MultiTeamTradeProposalPayload,
 ): Promise<string> {
-    const result = await apiPost<{ tradeId: string }>(`/trades/${tradeId}/edit-multi`, {
-        ...(payload.estimateId ? { estimateId: payload.estimateId } : {}),
-        ...(payload.rosterPlan ? { rosterPlan: payload.rosterPlan } : {}),
-        requestId: payload.requestId,
-        memberId,
-        participantMemberIds: payload.participantMemberIds,
-        items: multiTeamTradeWireItems(payload.items),
-        notes: payload.notes ?? '',
-        expiresAt: payload.expiresAt ?? null,
-    })
+    const result = await apiPost<{ tradeId: string }>(`/trades/${tradeId}/edit-multi`, multiTeamTradeBody(memberId, payload))
 
     return result.tradeId
 }
