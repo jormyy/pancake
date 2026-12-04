@@ -13,5 +13,4 @@ export const sheetListStyles = StyleSheet.create({
         borderBottomColor: colors.separator,
         gap: spacing.md,
     },
-    info: { flex: 1, minWidth: 0, gap: spacing.xxs },
 })
