@@ -9,15 +9,8 @@ import {
     type Draft,
 } from '@/lib/draft'
 import type { LeagueStatus } from '@/types/database'
-import {
-    DraftChips,
-    DraftTimerControl,
-    NOMINATION_ORDER_CHIPS,
-    ROOKIE_ROUND_CHIPS,
-    ROOKIE_TIMER_EXPIRY_CHIPS,
-    rookieRoundChipLabel,
-    type DraftControlProps,
-} from '@/components/league/DraftChips'
+import { DraftTimerControl, type DraftControlProps } from '@/components/league/DraftChips'
+import { DraftRuleChips } from '@/components/league/DraftRuleChips'
 import { ActiveDraftEntry, ActiveDraftErrorNotice } from '@/components/league/DraftActiveState'
 import { panelStyles } from '@/components/league/draftPanelStyles'
 import { textStyles } from '@/constants/tokens'
@@ -93,35 +86,10 @@ export function DraftPanel({
                         rookie={canStartRookie}
                         onValidityChange={setTimerValid}
                     />
-                    {canStartAuction ? (
-                        <>
-                            <Text style={panelStyles.nominationModeLabel}>Nomination order</Text>
-                            <DraftChips
-                                options={NOMINATION_ORDER_CHIPS}
-                                selectedValue={nominationMode}
-                                onSelect={onNominationModeChange}
-                                groupLabel="Nomination order"
-                            />
-                        </>
-                    ) : (
-                        <>
-                            <Text style={panelStyles.nominationModeLabel}>Rookie rounds</Text>
-                            <DraftChips
-                                options={ROOKIE_ROUND_CHIPS}
-                                selectedValue={rookieRounds}
-                                onSelect={onRookieRoundsChange}
-                                groupLabel="Rookie draft rounds"
-                                accessibilityLabelForOption={rookieRoundChipLabel}
-                            />
-                            <Text style={panelStyles.nominationModeLabel}>Timeout behavior</Text>
-                            <DraftChips
-                                options={ROOKIE_TIMER_EXPIRY_CHIPS}
-                                selectedValue={rookieTimerExpiryBehavior}
-                                onSelect={onRookieTimerExpiryBehaviorChange}
-                                groupLabel="Rookie timeout behavior"
-                            />
-                        </>
-                    )}
+                    <DraftRuleChips auction={canStartAuction}
+                        nominationMode={nominationMode} onNominationModeChange={onNominationModeChange}
+                        rookieRounds={rookieRounds} onRookieRoundsChange={onRookieRoundsChange}
+                        rookieTimerExpiryBehavior={rookieTimerExpiryBehavior} onRookieTimerExpiryBehaviorChange={onRookieTimerExpiryBehaviorChange} />
                     <Button
                         title={canStartAuction ? 'Start Auction Draft' : 'Start Rookie Draft'}
                         onPress={canStartAuction ? onStartDraft : onStartRookieDraft}

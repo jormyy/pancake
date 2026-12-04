@@ -17,13 +17,10 @@ import {
     DraftChips,
     DraftTimerControl,
     MOCK_ROOM_TYPE_CHIPS,
-    NOMINATION_ORDER_CHIPS,
-    ROOKIE_ROUND_CHIPS,
-    ROOKIE_TIMER_EXPIRY_CHIPS,
     mockRoomTypeChipLabel,
-    rookieRoundChipLabel,
     type DraftControlProps,
 } from '@/components/league/DraftChips'
+import { DraftRuleChips } from '@/components/league/DraftRuleChips'
 import { panelStyles } from '@/components/league/draftPanelStyles'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 import { Button, usePageMetrics } from '@/components/ui'
@@ -443,35 +440,10 @@ export function MockRoomsPanel({
                     groupLabel="Mock draft timer"
                     rookie={roomDraftType === 'snake'}
                 />
-                {roomDraftType === 'auction' ? (
-                    <>
-                        <Text style={panelStyles.nominationModeLabel}>Nomination order</Text>
-                        <DraftChips
-                            options={NOMINATION_ORDER_CHIPS}
-                            selectedValue={nominationMode}
-                            onSelect={onNominationModeChange}
-                            groupLabel="Mock nomination order"
-                        />
-                    </>
-                ) : (
-                    <>
-                        <Text style={panelStyles.nominationModeLabel}>Rookie rounds</Text>
-                        <DraftChips
-                            options={ROOKIE_ROUND_CHIPS}
-                            selectedValue={rookieRounds}
-                            onSelect={onRookieRoundsChange}
-                            groupLabel="Mock rookie draft rounds"
-                            accessibilityLabelForOption={rookieRoundChipLabel}
-                        />
-                        <Text style={panelStyles.nominationModeLabel}>Timeout behavior</Text>
-                        <DraftChips
-                            options={ROOKIE_TIMER_EXPIRY_CHIPS}
-                            selectedValue={rookieTimerExpiryBehavior}
-                            onSelect={onRookieTimerExpiryBehaviorChange}
-                            groupLabel="Mock rookie timeout behavior"
-                        />
-                    </>
-                )}
+                <DraftRuleChips auction={roomDraftType === 'auction'} mock
+                    nominationMode={nominationMode} onNominationModeChange={onNominationModeChange}
+                    rookieRounds={rookieRounds} onRookieRoundsChange={onRookieRoundsChange}
+                    rookieTimerExpiryBehavior={rookieTimerExpiryBehavior} onRookieTimerExpiryBehaviorChange={onRookieTimerExpiryBehaviorChange} />
                 {createButton}
             </View> : null}
             {rooms.length ? roomSections() : null}
