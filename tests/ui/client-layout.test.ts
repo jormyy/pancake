@@ -99,10 +99,11 @@ it.skipIf(!process.env.PANCAKE_LAYOUT_BROWSER).each(['players-case', 'roster-cas
                     const team = meta.firstElementChild!
                     const teamClipped = team.scrollWidth > team.clientWidth
                     const tags = Array.from(meta.querySelectorAll('[aria-label]')).map(tag => ({ label: tag.getAttribute('aria-label'), text: tag.textContent, ...box(tag) }))
+                    const nameTags = Array.from(name.parentElement!.querySelectorAll('[aria-label]')).filter(tag => !meta.contains(tag)).map(tag => ({ label: tag.getAttribute('aria-label'), ...box(tag) }))
                     const positions = Array.from(meta.querySelectorAll('[data-testid="position-chip"]')).map(box)
                     const row = root.querySelector('[data-testid="player-row-content"]')!
                     const action = root.querySelector('[aria-label^="Add "], [aria-label^="Move "], [aria-label^="Activate "]')
-                    return { team: box(team), teamClipped, action: action ? box(action) : null, name: box(name), meta: box(meta), stats: stats ? box(stats) : null, avatar: box(avatar), row: box(row), tags, positions, overflow: document.documentElement.scrollWidth > innerWidth, text: name.textContent }
+                    return { team: box(team), teamClipped, action: action ? box(action) : null, name: box(name), meta: box(meta), stats: stats ? box(stats) : null, avatar: box(avatar), row: box(row), tags, nameTags, positions, overflow: document.documentElement.scrollWidth > innerWidth, text: name.textContent }
                 })
                 expect.soft(geometry.text).toBe(name)
                 expect.soft(geometry.teamClipped).toBe(false)
@@ -113,10 +114,14 @@ it.skipIf(!process.env.PANCAKE_LAYOUT_BROWSER).each(['players-case', 'roster-cas
                 expect.soft(geometry.avatar.right).toBeLessThanOrEqual(geometry.name.left)
                 expect.soft(Math.abs((geometry.avatar.top + geometry.avatar.bottom) / 2 - (geometry.row.top + geometry.row.bottom) / 2)).toBeLessThanOrEqual(1)
                 if (geometry.action) expect.soft(Math.abs((geometry.action.top + geometry.action.bottom) / 2 - (geometry.row.top + geometry.row.bottom) / 2)).toBeLessThanOrEqual(1)
-                expect.soft(geometry.tags.map(tag => [tag.text, tag.label])).toEqual([['R', 'Rookie'], [caseId === 'draft-case' ? 'T:0' : 'T:—', caseId === 'draft-case' ? 'Taxi eligible, 0 career regular-season games' : 'Taxi eligible, career games unknown']])
+                // Rookies show R alone; R already means taxi eligible. Roster and Players rows put it right after the name.
+                const rosterRow = ['roster-case', 'ir-case', 'taxi-case', 'players-case', 'desktop-case'].includes(caseId)
+                expect.soft(geometry.tags.map(tag => [tag.text, tag.label])).toEqual(rosterRow ? [] : [['R', 'Rookie']])
+                expect.soft(geometry.nameTags.map(tag => tag.label)).toEqual(rosterRow ? ['Rookie'] : [])
+                if (rosterRow) expect.soft(geometry.nameTags[0].left).toBeGreaterThanOrEqual(geometry.name.right)
                 expect.soft(geometry.positions).toHaveLength(caseId === 'draft-case' ? 1 : 2)
                 expect.soft(geometry.positions[0].left - geometry.team.right).toBeCloseTo(spacing.xxs)
-                expect.soft(geometry.tags[0].left).toBeGreaterThanOrEqual(geometry.positions.at(-1)!.right)
+                if (geometry.tags.length) expect.soft(geometry.tags[0].left).toBeGreaterThanOrEqual(geometry.positions.at(-1)!.right)
                 expect.soft(geometry.tags.every(tag => tag.height >= 16)).toBe(true)
                 expect.soft(geometry.row.right).toBeLessThanOrEqual(width)
                 expect.soft(geometry.overflow).toBe(false)

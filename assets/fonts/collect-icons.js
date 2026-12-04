@@ -101,6 +101,8 @@ function collectMaterialIconNames(root, files = sourceDirectories.flatMap(direct
         const values = literalNames(checker.getTypeAtLocation(node.name))
         if (values && (iconProps.has((node.propertyName ?? node.name).getText(source)) || values.length === allGlyphs)) addValue(node.initializer)
       }
+      // A literal cast to the icon name type, as in `icon: 'settings' as IconName`, names an icon.
+      if (ts.isAsExpression(node) && literalNames(checker.getTypeFromTypeNode(node.type))?.length === allGlyphs) addValue(node.expression)
       if (ts.isReturnStatement(node) && node.expression) {
         let parent = node.parent
         while (parent && !ts.isFunctionLike(parent)) parent = parent.parent

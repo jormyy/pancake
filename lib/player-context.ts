@@ -26,7 +26,7 @@ function losAngelesDate(now: Date): [number, number, number] {
     return laDateFormatter.format(now).split('-').map(Number) as [number, number, number]
 }
 
-export function playerAge(birthdate?: string | null, now = new Date()): number | null {
+function playerAge(birthdate?: string | null, now = new Date()): number | null {
     if (!birthdate) return null
     const birth = new Date(`${birthdate.slice(0, 10)}T00:00:00Z`)
     if (!Number.isFinite(birth.getTime())) return null

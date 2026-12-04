@@ -30,6 +30,10 @@ vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithC
 vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 const details = (screen: ReactTestRenderer) => screen.root.findAllByProps({ testID: 'player-meta-line' }).map(row => row.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(''))
+// The taxi tag is a taxi icon and the career games count; read it back as "T:<count>". Scoped to a line when given.
+const taxiTags = (screen: ReactTestRenderer, line?: string) => (line ? screen.root.findAllByProps({ testID: line }) : [screen.root])
+    .flatMap(root => root.findAll(node => node.props?.testID === 'player-eligibility-tags' && typeof node.type === 'string'))
+    .map(tag => `T:${tag.findAllByType('Text' as React.ElementType).map(node => node.props.children).filter(text => text !== '·').join('')}`)
 const labels = (screen: ReactTestRenderer) => screen.root.findAllByType(Badge).map(node => node.props.label)
 const render = async (child: React.ReactNode, slots = 2) => {
     let screen!: ReactTestRenderer
@@ -42,9 +46,15 @@ it.each([[0, null, 2], [0, 65, 2], [2, 0, 2], [2, 64, 2], [0, 90, 0], [null, nul
         item: playerRow({ years_exp: years, career_regular_season_games: games }),
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
     }), slots)
-    const shown = screen.root.findByProps({ testID: 'player-meta-line' }).findAllByType(Badge).map(node => node.props.label)
+    // R and Yr tags sit beside the name, as on Roster.
+    const shown = screen.root.findByProps({ testID: 'player-name-line' }).parent!.findAllByType(Badge).map(node => node.props.label)
     expect(shown.includes('R')).toBe(years === 0)
-    expect(shown.includes(`T:${games ?? '—'}`)).toBe(slots > 0 && isTaxiEligible(years, games))
+    // A rookie's R tag already means taxi eligible, so rookies get no taxi tag. The taxi tag ends the stats line.
+    expect(taxiTags(screen, 'player-stats-line')).toEqual(slots > 0 && years !== 0 && isTaxiEligible(years, games) ? [`T:${games ?? '—'}`] : [])
+    expect(taxiTags(screen, 'player-meta-line')).toEqual([])
+    // Rookies carry the R tag alone; the year tag starts at Yr 2.
+    const yearTags = shown.filter(label => String(label).startsWith('Yr '))
+    expect([...new Set(yearTags)]).toEqual(years ? [`Yr ${years + 1}`] : [])
     await act(async () => screen.unmount())
 })
 
@@ -54,11 +64,47 @@ it('shows eligibility badges on roster rows but not on the player page header or
         React.createElement(PlayerHeader, { player: { ...source, years_exp: 0, career_regular_season_games: null, jersey_number: null, dynasty_rank: null, headshot_url: null }, rosterStatus: null, leagueActive: true }),
         React.createElement(AssetList, { items: [{ kind: 'player', playerId: 'trade', playerName: 'Trade', nbaTeam: 'BOS', position: 'PG', yearsExp: 0 }], label: 'Assets' }),
     ))
-    expect(labels(quiet).filter(label => label.startsWith('T:') || label === 'R')).toHaveLength(0)
+    expect(labels(quiet).filter(label => label === 'R')).toHaveLength(0)
+    expect(taxiTags(quiet)).toHaveLength(0)
     await act(async () => quiet.unmount())
     const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: 1, career_regular_season_games: 64 } }), onPress: () => {} }))
-    expect(labels(roster)).toContain('T:64')
+    expect(taxiTags(roster, 'player-stats-line')).toEqual(['T:64'])
     await act(async () => roster.unmount())
+})
+
+it.each([[0, 'R'], [3, 'Yr 4']] as const)('puts the experience tag beside the name on both Roster and Players rows (experience %s)', async (years, label) => {
+    const source = rosterPlayer().players
+    // Tags beside the name share a line container with it; otherwise the name sits alone above the meta line.
+    const besideName = (screen: ReactTestRenderer) => {
+        const line = screen.root.findByProps({ testID: 'player-name-line' }).parent!
+        return line.findAllByProps({ testID: 'player-meta-line' }).length ? [] : line.findAllByType(Badge).map(node => node.props.label)
+    }
+    const metaLine = (screen: ReactTestRenderer) => screen.root.findByProps({ testID: 'player-meta-line' }).findAllByType(Badge).map(node => node.props.label)
+    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: years, career_regular_season_games: 10 } }), onPress: () => {} }))
+    expect(besideName(roster)).toEqual([label])
+    expect(metaLine(roster)).not.toContain(label)
+    await act(async () => roster.unmount())
+    const players = await render(React.createElement(PlayerSearchItem, {
+        item: playerRow({ years_exp: years, career_regular_season_games: 10 }),
+        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
+    }))
+    expect(besideName(players)).toEqual([label])
+    expect(metaLine(players)).not.toContain(label)
+    await act(async () => players.unmount())
+})
+
+it('shows age to one decimal as plain text on the details line, not as a pill', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-03T20:00:00Z'))
+    try {
+        const source = rosterPlayer().players
+        const screen = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, birthdate: '2001-08-01', years_exp: 3 } }), onPress: () => {} }))
+        expect(details(screen)[0]).toMatch(/ · Age: 25\.3$/)
+        expect(labels(screen).some(label => /^\d/.test(String(label)))).toBe(false)
+        await act(async () => screen.unmount())
+    } finally {
+        vi.useRealTimers()
+    }
 })
 
 it('shows team, roles, and jersey number on the second line, and injuries on the headshot', async () => {
@@ -125,10 +171,10 @@ it.each([64, 65, null])('shows taxi career counts on taxi roster rows but not th
         React.createElement(PlayerHeader, { player: { ...source, jersey_number: null, dynasty_rank: null, headshot_url: null }, rosterStatus: { status: 'mine', rosterPlayerId: 'roster', isOnTaxi: true }, leagueActive: true }),
         React.createElement(RosterPlayerSheet, { player: rosterPlayer({ is_on_taxi: true, players: source }), actions: [], onClose: () => {} }),
     ))
-    expect(labels(quiet).filter(label => label.startsWith('T:'))).toHaveLength(0)
+    expect(taxiTags(quiet)).toHaveLength(0)
     await act(async () => quiet.unmount())
     const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ is_on_taxi: true, players: source }), onPress: () => {} }))
-    expect(labels(roster).filter(label => label.startsWith('T:'))).toEqual([`T:${games ?? '—'}`])
+    expect(taxiTags(roster, 'player-stats-line')).toEqual([`T:${games ?? '—'}`])
     await act(async () => roster.unmount())
 })
 

@@ -11,8 +11,8 @@ import { Avatar } from '@/components/Avatar'
 import { PlayerDetailsLine } from '@/components/player/PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
 import { PlayerEligibilityTags } from '@/components/player/PlayerEligibilityTags'
-import { Badge } from '@/components/ui/Badge'
 import { usePlayerAge } from '@/hooks/use-player-age'
+import { Badge } from '@/components/ui/Badge'
 
 export type PlayerRowProps = {
     lineupPin?: LineupPin
@@ -46,31 +46,45 @@ export const PlayerRow = memo(function PlayerRow({ lineupPin, locks = EMPTY_LOCK
     compact = variant ? variant === 'compact' : compact
     const jersey = useJerseyNumber(playerId, nbaId, showTags ? null : jerseyNumber)
     const avatarSize = componentTokens.playerRow[compact ? 'compact' : 'standard'].avatarSize
+    const statsContent = typeof stats === 'string' || typeof stats === 'number'
+        ? <Text style={live ? STAT_LIVE : styles.statText} numberOfLines={compact ? undefined : 1}>{stats}</Text> : stats
     return <View style={compact ? ROW_COMPACT : styles.row} testID="player-row-content">
         <View testID="player-row-avatar">{headshotUrl ? <Avatar name={name} uri={headshotUrl} size={avatarSize} /> : <PlayerAvatar name={name} nbaId={nbaId} size={avatarSize} />}<InjuryTag status={injuryStatus} avatarSize={avatarSize} /></View>
         <View style={compact ? COPY_COMPACT : styles.copy}>
-            <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>
+            {/* With tags, the R or Yr tag sits right after the name. */}
+            {showTags ? <View style={styles.nameLine}>
+                <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>
+                <ExperienceTag yearsExp={yearsExp} />
+            </View> : <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>}
             <View style={compact ? META_COMPACT : styles.metadata} testID="player-meta-line">
-                <PlayerDetailsLine team={team} positions={positions} jersey={jersey} />
-                {showTags ? <PlayerTags playerId={playerId} nbaId={nbaId} age={age} birthdate={birthdate} yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} /> : null}
+                {showTags ? <DetailsWithAge team={team} positions={positions} jersey={jersey} playerId={playerId} nbaId={nbaId} birthdate={birthdate} age={age} />
+                    : <PlayerDetailsLine team={team} positions={positions} jersey={jersey} />}
                 {locks.length > 0 ? <LockedAssetNotice locks={locks} /> : null}
                 <LineupPinTag pin={lineupPin} />
                 {metadata}
             </View>
-            {stats != null ? <View style={styles.stats} testID="player-stats-line">
-                {typeof stats === 'string' || typeof stats === 'number' ? <Text style={live ? STAT_LIVE : styles.statText} numberOfLines={compact ? undefined : 1}>{stats}</Text> : stats}
+            {stats != null || showTags ? <View style={showTags ? STATS_WITH_TAGS : styles.stats} testID="player-stats-line">
+                {stats == null ? null : showTags ? <View style={styles.statsContent}>{statsContent}</View> : statsContent}
+                {/* The taxi tag ends the stats line, leaving the details line for team, positions and age. */}
+                {showTags ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null} /> : null}
             </View> : null}
         </View>
     </View>
 })
 
-function PlayerTags({ playerId, nbaId, age, birthdate, yearsExp, careerGames, onTaxi }: Pick<PlayerRowProps, 'playerId' | 'nbaId' | 'age' | 'birthdate' | 'yearsExp' | 'careerGames' | 'onTaxi'>) {
+// Rows with tags add age to the details line; only they look up a birthdate.
+function DetailsWithAge({ team, positions, jersey, playerId, nbaId, birthdate, age }: Pick<PlayerRowProps, 'team' | 'playerId' | 'nbaId' | 'birthdate' | 'age'> & { positions: readonly string[]; jersey: string | null | undefined }) {
     const displayAge = usePlayerAge(playerId, birthdate, age, nbaId)
-    return <>
-        <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} />
-        {displayAge != null ? <Badge inline label={`${displayAge}`} accessibilityLabel={`Age ${displayAge}`} color={colors.textMuted} /> : null}
-        {yearsExp != null ? <Badge inline label={`Yr ${yearsExp + 1}`} color={colors.textMuted} /> : null}
-    </>
+    const ageText = displayAge ? (displayAge.decimal ? displayAge.value.toFixed(1) : String(displayAge.value)) : null
+    return <PlayerDetailsLine team={team} positions={positions} jersey={jersey} age={ageText} />
+}
+
+// R (green) for rookies, otherwise Yr N (maple), in one matched pill. Rookies carry R alone, so the year tag starts at Yr 2.
+function ExperienceTag({ yearsExp }: Pick<PlayerRowProps, 'yearsExp'>) {
+    if (yearsExp === 0) return <Badge inline variant="solid" label="R" accessibilityLabel="Rookie" color={colors.successLight} textColor={colors.successText} style={styles.experienceTag} />
+    return yearsExp != null && yearsExp > 0
+        ? <Badge inline variant="solid" label={`Yr ${yearsExp + 1}`} accessibilityLabel={`Year ${yearsExp + 1}`} color={colors.primaryLight} textColor={colors.primaryDark} style={styles.experienceTag} />
+        : null
 }
 
 const styles = StyleSheet.create({
@@ -80,9 +94,14 @@ const styles = StyleSheet.create({
     compactCopy: { gap: componentTokens.playerRow.compact.copyGap },
     compactMetadata: { flexWrap: 'wrap' },
     name: { ...componentTokens.playerRow.name, flexShrink: 1, minWidth: 0 },
+    experienceTag: componentTokens.badge.experience,
+    nameLine: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minWidth: 0 },
 
     metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
     stats: { minHeight: textStyles.meta.lineHeight, minWidth: 0 },
+    statsWithTags: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap },
+    // Lets long stats lines shrink and wrap so the taxi tag stays in view.
+    statsContent: { flexShrink: 1, minWidth: 0 },
     statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
     live: { color: colors.success },
 })
@@ -91,3 +110,4 @@ const ROW_COMPACT = [styles.row, styles.compactRow]
 const COPY_COMPACT = [styles.copy, styles.compactCopy]
 const META_COMPACT = [styles.metadata, styles.compactMetadata]
 const STAT_LIVE = [styles.statText, styles.live]
+const STATS_WITH_TAGS = [styles.stats, styles.statsWithTags]
