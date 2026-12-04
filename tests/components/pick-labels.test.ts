@@ -13,7 +13,7 @@ vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRoste
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: null, loaded: false }) }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))

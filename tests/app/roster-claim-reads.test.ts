@@ -51,7 +51,7 @@ vi.mock('@/lib/shared/season', () => ({ getActiveSeasonId: async () => 'season' 
 vi.mock('@/lib/league', () => ({ isTradingClosed: () => false, getMemberTransactionState: async () => memberTransactionState({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 }) }))
 vi.mock('@/lib/format', () => ({ countLabel: String }))
 vi.mock('@/components/ui', async () => ({ Page: 'Page', PageHeader: 'PageHeader', Button: 'Button', Card: (await import('@/components/ui/Card')).Card, usePageMetrics: () => ({ padX: 16, usableWidth: 358 }) }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/roster/RosterItems', () => ({
     RosterClaimItem: 'RosterClaimItem', RosterSectionBand: 'RosterSectionBand', RosterSlotTag: 'RosterSlotTag', ROSTER_SLOT_TAG_WIDTH: 52,

@@ -18,6 +18,30 @@ type Props = {
     reserveCopy?: { message: string; description: string }
 }
 
+// A list's empty or loading placeholder that screen readers hear as a polite live status.
+export function StatusEmptyState({ loading = false, message, description, accessibilityLabel, nativeID }: {
+    loading?: boolean
+    message: string
+    description: string
+    accessibilityLabel: string
+    nativeID?: string
+}) {
+    return (
+        <View
+            nativeID={nativeID}
+            role="status"
+            aria-live="polite"
+            aria-busy={loading ? true : undefined}
+            aria-label={accessibilityLabel}
+            accessibilityLabel={accessibilityLabel}
+            accessibilityLiveRegion="polite"
+            accessibilityState={{ busy: loading }}
+        >
+            <View style={styles.statusSlot}>{!loading ? <EmptyState message={message} description={description} fullScreen={false} /> : null}</View>
+        </View>
+    )
+}
+
 export function EmptyState({ message, description, icon, actionLabel, onAction, fullScreen = true, framed, reserveCopy }: Props) {
     if (!fullScreen) {
         return (
@@ -56,6 +80,7 @@ export function EmptyState({ message, description, icon, actionLabel, onAction, 
 }
 
 const styles = StyleSheet.create({
+    statusSlot: { minHeight: 320 },
     inline: { alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.sm },
     inlineText: { ...textStyles.body, color: colors.textMuted, textAlign: 'center' },
     iconCircle: {

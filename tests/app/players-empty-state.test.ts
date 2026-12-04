@@ -22,7 +22,7 @@ vi.mock('@/lib/tab-snapshot', () => ({ readTabSnapshot: () => undefined, writeTa
 vi.mock('@/lib/player-availability', () => ({ loadPlayerSupport: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/pickup', () => ({ addLimitSummary: () => '' }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/PlayerSearchItem', () => ({ PlayerSearchItem: 'PlayerSearchItem', playerRowGeometry: { identityHeight: 44, statHeight: 20, rowGap: 8, paddingY: 8 } }))
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))

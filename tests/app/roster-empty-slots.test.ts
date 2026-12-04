@@ -88,7 +88,7 @@ vi.mock('@/lib/format', () => ({
     formatAvgPoints: String, formatPoints: String, formatStat: String,
     playerHeadshotUrl: () => null,
 }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/ui', () => ({
     Button: 'Button', ErrorBanner: 'ErrorBanner', Page: 'Page', PageHeader: 'PageHeader',

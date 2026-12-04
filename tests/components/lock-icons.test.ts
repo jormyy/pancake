@@ -94,7 +94,7 @@ it('explains a disabled drop without invoking the destructive action', async () 
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
 })
 
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 

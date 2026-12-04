@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import * as TabsLayout from '@/app/(tabs)/_layout'
 
 vi.mock('@/components/navigation/WebTabShell', () => ({ default: () => null }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 

@@ -14,7 +14,7 @@ import { FlashList, type ListRenderItem } from '@shopify/flash-list'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
 import { alpha, colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, TX_COLORS, typeScale } from '@/constants/tokens'
 import { ItemSeparator } from '@/components/ItemSeparator'
-import { EmptyState } from '@/components/EmptyState'
+import { StatusEmptyState } from '@/components/EmptyState'
 import { Avatar } from '@/components/Avatar'
 import { Badge } from '@/components/Badge'
 
@@ -148,19 +148,7 @@ export function ActivityFeed({
               description: 'Adds, drops, and trades are listed here.',
               accessibilityLabel: 'No league activity yet. Adds, drops, and trades are listed here.',
           }
-    const ListEmpty = (
-        <View
-            role="status"
-            aria-live="polite"
-            aria-busy={loading ? true : undefined}
-            aria-label={emptyState.accessibilityLabel}
-            accessibilityLabel={emptyState.accessibilityLabel}
-            accessibilityLiveRegion="polite"
-            accessibilityState={{ busy: loading }}
-        >
-            <View style={{ minHeight: 320 }}>{!loading ? <EmptyState message={emptyState.message} description={emptyState.description} fullScreen={false} /> : null}</View>
-        </View>
-    )
+    const ListEmpty = <StatusEmptyState loading={loading} {...emptyState} />
 
     return (
         <View style={[styles.column, { paddingHorizontal: padX }]}>

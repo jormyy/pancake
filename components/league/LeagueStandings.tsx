@@ -7,7 +7,7 @@ import { compareStandingsRows, type StandingRow } from '@/lib/scoring'
 import { colors, controlSize, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
 import { countLabel, formatPoints } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
-import { EmptyState } from '@/components/EmptyState'
+import { StatusEmptyState } from '@/components/EmptyState'
 import { tableStyles } from '@/components/league/leagueTableStyles'
 import { usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
@@ -366,18 +366,7 @@ export function StandingsTable({
             ))}
         </View>
     ) : (
-        <View
-            nativeID={STANDINGS_LIST_ID}
-            role="status"
-            aria-live="polite"
-            aria-busy={loading ? true : undefined}
-            aria-label={emptyState.accessibilityLabel}
-            accessibilityLabel={emptyState.accessibilityLabel}
-            accessibilityLiveRegion="polite"
-            accessibilityState={{ busy: loading }}
-        >
-            <View style={{ minHeight: 320 }}>{!loading ? <EmptyState message={emptyState.message} description={emptyState.description} fullScreen={false} /> : null}</View>
-        </View>
+        <StatusEmptyState nativeID={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
     )
 
     return (
