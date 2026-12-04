@@ -1,20 +1,13 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { useWebViewport } from '@/hooks/use-web-viewport'
-import {
-    View,
-    Text,
-    StyleSheet,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-} from 'react-native'
+import { StyleSheet } from 'react-native'
 import { Stack } from 'expo-router'
 import { useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { joinLeague } from '@/lib/league'
-import { colors, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
-import { Button, Input, usePageMetrics } from '@/components/ui'
+import { fontWeight, typeScale } from '@/constants/tokens'
+import { Button, Input } from '@/components/ui'
+import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -28,9 +21,7 @@ export default function JoinLeagueScreen() {
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     useUnsentFormUpdate(Boolean(inviteCode || teamName), 'join league form')
-    const { viewportWidth, viewportHeight } = useWebViewport()
-    const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
-    const { padX } = usePageMetrics()
+    const isCompactLandscape = useCompactFormLayout()
 
     async function handleJoin() {
         if (!inviteCode.trim() || !teamName.trim()) {
@@ -60,7 +51,7 @@ export default function JoinLeagueScreen() {
             onChangeText={(t) => setInviteCode(t.toUpperCase())}
             accessibilityLabel="Invite code"
             style={styles.codeInput}
-            containerStyle={isCompactLandscape ? styles.compactField : undefined}
+            containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
     const teamField = (
@@ -70,7 +61,7 @@ export default function JoinLeagueScreen() {
             value={teamName}
             onChangeText={setTeamName}
             accessibilityLabel="Your team name"
-            containerStyle={isCompactLandscape ? styles.compactField : undefined}
+            containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
 
@@ -82,47 +73,16 @@ export default function JoinLeagueScreen() {
                 onBack={() => goBack()}
                 actions={<Button title="Join" size="sm" onPress={handleJoin} loading={loading} accessibilityLabel="Join league" />}
             >
-                <KeyboardAvoidingView
-                    style={styles.flex1}
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                >
-                    <ScrollView
-                        contentContainerStyle={[styles.inner, { paddingHorizontal: padX }, isCompactLandscape && styles.compactInner]}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        {isCompactLandscape ? (
-                            <View style={styles.compactFormRow}>{codeField}{teamField}</View>
-                        ) : (
-                            <>
-                                {codeField}
-                                {teamField}
-                            </>
-                        )}
-                        {error ? <Text style={styles.error}>{error}</Text> : null}
-                    </ScrollView>
-                </KeyboardAvoidingView>
+                <ModalForm compact={isCompactLandscape} rowFields={[codeField, teamField]} error={error} />
             </ModalScreen>
         </>
     )
 }
 
 const styles = StyleSheet.create({
-    flex1: { flex: 1 },
-    inner: {
-        paddingTop: spacing.xl,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.lg,
-        width: '100%',
-        maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
-        alignSelf: 'center',
-    },
-    compactInner: { paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
-    compactFormRow: { flexDirection: 'row', gap: spacing.md },
-    compactField: { flex: 1, minWidth: 0 },
     codeInput: {
         ...typeScale.heading,
         fontWeight: fontWeight.bold,
         textAlign: 'center',
     },
-    error: { ...textStyles.body, color: colors.dangerDark },
 })

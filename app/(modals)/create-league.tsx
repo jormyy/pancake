@@ -1,20 +1,13 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { useWebViewport } from '@/hooks/use-web-viewport'
-import {
-    View,
-    Text,
-    StyleSheet,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-} from 'react-native'
+import { View, Text, StyleSheet } from 'react-native'
 import { Stack } from 'expo-router'
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { createLeague } from '@/lib/league'
-import { colors, fontFamily, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
-import { Button, Input, usePageMetrics } from '@/components/ui'
+import { colors, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { Button, Input } from '@/components/ui'
+import { ModalForm, modalFormStyles, useCompactFormLayout } from '@/components/ui/ModalForm'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -55,9 +48,7 @@ export default function CreateLeagueScreen() {
         goBack()
     }
     const sharingRef = useRef(false)
-    const { viewportWidth, viewportHeight } = useWebViewport()
-    const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
-    const { padX } = usePageMetrics()
+    const isCompactLandscape = useCompactFormLayout()
 
     async function handleCreate() {
         if (loading || inviteCode || !owner) return
@@ -125,7 +116,7 @@ export default function CreateLeagueScreen() {
             value={leagueName}
             onChangeText={setLeagueName}
             accessibilityLabel="League name"
-            containerStyle={isCompactLandscape ? styles.compactField : undefined}
+            containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
     const teamField = (
@@ -135,7 +126,7 @@ export default function CreateLeagueScreen() {
             value={teamName}
             onChangeText={setTeamName}
             accessibilityLabel="Your team name"
-            containerStyle={isCompactLandscape ? styles.compactField : undefined}
+            containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
     const budgetField = (
@@ -147,7 +138,7 @@ export default function CreateLeagueScreen() {
             onChangeText={setAuctionBudget}
             accessibilityLabel="Auction budget per team"
             hint={isCompactLandscape ? undefined : 'Every manager gets the same budget.'}
-            containerStyle={isCompactLandscape ? styles.compactField : undefined}
+            containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
     const createButton = (
@@ -158,48 +149,13 @@ export default function CreateLeagueScreen() {
         <>
             <Stack.Screen options={{ title: 'Create League', presentation: 'modal', headerShown: false }} />
             <ModalScreen title="Create League" onBack={dismiss} actions={createButton}>
-                <KeyboardAvoidingView
-                    style={styles.flex1}
-                    behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                >
-                    <ScrollView
-                        contentContainerStyle={[styles.inner, { paddingHorizontal: padX }, isCompactLandscape && styles.compactInner]}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        {isCompactLandscape ? (
-                            <>
-                                <View style={styles.compactFormRow}>{leagueField}{teamField}</View>
-                                {budgetField}
-                            </>
-                        ) : (
-                            <>
-                                {leagueField}
-                                {teamField}
-                                {budgetField}
-                            </>
-                        )}
-                        {error ? <Text style={styles.error}>{error}</Text> : null}
-                    </ScrollView>
-                </KeyboardAvoidingView>
+                <ModalForm compact={isCompactLandscape} rowFields={[leagueField, teamField]} error={error}>{budgetField}</ModalForm>
             </ModalScreen>
         </>
     )
 }
 
 const styles = StyleSheet.create({
-    flex1: { flex: 1 },
-    inner: {
-        paddingTop: spacing.xl,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.lg,
-        width: '100%',
-        maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
-        alignSelf: 'center',
-    },
-    compactInner: { paddingTop: spacing.md, paddingBottom: spacing.md, gap: spacing.sm },
-    compactFormRow: { flexDirection: 'row', gap: spacing.md },
-    compactField: { flex: 1, minWidth: 0 },
-    error: { ...textStyles.body, color: colors.dangerDark },
     successContainer: {
         flex: 1,
         justifyContent: 'center',
