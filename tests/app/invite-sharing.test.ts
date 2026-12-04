@@ -22,7 +22,6 @@ vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.succe
 vi.mock('@/hooks/use-league-tab-resources', () => ({ useLeagueTabResources: () => ({ mockRooms: [], invalidateTab: vi.fn() }) }))
 vi.mock('@/hooks/use-league-draft-controller', () => ({ useLeagueDraftController: () => ({ fetchActiveDraft: vi.fn() }) }))
 vi.mock('@/hooks/use-mock-rooms-controller', () => ({ useMockRoomsController: () => ({}) }))
-vi.mock('@/lib/league/realtime', () => ({ leagueScreenWatches: () => [] }))
 vi.mock('@/lib/realtime', () => ({
     debounceRealtimeRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), subscribeToTableChanges: vi.fn(),
     disposeTableChangeSubscription: vi.fn(), reportRealtimeCleanup: vi.fn(),

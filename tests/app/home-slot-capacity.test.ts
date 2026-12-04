@@ -8,8 +8,6 @@ import HomeScreen from '@/app/(tabs)/index'
 import { OtherMatchups } from '@/components/OtherMatchups'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
 vi.mock('@/hooks/use-league-day', () => ({ useLeagueDay: () => '2026-10-11' }))
-vi.mock('@/components/home/InlineLineupEditor', () => ({ InlineLineupEditor: 'InlineLineupEditor' }))
-vi.mock('@/components/home/DailyWaivers', () => ({ DailyWaivers: 'DailyWaivers' }))
 
 vi.mock('@/components/MatchupForecastSummary', () => ({ MatchupForecastSummary: 'MatchupForecastSummary' }))
 
@@ -22,7 +20,7 @@ const mocks = vi.hoisted(() => ({
     setSelectedDate: vi.fn(), loadLineups: vi.fn(),
     selectedDate: '2026-10-11', lineupError: false, matchupFailed: false,
     freshness: 'fresh',
-    announcementsLoaded: true, announcementRead: vi.fn(),
+    announcementsLoaded: true,
     announcements: [] as { id: string; body: string; league_id: string; published_at: string; author_member_id: string | null }[],
     games: [] as { home_team: string; away_team: string; status: string }[],
 }))
@@ -37,7 +35,6 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     memberships: [{ id: 'member' }], current: { id: 'member' }, currentLeague: mocks.league, membershipValidated: false,
 }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' }, loading: false }) }))
-vi.mock('@/hooks/use-league-announcements', () => ({ useLeagueAnnouncements: (...args: unknown[]) => { mocks.announcementRead(...args); return { announcements: mocks.announcements, loaded: mocks.announcementsLoaded, refreshing: false, refresh: mocks.refreshAnnouncements } } }))
 vi.mock('@/hooks/use-matchup-data', () => ({ useMatchupData: () => ({
     refresh: mocks.refreshHome,
     announcements: { announcements: mocks.announcements, loaded: mocks.announcementsLoaded, refreshing: false, refresh: mocks.refreshAnnouncements },
@@ -57,12 +54,10 @@ vi.mock('@/lib/format', () => ({ countLabel: String, formatAvgPoints: String, fo
 vi.mock('@/components/ui', () => ({ Page: 'Page', ErrorBanner: 'ErrorBanner', usePageMetrics: () => ({ padX: 16, usableWidth: 358 }) }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
-vi.mock('@/components/Scoreboard', () => ({ Scoreboard: 'Scoreboard' }))
 vi.mock('@/components/ScoreCard', () => ({ ScoreCard: 'ScoreCard' }))
 vi.mock('@/components/DaySelector', () => ({ DaySelector: 'DaySelector' }))
 vi.mock('@/components/ScoreBreakdownSheet', () => ({ ScoreBreakdownSheet: 'ScoreBreakdownSheet' }))
 vi.mock('@/components/player/MatchupPlayerSheet', () => ({ MatchupPlayerSheet: 'MatchupPlayerSheet' }))
-vi.mock('@/components/LeagueSwitcher', () => ({ LeagueSwitcher: 'LeagueSwitcher' }))
 vi.mock('@/components/MatchupRow', () => ({ MatchupColumnHeader: 'MatchupColumnHeader', MatchupRow: 'MatchupRow', statLineupWidth: () => 800 }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: 'ScreenErrorFallback' }))
