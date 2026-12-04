@@ -3,8 +3,6 @@ import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { listenForMemberClaimsChanges, memberClaimsRevision } from '@/lib/claim-updates'
-import { IRResolutionModal } from '@/components/IRResolutionModal'
-import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { PlayerHeader, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
@@ -21,8 +19,8 @@ import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
-import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
-import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
+import { QuickAddModals } from '@/components/QuickAddModals'
+import { rosterLimits } from '@/lib/roster-capacity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { dropPlayer, type RosterPlayer, type PlayerRosterStatus } from '@/lib/roster'
 import { loadPickupState } from '@/lib/roster-add-flow'
@@ -162,11 +160,6 @@ export default function PlayerDetailScreen() {
         transactionState: pickupState,
         limits,
         onClaimInstead: openClaim,
-    })
-    const holdCheck = useRosterHoldCheck({
-        memberId: current?.id,
-        addPlayerId: quickAdd.dropPickerPlayer?.id ?? null,
-        enabled: quickAdd.dropPickerPlayer != null,
     })
 
     function handleDrop() {
@@ -378,39 +371,7 @@ export default function PlayerDetailScreen() {
                 </View>
             </Page>
 
-            <DropPlayerPickerModal
-                visible={quickAdd.dropPickerPlayer !== null}
-                title={`Add ${quickAdd.dropPickerPlayer?.display_name ?? 'player'}`}
-                roster={quickAdd.myRoster}
-                dropping={quickAdd.dropping ?? quickAdd.adding}
-                onDrop={quickAdd.handleDropAndAdd}
-                destinations={quickAdd.dropDestinations}
-                onAdd={quickAdd.taxiAvailable && quickAdd.canAddActive ? quickAdd.handleAddActive : undefined}
-                onAddToTaxi={quickAdd.taxiAvailable ? quickAdd.handleAddToTaxi : undefined}
-                irMoveCandidates={quickAdd.irMoveCandidates}
-                onMoveToIR={quickAdd.handleMoveToIRAndAdd}
-                holdConflicts={holdCheck.conflicts}
-                onUndoHold={holdCheck.undoAcceptance}
-                undoingHoldTradeId={holdCheck.undoingTradeId}
-                holdNotice={holdCheck.undoNotice}
-                onCancel={() => quickAdd.setDropPickerPlayer(null)}
-            />
-
-            <IRResolutionModal
-                visible={quickAdd.irModal !== null}
-                serverMessage={quickAdd.irModal?.serverMessage}
-                ineligibleIR={quickAdd.irModal?.ineligible ?? []}
-                activeRoster={partitionRoster(quickAdd.irModal?.roster ?? []).active}
-                rosterSize={limits?.rosterSize}
-                pendingPlayerName={quickAdd.irModal?.pendingPlayer.display_name ?? ''}
-                onActivate={quickAdd.handleIRActivate}
-                onDrop={quickAdd.handleResolutionDrop}
-                onMoveToIR={quickAdd.handleResolutionMoveToIR}
-                irAvailable={limits != null && partitionRoster(quickAdd.irModal?.roster ?? []).ir.length < limits.irSlots}
-                onDropAndActivate={quickAdd.handleDropAndIRActivate}
-                onSwapWithInjured={quickAdd.handleSwapWithInjured}
-                onCancel={() => quickAdd.setIrModal(null)}
-            />
+            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} />
         </>
     )
 }

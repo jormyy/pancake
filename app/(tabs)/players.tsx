@@ -18,8 +18,6 @@ import { type OwnedEntry } from '@/lib/roster'
 import { useLeagueContext } from '@/contexts/league-context'
 import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { EmptyState } from '@/components/EmptyState'
-import { IRResolutionModal } from '@/components/IRResolutionModal'
-import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { NoLeagueState } from '@/components/NoLeagueState'
@@ -46,8 +44,8 @@ import {
 
 import { currentSeasonYear } from '@/lib/shared/season'
 import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
-import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
-import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
+import { QuickAddModals } from '@/components/QuickAddModals'
+import { rosterLimits } from '@/lib/roster-capacity'
 import { PlayerRow } from '@/lib/players'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
@@ -171,11 +169,6 @@ function PlayerSearchSection() {
         transactionState,
         limits,
         onClaimInstead: openClaim,
-    })
-    const holdCheck = useRosterHoldCheck({
-        memberId: current?.id,
-        addPlayerId: quickAdd.dropPickerPlayer?.id ?? null,
-        enabled: quickAdd.dropPickerPlayer != null,
     })
     const availabilityUpdating = supportSnapshot || playerSupportFetchLoading || playerSupportRefreshing || Boolean(playerSupportError)
     const addBlockedReason = quickAdd.addBlockedReason
@@ -450,39 +443,7 @@ function PlayerSearchSection() {
                 </Pressable>}
             </ScreenStatusOverlay>
 
-            <DropPlayerPickerModal
-                visible={quickAdd.dropPickerPlayer !== null}
-                title={`Add ${quickAdd.dropPickerPlayer?.display_name ?? 'player'}`}
-                roster={quickAdd.myRoster}
-                dropping={quickAdd.dropping ?? quickAdd.adding}
-                onDrop={quickAdd.handleDropAndAdd}
-                destinations={quickAdd.dropDestinations}
-                onAdd={quickAdd.taxiAvailable && quickAdd.canAddActive ? quickAdd.handleAddActive : undefined}
-                onAddToTaxi={quickAdd.taxiAvailable ? quickAdd.handleAddToTaxi : undefined}
-                irMoveCandidates={quickAdd.irMoveCandidates}
-                onMoveToIR={quickAdd.handleMoveToIRAndAdd}
-                holdConflicts={holdCheck.conflicts}
-                onUndoHold={holdCheck.undoAcceptance}
-                undoingHoldTradeId={holdCheck.undoingTradeId}
-                holdNotice={holdCheck.undoNotice}
-                onCancel={() => quickAdd.setDropPickerPlayer(null)}
-            />
-
-            <IRResolutionModal
-                visible={quickAdd.irModal !== null}
-                serverMessage={quickAdd.irModal?.serverMessage}
-                ineligibleIR={quickAdd.irModal?.ineligible ?? []}
-                activeRoster={partitionRoster(quickAdd.irModal?.roster ?? []).active}
-                rosterSize={limits?.rosterSize}
-                pendingPlayerName={quickAdd.irModal?.pendingPlayer.display_name ?? ''}
-                onActivate={quickAdd.handleIRActivate}
-                onDrop={quickAdd.handleResolutionDrop}
-                onMoveToIR={quickAdd.handleResolutionMoveToIR}
-                irAvailable={limits != null && partitionRoster(quickAdd.irModal?.roster ?? []).ir.length < limits.irSlots}
-                onDropAndActivate={quickAdd.handleDropAndIRActivate}
-                onSwapWithInjured={quickAdd.handleSwapWithInjured}
-                onCancel={() => quickAdd.setIrModal(null)}
-            />
+            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} />
         </View>
     )
 }
