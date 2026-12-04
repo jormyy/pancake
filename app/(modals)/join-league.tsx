@@ -1,4 +1,5 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
+import { useWebViewport } from '@/hooks/use-web-viewport'
 import {
     View,
     Text,
@@ -6,10 +7,9 @@ import {
     KeyboardAvoidingView,
     Platform,
     ScrollView,
-    useWindowDimensions,
 } from 'react-native'
 import { Stack } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { joinLeague } from '@/lib/league'
@@ -28,17 +28,7 @@ export default function JoinLeagueScreen() {
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState<string | null>(null)
     useUnsentFormUpdate(Boolean(inviteCode || teamName), 'join league form')
-    const { width, height } = useWindowDimensions()
-    const [webViewport, setWebViewport] = useState({ width, height })
-    useEffect(() => {
-        if (Platform.OS !== 'web' || typeof window === 'undefined') return
-        const syncViewport = () => setWebViewport({ width: window.innerWidth, height: window.innerHeight })
-        syncViewport()
-        window.addEventListener('resize', syncViewport)
-        return () => window.removeEventListener('resize', syncViewport)
-    }, [])
-    const viewportWidth = Platform.OS === 'web' ? webViewport.width : width
-    const viewportHeight = Platform.OS === 'web' ? webViewport.height : height
+    const { viewportWidth, viewportHeight } = useWebViewport()
     const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
     const { padX } = usePageMetrics()
 

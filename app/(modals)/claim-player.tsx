@@ -1,4 +1,5 @@
 import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
+import { useWebViewport } from '@/hooks/use-web-viewport'
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
 import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -21,7 +22,6 @@ import {
     TextInput,
     ScrollView,
     Platform,
-    useWindowDimensions,
     type ViewStyle,
 } from 'react-native'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
@@ -112,17 +112,7 @@ export default function ClaimPlayerScreen() {
     const [submittingOwner, setSubmittingOwner] = useState<{ key: string } | null>(null)
     const claimLoadSeqRef = useRef(0)
     const submittingRef = useRef<{ key: string } | null>(null)
-    const { width, height } = useWindowDimensions()
-    const [webViewport, setWebViewport] = useState({ width, height })
-    useEffect(() => {
-        if (Platform.OS !== 'web' || typeof window === 'undefined') return
-        const syncViewport = () => setWebViewport({ width: window.innerWidth, height: window.innerHeight })
-        syncViewport()
-        window.addEventListener('resize', syncViewport)
-        return () => window.removeEventListener('resize', syncViewport)
-    }, [])
-    const viewportWidth = Platform.OS === 'web' ? webViewport.width : width
-    const viewportHeight = Platform.OS === 'web' ? webViewport.height : height
+    const { viewportWidth, viewportHeight } = useWebViewport()
     const isCompactLandscape = viewportWidth > viewportHeight && viewportHeight < 520
     const { padX, usableWidth } = usePageMetrics()
 
