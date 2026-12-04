@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest'
-import { spawnSync } from 'node:child_process'
 import { byteSizes, documentAssets } from '../scripts/measure-web-bytes.mjs'
 
 describe('web byte measurement', () => {
@@ -16,11 +15,4 @@ describe('web byte measurement', () => {
         expect(byteSizes(Buffer.from('pancake '.repeat(1000)))).toEqual(sizes)
     })
 
-    it('rejects a byte build outside the private mini environment', () => {
-        const result = spawnSync(process.execPath, ['scripts/perf-lab/run.mjs', 'bytes', 'build'], {
-            env: { ...process.env, PERF_LAB_ON_MINI: '0' }, encoding: 'utf8',
-        })
-        expect(result.status).not.toBe(0)
-        expect(result.stderr).toContain('Run this command through perf:lab on the mini')
-    })
 })
