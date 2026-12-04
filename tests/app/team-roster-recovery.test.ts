@@ -35,7 +35,7 @@ vi.mock('@/lib/league-changes', async importOriginal => ({ ...await importOrigin
 vi.mock('@/lib/league', () => ({ isTradingClosed: () => false }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.getRoster }))
 vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP: new Map(), getRosterStatsMaps: mocks.getStats }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/roster/RosterItems', () => ({ ReadOnlyRosterPlayerItem: 'RosterPlayer', RosterSectionBand: 'RosterSectionBand' }))
 vi.mock('@/components/ui', () => ({
     Button: 'Button', LoadingState: 'LoadingState', Page: 'Page', PageHeader: 'PageHeader', ErrorBanner: 'ErrorBanner',

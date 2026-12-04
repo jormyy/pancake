@@ -50,6 +50,23 @@ import { useGoBack } from '@/components/ui/useGoBack'
 
 const TWO_COLUMN_MIN_WIDTH = 940
 
+// Props shared by starter and bench rows.
+type LineupRowProps = {
+    index: number
+    isSelected: boolean
+    liveTeams: Set<string>
+    startedTeams: Set<string>
+    teamMatchups: Map<string, { opponent: string; isHome: boolean }>
+    onPress: () => void
+    disabled: boolean
+    readOnly: boolean
+    targetState: LineupMoveTargetState
+    locks: readonly AssetLock[]
+    pinDisabled: boolean
+    onPinChange: (player: LineupPlayer, pin: LineupPin) => void
+    pinCompact: boolean
+}
+
 const StarterRow = memo(function StarterRow({
     slot,
     index,
@@ -65,22 +82,7 @@ const StarterRow = memo(function StarterRow({
     pinDisabled,
     onPinChange,
     pinCompact,
-}: {
-    slot: LineupSlot
-    index: number
-    isSelected: boolean
-    liveTeams: Set<string>
-    startedTeams: Set<string>
-    teamMatchups: Map<string, { opponent: string; isHome: boolean }>
-    onPress: () => void
-    disabled: boolean
-    readOnly: boolean
-    targetState: LineupMoveTargetState
-    locks: readonly AssetLock[]
-    pinDisabled: boolean
-    onPinChange: (player: LineupPlayer, pin: LineupPin) => void
-    pinCompact: boolean
-}) {
+}: LineupRowProps & { slot: LineupSlot }) {
     const p = slot.player
     const isLocked = !!(p?.nbaTeam && startedTeams.has(p.nbaTeam))
     const isLive = !!(p?.nbaTeam && liveTeams.has(p.nbaTeam))
@@ -140,22 +142,7 @@ const BenchRow = memo(function BenchRow({
     pinDisabled,
     onPinChange,
     pinCompact,
-}: {
-    player: LineupPlayer
-    index: number
-    isSelected: boolean
-    liveTeams: Set<string>
-    startedTeams: Set<string>
-    teamMatchups: Map<string, { opponent: string; isHome: boolean }>
-    onPress: () => void
-    disabled: boolean
-    readOnly: boolean
-    targetState: LineupMoveTargetState
-    locks: readonly AssetLock[]
-    pinDisabled: boolean
-    onPinChange: (player: LineupPlayer, pin: LineupPin) => void
-    pinCompact: boolean
-}) {
+}: LineupRowProps & { player: LineupPlayer }) {
     const isLocked = !!(player.nbaTeam && startedTeams.has(player.nbaTeam))
     const isLive = !!(player.nbaTeam && liveTeams.has(player.nbaTeam))
     const status = isLocked ? isLive ? 'LIVE' : 'LOCK' : targetState === 'valid' ? 'MOVE' : ''
@@ -843,10 +830,6 @@ const styles = StyleSheet.create({
     },
 
     pinNote: { ...textStyles.meta, color: colors.primaryDark, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
-    playerInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    playerName: { ...textStyles.rowTitle },
-    playerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-    playerMeta: { ...textStyles.meta, flexShrink: 1 },
     rowStatus: { width: controlSize.minTouch, flexShrink: 0, textAlign: 'right' },
 
     emptySlot: { ...textStyles.body, color: colors.textMuted, fontStyle: 'italic' },

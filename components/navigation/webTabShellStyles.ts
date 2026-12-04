@@ -96,7 +96,6 @@ export const styles = StyleSheet.create({
         ...typeScale.caption,
         color: brand.onSubtle,
     },
-    commissionerSlot: { height: controlSize.minTouch },
 
     leagueSwitchWrapLight: {
 
@@ -168,12 +167,6 @@ export const styles = StyleSheet.create({
     navGroup: {
         gap: spacing.xs,
     },
-    navDivider: {
-        height: 1,
-        marginVertical: spacing.sm,
-        marginHorizontal: spacing.lg,
-        backgroundColor: brand.borderSubtle,
-    },
     sideNavItem: {
         display: 'flex',
         width: '100%',
@@ -240,40 +233,6 @@ export const styles = StyleSheet.create({
         right: -spacing.lg,
         borderWidth: 1.5,
         borderColor: colors.bgCard,
-    },
-
-    sidebarFooter: {
-        paddingHorizontal: spacing.lg,
-        paddingTop: spacing.md,
-        borderTopWidth: 1,
-        borderTopColor: brand.borderSubtle,
-    },
-    userChip: {
-        minHeight: controlSize.button.lg.height,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-    },
-    userChipHover: {
-        backgroundColor: brand.overlay,
-    },
-
-    userChipActive: {
-        backgroundColor: colors.primary,
-    },
-    userTextActive: {
-        color: brand.on,
-    },
-    userName: {
-        ...typeScale.small,
-        color: brand.onStrong,
-        fontWeight: fontWeight.bold,
-    },
-    userMeta: {
-        ...typeScale.caption,
-        color: brand.onSubtle,
     },
 
     content: {
@@ -365,12 +324,6 @@ export const styles = StyleSheet.create({
         gap: spacing.lg,
         borderRadius: radii.md,
         paddingHorizontal: spacing.sm,
-    },
-    sheetItemActive: {
-        backgroundColor: colors.bgMuted,
-    },
-    sheetItemTextActive: {
-        color: colors.primaryDark,
     },
     sheetItemText: {
         ...typeScale.row,

@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { RouteErrorBoundary } from '@/components/navigation/RouteErrorBoundary'
 import { requestPwaReload } from '@/lib/pwa-update-guard'
 
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/lib/pwa-update-guard', () => ({ requestPwaReload: vi.fn() }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

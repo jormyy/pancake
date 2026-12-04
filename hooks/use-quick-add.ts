@@ -5,7 +5,7 @@ import {
     dropPlayer,
     RosterPlayer,
 } from '@/lib/roster'
-import { addFreeAgentOrRequestDrop, loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/roster-add-flow'
+import { addFreeAgentOrRequestDrop, loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured, type IRResolution } from '@/lib/roster-add-flow'
 import { useAddLimitGate } from '@/hooks/use-add-limit-gate'
 import { isIREligible, isTaxiEligible } from '@pancake/core'
 import { canAddToIR, hasOpenIRSlot, pickupDestinations, reportPickupError, type PickupDestination } from '@/lib/pickup'
@@ -281,15 +281,16 @@ export function useQuickAdd({
         }
     }, [memberId, leagueId, dropPickerPlayer, ownsState, rosterSize, taxiSlots, irSlots, explainBlock, ownerIdentity, isCurrent, onChanged, checkIR, addFreeAgent, report])
 
-    const handleIRActivate = useCallback(async (rp: RosterPlayer) => {
+    // Runs one IR or taxi move from the resolution sheet, then continues the add if the roster now allows it.
+    const runIRResolution = useCallback(async (resolve: (context: { memberId: string; leagueId: string; rosterSize: number; stillValid: () => boolean }) => Promise<IRResolution>) => {
         if (!memberId || !leagueId) return
         const expected = irModal ? irModal.limits : knownLimits
         if (!limitsStillHold(expected) || !expected) { setIrModal(null); return }
         const generation = generationRef.current
         const identity = ownerIdentity
         try {
-            const result = await resolveRosterAddIRConflict({
-                memberId, leagueId, activatePlayer: rp, rosterSize: expected.rosterSize,
+            const result = await resolve({
+                memberId, leagueId, rosterSize: expected.rosterSize,
                 stillValid: () => isCurrent(generation, identity) && limitsStillHold(expected),
             })
             if (!isCurrent(generation, identity)) return
@@ -304,51 +305,12 @@ export function useQuickAdd({
         }
     }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, isCurrent, irModal, knownLimits, limitsStillHold])
 
-    const handleDropAndIRActivate = useCallback(async (toDrop: RosterPlayer, activatePlayer: RosterPlayer) => {
-        if (!memberId || !leagueId) return
-        const expected = irModal ? irModal.limits : knownLimits
-        if (!limitsStillHold(expected) || !expected) { setIrModal(null); return }
-        const generation = generationRef.current
-        const identity = ownerIdentity
-        try {
-            const result = await resolveRosterAddIRConflict({
-                memberId, leagueId, activatePlayer, dropPlayer: toDrop, rosterSize: expected.rosterSize,
-                stillValid: () => isCurrent(generation, identity) && limitsStillHold(expected),
-            })
-            if (!isCurrent(generation, identity)) return
-            if (result.status === 'stale') { setIrModal(null); return }
-            if (result.status === 'locked') {
-                showAlert('Roster locked', result.message)
-            } else {
-                await continueAfterIRResolution(leagueId, result.roster, result.remaining)
-            }
-        } catch (error) {
-            if (isCurrent(generation, identity)) showAlert('Error', getErrorMessage(error))
-        }
-    }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, isCurrent, irModal, knownLimits, limitsStillHold])
-
-    const handleSwapWithInjured = useCallback(async (healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) => {
-        if (!memberId || !leagueId) return
-        const expected = irModal ? irModal.limits : knownLimits
-        if (!limitsStillHold(expected) || !expected) { setIrModal(null); return }
-        const generation = generationRef.current
-        const identity = ownerIdentity
-        try {
-            const result = await swapHealthyIrWithInjured({
-                memberId, leagueId, healthyIrPlayer, injuredPlayer, rosterSize: expected.rosterSize,
-                stillValid: () => isCurrent(generation, identity) && limitsStillHold(expected),
-            })
-            if (!isCurrent(generation, identity)) return
-            if (result.status === 'stale') { setIrModal(null); return }
-            if (result.status === 'locked') {
-                showAlert('Roster locked', result.message)
-            } else {
-                await continueAfterIRResolution(leagueId, result.roster, result.remaining)
-            }
-        } catch (error) {
-            if (isCurrent(generation, identity)) showAlert('Error', getErrorMessage(error))
-        }
-    }, [memberId, leagueId, ownerIdentity, continueAfterIRResolution, isCurrent, irModal, knownLimits, limitsStillHold])
+    const handleIRActivate = useCallback((activatePlayer: RosterPlayer) =>
+        runIRResolution(context => resolveRosterAddIRConflict({ ...context, activatePlayer })), [runIRResolution])
+    const handleDropAndIRActivate = useCallback((dropPlayer: RosterPlayer, activatePlayer: RosterPlayer) =>
+        runIRResolution(context => resolveRosterAddIRConflict({ ...context, activatePlayer, dropPlayer })), [runIRResolution])
+    const handleSwapWithInjured = useCallback((healthyIrPlayer: RosterPlayer, injuredPlayer: RosterPlayer) =>
+        runIRResolution(context => swapHealthyIrWithInjured({ ...context, healthyIrPlayer, injuredPlayer })), [runIRResolution])
 
     const handlePlacement = useCallback(async (toTaxi: boolean) => {
         if (!dropPickerPlayer || !leagueId || !ownsState || pendingDropAndAdd.current || explainBlock()) return

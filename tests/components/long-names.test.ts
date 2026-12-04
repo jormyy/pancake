@@ -17,7 +17,7 @@ vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
 vi.mock('@/lib/projections', () => ({ formatProjectionGame: () => null }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16, usableWidth: 343 }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 
 const TEAM = 'Every kingdom needs its Castle and moat!'
 const PLAYER = 'Giannis Antetokounmpo-Longername Jr. II'

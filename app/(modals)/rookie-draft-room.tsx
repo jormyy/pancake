@@ -178,18 +178,7 @@ export default function RookieDraftRoomScreen() {
                             <Text style={styles.overflowDropLabel}>Drop a player:</Text>
                             <View>
                                 {rosterForDrop.map((rp) => (
-                                    <MotionPressable
-                                        key={rp.id}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Drop ${rp.players?.display_name ?? 'Player'}`}
-                                        style={styles.overflowDropRow}
-                                        onPress={() => resolveByDrop(rp.id)}
-                                        disabled={resolvingOverflow || !actionsReady}
-                                    >
-                                        <PlayerRowContent name={rp.players?.display_name ?? 'Player'} nbaId={rp.players?.nba_id} team={rp.players?.nba_team}
-                                            positions={rp.players?.position ? [rp.players.position] : []}
-                                            birthdate={rp.players?.birthdate} yearsExp={rp.players?.years_exp} careerGames={rp.players?.career_regular_season_games} injuryStatus={rp.players?.injury_status} />
-                                    </MotionPressable>
+                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onPress={() => resolveByDrop(rp.id)} />
                                 ))}
                             </View>
                         </>
@@ -216,18 +205,7 @@ export default function RookieDraftRoomScreen() {
                     {trimOverflow ? <Text style={styles.overflowDropLabel}>Select a player to drop:</Text> : null}
                     <View>
                         {trimOverflow?.dropList.map((rp) => (
-                            <MotionPressable
-                                key={rp.id}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Drop ${rp.players?.display_name ?? 'Player'}`}
-                                style={styles.overflowDropRow}
-                                onPress={() => handleTrimDrop(rp.id)}
-                                disabled={!!trimmingId || !actionsReady}
-                            >
-                                <PlayerRowContent name={rp.players?.display_name ?? 'Player'} nbaId={rp.players?.nba_id} team={rp.players?.nba_team}
-                                            positions={rp.players?.position ? [rp.players.position] : []}
-                                            birthdate={rp.players?.birthdate} yearsExp={rp.players?.years_exp} careerGames={rp.players?.career_regular_season_games} injuryStatus={rp.players?.injury_status} />
-                            </MotionPressable>
+                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onPress={() => handleTrimDrop(rp.id)} />
                         ))}
                     </View>
                 </View>
@@ -464,6 +442,24 @@ export default function RookieDraftRoomScreen() {
 }
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
+
+// A roster player the manager can tap to drop, in the roster-full and trim sheets.
+function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disabled: boolean; onPress: () => void }) {
+    const info = player.players
+    return (
+        <MotionPressable
+            accessibilityRole="button"
+            accessibilityLabel={`Drop ${info?.display_name ?? 'Player'}`}
+            style={styles.overflowDropRow}
+            onPress={onPress}
+            disabled={disabled}
+        >
+            <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
+                positions={info?.position ? [info.position] : []}
+                birthdate={info?.birthdate} yearsExp={info?.years_exp} careerGames={info?.career_regular_season_games} injuryStatus={info?.injury_status} />
+        </MotionPressable>
+    )
+}
 
 function ProspectRow({
     player,
@@ -790,19 +786,12 @@ const styles = StyleSheet.create({
         paddingVertical: componentTokens.playerRow.compact.paddingVertical,
         gap: spacing.md,
     },
-    resultInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    resultNameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    resultName: { ...textStyles.rowTitle, flexShrink: 1 },
-    resultTeam: { ...textStyles.meta },
     pickBtn: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
 
     separator: { height: 1, backgroundColor: colors.separator },
 
     pickHeader: { paddingHorizontal: spacing.xl, gap: spacing.md },
     headerText: { ...textStyles.tableHeader },
-
-    pickedName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    pickedTeam: { ...typeScale.caption, color: colors.textMuted },
     overflowCard: { gap: spacing.md },
     overflowBody: {
         ...typeScale.body,
@@ -822,7 +811,6 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: colors.separator,
     },
-    overflowDropInfo: { flex: 1, minWidth: 0 },
     dropRowChosen: { backgroundColor: colors.dangerSurface },
     dropMark: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
     dropMarkChosen: { color: colors.dangerDark },
@@ -864,15 +852,6 @@ const styles = StyleSheet.create({
     classNoticeWarning: { backgroundColor: colors.warningLight, borderColor: colors.warningBorder },
     classNoticeTitle: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
     classNoticeBody: { ...typeScale.small, color: colors.textSecondary },
-    overflowDropName: {
-        ...typeScale.row,
-        fontWeight: fontWeight.semibold,
-        color: colors.dangerDark,
-    },
-    overflowDropPos: {
-        ...typeScale.caption,
-        color: colors.textMuted,
-    },
 })
 
 const PickBoardHeader = (

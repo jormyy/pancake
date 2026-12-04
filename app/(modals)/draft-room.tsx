@@ -249,8 +249,6 @@ const styles = StyleSheet.create({
     myPicksCard: { backgroundColor: colors.bgCard, borderRadius: radii.lg, borderCurve: 'continuous' as const, borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing.lg },
     myPickRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: table.rowHeightCompact },
     myPickDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    myPickName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    myPickMeta: { ...textStyles.meta },
     myPickPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
 
     columns: { gap: spacing.lg },

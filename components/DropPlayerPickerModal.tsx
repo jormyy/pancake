@@ -1,3 +1,4 @@
+import { sheetListStyles } from '@/components/ui/sheetListStyles'
 import type { PickupDestination } from '@/lib/pickup'
 import { readAssetLocks } from '@/lib/locked-assets'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
@@ -5,7 +6,7 @@ import { View, Text, StyleSheet } from 'react-native'
 import { useMemo } from 'react'
 import type { RosterPlayer } from '@/lib/roster'
 import { groupRosterOptions, orderRosterOptions, rosterSlotLabel } from '@/lib/player-roster-options'
-import { colors, spacing, table, textStyles } from '@/constants/tokens'
+import { spacing, textStyles } from '@/constants/tokens'
 
 
 import { Button } from '@/components/ui/Button'
@@ -42,14 +43,14 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
         <Sheet visible={visible} onClose={close} title={title}>
             <Text style={styles.subtitle}>{onAdd ? 'Choose where to add this player.' : 'Roster full'}</Text>
             <RosterHoldWarning conflicts={holdConflicts} onUndoAcceptance={onUndoHold} undoingTradeId={undoingHoldTradeId} notice={holdNotice} />
-            {onAdd || onAddToTaxi ? <View style={styles.row}>
+            {onAdd || onAddToTaxi ? <View style={sheetListStyles.row}>
                 {onAdd ? <Button title="Add" onPress={onAdd} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
                 {onAddToTaxi ? <Button title="Add to taxi" onPress={onAddToTaxi} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
             </View> : null}
             {irMoveCandidates.length > 0 && onMoveToIR ? (
-                <View style={styles.list}>
+                <View style={sheetListStyles.list}>
                     {irOptions.map(rp => (
-                        <View key={rp.id} style={styles.row}>
+                        <View key={rp.id} style={sheetListStyles.row}>
                             <PlayerRowContent locks={readAssetLocks(rp)} name={rp.players.display_name} nbaId={rp.players.nba_id} team={rp.players.nba_team} positions={rp.players.eligible_positions ?? []}
                                 birthdate={rp.players.birthdate} yearsExp={rp.players.years_exp} careerGames={rp.players.career_regular_season_games} injuryStatus={rp.players.injury_status} />
                             <Button title="Move to IR" size="sm" onPress={() => onMoveToIR(rp)}
@@ -61,13 +62,13 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
             ) : null}
             {dropGroups.map(group => <View key={group.label} style={styles.group}>
                 <Text accessibilityRole="header" style={styles.groupLabel}>{group.label}</Text>
-                <View style={styles.list}>
+                <View style={sheetListStyles.list}>
                 {group.players.map((rp) => {
                     const p = rp.players
                     const available = destinations?.(rp)
 
                     return (
-                        <View key={rp.id} style={styles.row}>
+                        <View key={rp.id} style={sheetListStyles.row}>
                             <PlayerRowContent locks={readAssetLocks(rp)} name={p.display_name} nbaId={p.nba_id} team={p.nba_team}
                                 positions={p.eligible_positions?.length ? p.eligible_positions : p.position ? [p.position] : []}
                                 birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status} metadata={<Text style={styles.meta}>{rosterSlotLabel(rp)}</Text>} />
@@ -99,16 +100,4 @@ const styles = StyleSheet.create({
     subtitle: { ...textStyles.body, marginBottom: spacing.md },
     group: { marginTop: spacing.md, gap: spacing.xs },
     groupLabel: { ...textStyles.sectionLabel },
-    list: { borderTopWidth: 1, borderTopColor: colors.separator },
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: table.rowHeight,
-        paddingVertical: spacing.sm,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-        gap: spacing.md,
-    },
-    info: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    metaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
 })

@@ -9,7 +9,7 @@ vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 
 vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'View' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 12 }) }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

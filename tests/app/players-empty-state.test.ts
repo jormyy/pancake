@@ -11,18 +11,15 @@ vi.mock('@shopify/flash-list', () => ({ FlashList: ({ data, renderItem, ListEmpt
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' }, loading: false }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [{}], current: { id: 'member' }, currentLeague: { id: 'league' }, loading: false, online: true, membershipValidated: true }) }))
 vi.mock('@/hooks/use-focus-async-data', () => ({ useFocusAsyncData: () => state.support }))
-vi.mock('@/hooks/use-player-support-realtime', () => ({ usePlayerSupportRealtime: () => {} }))
 vi.mock('@/hooks/use-player-search', () => ({
     usePlayerSearch: () => ({ support: state.support.data, refresh: state.refresh, results: { ...state.search, loading: state.search.loading || state.support.loading, refreshing: state.search.refreshing || state.support.refreshing, isSnapshot: state.search.isSnapshot || state.support.isSnapshot, error: state.search.error ?? state.support.error }, search: { query: '', setQuery: vi.fn() }, availabilityFilter: { value: 'free_agents', setValue: vi.fn() }, position: { value: 'ALL' }, teamPicker: { selectedTeams: [] }, playing: { value: 'all' }, health: { value: 'all' }, toggles: {}, season: { value: null }, statsWindow: { days: null, setDays: vi.fn(), range: null }, sort: { mode: 'fpts', dir: 'desc' }, activeFilterCount: 0 }),
     useVisiblePlayerRows: (rows: unknown[]) => ({ rows }), SORT_OPTIONS: [],
 }))
 vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ dropPickerPlayer: null, irModal: null }) }))
 vi.mock('@/hooks/use-roster-hold-check', () => ({ useRosterHoldCheck: () => ({ conflicts: [], checking: false, recheck: vi.fn(), withdraw: vi.fn(), withdrawingTradeId: null, withdrawNotice: null }) }))
-vi.mock('@/lib/tab-snapshot', () => ({ readTabSnapshot: () => undefined, writeTabSnapshot: vi.fn(), tabSnapshotScope: () => 'owner', tabSnapshotRevision: () => 'revision' }))
-vi.mock('@/lib/player-availability', () => ({ loadPlayerSupport: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/pickup', () => ({ addLimitSummary: () => '' }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/PlayerSearchItem', () => ({ PlayerSearchItem: 'PlayerSearchItem', playerRowGeometry: { identityHeight: 44, statHeight: 20, rowGap: 8, paddingY: 8 } }))
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))

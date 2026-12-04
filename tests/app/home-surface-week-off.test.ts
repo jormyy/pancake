@@ -5,7 +5,7 @@ import { WeekOffNotice } from '@/components/WeekOffNotice'
 
 const mocks = vi.hoisted(() => ({ from: vi.fn(), cached: vi.fn(), write: vi.fn() }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value } }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
+vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/Card', () => ({ Card: 'Card' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: mocks.from } }))

@@ -31,15 +31,15 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
             title="Sign in"
             hero={SIGN_IN_HERO}
             footer={(
-                <Link href="/(auth)/sign-up" replace style={signinStyles.link}>
+                <Link href="/(auth)/sign-up" replace style={formStyles.link}>
                     New to Pancake? Create an account
                 </Link>
             )}
         >
-            {!error && restorationNotice ? <Text style={signinStyles.error} accessibilityLiveRegion="polite">{restorationNotice}</Text> : null}
-            {error ? <Text style={signinStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+            {!error && restorationNotice ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{restorationNotice}</Text> : null}
+            {error ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
 
-            <View style={signinStyles.formBlock}>
+            <View style={formStyles.formBlock}>
                 <Input
                     label="Email"
                     placeholder="you@example.com"
@@ -60,13 +60,13 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
                     onChangeText={setPassword}
                     onSubmitEditing={onSubmit}
                 />
-                <Button title="Sign In" size="lg" fullWidth loading={loading} onPress={onSubmit} style={signinStyles.submit} />
+                <Button title="Sign In" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
             </View>
         </AuthScaffold>
     )
 }
 
-const signinStyles = StyleSheet.create({
+const formStyles = StyleSheet.create({
     error: {
         ...typeScale.row,
         color: colors.dangerDark,
@@ -115,14 +115,14 @@ export function SignUpForm({ email, password, username, displayName, loading, er
             title="Create account"
             hero={SIGN_UP_HERO}
             footer={(
-                <Link href="/(auth)/sign-in" replace style={signupStyles.link}>
+                <Link href="/(auth)/sign-in" replace style={formStyles.link}>
                     Already have an account? Sign in
                 </Link>
             )}
         >
-            {error ? <Text style={signupStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+            {error ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
 
-            <View style={signupStyles.formBlock}>
+            <View style={formStyles.formBlock}>
                 <Input
                     label="Display name"
                     placeholder="Maple Manager"
@@ -160,28 +160,9 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                     onChangeText={setPassword}
                     onSubmitEditing={onSubmit}
                 />
-                <Button title="Create Account" size="lg" fullWidth loading={loading} onPress={onSubmit} style={signupStyles.submit} />
+                <Button title="Create Account" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
             </View>
         </AuthScaffold>
     )
 }
 
-const signupStyles = StyleSheet.create({
-    error: {
-        ...typeScale.row,
-        color: colors.dangerDark,
-        fontWeight: fontWeight.semibold,
-        marginBottom: spacing.lg,
-    },
-    formBlock: { gap: spacing.lg },
-    submit: { marginTop: spacing.sm },
-
-    link: {
-        ...componentTokens.textLink,
-        ...typeScale.row,
-        paddingVertical: spacing.lg,
-        textAlign: 'center',
-        color: colors.primaryDark,
-        fontWeight: fontWeight.semibold,
-    },
-})

@@ -1,6 +1,7 @@
+import { sheetListStyles } from '@/components/ui/sheetListStyles'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { View, Text, StyleSheet } from 'react-native'
-import { colors, spacing, table, textStyles } from '@/constants/tokens'
+import { spacing, textStyles } from '@/constants/tokens'
 import { LineupPlayer } from '@/lib/lineup'
 import { isIREligible } from '@/lib/roster'
 
@@ -40,9 +41,9 @@ export function ActivationOverflowModal({
     return (
         <Sheet visible onClose={onCancel} title="Active roster full">
             <Text style={styles.sub}>Drop a player or move an eligible player to IR to make room.</Text>
-            <View style={styles.list}>
+            <View style={sheetListStyles.list}>
                 {activePlayers.map((p) => (
-                    <View key={p.rosterPlayerId} style={styles.row}>
+                    <View key={p.rosterPlayerId} style={sheetListStyles.row}>
                         <PlayerRowContent name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam}
                             positions={p.eligiblePositions} playerId={p.playerId} yearsExp={p.yearsExp} careerGames={p.careerGames} injuryStatus={p.injuryStatus} />
                         <View style={styles.actions}>
@@ -76,17 +77,6 @@ export function ActivationOverflowModal({
 
 const styles = StyleSheet.create({
     sub: { ...textStyles.body, marginBottom: spacing.md },
-    list: { borderTopWidth: 1, borderTopColor: colors.separator },
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: table.rowHeight,
-        paddingVertical: spacing.sm,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-        gap: spacing.md,
-    },
-    info: { flex: 1, minWidth: 0, gap: spacing.xxs },
     actions: { flexDirection: 'row', gap: spacing.xs },
     cancel: { marginTop: spacing.md },
 })

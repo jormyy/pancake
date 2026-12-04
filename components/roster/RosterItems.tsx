@@ -50,6 +50,15 @@ function PlayerStats({ avgFpts, avgMinutes }: { avgFpts?: number; avgMinutes?: n
     </Text>
 }
 
+// A roster player's shared row content: tags, details, locks and season averages.
+function RosterPlayerContent({ item, avgFpts, avgMinutes, metadata }: { item: RosterPlayer; avgFpts?: number; avgMinutes?: number | null; metadata?: ReactNode }) {
+    const player = item.players
+    return <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
+        birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games}
+        injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'} metadata={metadata}
+        stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
+}
+
 export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, actions, stackedActions = false, onPress, onLongPress }: {
     item: RosterPlayer
     avgFpts?: number
@@ -64,10 +73,7 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
     const player = item.players
     const content = <>
         {leading}
-        <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={getEligiblePositions(player)}
-            birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games}
-            injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'} metadata={metadata}
-            stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
+        <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} metadata={metadata} />
     </>
     return <View style={[styles.row, stackedActions && styles.stackedRow]}>
         {onPress ? <MotionPressable style={styles.rowMain} onPress={onPress} onLongPress={onLongPress}
@@ -303,7 +309,6 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     onPress: () => void
 }) {
     const player = item.players
-    const positions = getEligiblePositions(player)
 
     return (
         <MotionPressable
@@ -313,9 +318,7 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
             accessibilityLabel={`Open ${player.display_name}`}
         >
             <PendingMutationBadge rowId={player.id} />
-                <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
-                    birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'}
-                    stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
+                <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             <Text style={styles.chevron} aria-hidden>›</Text>
         </MotionPressable>
     )
@@ -337,7 +340,6 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     onToggleTaxi: (item: RosterPlayer) => void
 }) {
     const player = item.players
-    const positions = getEligiblePositions(player)
 
     const locks = readAssetLocks(item)
     return (
@@ -350,9 +352,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
             >
                 <RosterSlotTag slotType="TX" />
                 <PendingMutationBadge rowId={player.id} />
-                <PlayerRowContent showTags lineupPin={item.lineupPin} locks={readAssetLocks(item)} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
-                    birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={rosterLocation(item) === 'taxi'}
-                    stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
+                <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             </MotionPressable>
 
             <MotionPressable
@@ -397,7 +397,6 @@ const styles = StyleSheet.create({
 
     info: { flex: 1, minWidth: 0, gap: spacing.xxs },
     name: { ...textStyles.rowTitle, flexShrink: 1 },
-    metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs },
     meta: { ...textStyles.meta, color: colors.textSecondary },
     averages: { ...textStyles.stat },
     fantasyPoints: { fontWeight: fontWeight.bold, color: colors.primaryDark },

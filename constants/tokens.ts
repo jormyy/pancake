@@ -404,10 +404,8 @@ export const brand = {
     onStrong: '#DDE5D7',
     onMuted: '#BFC6B4',
     onSubtle: '#9FA690',
-    onFaint: '#8E937F',
     overlay: 'rgba(255, 248, 234, 0.07)',
     overlayHover: 'rgba(255, 248, 234, 0.12)',
-    border: 'rgba(255, 248, 234, 0.12)',
     borderSubtle: 'rgba(255, 248, 234, 0.08)',
     divider: 'rgba(0, 0, 0, 0.24)',
 } as const
@@ -457,16 +455,8 @@ export const webBackgrounds = {
 } as const
 
 export const webOverlays = {
-    brandPreview: 'rgba(255, 248, 234, 0.08)',
-    mobileTopbar: webColor('overlay-mobile-topbar', palette.cream50),
     mobileBottomNav: webColor('overlay-mobile-bottom-nav', 'rgba(255, 253, 247, 0.94)'),
     navBadgeActive: 'rgba(255, 255, 255, 0.28)',
-    sheetScrim: 'rgba(16, 23, 19, 0.48)',
-    scoreboardBorder: 'rgba(255,255,255,0.07)',
-    scoreboardHidden: 'rgba(255,255,255,0.18)',
-    scoreboardMuted: 'rgba(255,255,255,0.30)',
-    scoreboardFaint: 'rgba(255,255,255,0.20)',
-    liveGlow: '0 0 14px rgba(166, 83, 23, 0.35)',
 } as const
 
 export const webMasks = {
@@ -496,14 +486,10 @@ export const tints = {
     selectedIndicatorStrong: alpha(palette.white, 0.7),
     selectedIndicatorMuted: alpha(palette.white, 0.5),
     dangerAction: alpha(palette.red500, 0.13),
-    dangerActionStrong: alpha(palette.red900, 0.13),
     dangerFocusRing: alpha(palette.red500, 0.14),
-    neutralAction: alpha(palette.latte, 0.13),
-    selectBackdrop: alpha(palette.espresso, 0.36),
 } as const
 
 export const motion = {
-    duration: { instant: 80, fast: 140, base: 220, slow: 320 },
     pressedOpacity: 0.76,
 } as const
 
@@ -652,12 +638,9 @@ export const srOnly = {
 
 export const breakpoints = {
     phone: 560,
-    roster: 760,
     compact: 780,
     auth: 860,
-    statTable: 920,
     desktop: 1000,
-    wide: 1200,
 } as const
 
 export const INJURY_COLORS: Record<string, string> = {
@@ -746,7 +729,6 @@ export const WEB_THEME_VARS_DARK: Record<string, string> = {
     'info-light': night.purpleTint,
     'info-dark': night.purpleText,
     'accent': night.blue,
-    'overlay-mobile-topbar': night.bgScreen,
     'overlay-mobile-bottom-nav': 'rgba(17, 17, 19, 0.94)',
     'status-pending-bg': night.amberTint,
     'status-pending-text': night.amberText,

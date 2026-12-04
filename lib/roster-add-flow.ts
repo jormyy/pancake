@@ -67,38 +67,25 @@ export async function addFreeAgentOrRequestDrop(
     }
 }
 
-export async function resolveRosterAddIRConflict({
-    memberId,
-    leagueId,
-    activatePlayer,
-    dropPlayer,
-    rosterSize = 20,
-    stillValid,
-}: {
-    memberId: string
-    leagueId: string
-    activatePlayer: RosterPlayer
-    dropPlayer?: RosterPlayer
-    rosterSize?: number
-    stillValid?: () => boolean
-}): Promise<
+export type IRResolution =
     | { status: 'locked'; message: string }
     | { status: 'stale' }
     | { status: 'resolved'; roster: RosterPlayer[]; remaining: RosterPlayer[] }
-> {
+
+type IRResolutionContext = { memberId: string; leagueId: string; rosterSize?: number; stillValid?: () => boolean }
+
+// Refuses a move while any of the players' games has started, applies it, then reports what still blocks the roster.
+async function resolveIRMove({ memberId, leagueId, rosterSize = 20, stillValid }: IRResolutionContext,
+    players: RosterPlayer[], apply: () => Promise<void>): Promise<IRResolution> {
     if (stillValid && !stillValid()) return { status: 'stale' }
-    const lockMessage = await getRosterStatusChangeLockMessage(activatePlayer)
+    let lockMessage: string | null = null
+    for (const player of players) {
+        lockMessage = await getRosterStatusChangeLockMessage(player)
+        if (lockMessage != null) break
+    }
     if (stillValid && !stillValid()) return { status: 'stale' }
     if (lockMessage) return { status: 'locked', message: lockMessage }
-
-    if (dropPlayer) {
-        await activateRosterPlayerWithOverflow(activatePlayer.id, rosterLocation(activatePlayer) === 'taxi' ? 'taxi' : 'ir', dropPlayer.id, 'drop')
-    } else if (rosterLocation(activatePlayer) === 'taxi') {
-        await toggleTaxi(activatePlayer.id, false)
-    } else {
-        await toggleIR(activatePlayer.id, false)
-    }
-
+    await apply()
     const roster = await getRoster(memberId, leagueId)
     return {
         status: 'resolved',
@@ -107,37 +94,25 @@ export async function resolveRosterAddIRConflict({
     }
 }
 
-export async function swapHealthyIrWithInjured({
-    memberId,
-    leagueId,
-    healthyIrPlayer,
-    injuredPlayer,
-    rosterSize = 20,
-    stillValid,
-}: {
-    memberId: string
-    leagueId: string
+export function resolveRosterAddIRConflict({ activatePlayer, dropPlayer, ...context }: IRResolutionContext & {
+    activatePlayer: RosterPlayer
+    dropPlayer?: RosterPlayer
+}): Promise<IRResolution> {
+    return resolveIRMove(context, [activatePlayer], async () => {
+        if (dropPlayer) {
+            await activateRosterPlayerWithOverflow(activatePlayer.id, rosterLocation(activatePlayer) === 'taxi' ? 'taxi' : 'ir', dropPlayer.id, 'drop')
+        } else if (rosterLocation(activatePlayer) === 'taxi') {
+            await toggleTaxi(activatePlayer.id, false)
+        } else {
+            await toggleIR(activatePlayer.id, false)
+        }
+    })
+}
+
+export function swapHealthyIrWithInjured({ healthyIrPlayer, injuredPlayer, ...context }: IRResolutionContext & {
     healthyIrPlayer: RosterPlayer
     injuredPlayer: RosterPlayer
-    rosterSize?: number
-    stillValid?: () => boolean
-}): Promise<
-    | { status: 'locked'; message: string }
-    | { status: 'stale' }
-    | { status: 'resolved'; roster: RosterPlayer[]; remaining: RosterPlayer[] }
-> {
-    if (stillValid && !stillValid()) return { status: 'stale' }
-    const lockMessage = await getRosterStatusChangeLockMessage(healthyIrPlayer) ??
-        await getRosterStatusChangeLockMessage(injuredPlayer)
-    if (stillValid && !stillValid()) return { status: 'stale' }
-    if (lockMessage) return { status: 'locked', message: lockMessage }
-
-    await activateRosterPlayerWithOverflow(healthyIrPlayer.id, 'ir', injuredPlayer.id, 'ir')
-
-    const roster = await getRoster(memberId, leagueId)
-    return {
-        status: 'resolved',
-        roster,
-        remaining: getRosterProblems(roster, rosterSize).flatMap(problem => problem.player ? [problem.player] : []),
-    }
+}): Promise<IRResolution> {
+    return resolveIRMove(context, [healthyIrPlayer, injuredPlayer],
+        () => activateRosterPlayerWithOverflow(healthyIrPlayer.id, 'ir', injuredPlayer.id, 'ir'))
 }

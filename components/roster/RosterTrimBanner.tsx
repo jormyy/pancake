@@ -4,7 +4,7 @@ import { useMemo } from 'react'
 import { ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { Button } from '@/components/ui/Button'
-import { colors, fontWeight, spacing, table, textStyles, tints, typeScale } from '@/constants/tokens'
+import { colors, spacing, table, textStyles, tints } from '@/constants/tokens'
 
 import { isIREligible, type RosterPlayer } from '@/lib/roster'
 import { rosterLocation } from '@/lib/roster-capacity'
@@ -98,8 +98,5 @@ const styles = StyleSheet.create({
         borderTopColor: colors.dangerBorder,
         paddingVertical: spacing.xs,
     },
-    identity: { flex: 1, minWidth: 0 },
-    name: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    meta: { ...typeScale.caption, color: colors.textMuted },
     actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
 })
