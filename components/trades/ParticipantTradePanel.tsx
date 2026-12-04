@@ -1,3 +1,4 @@
+import { TradeRemoveButton } from '@/components/trades/TradeRemoveButton'
 import { useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
@@ -115,16 +116,7 @@ export function ParticipantTradePanel({
     ) : null
 
     const removeControl = (onPress: () => void, label: string, testID: string) => (
-        <Pressable
-            style={styles.removeButton}
-            onPress={onPress}
-            accessibilityRole="button"
-            accessibilityLabel={`Remove ${label} from trade`}
-            testID={testID}
-            id={testID}
-        >
-            <Text style={styles.removeText} numberOfLines={1}>Remove</Text>
-        </Pressable>
+        <TradeRemoveButton label={label} testID={testID} onPress={onPress} />
     )
     const removeButton = (asset: 'player' | 'pick', id: string, label: string) =>
         removeControl(() => remove(asset, id), label, `trade-remove-${memberId}-${asset}-${id}`)
@@ -379,18 +371,6 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
     },
     pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
-    removeButton: {
-        flexShrink: 0,
-        width: controlSize.minTouch + spacing['2xl'],
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    removeText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
     routeChip: {
         alignSelf: 'flex-start',
         maxWidth: '100%',

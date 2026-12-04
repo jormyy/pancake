@@ -1,10 +1,11 @@
+import { TradeRemoveButton } from '@/components/trades/TradeRemoveButton'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontWeight, spacing, textStyles, typeScale } from '@/constants/tokens'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 
 export function TradePartnersCard({
@@ -40,16 +41,7 @@ export function TradePartnersCard({
                     <MaterialIcons name="groups" size={controlSize.icon.md} color={colors.textMuted} />
                     <Text style={styles.teamName} numberOfLines={1}>{teamName(memberId)}</Text>
                     {editable ? (
-                        <Pressable
-                            style={styles.removeButton}
-                            onPress={() => onRemove(memberId)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Remove ${teamName(memberId)} from trade`}
-                            testID={`trade-remove-participant-${memberId}`}
-                            id={`trade-remove-participant-${memberId}`}
-                        >
-                            <Text style={styles.removeText} numberOfLines={1}>Remove</Text>
-                        </Pressable>
+                        <TradeRemoveButton label={teamName(memberId)} testID={`trade-remove-participant-${memberId}`} onPress={() => onRemove(memberId)} />
                     ) : null}
                 </View>
             ))}
@@ -112,18 +104,6 @@ const styles = StyleSheet.create({
         borderBottomColor: colors.separator,
     },
     teamName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    removeButton: {
-        flexShrink: 0,
-        width: controlSize.minTouch + spacing['2xl'],
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    removeText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
     addRow: {
         flexDirection: 'row',
         alignItems: 'center',
