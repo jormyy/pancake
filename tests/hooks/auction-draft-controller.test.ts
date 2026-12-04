@@ -158,3 +158,100 @@ it('cancels queued bid reads on teardown', async () => {
     await advance(1000)
     expect(mocks.getDraftState).not.toHaveBeenCalled()
 })
+
+it('catches up after a reachable error and socket rejoin', async () => {
+    await mount()
+    await status('SUBSCRIBED')
+    expect(latest.state?.draft.currentNominationOrder).toBe(0)
+    const initialReads = mocks.getDraftState.mock.calls.length
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 1 } })
+    await status('CHANNEL_ERROR')
+    await advance(1_000)
+    await status('SUBSCRIBED')
+    expect(latest.state?.draft.currentNominationOrder).toBe(1)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(initialReads + 1)
+    await status('SUBSCRIBED')
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(initialReads + 1)
+    expect(mocks.revision).not.toHaveBeenCalled()
+})
+
+it('opens one subscription and one initial read while resolving the league', async () => {
+    await mount()
+    await status('SUBSCRIBED')
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    expect(mocks.channels).toHaveLength(1)
+})
+
+it('rebuilds a terminally closed channel and loads the room once', async () => {
+    await mount()
+    await status('SUBSCRIBED')
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 4 } })
+    await status('CLOSED')
+    await advance(3_000)
+    await status('SUBSCRIBED')
+    expect(latest.state?.draft.currentNominationOrder).toBe(4)
+    expect(mocks.channels).toHaveLength(2)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+})
+
+it('retries a failed recovery while retaining usable state', async () => {
+    await mount()
+    await status('SUBSCRIBED')
+    mocks.getDraftState.mockRejectedValueOnce(new Error('Read unavailable'))
+    await status('TIMED_OUT')
+    await status('SUBSCRIBED')
+    expect(latest.state?.draft.currentNominationOrder).toBe(0)
+    expect(latest.loadError).toBe('Read unavailable')
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 2 } })
+    await advance(2_000)
+    expect(latest.state?.draft.currentNominationOrder).toBe(2)
+    expect(latest.loadError).toBeNull()
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(3)
+})
+
+it('retains hidden and offline catch-up until the page is usable', async () => {
+    const documentEvents = new EventTarget()
+    let visibilityState = 'visible'
+    Object.defineProperty(documentEvents, 'visibilityState', { get: () => visibilityState })
+    const browserEvents = new EventTarget()
+    const network = { onLine: true }
+    vi.stubGlobal('document', documentEvents)
+    vi.stubGlobal('window', browserEvents)
+    vi.stubGlobal('navigator', network)
+    await mount()
+    await status('SUBSCRIBED')
+    visibilityState = 'hidden'
+    network.onLine = false
+    await status('CHANNEL_ERROR')
+    await status('SUBSCRIBED')
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    visibilityState = 'visible'
+    await act(async () => { documentEvents.dispatchEvent(new Event('visibilitychange')) })
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(1)
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, currentNominationOrder: 3 } })
+    network.onLine = true
+    await act(async () => { browserEvents.dispatchEvent(new Event('online')) })
+    expect(latest.state?.draft.currentNominationOrder).toBe(3)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+    await act(async () => { browserEvents.dispatchEvent(new Event('online')); documentEvents.dispatchEvent(new Event('visibilitychange')) })
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(2)
+})
+
+it('disposes recovery after an owner change, including late status and read callbacks', async () => {
+    await mount()
+    await status('SUBSCRIBED')
+    const oldStatus = mocks.callbacks.at(-1)!
+    let resolve!: (state: DraftState) => void
+    mocks.getDraftState.mockReturnValueOnce(new Promise(done => { resolve = done }))
+    await status('CHANNEL_ERROR')
+    await status('SUBSCRIBED')
+    mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, id: 'draft-2', currentNominationOrder: 5 } })
+    await act(async () => { renderer?.update(React.createElement(Probe, { draftId: 'draft-2' })) })
+    expect(latest.state?.draft.id).toBe('draft-2')
+    const reads = mocks.getDraftState.mock.calls.length
+    await act(async () => { oldStatus('CHANNEL_ERROR'); oldStatus('SUBSCRIBED'); resolve(draftState()) })
+    await advance(4_000)
+    expect(latest.state?.draft.currentNominationOrder).toBe(5)
+    expect(mocks.getDraftState).toHaveBeenCalledTimes(reads)
+    expect(mocks.remove).toHaveBeenCalledWith(mocks.channels[0])
+})
