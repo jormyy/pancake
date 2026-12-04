@@ -25,7 +25,7 @@
     "private.assert_score_game_identity(uuid,integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.assert_taxi_acquisition_allowed(uuid,uuid,uuid,uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.assert_trade_acceptance_holds(uuid,uuid,uuid,uuid,boolean,uuid)": {"acl":["PUBLIC|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},
-    "private.assert_trade_assets_acceptance_ready(uuid,uuid,uuid,uuid,uuid)": {"acl":["PUBLIC|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.assert_trade_assets_acceptance_ready(uuid,uuid,uuid,uuid,uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.assert_trade_roster_holds(uuid,uuid,uuid,jsonb,text,uuid,boolean,uuid,jsonb)": {"acl":["PUBLIC|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.assert_trade_window(uuid,uuid[])": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.assert_weekly_add_available(uuid,uuid,uuid)": {"acl":["PUBLIC|EXECUTE|false|postgres","postgres|EXECUTE|false|postgres"],"owner":"postgres"},

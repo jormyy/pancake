@@ -3942,6 +3942,13 @@
       "statementCount": 6,
       "statementsSha256": "e362410f3bfa3c6f730da17e7db4c325a7c843f6d85685b25652446072feb386",
       "sha256": "8cadd9ea4e454a70cd1d557b19e2323026d6e18031f013de147107115d835571"
+    },
+    {
+      "name": "retention_rules_and_trade_assert_grant",
+      "version": "20261231190000",
+      "statementCount": 2,
+      "statementsSha256": "1d27ae9b70988b49a5dab2cee7aa4fd52702156afe574103c46211b3c4a3ed6d",
+      "sha256": "354662a6ef4b5c18952702d531f0f7f805de66b0d97329fbb0aab0dad88effea"
     }
   ]
 }
