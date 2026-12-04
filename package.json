@@ -89,7 +89,7 @@
     "check:quality": "npm run lint:all && npm run typecheck && npm run typecheck:tests && npm run typecheck:e2e && npm run typecheck:harness-boundaries && npm run typecheck:live && npm run typecheck:core && npm run check:core-cjs && npm run check:dead-code && npm run check:edge-shared && npm run check:edge-function-inventory && npm run check:db-function-sources && npm run check:surface-matrix && npm run check:design-system",
     "check:comprehensive": "npm run check:quality && npm run check:edge-functions && npm run check:database-types && npm run check:db-function-catalog",
     "check:gate": "npm run check:quality && npm test && npm run check:edge-functions && npm run check:attestations && npm run check:formal",
-    "test": "vitest run && node --test scripts/mutation/waivers/targets.test.mjs tests/live-route-router.test.mjs tests/db/*.test.mjs",
+    "test": "vitest run && node --test 'scripts/**/*.test.mjs' 'tools/**/*.test.mjs' 'tests/**/*.test.mjs'",
     "test:db:draft-goal": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/draft-goal-behavior.sql",
     "test:db:dynasty-ranking": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/dynasty-ranking-metadata.sql",
     "test:db:dynasty-decision-inputs": "psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" --set ON_ERROR_STOP=1 -f tests/db/dynasty-decision-inputs.sql",
