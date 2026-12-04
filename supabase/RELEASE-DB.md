@@ -94,6 +94,9 @@ It redefines `public.view_player_search` in place with the same signature and ad
 It adds `idx_nba_games_live_unsynced` and redefines `private.live_score_basis`, `public.view_lineup`, `public.view_home`, `public.view_player_search`, `public.view_players`, and `public.view_league` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
 `20261231180000_perf_views_and_redundant_indexes.sql` follows it, for 827 migrations.
 It drops 17 strictly prefix-redundant non-unique B-tree indexes and redefines `public.view_claim_editor` and `public.view_draft_room` in place with the same signatures and return shapes. It runs in a transaction with `lock_timeout` and needs no Edge or frontend release.
+`20261231190000_retention_rules_and_trade_assert_grant.sql` follows it, for 828 migrations.
+It registers retention policies for six bounded tables that had none and revokes client and service-role execution of `private.assert_trade_assets_acceptance_ready`, whose only callers run as `postgres`. It changes no data and needs no Edge or frontend release.
+Rollback: `DELETE FROM private.retention_rules` for the six relations, and `GRANT EXECUTE` on the function to `PUBLIC`.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.

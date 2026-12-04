@@ -21,7 +21,7 @@ BEGIN
     PERFORM private.notif_enqueue('draft_timer_expiring',r.id::text,r.league_id,r.member_id,jsonb_build_object('draftId',r.draft_id,'pickId',r.id));
   END LOOP;
   FOR r IN WITH starting AS MATERIALIZED (
-    SELECT season.id,season.league_id FROM public.league_seasons season
+    SELECT season.id,season.league_id,season.season_year FROM public.league_seasons season
     JOIN public.leagues league ON league.id = season.league_id
     JOIN LATERAL (
       SELECT week.week_start,week.week_end FROM public.season_weeks week
@@ -31,10 +31,11 @@ BEGIN
     WHERE season.is_current AND league.status = 'active'
       AND v_today = CASE WHEN v_today BETWEEN first_week.week_start AND first_week.week_end
         THEN private.notif_first_scoring_day(season.id) END
-  ) SELECT starting.id,starting.league_id,member.id AS member_id FROM starting
+  ) SELECT starting.id,starting.league_id,starting.season_year,member.id AS member_id FROM starting
     JOIN public.league_members member ON member.league_id = starting.league_id
   LOOP
-    PERFORM private.notif_enqueue('season_started',r.id::text,r.league_id,r.member_id,jsonb_build_object('leagueSeasonId',r.id));
+    PERFORM private.notif_enqueue('season_started',r.id::text,r.league_id,r.member_id,jsonb_build_object('leagueSeasonId',r.id,
+      'title','Season started','copy',format('The %s season starts today.',r.season_year)));
   END LOOP;
   FOR r IN SELECT season.id,season.league_id,member.id AS member_id FROM public.league_seasons season
     JOIN public.leagues league ON league.id = season.league_id
@@ -53,8 +54,10 @@ BEGIN
       AND v_today BETWEEN calendar.week_start AND ending.week_end
       AND NOT matchup.week_number = ANY(season.skipped_weeks)
   LOOP
-    PERFORM private.notif_enqueue('matchup_started',r.id::text,r.league_id,r.home_member_id,jsonb_build_object('matchupId',r.id));
-    PERFORM private.notif_enqueue('matchup_started',r.id::text,r.league_id,r.away_member_id,jsonb_build_object('matchupId',r.id));
+    PERFORM private.notif_enqueue('matchup_started',r.id::text,r.league_id,r.home_member_id,jsonb_build_object('matchupId',r.id,
+      'title','Matchup started','copy','Your matchup started this week.'));
+    PERFORM private.notif_enqueue('matchup_started',r.id::text,r.league_id,r.away_member_id,jsonb_build_object('matchupId',r.id,
+      'title','Matchup started','copy','Your matchup started this week.'));
     IF v_today = r.week_end AND r.home_points IS NOT NULL AND r.away_points IS NOT NULL
       AND abs(r.home_points-r.away_points) <= greatest(10,(r.home_points+r.away_points)*0.025) THEN
       PERFORM private.notif_enqueue('matchup_close',r.id::text,r.league_id,r.home_member_id,jsonb_build_object('matchupId',r.id));

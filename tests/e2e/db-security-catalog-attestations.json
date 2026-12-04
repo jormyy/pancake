@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231180000",
+  "candidateVersion": "20261231190000",
   "common": {
     "functions": [
       {
@@ -2903,6 +2903,10 @@
     {
       "filename": "20261231180000_perf_views_and_redundant_indexes.sql",
       "sha256": "8cadd9ea4e454a70cd1d557b19e2323026d6e18031f013de147107115d835571"
+    },
+    {
+      "filename": "20261231190000_retention_rules_and_trade_assert_grant.sql",
+      "sha256": "354662a6ef4b5c18952702d531f0f7f805de66b0d97329fbb0aab0dad88effea"
     }
   ],
   "preMigration": {
