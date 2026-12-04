@@ -12,7 +12,6 @@ import { PlayerDetailsLine } from '@/components/player/PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
 import { PlayerEligibilityTags } from '@/components/player/PlayerEligibilityTags'
 import { usePlayerAge } from '@/hooks/use-player-age'
-import { Badge } from '@/components/ui/Badge'
 
 export type PlayerRowProps = {
     lineupPin?: LineupPin
@@ -79,11 +78,12 @@ function DetailsWithAge({ team, positions, jersey, playerId, nbaId, birthdate, a
     return <PlayerDetailsLine team={team} positions={positions} jersey={jersey} age={ageText} />
 }
 
-// R (green) for rookies, otherwise Yr N (maple), in one matched pill. Rookies carry R alone, so the year tag starts at Yr 2.
+// A small pill after the name, no taller than the name's line: green R for rookies, otherwise maple Yr N.
+// Rookies carry R alone, so the year tag starts at Yr 2.
 function ExperienceTag({ yearsExp }: Pick<PlayerRowProps, 'yearsExp'>) {
-    if (yearsExp === 0) return <Badge inline variant="solid" label="R" accessibilityLabel="Rookie" color={colors.successLight} textColor={colors.successText} style={styles.experienceTag} />
+    if (yearsExp === 0) return <View style={ROOKIE_PILL}><Text style={ROOKIE_TEXT} accessibilityLabel="Rookie" testID="player-experience-tag">R</Text></View>
     return yearsExp != null && yearsExp > 0
-        ? <Badge inline variant="solid" label={`Yr ${yearsExp + 1}`} accessibilityLabel={`Year ${yearsExp + 1}`} color={colors.primaryLight} textColor={colors.primaryDark} style={styles.experienceTag} />
+        ? <View style={YEAR_PILL}><Text style={YEAR_TEXT} accessibilityLabel={`Year ${yearsExp + 1}`} testID="player-experience-tag">{`Yr ${yearsExp + 1}`}</Text></View>
         : null
 }
 
@@ -94,7 +94,12 @@ const styles = StyleSheet.create({
     compactCopy: { gap: componentTokens.playerRow.compact.copyGap },
     compactMetadata: { flexWrap: 'wrap' },
     name: { ...componentTokens.playerRow.name, flexShrink: 1, minWidth: 0 },
-    experienceTag: componentTokens.badge.experience,
+    experiencePill: { ...componentTokens.badge.experience, flexShrink: 0 },
+    experienceText: componentTokens.badge.experienceLabel,
+    rookiePill: { backgroundColor: colors.successLight },
+    rookieText: { color: colors.successText },
+    yearPill: { backgroundColor: colors.primaryLight },
+    yearText: { color: colors.primaryDark },
     nameLine: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minWidth: 0 },
 
     metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
@@ -111,3 +116,7 @@ const COPY_COMPACT = [styles.copy, styles.compactCopy]
 const META_COMPACT = [styles.metadata, styles.compactMetadata]
 const STAT_LIVE = [styles.statText, styles.live]
 const STATS_WITH_TAGS = [styles.stats, styles.statsWithTags]
+const ROOKIE_PILL = [styles.experiencePill, styles.rookiePill]
+const ROOKIE_TEXT = [styles.experienceText, styles.rookieText]
+const YEAR_PILL = [styles.experiencePill, styles.yearPill]
+const YEAR_TEXT = [styles.experienceText, styles.yearText]

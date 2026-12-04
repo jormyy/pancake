@@ -593,8 +593,9 @@ export const componentTokens = {
         ownership: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.sm, paddingVertical: spacing.none, borderRadius: radii.sm, width: halfUnit(45), maxCompactWidth: unit(24) },
         position: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: spacing.none, borderRadius: radii.xs, label: { ...typeScale.micro, fontWeight: fontWeight.extrabold, letterSpacing: tracking.tight } },
         inline: { minHeight: controlSize.badge.height, paddingHorizontal: spacing.xxs, paddingVertical: spacing.none },
-        // R and Yr N share one pill so both read the same size.
-        experience: { minHeight: halfUnit(9), minWidth: halfUnit(9), paddingHorizontal: spacing.xs, borderRadius: radii.xs, alignItems: 'center' as const, gap: spacing.xxs },
+        // R and Yr N beside a row's name: exactly the name's line height, so the pill never makes the row taller.
+        experience: { height: typeScale.row.lineHeight, paddingHorizontal: spacing.xs, borderRadius: radii.xs, justifyContent: 'center' as const },
+        experienceLabel: { ...typeScale.micro, fontWeight: fontWeight.bold },
         count: { minWidth: halfUnit(9), minHeight: halfUnit(9), paddingVertical: spacing.none, paddingHorizontal: spacing.xs, borderRadius: radii.full },
         tintOpacity: 0.13,
         label: { ...typeScale.caption, fontWeight: fontWeight.bold },
