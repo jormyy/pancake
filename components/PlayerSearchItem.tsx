@@ -5,6 +5,7 @@ import { StatCell } from '@/components/ui/StatCell'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { View, Text, StyleSheet, Pressable, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { memo } from 'react'
+import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
 import { formatAvgPoints, formatStat } from '@/lib/format'
@@ -31,6 +32,9 @@ function PlayerSearchItemImpl({
     statMode = 'season',
     animate = true,
     addBlockedReason = null,
+    saved = false,
+    saveDisabled = false,
+    onToggleSave,
     onAdd,
     onPress,
     onPrepare,
@@ -49,6 +53,9 @@ function PlayerSearchItemImpl({
     animate?: boolean
 
     addBlockedReason?: string | null
+    saved?: boolean
+    saveDisabled?: boolean
+    onToggleSave?: (player: PlayerRow) => void
     onAdd: (player: PlayerRow) => void
     onPress: (player: PlayerRow) => void
     onPrepare?: (player: PlayerRow) => void
@@ -108,6 +115,26 @@ function PlayerSearchItemImpl({
                     age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? statusBadge : undefined} stats={summary} />
 
             </Pressable>
+            {onToggleSave ? (
+                <View style={styles.saveCol}>
+                    <MotionPressable
+                        style={styles.saveTarget}
+                        onPress={() => onToggleSave(item)}
+                        disabled={saveDisabled}
+                        accessibilityRole="button"
+                        accessibilityLabel={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
+                        accessibilityState={{ selected: saved, disabled: saveDisabled }}
+                    >
+                        <View style={variantStyle(saveButtonStyles, `${saved ? 1 : 0}`, () => [styles.saveBtn, saved && styles.saveBtnActive])}>
+                            <MaterialIcons
+                                name={saved ? 'bookmark' : 'bookmark-border'}
+                                size={18}
+                                color={saved ? colors.primaryDark : colors.textSecondary}
+                            />
+                        </View>
+                    </MotionPressable>
+                </View>
+            ) : null}
             <View style={styles.addCol}>
                 {canAdd ? (
                     <MotionPressable
@@ -183,6 +210,7 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
 const ADD_COL_W = componentTokens.playerRow.actionWidth
 
 const cardStyles = new Map<string, StyleProp<ViewStyle>>()
+const saveButtonStyles = new Map<string, StyleProp<ViewStyle>>()
 const addButtonStyles = new Map<string, StyleProp<ViewStyle>>()
 const addLabelStyles = new Map<string, StyleProp<TextStyle>>()
 const badgeStyles = new Map<string, StyleProp<ViewStyle>>()
@@ -205,6 +233,20 @@ const styles = StyleSheet.create({
         borderBottomWidth: 1,
         borderBottomColor: colors.separator,
     },
+    saveCol: { width: ADD_COL_W, alignItems: 'center', flexShrink: 0 },
+    saveTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
+    saveBtn: {
+        width: spacing['3xl'] + spacing.md,
+        height: spacing['3xl'] + spacing.md,
+        borderRadius: radii.md,
+        borderCurve: 'continuous' as const,
+        backgroundColor: colors.transparent,
+        borderWidth: 1,
+        borderColor: colors.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    saveBtnActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
     addCol: { width: ADD_COL_W, alignItems: 'center', flexShrink: 0 },
     addTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
     addBtn: {

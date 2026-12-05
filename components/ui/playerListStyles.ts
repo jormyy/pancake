@@ -35,6 +35,7 @@ export const playerListStyles = StyleSheet.create({
         borderTopWidth: 1,
         borderColor: colors.borderLight,
     },
+    tableHeaderSaveSpacer: { width: componentTokens.playerRow.actionWidth },
     tableHeaderAddSpacer: { width: componentTokens.playerRow.actionWidth },
     tableHeaderCardRow: {
         flex: 1,

@@ -25,6 +25,10 @@ export const PLAYER_AVAILABILITY_FILTERS = [
     { key: 'rostered', label: 'Rostered' },
     { key: 'mine', label: 'My team' },
 ] as const
+export const PLAYER_SAVED_AVAILABILITY_FILTERS = [
+    { key: 'all', label: 'All saved' },
+    { key: 'free_agents', label: 'Free agents' },
+] as const
 export const PLAYER_HEALTH_FILTERS = [
     { key: 'all', label: 'All' },
     { key: 'healthy', label: 'Healthy' },
@@ -65,6 +69,7 @@ type PlayerSearchFilterState = {
     selectedTeams: string[]
     playingFilter: PlayerPlayingFilter
     availabilityFilter: PlayerAvailabilityFilter
+    defaultAvailability?: PlayerAvailabilityFilter
     rookiesOnly: boolean
     health: PlayerSearchHealthFilter
     sortMode: PlayerSearchSortMode
@@ -132,10 +137,11 @@ export function availabilityPlayerScope(
 
 export function activePlayerFilterCount(state: PlayerSearchFilterState): number {
     let count = 0
+    const defaultAvailability = state.defaultAvailability ?? 'free_agents'
     if (state.position !== 'ALL') count++
     if (state.selectedTeams.length > 0) count++
     if (state.playingFilter !== 'all') count++
-    if (state.availabilityFilter !== 'free_agents') count++
+    if (state.availabilityFilter !== defaultAvailability) count++
     if (state.rookiesOnly) count++
     if (state.health !== 'all') count++
     if (state.statsDays != null || state.seasonYear != null) count++
