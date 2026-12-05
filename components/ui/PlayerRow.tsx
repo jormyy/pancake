@@ -5,13 +5,15 @@ import type { AssetLock } from '@/lib/locked-assets'
 import { memo, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens'
-import { PlayerAvatar } from '@/components/player/PlayerAvatar'
+import { playerHeadshotUrl } from '@/lib/format'
 import { useJerseyNumber } from '@/hooks/use-jersey-number'
 import { Avatar } from '@/components/Avatar'
 import { PlayerDetailsLine } from '@/components/player/PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
 import { PlayerEligibilityTags } from '@/components/player/PlayerEligibilityTags'
+import { isTaxiEligible } from '@pancake/core'
 import { usePlayerAge } from '@/hooks/use-player-age'
+import { playerAgeDecimal } from '@/lib/player-context'
 
 export type PlayerRowProps = {
     lineupPin?: LineupPin
@@ -41,82 +43,90 @@ export type PlayerRowProps = {
 const EMPTY_LOCKS: readonly AssetLock[] = []
 const EMPTY_POSITIONS: readonly string[] = []
 
-export const PlayerRow = memo(function PlayerRow({ lineupPin, locks = EMPTY_LOCKS, playerId, name, jerseyNumber, nbaId, headshotUrl, team, positions = EMPTY_POSITIONS, age, birthdate, yearsExp, careerGames, onTaxi, injuryStatus, stats, metadata, live = false, compact = false, variant, showTags = false }: PlayerRowProps) {
-    compact = variant ? variant === 'compact' : compact
-    const jersey = useJerseyNumber(playerId, nbaId, showTags ? null : jerseyNumber)
+const NBA_ID_RE = /^\d{3,10}$/
+
+function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | undefined) {
+    const {
+        lineupPin, locks = EMPTY_LOCKS, playerId, name, nbaId, headshotUrl, team,
+        positions = EMPTY_POSITIONS, age, birthdate, yearsExp, careerGames, onTaxi,
+        injuryStatus, stats, metadata, live = false, variant, showTags = false,
+    } = props
+    const compact = variant ? variant === 'compact' : (props.compact ?? false)
     const avatarSize = componentTokens.playerRow[compact ? 'compact' : 'standard'].avatarSize
+    const avatarUri = headshotUrl ?? (nbaId && NBA_ID_RE.test(nbaId) ? playerHeadshotUrl(nbaId) : null)
     const statsContent = typeof stats === 'string' || typeof stats === 'number'
-        ? <Text style={live ? STAT_LIVE : styles.statText} numberOfLines={compact ? undefined : 1}>{stats}</Text> : stats
-    return <View style={compact ? ROW_COMPACT : styles.row} testID="player-row-content">
-        <View testID="player-row-avatar">{headshotUrl ? <Avatar name={name} uri={headshotUrl} size={avatarSize} /> : <PlayerAvatar name={name} nbaId={nbaId} size={avatarSize} />}<InjuryTag status={injuryStatus} avatarSize={avatarSize} /></View>
-        <View style={compact ? COPY_COMPACT : styles.copy}>
-            {/* With tags, the R or Yr tag sits right after the name. */}
+        ? <Text style={live ? styles.statLive : styles.statText} numberOfLines={compact ? undefined : 1}>{stats}</Text> : stats
+    const experienceTag = !showTags ? null
+        : yearsExp === 0 ? <View style={styles.rookiePill}><Text style={styles.rookieText} accessibilityLabel="Rookie" testID="player-experience-tag">R</Text></View>
+        : yearsExp != null && yearsExp > 0 ? <View style={styles.yearPill}><Text style={styles.yearText} accessibilityLabel={`Year ${yearsExp + 1}`} testID="player-experience-tag">{`Yr ${yearsExp + 1}`}</Text></View>
+        : null
+    let detailsNode: ReactNode
+    if (showTags) {
+        if (birthdate !== undefined || age != null) {
+            const decimal = birthdate ? playerAgeDecimal(birthdate) : null
+            const ageText = decimal != null ? decimal.toFixed(1) : age != null ? String(age) : null
+            detailsNode = <PlayerDetailsLine team={team} positions={positions} jersey={resolvedJersey} age={ageText} />
+        } else {
+            detailsNode = <DetailsWithFetchedAge team={team} positions={positions} jersey={resolvedJersey} playerId={playerId} nbaId={nbaId} />
+        }
+    } else {
+        detailsNode = <PlayerDetailsLine team={team} positions={positions} jersey={resolvedJersey} />
+    }
+    const showEligibility = showTags && (Boolean(onTaxi) || isTaxiEligible(yearsExp ?? null, careerGames ?? null))
+    return <View style={compact ? styles.rowCompact : styles.row} testID="player-row-content">
+        <View testID="player-row-avatar"><Avatar name={name} uri={avatarUri} size={avatarSize} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</View>
+        <View style={compact ? styles.copyCompact : styles.copy}>
             {showTags ? <View style={styles.nameLine}>
                 <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>
-                <ExperienceTag yearsExp={yearsExp} />
+                {experienceTag}
             </View> : <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>}
-            <View style={compact ? META_COMPACT : styles.metadata} testID="player-meta-line">
-                {showTags ? <DetailsWithAge team={team} positions={positions} jersey={jersey} playerId={playerId} nbaId={nbaId} birthdate={birthdate} age={age} />
-                    : <PlayerDetailsLine team={team} positions={positions} jersey={jersey} />}
+            <View style={styles.metadata} testID="player-meta-line">
+                {detailsNode}
                 {locks.length > 0 ? <LockedAssetNotice locks={locks} /> : null}
-                <LineupPinTag pin={lineupPin} />
+                {lineupPin ? <LineupPinTag pin={lineupPin} /> : null}
                 {metadata}
             </View>
-            {stats != null || showTags ? <View style={showTags ? STATS_WITH_TAGS : styles.stats} testID="player-stats-line">
-                {stats == null ? null : showTags ? <View style={styles.statsContent}>{statsContent}</View> : statsContent}
-                {/* The taxi tag ends the stats line, leaving the details line for team, positions and age. */}
-                {showTags ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null} /> : null}
+            {stats != null || showEligibility ? <View style={showTags ? styles.statsWithTags : styles.stats} testID="player-stats-line">
+                {stats == null ? null : showEligibility ? <View style={styles.statsContent}>{statsContent}</View> : statsContent}
+                {showEligibility ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null} /> : null}
             </View> : null}
         </View>
     </View>
+}
+
+export const PlayerRow = memo(function PlayerRow(props: PlayerRowProps) {
+    if (!props.showTags && props.jerseyNumber === undefined && (props.playerId || props.nbaId)) {
+        return <PlayerRowWithJersey {...props} />
+    }
+    return renderPlayerRow(props, props.showTags ? null : props.jerseyNumber)
 })
 
-// Rows with tags add age to the details line; only they look up a birthdate.
-function DetailsWithAge({ team, positions, jersey, playerId, nbaId, birthdate, age }: Pick<PlayerRowProps, 'team' | 'playerId' | 'nbaId' | 'birthdate' | 'age'> & { positions: readonly string[]; jersey: string | null | undefined }) {
-    const displayAge = usePlayerAge(playerId, birthdate, age, nbaId)
+function PlayerRowWithJersey(props: PlayerRowProps) {
+    const jersey = useJerseyNumber(props.playerId, props.nbaId, props.jerseyNumber)
+    return renderPlayerRow(props, jersey)
+}
+
+function DetailsWithFetchedAge({ team, positions, jersey, playerId, nbaId }: Pick<PlayerRowProps, 'team' | 'playerId' | 'nbaId'> & { positions: readonly string[]; jersey: string | null | undefined }) {
+    const displayAge = usePlayerAge(playerId, undefined, undefined, nbaId)
     const ageText = displayAge ? (displayAge.decimal ? displayAge.value.toFixed(1) : String(displayAge.value)) : null
     return <PlayerDetailsLine team={team} positions={positions} jersey={jersey} age={ageText} />
 }
 
-// A small pill after the name, no taller than the name's line: green R for rookies, otherwise maple Yr N.
-// Rookies carry R alone, so the year tag starts at Yr 2.
-function ExperienceTag({ yearsExp }: Pick<PlayerRowProps, 'yearsExp'>) {
-    if (yearsExp === 0) return <View style={ROOKIE_PILL}><Text style={ROOKIE_TEXT} accessibilityLabel="Rookie" testID="player-experience-tag">R</Text></View>
-    return yearsExp != null && yearsExp > 0
-        ? <View style={YEAR_PILL}><Text style={YEAR_TEXT} accessibilityLabel={`Year ${yearsExp + 1}`} testID="player-experience-tag">{`Yr ${yearsExp + 1}`}</Text></View>
-        : null
-}
-
 const styles = StyleSheet.create({
     row: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.standard.gap },
-    compactRow: { gap: componentTokens.playerRow.compact.gap },
+    rowCompact: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.compact.gap },
     copy: { flex: 1, minWidth: 0, gap: componentTokens.playerRow.standard.copyGap },
-    compactCopy: { gap: componentTokens.playerRow.compact.copyGap },
-    compactMetadata: { flexWrap: 'wrap' },
+    copyCompact: { flex: 1, minWidth: 0, gap: componentTokens.playerRow.compact.copyGap },
     name: { ...componentTokens.playerRow.name, flexShrink: 1, minWidth: 0 },
-    experiencePill: { ...componentTokens.badge.experience, flexShrink: 0 },
-    experienceText: componentTokens.badge.experienceLabel,
-    rookiePill: { backgroundColor: colors.successLight },
-    rookieText: { color: colors.successText },
-    yearPill: { backgroundColor: colors.primaryLight },
-    yearText: { color: colors.primaryDark },
+    rookiePill: { ...componentTokens.badge.experience, flexShrink: 0, backgroundColor: colors.successLight },
+    rookieText: { ...componentTokens.badge.experienceLabel, color: colors.successText },
+    yearPill: { ...componentTokens.badge.experience, flexShrink: 0, backgroundColor: colors.primaryLight },
+    yearText: { ...componentTokens.badge.experienceLabel, color: colors.primaryDark },
     nameLine: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minWidth: 0 },
-
     metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
     stats: { minHeight: textStyles.meta.lineHeight, minWidth: 0 },
-    statsWithTags: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap },
-    // Lets long stats lines shrink and wrap so the taxi tag stays in view.
+    statsWithTags: { minHeight: textStyles.meta.lineHeight, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap },
     statsContent: { flexShrink: 1, minWidth: 0 },
     statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
-    live: { color: colors.success },
+    statLive: { ...componentTokens.playerRow.metadata, color: colors.success, fontVariant: ['tabular-nums'] },
 })
-
-const ROW_COMPACT = [styles.row, styles.compactRow]
-const COPY_COMPACT = [styles.copy, styles.compactCopy]
-const META_COMPACT = [styles.metadata, styles.compactMetadata]
-const STAT_LIVE = [styles.statText, styles.live]
-const STATS_WITH_TAGS = [styles.stats, styles.statsWithTags]
-const ROOKIE_PILL = [styles.experiencePill, styles.rookiePill]
-const ROOKIE_TEXT = [styles.experienceText, styles.rookieText]
-const YEAR_PILL = [styles.experiencePill, styles.yearPill]
-const YEAR_TEXT = [styles.experienceText, styles.yearText]
