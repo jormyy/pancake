@@ -1,11 +1,12 @@
 {
-  "account-tree": 59770,
   "add": 57669,
   "admin-panel-settings": 61245,
   "arrow-back": 58820,
   "arrow-forward": 58824,
   "arrow-upward": 58840,
   "assignment": 59485,
+  "bookmark": 59494,
+  "bookmark-border": 59495,
   "check": 58826,
   "check-circle": 59500,
   "chevron-right": 58828,
@@ -15,7 +16,6 @@
   "emoji-events": 59939,
   "error": 57344,
   "error-outline": 57345,
-  "event": 59512,
   "expand-less": 58830,
   "expand-more": 58831,
   "explore-off": 59816,
@@ -49,6 +49,5 @@
   "trending-flat": 59620,
   "trending-up": 59621,
   "vpn-key": 57562,
-  "warning": 57346,
-  "warning-amber": 61571
+  "warning": 57346
 }
