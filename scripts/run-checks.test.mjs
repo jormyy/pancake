@@ -40,6 +40,17 @@ test('forwards args after -- to the last step only', () => {
     ])
 })
 
+test('forwarded test arguments reach only test:node in the npm test order', () => {
+    const harness = recorder([0, 0, 0])
+    const all = { 'test:vitest': 'vitest run', ...scripts }
+    assert.equal(runChecks(['test:vitest', 'test:python', 'test:node', '--', '--test-name-pattern=run-checks'], harness.run, harness.log, all), 0)
+    assert.deepEqual(harness.calls, [
+        ['npm', 'run', 'test:vitest'],
+        ['npm', 'run', 'test:python'],
+        ['npm', 'run', 'test:node', '--', '--test-name-pattern=run-checks'],
+    ])
+})
+
 test('summarizes every step', () => {
     const harness = recorder([2, 0])
     runChecks(['test:node', 'test:python'], harness.run, harness.log, scripts)

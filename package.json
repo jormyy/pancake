@@ -79,7 +79,7 @@
     "check:quality": "node scripts/run-checks.mjs lint:all typecheck typecheck:tests typecheck:e2e typecheck:harness-boundaries typecheck:live typecheck:core check:core-cjs check:dead-code check:edge-shared check:edge-function-inventory check:db-function-sources check:surface-matrix check:design-system",
     "check:comprehensive": "npm run check:quality && npm run check:edge-functions && npm run check:database-types && npm run check:db-function-catalog",
     "check:gate": "node scripts/run-checks.mjs check:quality check:agent-docs test test:bench:profile test:bench:oracle check:edge-functions check:attestations check:formal",
-    "test": "node scripts/run-checks.mjs test:vitest test:node test:python",
+    "test": "node scripts/run-checks.mjs test:vitest test:python test:node --",
     "test:db:waiver-backlog": "node scripts/db-local-guard.mjs && node tests/e2e/waiver-backlog-db.mjs",
     "test:db:trade-rule-transport": "node scripts/db-local-guard.mjs && node tests/e2e/trade-rule-transport.mjs",
     "test:db:multi-team-trade": "node scripts/db-local-guard.mjs && node tests/e2e/multi-team-trade-db.mjs",

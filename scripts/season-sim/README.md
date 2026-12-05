@@ -95,6 +95,7 @@ node scripts/season-sim/index.mjs --segment live-week \
 | `next-season-start` | Skipped week 1, eligible weeks 2–3, DST, retained history |
 | `waiver-week` | FAAB claims, roster failure, priority, budgets and add counts |
 
+Run each selected segment without a mutation before using it as an oracle.
 An unmeasured segment cannot establish mutation coverage.
 
 ## Validation and limits
@@ -124,6 +125,7 @@ supabase-go stop --project-id "${SEASON_SIM_PROJECT:-pt4basim}"
 The CLI restores data, starts the runtime, and then applies `--after-restore-sql`.
 It compares application function fingerprints before and after the data restore and runtime startup; the overlay hash and resulting function fingerprint appear in the segment proof.
 The data dump never supplies application DDL.
+A baseline must pass before a mutation verdict counts.
 
 ## Source evidence
 

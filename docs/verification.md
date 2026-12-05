@@ -34,6 +34,8 @@ The dispatcher reads `app.edge_internal_token` and `app.supabase_url`, or their 
 
 For `npm run test:db`, set `PANCAKE_TEST_DB_PORT`, `PANCAKE_TEST_API_PORT`, and `PANCAKE_TEST_PROJECT_ID` to this checkout's values, and keep them aligned with `supabase/config.toml`.
 
+Stop the stack and remove supabase/.temp/start-secrets before you run the quality gate.
+
 ## Merge gate
 
 `npm run check:gate` is the one list of merge checks.

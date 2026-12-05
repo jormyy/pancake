@@ -9,3 +9,17 @@ The reader is a security definer function that only the Edge service role can ca
 The privacy boundary excludes accounts, emails, invites, notifications, claims, bids, lineups, offers, votes, and estimates; only completed trades with a `completed_at` are public.
 Admission allows 240 reads per client IP per minute in a separate `public_admit_read` transaction, which never updates rate counters or holds their row locks.
 Only `CF-Connecting-IP` identifies the client; a self-hosted deployment must overwrite this header at its trusted ingress.
+
+## Writes and offline replay
+
+Every write runs on the server.
+The client gives each logical write one request UUID and sends it as `x-request-id`.
+Retries and offline replay keep the UUID and the original input.
+`private.request_receipts` binds the result to the actor, function, and input hash.
+A repeated request returns the saved result and repeats no effect.
+Another actor or a changed payload cannot reuse a receipt.
+The server rechecks membership, locks, ownership, and legality on every write.
+
+The offline queue stores the account, league, input, and request ID, but no bearer token.
+Reconnect replays actions in order under the matching account.
+A failed action blocks later actions until the user retries.
