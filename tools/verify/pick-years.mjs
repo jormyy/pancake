@@ -4,6 +4,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { requireLocal } from './run.mjs'
+import { assertCatalogMatch, assertPickYearProof } from './rules.mjs'
 import { preparePickYearFixture } from './pick-year-fixture.mjs'
 import { localFixtureEnv } from './local-fetch.mjs'
 
@@ -14,6 +15,12 @@ const repo = path.resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'))
 assert.equal(run.repo, repo)
 assert.equal(run.dir, dir)
+if (action === 'retained') {
+  assertPickYearProof(dir)
+  if (argument) assertCatalogMatch(dir, path.resolve(argument))
+  console.log(argument ? 'Retained pick-year proof files present and both catalogs match' : 'Retained pick-year proof files present')
+  process.exit(0)
+}
 assert.ok(run.readyAt && !run.cleanedAt)
 const env = JSON.parse(await readFile(path.join(dir, 'local-env.json'), 'utf8'))
 const database = requireLocal(env.SUPABASE_DB_URL, 'postgresql:')
@@ -179,6 +186,7 @@ if (action === 'prepare') {
   }
   console.log('Saved read-only schema and migration catalogs')
 } else if (action === 'attest') {
+  assertPickYearProof(dir)
   const result = execute('env', [`SUPABASE_DB_URL=${database.href}`, `PANCAKE_TEST_DB_PORT=${database.port}`,
     'node', 'scripts/regenerate-release-history-attestations.mjs'])
   await writeFile(path.join(dir, 'pick-years-attest.log'), (result.stdout ?? '') + (result.stderr ?? ''))
@@ -246,5 +254,5 @@ if (action === 'prepare') {
   }
   await save(`pick-years-ui-${argument}-receipt.json`, { engine: 'WebKit', head: run.sha, receipts })
 } else {
-  throw new Error('Use prepare, observe, apply, rollback, check, harness, catalog, attest or drive')
+  throw new Error('Use prepare, observe, apply, rollback, check, harness, catalog, retained, attest or drive')
 }

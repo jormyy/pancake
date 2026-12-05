@@ -7,7 +7,7 @@
 -- rejection, waiver claims and processing, commissioner overrides, direct
 -- service deletes, pick consumption and ownership changes, player merges,
 -- cross-league attempts, lineup edits, and replays of the previous operation.
--- After every step it checks the invariants documented in docs/roster-lifecycle.md.
+-- After every step it checks the roster invariants.
 --
 -- Seed selection: SET oracle.seed = '<integer>' before running (psql: -c, or
 -- PGOPTIONS="-c oracle.seed=7"). Steps: SET oracle.steps = '<integer>' (default 320).

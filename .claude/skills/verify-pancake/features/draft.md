@@ -24,7 +24,6 @@ Preconditions:
 - Require a draft of the correct type, an active turn, eligible players, and at least two participating seeded managers.
 - The baseline startup auction is completed to unlock season play. Create a mock room for auction actions.
 - New rooms default to a start 30 minutes ahead. Set the visible start field to the current league time for an immediate room.
-- The verification seed attaches current-season pick assets and supplies two unrostered rookies.
 
 - **Practice.** From League choose Draft, then New mock room. Snapshot the room form, create a named disposable room, join it with another seed account, and start it.
 - **Auction.** Select an available player and nominate through the visible control. As the other manager, bid above the current price. Require bidder, price, and budget changes.
@@ -40,4 +39,4 @@ Preconditions:
 - A room with only one participant cannot prove competing bids or turn changes.
 - Mock results must not alter the real league roster. Compare both stored states.
 - Timer screenshots alone do not prove pause or expiry; record observations across time.
-- Only players in the season's NBA draft class appear as prospects. A seeded rookie needs `nba_id`, `draft_status = 'drafted'`, the class `draft_year` (season year minus one), its own `draft_overall_pick`, and pick assets for that class year.
+- Only players in the season's NBA draft class appear as prospects. A seeded rookie needs `nba_id`, `draft_status = 'drafted'`, the class year (season year minus one), its own overall pick, and pick assets for that class year.

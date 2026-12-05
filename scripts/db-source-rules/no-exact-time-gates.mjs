@@ -3,8 +3,8 @@ import { maskSqlNonCode } from '../check-db-function-sources.mjs'
 
 const EXACT_TIME_GATE_FIX = 'exact-time cron gate; add a private.work_kinds row with a cadence'
 
-const GATED_FIELDS = new Set(['minute', 'hour', 'isodow', 'dow'])
-const GATE_AFTER = /^(?:=(?!>)|<>|!=|%)/
+const GATED_FIELDS = new Set(['second', 'minute', 'hour', 'day', 'isodow', 'dow'])
+const GATE_AFTER = /^(?:=(?!>)|<>|!=|%|(?:NOT\s+)?IN\b)/i
 const GATE_BEFORE = /(?:(?<![<>!:])=|<>|!=|%)$/
 const TRAILING_CASTS = /^(?:\s*::\s*[A-Za-z_]\w*|\s*\))*\s*/
 const ASSIGNED_TO = /([A-Za-z_]\w*)(?:\s+[A-Za-z_]\w*)?\s*:=\s*\(*\s*$/
@@ -50,7 +50,7 @@ const exactTimeGates = (definition) => {
     if (assigned) variables.add(assigned[1])
   }
   for (const variable of variables) {
-    const use = new RegExp(`\\b${variable}\\b\\s*(?:=(?!>)|<>|!=|%)|(?:(?<![<>!:])=|<>|!=)\\s*\\b${variable}\\b`, 'g')
+    const use = new RegExp(`\\b${variable}\\b\\s*(?:=(?!>)|<>|!=|%|(?:NOT\\s+)?IN\\b)|(?:(?<![<>!:])=|<>|!=)\\s*\\b${variable}\\b`, 'gi')
     while ((match = use.exec(masked)) !== null) {
       gates.push(gateAt(definition, match.index))
     }

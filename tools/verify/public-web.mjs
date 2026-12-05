@@ -2,12 +2,14 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { assertPublicWebLocalTarget, publicWebPassed } from './rules.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const options = Object.fromEntries(process.argv.slice(2).map(arg => arg.replace(/^--/, '').split(/=(.*)/s).slice(0, 2)))
-const usage = 'usage: public-web.mjs --api=URL [--frontend=URL] [--name=LEAGUE] [--ambiguous=TEXT] [--missing=TEXT] [--forbid-file=FILE] [--receipt=FILE] [--limit-ip=IP]'
+const usage = 'usage: public-web.mjs --api=URL [--frontend=URL] [--name=LEAGUE] [--ambiguous=TEXT] [--missing=TEXT] [--forbid-file=FILE] [--receipt=FILE] [--limit-ip=IP] [--allow-skips]'
 if (!options.api) { console.error(usage); process.exit(2) }
 const api = options.api.replace(/\/+$/, '')
+assertPublicWebLocalTarget(api, { limitIp: options['limit-ip'], forbidFile: options['forbid-file'] })
 const contract = JSON.parse(await readFile(path.join(root, 'packages/pancake-cli/schemas/v2.json'), 'utf8'))
 const choices = JSON.parse(await readFile(path.join(root, 'packages/pancake-cli/schemas/options-v2.json'), 'utf8'))
 const forbidden = options['forbid-file'] ? (await readFile(options['forbid-file'], 'utf8')).split('\n').map(line => line.trim()).filter(Boolean) : []
@@ -132,7 +134,7 @@ for (const [label, url, status] of [
 ]) { const page = await get(url); check(`${label} returns ${status}`, page.status === status && page.text.startsWith('# Pancake public data: error')) }
 if (options['limit-ip']) await limit(options['limit-ip'])
 await finish()
-process.exit(receipt.failures.length ? 1 : 0)
+process.exit(receipt.passed ? 0 : 1)
 
 async function limit(ip) {
   const minute = () => Math.floor(Date.now() / 60000)
@@ -161,7 +163,7 @@ async function limit(ip) {
 }
 async function finish() {
   receipt.finishedAt = new Date().toISOString()
-  receipt.passed = receipt.failures.length === 0
+  receipt.passed = publicWebPassed(receipt, Boolean(options['allow-skips']))
   const summary = `${receipt.checks.filter(item => item.passed).length}/${receipt.checks.length} checks passed, ${receipt.reads} reads, ${receipt.skipped.length} skipped`
   if (options.receipt) await writeFile(options.receipt, `${JSON.stringify(receipt, null, 2)}\n`)
   console.log(summary)

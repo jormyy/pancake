@@ -2,9 +2,11 @@ import { connect, requestDriver } from './request-driver.ts'
 import { Game, id, leagueId, player, randomAt, seed, seedFixture } from './fixture.ts'
 import { State, Stored, validate } from './oracle.ts'
 import { tableMetrics, type TableStat } from './metrics.ts'
+import { assertBaselineSource } from './pre-tipoff-guard.mjs'
 
 const [side, source, evidence, label = side, limit] = Deno.args
 if (!['old', 'new'].includes(side) || !source || !evidence) throw new Error('Usage: old|new SOURCE EVIDENCE [LABEL] [SMOKE_DAYS]')
+assertBaselineSource(side, await Deno.stat(`${source}/supabase/migrations/20261014000001_pre_tipoff_lineups.sql`).then(() => true, () => false))
 const url = Deno.env.get('SUPABASE_DB_URL') ?? 'postgresql://postgres:postgres@127.0.0.1:56322/postgres'
 const observer = connect(url)
 const edge = connect(url, true)

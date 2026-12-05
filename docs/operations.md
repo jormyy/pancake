@@ -3,39 +3,21 @@
 This runbook explains Pancake's background work and how to diagnose it.
 For pause and resume steps, use the [worker incident controls](../supabase/RELEASE-DB.md#worker-incident-controls).
 Run every database check here against an isolated local stack, never production.
+Every `test:db:*` and `evidence:db:*` recipe starts with the local guard; `test:db` and `test:db:integration` only chain guarded recipes, and database commands under other names use the same guard prefix.
+The recipes in the local guard's Deno exception map (`test:db:live-ingestion-clock`, `test:db:pre-tipoff-resume`, `test:db:notif-crash-windows`, `evidence:db:notif-pause-resume`, `test:db:server-trade-activation`, `test:db:r6-tipoff-matrix`, `test:db:r7-worker-tipoff`) still run with broad Deno permissions and must only be pointed at the local stack.
 
 ## Dispatcher and work queue
 
-Cron calls `public.dispatch_work()` once a minute on one shared database connection.
-The dispatcher checks the operator pause and an advisory lock before it starts work.
-It admits at most 32 items per call and starts no new item after two seconds.
-At most four unexpired work leases run at once.
-
-| Work | Cadence |
-| --- | --- |
-| Live source tick | Every 30 seconds while games are live; none on idle slates |
-| Database import in public mode | Status changes, finals, corrections, and 30-minute recovery checkpoints |
-| Saved screen computation | At most every two minutes during games; user actions stay immediate |
-| Matchup win odds | Every 30 minutes during games, once at matchup end |
-| Standings | Weekly matchup end, initial fill, and setup changes |
-| Season totals | Game end and final-stat corrections |
-| Trade analysis | At creation, nightly, and one catch-up pass after matching pick predictions |
-| Injuries | Every 15 minutes from two hours before first tipoff through last tipoff; hourly earlier that day; daily on off days |
-| Projections | 08:00 PT and one hour before first tipoff |
-| Stat corrections | Daily at or after 06:20 ET, for the previous seven dates |
-| Rankings, trade values, pick predictions, player details | Nightly, 04:00 to 06:00 ET |
-| Cron and operational history cleanup | Hourly at :12 |
-
-Live games do not gate or defer nightly work.
+Cron calls `public.dispatch_work()` once a minute on one shared connection.
+It checks the operator pause and an advisory lock, admits at most 32 items per call, starts no new item after two seconds, and runs at most four unexpired leases.
+Work kinds and their cadence are rows in `private.work_kinds`; live games never gate or defer nightly work.
+After changing dispatch admission, run `npm run test:db:dispatch-short-work` only against the local stack.
 
 ### Leases and retries
 
-Work leases last five minutes.
-The live-ingestion lease lasts 90 seconds and renews every 60 seconds.
-Lease loss stops writes.
-Each lease request has at most five seconds and must finish one second before the known lease expiry.
-Failed work retries with backoff from one minute up to fifteen minutes.
-The third failed attempt makes the item dead.
+Work leases last five minutes; the live-ingestion lease lasts 90 seconds and renews every 60 seconds.
+Lease loss stops writes, and each lease request must finish one second before the known expiry.
+Failed work retries with backoff from one minute up to fifteen minutes, and the third failed attempt makes the item dead.
 Value-source failures keep their own policy of four retries at 30-minute intervals.
 
 ### Load shedding
@@ -51,8 +33,7 @@ Check `checked_at` first; a stale timestamp means you cannot trust the state.
 
 Essential kinds are live polling, score and stat sync, waivers, trades, invocation reconciliation, and live matchup refresh.
 Automatic `paused` differs from the operator pause, which stops all dispatch.
-A failed check, a missing sample, or a gap above 90 seconds resets recovery.
-The watchdog cannot recover cron when the dispatcher cannot start at all.
+A failed check, a missing sample, or a gap above 90 seconds resets recovery, and the watchdog cannot recover cron when the dispatcher cannot start at all.
 
 ### Diagnose a queue stall
 
@@ -62,14 +43,11 @@ The watchdog cannot recover cron when the dispatcher cannot start at all.
 4. Read recent `cron.job_run_details` outcomes and current locks in `pg_locks`.
 5. Capture the full error context, wait samples, and resource metrics before you assign a cause.
 
-A cron startup timeout does not name the slow inner statement.
-An empty failed transaction does not prove that no work ran.
-Run `tests/db/dispatch-short-work.sql` when you change dispatch admission.
+A cron startup timeout does not name the slow inner statement, and an empty failed transaction does not prove that no work ran.
 
 ### Lock waits during live scoring
 
-Service-role requests use `lock_timeout=250ms` and `statement_timeout=3s`.
-Live ingestion retries transient database failures up to four times per tick, counted in `tickRetries`.
+Service-role requests use `lock_timeout=250ms` and `statement_timeout=3s`, and live ingestion retries transient database failures up to four times per tick.
 Run the contention test when you change identity writes, injury writes, or the career trigger:
 
 ```sh
@@ -79,20 +57,14 @@ PANCAKE_LIVE_LOCK_DB_TESTS=1 deno test --no-lock --allow-env --allow-read --allo
 ## Retention
 
 The `retention-prune` item runs daily after 10:00 UTC and calls `private.run_retention()`.
-Each deletion statement has its own bounded batch and skips locked rows.
-A failed table records a short error, and the other tables continue.
+Each deletion statement has its own bounded batch and skips locked rows; a failed table records a short error and the other tables continue.
 `SELECT * FROM public.retention_dashboard();` lists every table with its size, rule, and last prune.
 Cleanup keeps active work, required failure evidence, and the newest outcome per function.
-Operational cleanup never deletes `private.trade_offer_requests`, because trade history needs those receipts.
 Official game statistics, results, and league history have no automatic expiry.
 Delete Storage files through the Storage API, because SQL metadata deletes orphan the blobs.
 
-`screen-statistics` runs `private.refresh_screen_statistics()` daily at 10:15 UTC on its own connection.
-It skips fresh tables, and never-analyzed tables always require sampling.
-
-To measure growth, capture `node scripts/db-health/index.mjs --output <file>` twice on the same server and fixture.
-Then run `node scripts/db-health/index.mjs --compare <first> <second> <days>`.
-An accelerated replay must supply its actual simulated interval to the comparison.
+`screen-statistics` runs `private.refresh_screen_statistics()` daily at 10:15 UTC on its own connection; it skips fresh tables, and never-analyzed tables always require sampling.
+To measure growth, capture `node scripts/db-health/index.mjs --output <file>` twice on the same server and fixture, then run `node scripts/db-health/index.mjs --compare <first> <second> <days>`; an accelerated replay must supply its actual simulated interval.
 
 ## Data sources
 
@@ -117,47 +89,34 @@ Offseason FantasyPros skips and Sleeper coverage gaps are expected.
 5. Run `npm run check:source-recovery`, then `E2E_SOURCE_RECOVERY_VERIFIED=1 npm run e2e:source-health`.
 6. Confirm a newer success with complete row counts.
 
-### Final stats and corrections
+### Final stats and projections
 
 Live polling rechecks today's and yesterday's completed games after thirty minutes.
 The daily correction pass rereads NBA final boxes and writes through the normal stat writer.
-Final snapshots keep the provider publication time, and the database skips older revisions.
-Scores and stat lines commit together.
-Final certification removes an absent inactive row only when it is an explicit DNP.
-That row must have `did_not_play=true`, zero minutes, and explicit zeros for every numeric stat.
-Both double-double flags must be false.
-Check failed range jobs before you trust a completed schedule check.
-
-### Projections
+Final snapshots keep the provider publication time, and the database skips older revisions; scores and stat lines commit together.
+Final certification removes an absent inactive row only when it is an explicit DNP: `did_not_play=true`, zero minutes, explicit zeros for every numeric stat, and both double-double flags false.
 
 `private.projection_sync_due_work` sets the Sleeper and FantasyPros windows in `America/Los_Angeles` time.
 Sleeper runs only on dates inside a scoring week.
 Pancake seasons use the ending year, and Sleeper seasons use the starting year.
-A pull that matches under 70% of stored upcoming games updates rows but deletes nothing.
-It then records `source_metadata.coverageGuard` and fails the run.
-A Sleeper row must match a regular-season scheduled matchup by date, team, and opponent.
-Today and future rows must also match the player's current team.
+A pull that matches under 70% of stored upcoming games updates rows but deletes nothing, then records `source_metadata.coverageGuard` and fails the run.
+A Sleeper row must match a regular-season scheduled matchup by date, team, and opponent, and today and future rows must match the player's current team.
 FantasyPros is ineligible when league scoring needs makes or attempts that it lacks.
 
 ### Player identity
 
 Name matches alone cannot join established NBA identities.
-A different non-null source ID is never overwritten; ambiguous records stay as review items.
-An ESPN or Sleeper ID must agree with its stored owner's normalized name.
-An ambiguous import fails the sync and blocks roster cleanup.
-A box player can join an ESPN identity when NBA ID matching fails.
-That ESPN row must have no NBA ID and no later conflicting team listing.
-Provider IDs, known birthdates, and known experience must agree before a merge.
-Invalid and future birthdates never replace a saved birthdate.
+A different non-null source ID is never overwritten, and ambiguous records stay as review items.
+An ESPN or Sleeper ID must agree with its stored owner's normalized name, and an ambiguous import fails the sync and blocks roster cleanup.
+A box player can join an ESPN identity when NBA ID matching fails, if that ESPN row has no NBA ID and no later conflicting team listing.
+Provider IDs, known birthdates, and known experience must agree before a merge, and invalid or future birthdates never replace a saved birthdate.
 Reviewed exceptions live in `supabase/functions/_shared/playerIdentityCorrections.md`.
 
-An omitted player changes team only when a later stored box proves a different team.
-That box must follow his latest ESPN placement or stored box for the old team.
-A complete roster cycle needs ESPN and NBA to cover all 30 teams and at least 350 players each.
-Every listed source ID must resolve before the cycle records membership.
+An omitted player changes team only when a later stored box proves a different team and follows his latest ESPN placement or stored box for the old team.
+A complete roster cycle needs ESPN and NBA to cover all 30 teams and at least 350 players each, and every listed source ID must resolve before the cycle records membership.
 Two complete cycles at least 24 hours apart can clear a player absent from both sources.
 Run `supabase/sql/player-data-audit.sql` to see missing source fields and pending absence holds.
-[League rules](roster-lifecycle.md#taxi-eligibility) owns taxi eligibility.
+[`isTaxiEligible`](../core/src/roster/eligibility.ts) owns taxi eligibility.
 
 ## Live scores
 
@@ -165,8 +124,7 @@ Run `supabase/sql/player-data-audit.sql` to see missing source fields and pendin
 NBA box scores come first, and ESPN is the checked fallback.
 Visible live screens poll every 20 seconds and add live deltas to the saved score.
 Late schedule rows use the current clock to decide whether polling must start.
-A snapshot over two minutes old shows saved scores in a stale state.
-Stale mode rereads saved views every 20 seconds; fresh public mode checks every ten minutes.
+A snapshot over two minutes old shows saved scores in a stale state; stale mode rereads saved views every 20 seconds, and fresh public mode checks every ten minutes.
 
 Postgres receives status changes, finals, corrections, and 30-minute recovery checkpoints.
 Start receipts lock lineups when a game starts early, before stat imports run.
@@ -192,8 +150,7 @@ A code revert does not undo migrations or hosted settings.
 ### Hosted settings and plan limits
 
 The tested configuration uses `shared_buffers=32MB` and a PostgREST pool of two.
-Set `shared_buffers` with `supabase postgres-config update --project-ref <project-ref> --config shared_buffers=32MB --experimental`.
-Read back `pg_settings.setting` and `pending_restart`, then restart.
+Set `shared_buffers` with `supabase postgres-config update --project-ref <project-ref> --config shared_buffers=32MB --experimental`, read back `pg_settings.setting` and `pending_restart`, then restart.
 Keep the prior values for rollback.
 The owner sets the PostgREST pool in the hosted dashboard; the CLI cannot set it.
 On the Supabase free plan, database size and monthly transfer are the tightest limits.
@@ -213,8 +170,10 @@ When a projection is missing, a live game uses its frozen value, then its daily 
 A pregame game uses the league's current-season average, then zero.
 Substituted games appear in `missingInputs`, and the header marks those totals with `~`.
 
-```sh
-psql "$SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 -f tests/db/matchup-forecast-cache.sql
-node supabase/tests/db/matchup-forecast-concurrency.mjs
-psql "$SUPABASE_DB_URL" -X -v ON_ERROR_STOP=1 -f tests/db/matchup-forecast-season-average.sql
-```
+When you change the shared forecast cache or its invalidation, run `npm run test:db:matchup-forecast-cache` only against the local stack.
+When you change forecast concurrency or lease ordering, run `npm run test:db:matchup-forecast-concurrency` only against the local stack.
+When you change the pregame season-average fallback, run `npm run test:db:matchup-forecast-season-average` only against the local stack.
+
+## Roster actions
+
+When you change a roster action policy or its triggers, run `npm run test:db:roster-action-matrix` only against the local stack; it checks every policy cell against the real triggers.

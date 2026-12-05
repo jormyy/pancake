@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { miniRoot, writeJson } from './common.mjs'
 import { restoreSnapshot, segmentNames, snapshotRoot } from './checkpoints.mjs'
 import { replay } from './replay.mjs'
+import { requireBaselineProof } from './baseline-proof.mjs'
 
 export async function runSegment(name, options = {}) {
   if (!segmentNames.includes(name)) throw new Error(`Unknown segment: ${name}`)
@@ -12,6 +13,11 @@ export async function runSegment(name, options = {}) {
     const snapshot = await restoreSnapshot(name)
     if (snapshot.cursor.evidence?.kind === 'official' && !snapshot.cursor.evidence.snapshots.some(row => row.name === name)) {
       snapshot.cursor.evidence.snapshots.push({ name, createdAt: snapshot.createdAt, dumpSha256: snapshot.dumpSha256, quiescence: snapshot.quiescence })
+    }
+    if (options['after-restore-sql']) {
+      let baseline = null
+      try { baseline = JSON.parse(await readFile(path.join(miniRoot, `evidence/segment-${name}.json`), 'utf8')) } catch (error) { if (error.code !== 'ENOENT') throw error }
+      requireBaselineProof(baseline, { name, fixturesSha256: snapshot.fixtures.manifestSha256, snapshotDumpSha256: snapshot.dumpSha256 })
     }
     let interruptions = []
     try { interruptions = (await readFile(path.join(miniRoot, 'evidence/continuation-events.jsonl'), 'utf8')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line)).filter(row => row.snapshotSha256 === snapshot.dumpSha256) } catch (error) { if (error.code !== 'ENOENT') throw error }

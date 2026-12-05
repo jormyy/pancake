@@ -432,7 +432,8 @@ try {
   assert.ok(receipts.some(receipt => receipt.kind === 'player'), 'A successful journey must contain visible stats round trips')
   assertTradeProof(receipts, widths, selected)
   const captures = (await readdir(dir)).filter(file => /^webkit-trade-player-stats-.*\.(png|txt)$/.test(file)).sort()
-  await writeFile(path.join(dir, tradeProofReceiptName(selected, widths)), JSON.stringify({ engine: 'WebKit', attemptId, widths, journeys: selected ? [selected] : Object.keys(journeys), captures, receipts }, null, 2) + '\n')
+  const receiptName = tradeProofReceiptName(selected, widths)
+  await writeFile(path.join(dir, receiptName), JSON.stringify({ engine: 'WebKit', attemptId, widths, journeys: selected ? [selected] : Object.keys(journeys), captures, requiredFiles: [...captures, receiptName], receipts }, null, 2) + '\n')
 } catch (error) {
   await capture('failure').catch(() => {})
   await writeFile(path.join(dir, 'trade-player-stats-failure.json'), JSON.stringify({ engine: 'WebKit', attemptId, receipts, error: error.message }, null, 2) + '\n')

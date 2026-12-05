@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { assertRosterFloorDelta, rosterFloorExpectation } from './rules.mjs'
 
 const dir = path.resolve(process.argv[2] ?? '')
 const run = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8'))
@@ -10,6 +11,10 @@ assert.equal(run.dir, dir)
 assert.ok(!run.cleanedAt, 'Trigger before cleanup')
 const env = JSON.parse(await readFile(path.join(dir, 'local-env.json'), 'utf8'))
 const fixture = JSON.parse(await readFile(path.join(dir, 'fixture.json'), 'utf8'))
+const expectFlag = process.argv.find((arg) => arg.startsWith('--expect-adds='))
+const seeded = await readFile(path.join(dir, 'roster-floor-seed.json'), 'utf8').then((value) => JSON.parse(value), () => undefined)
+const triggered = await readFile(path.join(dir, 'roster-floor-triggered.json'), 'utf8').then((value) => JSON.parse(value), () => undefined)
+const expectedAdds = rosterFloorExpectation({ flag: expectFlag?.slice('--expect-adds='.length), seeded: seeded?.expectedAdds, triggered })
 assert.match(new URL(env.E2E_SUPABASE_URL).hostname, /^(127\.0\.0\.1|localhost)$/)
 const functionsEnv = await readFile(path.join(dir, 'functions.env'), 'utf8')
 const token = functionsEnv
@@ -82,9 +87,12 @@ const state = json(`
       WHERE member.league_id = ${q(fixture.leagueId)}))
   FROM (SELECT 1) seed;`)
 
-console.log(JSON.stringify({ status: response.status, ok: response.ok, response: payload, before, after, delta: delta(before, after), state }, null, 2))
+const change = delta(before, after)
+if (expectedAdds !== undefined) assertRosterFloorDelta(change, expectedAdds, fixture.leagueId)
+console.log(JSON.stringify({ status: response.status, ok: response.ok, response: payload, before, after, delta: change, state }, null, 2))
 if (!response.ok) process.exitCode = 1
 if (response.ok && state.week?.status !== 'completed') {
   console.error(`Roster floor did not complete: ${JSON.stringify(payload)}`)
   process.exitCode = 1
 }
+if (response.ok && state.week?.status === 'completed') await writeFile(path.join(dir, 'roster-floor-triggered.json'), JSON.stringify(change, null, 2) + '\n')

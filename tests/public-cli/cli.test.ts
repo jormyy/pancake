@@ -170,4 +170,24 @@ describe('public CLI v2',()=>{
     expect(files).toHaveLength(1)
     expect(await readFile(path.join(directory,files[0]),'utf8')).not.toContain('token')
   })
+  it('does not print a cached body after an error',async()=>{
+    for(const status of [500,404]){
+      const directory=await mkdtemp(path.join(tmpdir(),'public-cli-cache-'));temporary.push(directory)
+      let calls=0
+      const fetch=async(_url:string,init:RequestInit)=>{
+        calls++
+        if(calls===1)return Response.json(fixture.resources.teams,{headers:{etag:'"public"'}})
+        expect(new Headers(init.headers).get('if-none-match')).toBe('"public"')
+        return new Response('SECRET',{status})
+      }
+      const options=['teams','--league',league,'--api-url','http://localhost:58921','--cache-dir',directory]
+      const primed=await invoke(options,{fetch})
+      expect(primed.code).toBe(0)
+      expect(JSON.parse(primed.stdout).items).toHaveLength(1)
+      const result=await invoke(options,{fetch})
+      expect(result.code).toBe(status===404?4:7)
+      expect(result.stdout).toBe('')
+      expect(result.stderr).not.toContain('SECRET')
+    }
+  })
 })

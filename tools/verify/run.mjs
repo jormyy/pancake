@@ -10,6 +10,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { readPwaRelease } from '../../tests/e2e/pwa-update-release.mjs'
 import { localFixtureEnv } from './local-fetch.mjs'
+import { assertCanonicalPath, missingReceiptFiles } from './rules.mjs'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const [action, target] = process.argv.slice(2)
@@ -131,6 +132,15 @@ async function cleanup(run) {
       }
     } catch (error) { errors.push(error) }
   }
+  const receipts = []
+  for (const file of (await readdir(run.dir)).filter(name => name.endsWith('-receipt.json'))) {
+    try {
+      const receipt = JSON.parse(await readFile(path.join(run.dir, file), 'utf8'))
+      if (file.startsWith('trade-player-stats-') && !(Array.isArray(receipt.requiredFiles) && receipt.requiredFiles.length)) errors.push(new Error(`${file}: requiredFiles missing`))
+      receipts.push(receipt)
+    } catch (error) { errors.push(new Error(`${file}: ${error.message}`)) }
+  }
+  for (const file of missingReceiptFiles(run.dir, receipts)) errors.push(new Error(`MISSING ${file}`))
   assert.equal(errors.length, 0, errors.map(error => error.message).join('\n'))
   run.cleanedAt = new Date().toISOString()
   await save(path.join(run.dir, 'run.json'), run)
@@ -161,6 +171,7 @@ async function launch() {
   const id = `pancake-verify-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
   const dir = path.resolve(target ?? path.join(os.homedir(), 'Documents/pancake-verify-evidence', id))
   assert.ok(!dir.startsWith(repo + path.sep) && dir !== repo, 'Evidence must stay outside the repository')
+  assertCanonicalPath(dir)
   await mkdir(dir, { recursive: false, mode: 0o700 }).catch(async error => {
     if (error.code !== 'ENOENT') throw error
     await mkdir(path.dirname(dir), { recursive: true })

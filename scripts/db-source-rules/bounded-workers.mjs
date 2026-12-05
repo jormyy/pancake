@@ -6,8 +6,10 @@ const UNBOUNDED_FIX = 'unbounded worker statement; batch with LIMIT and return r
 const MAX_WORKER_BATCH = 5000
 
 const ROW_LOCK = /\bFOR\s+(?:NO\s+KEY\s+UPDATE|UPDATE|KEY\s+SHARE|SHARE)\b|\bLOCK\s+TABLE\b/gi
-const WORKER_WRITE = /\bDELETE\s+FROM\b|\bUPDATE\s+(?:ONLY\s+)?[A-Za-z_"][\w."]*(?:\s+(?:AS\s+)?[A-Za-z_]\w*)?\s+SET\b/i
-const CALL = /(?:\b([A-Za-z_]\w*)\s*\.\s*)?\b([A-Za-z_]\w*)\s*\(/g
+const WORKER_WRITE = /\bDELETE\s+FROM\b|\bTRUNCATE\s+(?:TABLE\s+)?(?:ONLY\s+)?[A-Za-z_"][\w."]*|\bUPDATE\s+(?:ONLY\s+)?[A-Za-z_"][\w."]*(?:\s+(?:AS\s+)?[A-Za-z_]\w*)?\s+SET\b/i
+const LIMIT = /\bLIMIT\s+(ALL\b|\d+\b|[A-Za-z_$][\w$]*)/gi
+const IDENTIFIER = '(?:"(?:[^"]|"")*"|[A-Za-z_][A-Za-z0-9_]*)'
+const CALL = new RegExp(`(?:(${IDENTIFIER})\\s*\\.\\s*)?(${IDENTIFIER})\\s*\\(`, 'g')
 
 const splitFunction = (definition) => {
   const masked = maskSqlNonCode(definition, { dollarQuotes: false })
@@ -29,6 +31,9 @@ const lineOf = (definition, index) => {
 }
 
 const nameOf = (key) => key.replace(/\(.*$/, '')
+const identifierName = (identifier) => identifier.startsWith('"')
+  ? identifier.slice(1, -1).replaceAll('""', '"').toLowerCase()
+  : identifier.toLowerCase()
 
 const parse = (definitions) => {
   const functions = new Map()
@@ -50,8 +55,8 @@ const parse = (definitions) => {
   for (const fn of functions.values()) {
     const callees = new Set()
     for (const match of fn.body.matchAll(CALL)) {
-      const schema = match[1]?.toLowerCase() ?? 'public'
-      for (const callee of byName.get(`${schema}.${match[2].toLowerCase()}`) ?? []) {
+      const schema = match[1] ? identifierName(match[1]) : 'public'
+      for (const callee of byName.get(`${schema}.${identifierName(match[2])}`) ?? []) {
         if (callee !== fn.key) callees.add(callee)
       }
     }
@@ -102,15 +107,42 @@ const topLevelStatements = (body) => {
   return statements
 }
 
+const enclosingParen = (text, index) => {
+  let depth = 0
+  for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+    if (text[cursor] === ')') depth += 1
+    else if (text[cursor] === '(') {
+      if (depth === 0) return cursor
+      depth -= 1
+    }
+  }
+  return -1
+}
+
+const limitBounds = (text, index) => {
+  const open = enclosingParen(text, index)
+  if (open === -1) return true
+  const before = text.slice(0, open).trimEnd().toLowerCase()
+  if (/\b(?:in|exists|any|some|all|like|ilike|between)$/.test(before)) return false
+  return !/[=<>!]$/.test(before)
+}
+
 const unboundedWorkerFailures = (functions) => [...functions.values()]
   .filter((fn) => isWorker(fn.key))
   .flatMap((fn) => topLevelStatements(fn.body).flatMap((statement) => {
     const write = WORKER_WRITE.exec(statement.text)
     if (!write) return []
     const at = lineOf(fn.definition, fn.bodyStart + statement.start + write.index)
-    const limits = [...statement.text.matchAll(/\bLIMIT\s+(\d+)\b|\bLIMIT\s+[A-Za-z_$]/gi)]
-    if (limits.length === 0) return [`${fn.key} line ${at.line} '${at.text}': ${UNBOUNDED_FIX}`]
-    const oversized = limits.map((limit) => Number(limit[1] ?? 0)).filter((rows) => rows > MAX_WORKER_BATCH)
+    let bounded = false
+    const oversized = []
+    for (const limit of statement.text.matchAll(LIMIT)) {
+      if (/^all$/i.test(limit[1])) continue
+      if (!limitBounds(statement.text, limit.index)) continue
+      bounded = true
+      const rows = Number(limit[1])
+      if (Number.isFinite(rows) && rows > MAX_WORKER_BATCH) oversized.push(rows)
+    }
+    if (!bounded) return [`${fn.key} line ${at.line} '${at.text}': ${UNBOUNDED_FIX}`]
     return oversized.map((rows) =>
       `${fn.key} line ${at.line} LIMIT ${rows} is above ${MAX_WORKER_BATCH} rows: ${UNBOUNDED_FIX}`)
   }))

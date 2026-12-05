@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { expectedRosterFloorAdds, resetRosterFloorTrigger } from './rules.mjs'
 
 const dir = path.resolve(process.argv[2] ?? '')
 const flag = (name, fallback) => {
@@ -200,5 +201,8 @@ assert.equal(result.settled, true, 'Week must have a real waiver settlement')
 assert.equal(result.weekReady.ready, true, `Week must be ready, got ${JSON.stringify(result.weekReady)}`)
 assert.equal(result.freeAgents.length, 6, 'Six scored free agents')
 assert.ok(result.freeAgents.every((agent) => agent.avgFantasyPoints > 0), 'Free agents must carry real averages')
+result.expectedAdds = expectedRosterFloorAdds(count)
 
+await resetRosterFloorTrigger(dir)
+await writeFile(path.join(dir, 'roster-floor-seed.json'), JSON.stringify(result, null, 2) + '\n')
 console.log(JSON.stringify(result, null, 2))

@@ -41,7 +41,7 @@ if (newer.length || reviewedChanged) {
       `Migration SQL in ${coverage.migrations.dir} differs from the set reviewed for this model, which ends at ${coverage.migrations.through}.`,
       ...newer.map((name) => `  new: ${name}`),
       ...(reviewedChanged ? [`  a migration at or before ${coverage.migrations.through} was edited, removed or added out of order; see git status and git diff ${coverage.syncCommit} -- ${coverage.migrations.dir}`] : []),
-      'A migration can change trade holds, waiver claims or roster capacity without touching the by-name sources. Review each listed file against the Model table in .claude/skills/formal-trade-roster-holds/SKILL.md.',
+      'A migration can change trade holds, waiver claims or roster capacity without touching the by-name sources. Review each listed file against the Model table in tools/formal/trade-roster-holds/README.md.',
       'If it changes what the model describes, update the model and the replay in the same change. Either way, rerun with --record-migrations, then run this check again.',
     ].join('\n'),
   )

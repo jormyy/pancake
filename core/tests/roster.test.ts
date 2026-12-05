@@ -56,7 +56,7 @@ describe('isDTD', () => {
 })
 
 describe('isTaxiEligible', () => {
-    it.each([[0, null, true], [0, 90, true], [1, 64, true], [2, 65, false], [null, 0, true], [null, null, false], [1, null, false]])('uses experience %s and games %s', (years, games, eligible) => {
+    it.each([[0, null, true], [0, 90, true], [1, 64, true], [2, 65, false], [null, 0, true], [null, 64, true], [null, 65, false], [null, null, false], [1, null, false]])('uses experience %s and games %s', (years, games, eligible) => {
         expect(isTaxiEligible(years, games)).toBe(eligible)
     })
 })

@@ -6,6 +6,7 @@ import { setTimeout } from 'node:timers/promises'
 import { preflight } from './steps/preflight.mjs'
 import * as rollout from './steps/rollout.mjs'
 import { command, fullSha, guardedCommand, readJson, requireValue, saveJson, sha256, validateConfig } from './steps/runtime.mjs'
+import { requireDryRunRehearsal } from './dry-run-rehearsal.mjs'
 
 export const STEP_ORDER = Object.freeze([
   'preflight', 'backup', 'edge-deploy', 'db-dry-run', 'db-push', 'merge',
@@ -61,6 +62,7 @@ export async function release(options, dependencies = {}) {
   const root = path.resolve(options.root ?? process.cwd())
   const dryRun = options.dryRun === true
   const stateFile = path.resolve(root, options.stateFile ?? `evidence/releases/${options.candidate}/${dryRun ? 'dry-run' : 'live'}/state.json`)
+  await requireDryRunRehearsal({ dryRun, rollback: options.rollback === true, root, candidate: options.candidate, stateFile })
   const saved = options.rollback ? await readJson(stateFile) : null
   const config = saved ? saved.config : await readJson(path.resolve(root, options.configFile ?? 'evidence/release-inputs.json'))
   validateConfig(config, dryRun)
