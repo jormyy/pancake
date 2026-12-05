@@ -13,6 +13,14 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 
+def require_external_evidence(evidence, repository):
+    evidence = Path(evidence).resolve()
+    repository = Path(repository).resolve()
+    if evidence == repository or repository in evidence.parents:
+        raise SystemExit('Evidence must stay outside the repository')
+    return evidence
+
+
 def execute(command, timeout=120, source=None):
     started = time.monotonic()
     process = subprocess.Popen(command, shell=True, executable='/bin/bash', stdin=subprocess.PIPE,
@@ -50,7 +58,8 @@ def main():
     if '/pancake-t_4ba51e0d/lanes/live/' not in str(Path.cwd()):
         raise SystemExit('Mutations run only inside the assigned mini copy')
     os.environ.update(PANCAKE_TEST_API_PORT='57321', PANCAKE_TEST_DB_PORT='57322')
-    evidence = Path(args.evidence).resolve()
+    repository = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=Path.cwd(), capture_output=True, text=True).stdout.strip() or str(Path.cwd())
+    evidence = require_external_evidence(args.evidence, repository)
     evidence.mkdir(parents=True, exist_ok=True)
     catalog = json.loads(Path('scripts/mutation/live/catalog.json').read_text())
     selected = [m for m in catalog if not args.ids or m['id'] in args.ids.split(',')]

@@ -32,5 +32,4 @@ Preconditions:
 ## Gotchas
 
 - A successful auth API response does not prove that the exported app accepts the session.
-- Do not save screenshots containing populated password fields.
 - Registration creates a different account. Sign back into the seed account before league journeys.

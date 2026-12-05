@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
+import { externalEvidencePath } from './evidence-path.mjs'
 
-const directory = process.argv[2]
-assert.ok(directory && path.isAbsolute(directory))
+const input = process.argv[2]
+assert.ok(input && path.isAbsolute(input))
+const directory = externalEvidencePath(input, process.cwd())
 const readRows = file => readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
 const initial = readRows(path.join(directory, 'round1/results.jsonl'))
 const final = new Map(readRows(path.join(directory, 'results.jsonl')).map(row => [row.id, row]))

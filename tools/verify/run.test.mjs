@@ -84,6 +84,51 @@ else console.log(JSON.stringify({success:true,data:{sessions:[]}}));
   assert.throws(() => execFileSync(process.execPath, [fileURLToPath(script), 'doctor', dir], { env, stdio: 'pipe' }), /cleaned up/)
 })
 
+test('cleanup refuses to finish when a receipt names a missing trade proof file', async () => {
+  const root = path.join(os.homedir(), 'Documents/pancake-verify-evidence')
+  await mkdir(root, { recursive: true })
+  const dir = await mkdtemp(path.join(root, 'missing-proof-'))
+  const script = new URL('./run.mjs', import.meta.url)
+  const repo = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '')
+  await writeFile(path.join(dir, 'run.json'), JSON.stringify({ id: 'pancake-verify-missing-proof', dir, repo, work: dir, url: 'http://127.0.0.1:50001', processes: [], stackStarted: false, browserStarted: false }))
+  await writeFile(path.join(dir, 'trade-player-stats-all-receipt.json'), JSON.stringify({ requiredFiles: ['webkit-trade-player-stats-390-proposal.png'] }))
+  const env = { PATH: process.env.PATH, HOME: os.homedir() }
+  let error
+  try { execFileSync(process.execPath, [fileURLToPath(script), 'cleanup', dir], { env, stdio: 'pipe' }) } catch (caught) { error = caught }
+  assert.match(String(error?.stderr), /MISSING webkit-trade-player-stats-390-proposal\.png/)
+  await writeFile(path.join(dir, 'trade-player-stats-all-receipt.json'), JSON.stringify({ requiredFiles: [] }))
+  error = undefined
+  try { execFileSync(process.execPath, [fileURLToPath(script), 'cleanup', dir], { env, stdio: 'pipe' }) } catch (caught) { error = caught }
+  assert.match(String(error?.stderr), /trade-player-stats-all-receipt\.json: requiredFiles missing/)
+  assert.equal(JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8')).cleanedAt, undefined)
+})
+
+test('screenshot and snapshot refuse a populated password form', async () => {
+  const root = path.join(os.homedir(), 'Documents/pancake-verify-evidence')
+  await mkdir(root, { recursive: true })
+  const dir = await mkdtemp(path.join(root, 'password-guard-'))
+  const bin = path.join(dir, 'bin')
+  await mkdir(bin)
+  const repo = fileURLToPath(new URL('../../', import.meta.url)).replace(/\/$/, '')
+  await writeFile(path.join(dir, 'run.json'), JSON.stringify({ id: 'pancake-verify-password-guard', dir, repo, work: dir, url: 'http://127.0.0.1:50001' }))
+  await writeFile(path.join(bin, 'agent-browser'), `#!/usr/bin/env node
+const fs = require('node:fs');
+if (process.argv.includes('eval')) console.log(fs.readFileSync(${JSON.stringify(path.join(dir, 'password.txt'))}, 'utf8').trim());
+else fs.writeFileSync(${JSON.stringify(path.join(dir, 'captured.txt'))}, process.argv.at(-1));
+`, { mode: 0o700 })
+  const env = { PATH: `${bin}:${process.env.PATH}`, HOME: os.homedir() }
+  const browser = new URL('./browser.mjs', import.meta.url)
+  await writeFile(path.join(dir, 'password.txt'), 'true')
+  for (const action of ['screenshot', 'snapshot']) {
+    let error
+    try { execFileSync(process.execPath, [fileURLToPath(browser), dir, action, path.join(dir, 'guard.png')], { env, stdio: 'pipe' }) } catch (caught) { error = caught }
+    assert.match(String(error?.stderr), /Do not capture a populated password form/)
+  }
+  await writeFile(path.join(dir, 'password.txt'), 'false')
+  execFileSync(process.execPath, [fileURLToPath(browser), dir, 'screenshot', path.join(dir, 'guard.png')], { env, stdio: 'pipe' })
+  assert.equal(await readFile(path.join(dir, 'captured.txt'), 'utf8'), path.join(dir, 'guard.png'))
+})
+
 test('named clicks use the visible snapshot target instead of a hidden duplicate', async () => {
   const root = path.join(os.homedir(), 'Documents/pancake-verify-evidence')
   await mkdir(root, { recursive: true })

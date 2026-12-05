@@ -7,10 +7,9 @@ Restore the configuration and stop only the assigned stack after measurement.
 
 ## Commands
 
-Set `SUPABASE_DB_URL` from that stack's `supabase status -o env` output.
-Set `EVIDENCE` to an external output directory.
+Set `SUPABASE_DB_URL` from that stack's `supabase status -o env` output and `EVIDENCE` to an external output directory.
 Reset the database before each fixture load.
-The seed stops scheduled jobs to exclude background work; a later reset restores them.
+The seed inserts synthetic job-history rows; it does not stop scheduled jobs.
 
 This comparison isolates the original IR, season-total, and reconciliation migrations.
 Its historical baseline is deliberate; it does not measure the complete current release.
@@ -34,13 +33,9 @@ Use the [benchmark guide](../bench/README.md) for paired current-release measure
 
 ## Workload and interpretation
 
-[`seed.sql`](seed.sql) defines the synthetic dataset and its exact counts.
-[`workload.sql`](workload.sql) defines idle gates, player pages, stat writes, reconciliation, dispatch, and response cleanup.
-[`run.mjs`](run.mjs) collects database statement timings and a real Realtime sample.
-Each measured SQL workload resets `pg_stat_statements` and rolls back its writes.
-The Realtime sample commits league hints and closes its own channel.
-HTTP requests use a synthetic local endpoint.
-The workload forces the old cache refresh and calls the new hint flush when available.
+`seed.sql` defines the synthetic dataset and its exact counts.
+`workload.sql` defines idle gates, player pages, stat writes, reconciliation, dispatch, and response cleanup.
+`run.mjs` collects database statement timings and a real Realtime sample.
 
 Keep nested statement timings separate from outer workload totals to avoid counting work twice.
 Compare identical fixtures and record returned rows, errors, runtime versions, and sampling duration.

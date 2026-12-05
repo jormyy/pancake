@@ -21,6 +21,7 @@
   ],
   "ignoreBinaries": [
     "psql",
+    "python3",
     "security",
     "supabase",
     "pg_dump",

@@ -14,6 +14,36 @@ const rawScale = new Set(['fontSize', 'lineHeight'])
 const bannedTokens = new Set(['palette', 'uiColors'])
 const touchSize = new Set(['minHeight', 'minWidth', 'height', 'width'])
 const TOUCH = 44
+const gradientLiteral = /\b(?:linear|radial|conic)-gradient\s*\(/
+const gradientImport = /(?:from|require\()\s*['"]expo-linear-gradient['"]/
+const gradientComponent = /\bLinearGradient\b/
+
+export function gradientViolations(source, file = 'app/fixture.tsx') {
+    if (!/^(?:app|components)\//.test(file)) return []
+    const violations = []
+    source.split('\n').forEach((text, index) => {
+        if (gradientLiteral.test(text) || gradientImport.test(text) || gradientComponent.test(text)) {
+            violations.push({ file, line: index + 1, kind: 'gradient', property: 'backgroundImage', value: text.trim(), start: index, end: index })
+        }
+    })
+    return violations
+}
+
+export function bootShellBackdropViolations(css) {
+    const violations = []
+    for (const match of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const selectors = match[1].split(',').map(selector => selector.trim())
+        const screen = selectors.some(selector => selector === '#pancake-boot-shell' || selector === '.pbs-content')
+        if (!screen) continue
+        const line = css.slice(0, match.index).split('\n').length
+        if (gradientLiteral.test(match[2])) {
+            violations.push({ file: 'constants/boot-shell.ts', line, kind: 'gradient', property: 'backgroundImage', value: match[0].trim(), start: match.index, end: match.index + match[0].length })
+        } else if (selectors.includes('#pancake-boot-shell') && !/background(?:-color)?\s*:/.test(match[2])) {
+            violations.push({ file: 'constants/boot-shell.ts', line, kind: 'backdrop', property: 'backgroundColor', value: 'missing flat background', start: match.index, end: match.index + match[0].length })
+        }
+    }
+    return violations
+}
 
 export function scanDesignSystem(source, file = 'app/fixture.tsx') {
     if (!/^(?:app|components)\//.test(file)) return []
@@ -122,7 +152,10 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
     const allowed = new Map(exceptions.map(item => [`${item.file}|${item.property}|${item.value}`, item]))
     const used = new Set()
     const violations = listSources(root, ['app', 'components'])
-        .flatMap(file => scanDesignSystem(readFileSync(path.join(root, file), 'utf8'), file))
+        .flatMap(file => {
+            const source = readFileSync(path.join(root, file), 'utf8')
+            return [...scanDesignSystem(source, file), ...gradientViolations(source, file)]
+        })
         .filter(item => {
             const key = `${item.file}|${item.property}|${item.value}`
             if (!allowed.has(key)) return true
@@ -135,7 +168,7 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     const violations = designSystemViolations()
-    for (const item of violations) console.error(item.kind === 'type' ? `${item.file}:${item.line} ${item.value} is a raw type scale; use typeScale or textStyles` : `${item.file}:${item.line} ${item.property}: ${item.value} requires a shared token`)
+    for (const item of violations) console.error(item.kind === 'gradient' ? `${item.file}:${item.line} ${item.value} is a gradient; the screen backdrop must be flat` : item.kind === 'type' ? `${item.file}:${item.line} ${item.value} is a raw type scale; use typeScale or textStyles` : `${item.file}:${item.line} ${item.property}: ${item.value} requires a shared token`)
     if (violations.length) process.exitCode = 1
     else console.log('Design system conformance passes for app/** and components/**')
 }

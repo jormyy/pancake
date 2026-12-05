@@ -5,6 +5,7 @@ import { readFile, writeFile, appendFile } from 'node:fs/promises'
 import path from 'node:path'
 import os from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { assertNoPopulatedPassword } from './rules.mjs'
 
 const [dirArg, action, ...args] = process.argv.slice(2)
 assert.ok(dirArg && action, 'Usage: browser.sh EVIDENCE COMMAND [ARGS]')
@@ -47,6 +48,9 @@ if (action === 'login') {
 } else {
   assert.ok(!['auth', 'connect', 'session'].includes(action), 'Use only this run’s isolated browser')
   assert.ok(!args.includes('--all'), 'Never close all browser sessions')
+  if (['screenshot', 'snapshot'].includes(action)) {
+    assertNoPopulatedPassword(browser(['eval', '[...document.querySelectorAll("input[type=password]")].some(node => Boolean(node.value))']))
+  }
   process.stdout.write(browser([action, ...args]))
 }
 await appendFile(path.join(dir, 'actions.log'), `${new Date().toISOString()} ${action}${['fill', 'type', 'login', 'eval'].includes(action) ? ' [details omitted]' : ' ' + args.join(' ')}\n`)

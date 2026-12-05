@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { config, rulesAt } from './extract.mjs'
+import { unreachableRuns } from './reachability.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../..')
@@ -16,6 +17,23 @@ const jar =
     path.join(homedir(), '.cache/pancake-formal', `tla2tools-${tlc.version}`, 'tla2tools.jar')
 const fail = (message) => {
     console.error(message)
+    process.exit(1)
+}
+
+const only = process.argv.find((arg) => arg.startsWith('--run='))?.slice(6)
+const originMainPresent = spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { cwd: repo }).status === 0
+const blocked = new Map(
+    unreachableRuns(
+        coverage.runs.filter((run) => !only || run.name === only),
+        {
+            originMainPresent,
+            commitExists: (rev) => spawnSync('git', ['cat-file', '-e', `${rev}^{commit}`], { cwd: repo }).status === 0,
+            isAncestor: (rev) => spawnSync('git', ['merge-base', '--is-ancestor', rev, 'origin/main'], { cwd: repo }).status === 0,
+        },
+    ).map((problem) => [problem.name, problem.reason]),
+)
+if (blocked.size) {
+    for (const [name, reason] of blocked) console.log(`FAIL ${name}: ${reason}`)
     process.exit(1)
 }
 
@@ -80,21 +98,10 @@ const story = (output) =>
         })
         .join('\n')
 
-const only = process.argv.find((arg) => arg.startsWith('--run='))?.slice(6)
 const scratch = mkdtempSync(path.join(tmpdir(), 'pancake-work-queue-'))
 let failed = false
 try {
     for (const run of coverage.runs.filter((run) => !only || run.name === only)) {
-        if (
-            run.rev &&
-            spawnSync('git', ['cat-file', '-e', `${run.rev}^{commit}`], { cwd: repo }).status !== 0
-        ) {
-            failed = true
-            console.log(
-                `FAIL ${run.name}: this clone lacks ${run.rev}. Fetch full history with git fetch --unshallow.`,
-            )
-            continue
-        }
         let rules
         try {
             rules = rulesAt(run.rev ?? null)

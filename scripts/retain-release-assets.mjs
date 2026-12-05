@@ -5,6 +5,7 @@ import path from 'node:path'
 import ts from 'typescript'
 import { readPwaRelease } from '../tests/e2e/pwa-update-release.mjs'
 import { fetchReleaseProvenance, recoverReleaseArtifact } from '../tests/e2e/release-artifact.mjs'
+import { assertSameApiIssuer } from './retain-release-assets-guard.mjs'
 
 const receiptName = 'release-compatibility.json'
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -50,6 +51,7 @@ const loaderReferences = bytes => {
 }
 
 export async function retainReleaseAssets(root, previousRoot) {
+  assertSameApiIssuer(await readOptional(path.join(previousRoot, 'index.html')), await readOptional(path.join(root, 'dist', 'index.html')), process.env.EXPO_PUBLIC_SUPABASE_URL)
   const previous = await readPwaRelease(previousRoot)
   const manifest = JSON.parse(await readFile(path.join(previousRoot, 'release-provenance.json'), 'utf8'))
   const priorReceipt = await readOptional(path.join(previousRoot, receiptName))
