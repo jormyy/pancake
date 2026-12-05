@@ -18,7 +18,6 @@ it('keeps every historical trade-roster run failing for its recorded invariant',
     const historical = coverage.runs.filter((run: { expect: string }) => run.expect !== 'pass')
     expect(historical.map((run: { config: string }) => run.config).sort()).toEqual(HISTORICAL)
     for (const run of historical) {
-        expect(run.expect).not.toBe('pass')
         expect(Boolean(run.through || run.path)).toBe(true)
     }
 })

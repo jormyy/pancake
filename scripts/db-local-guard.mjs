@@ -129,13 +129,11 @@ export const scanDatabaseRecipes = (scripts) => {
     total: entries.length,
     named: named.length,
     database: database.length,
-    reaching: database.length,
     guarded: database.filter(([, command]) => command.startsWith(guardPrefix)).length,
     nonDatabaseExceptions: Object.keys(nonDatabaseRecipes),
     databaseCommands: [...databaseCommandRecipes],
     denoExceptions: Object.keys(denoBroadExceptions).length,
     staleExceptions,
-    stale: staleExceptions,
     violations: database.map(([name, command]) => recipeViolation(name, command)).filter(Boolean),
   }
 }
