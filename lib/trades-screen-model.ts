@@ -119,24 +119,42 @@ export function buildTradeList(input: TradeListInput): TradeListItem[] {
         return result
     }
     if (input.tab === 'block') {
-        const leagueListings = orderTradeAssets(input.leagueBlockItems.filter((item) => !input.myBlockItems.some((mine) => mine.id === item.id)), item => item.asset)
+        const myBlockIds = new Set<string>()
+        const myBlockPlayerIds = new Set<string>()
+        const myBlockPickIds = new Set<string>()
+        for (let i = 0; i < input.myBlockItems.length; i++) {
+            const item = input.myBlockItems[i]
+            myBlockIds.add(item.id)
+            if (item.asset.kind === 'player') myBlockPlayerIds.add(item.asset.playerId)
+            else if (item.asset.kind === 'pick') myBlockPickIds.add(item.asset.pickId)
+        }
+        const leagueListings = orderTradeAssets(input.leagueBlockItems.filter((item) => !myBlockIds.has(item.id)), item => item.asset)
         result.push({ _type: 'header', label: 'League listings' })
-        leagueListings.forEach((item) => result.push({ _type: 'blockItem', item }))
+        for (let i = 0; i < leagueListings.length; i++) result.push({ _type: 'blockItem', item: leagueListings[i] })
         if (leagueListings.length === 0 && (input.blockSettled || (!input.blockLoading && !input.blockError))) {
             result.push({ _type: 'empty', key: 'league-block-listings', message: 'No league listings yet.' })
         }
         result.push({ _type: 'header', label: 'Your listings' })
-        orderTradeAssets(input.myBlockItems, item => item.asset).forEach((item) => result.push({ _type: 'blockItem', item }))
+        const orderedMine = orderTradeAssets(input.myBlockItems, item => item.asset)
+        for (let i = 0; i < orderedMine.length; i++) result.push({ _type: 'blockItem', item: orderedMine[i] })
         if (input.myBlockItems.length === 0 && (input.blockSettled || (!input.blockLoading && !input.blockError))) {
             result.push({ _type: 'empty', key: 'my-block-listings', message: 'No listings yet.' })
         }
         if (input.blockRoster.length > 0) {
             result.push({ _type: 'header', label: 'List players' })
-            orderTradeAssets(input.blockRoster, tradeRosterAssetOrder).filter((player) => !input.myBlockItems.some((item) => item.asset.kind === 'player' && item.asset.playerId === player.players.id)).forEach((player) => result.push({ _type: 'blockPlayer', player }))
+            const orderedRoster = orderTradeAssets(input.blockRoster, tradeRosterAssetOrder)
+            for (let i = 0; i < orderedRoster.length; i++) {
+                const player = orderedRoster[i]
+                if (!myBlockPlayerIds.has(player.players.id)) result.push({ _type: 'blockPlayer', player })
+            }
         }
         if (input.picks.length > 0) {
             result.push({ _type: 'header', label: 'List picks' })
-            orderTradeAssets(input.picks).filter((pick) => !input.myBlockItems.some((item) => item.asset.kind === 'pick' && item.asset.pickId === pick.pickId)).forEach((pick) => result.push({ _type: 'blockPick', pick }))
+            const orderedPicks = orderTradeAssets(input.picks)
+            for (let i = 0; i < orderedPicks.length; i++) {
+                const pick = orderedPicks[i]
+                if (!myBlockPickIds.has(pick.pickId)) result.push({ _type: 'blockPick', pick })
+            }
         }
         return result
     }

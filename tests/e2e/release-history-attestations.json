@@ -3949,6 +3949,13 @@
       "statementCount": 2,
       "statementsSha256": "1d27ae9b70988b49a5dab2cee7aa4fd52702156afe574103c46211b3c4a3ed6d",
       "sha256": "354662a6ef4b5c18952702d531f0f7f805de66b0d97329fbb0aab0dad88effea"
+    },
+    {
+      "name": "perf_sub10ms_rpc_views",
+      "version": "20261231200000",
+      "statementCount": 9,
+      "statementsSha256": "be8e7a01b366b287e191fe43957a068440742850c548ca7398a166421f7efaef",
+      "sha256": "3cd3f6cb9dbaa1183d4c5fb9d2c9de90465e7c3cd5cbd5a02575671475d74e26"
     }
   ]
 }

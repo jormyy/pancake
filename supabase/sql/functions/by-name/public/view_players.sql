@@ -3,39 +3,47 @@
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
 CREATE OR REPLACE FUNCTION public.view_players(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE context jsonb; players jsonb; ownership jsonb; waivers jsonb; pending jsonb; transaction_state jsonb;
   week_days jsonb;
+  owned_ids uuid[]; my_owned_ids uuid[]; waiver_ids_arr uuid[];
   include_ids uuid[]; exclude_ids uuid[]; page_size integer := LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 20), 1), 50);
-  v_season_year integer; v_week_number integer; v_today date;
+  v_season_year integer; v_week_number integer; v_today date; v_season_id uuid; v_is_current boolean;
 BEGIN
   IF p_params->>'availability' = 'mine' THEN p_params := p_params - 'statsDays'; END IF;
   context := public.view_context(p_league_id, p_member_id, p_params);
+  v_season_id := (context->>'seasonId')::uuid;
   v_season_year := (context->>'seasonYear')::integer;
   v_week_number := COALESCE((context->>'weekNumber')::integer, 1);
   v_today := (now() AT TIME ZONE COALESCE(context->'league'->>'timezone', 'America/Los_Angeles'))::date;
+  v_is_current := COALESCE((context->'season'->>'is_current')::boolean, false);
   SELECT COALESCE(jsonb_object_agg(r.player_id::text, jsonb_build_object('teamName', COALESCE(m.team_name, 'Team'),
-    'memberId', r.member_id, 'isOnIR', r.is_on_ir, 'isOnTaxi', r.is_on_taxi)), '{}') INTO ownership
+      'memberId', r.member_id, 'isOnIR', r.is_on_ir, 'isOnTaxi', r.is_on_taxi)), '{}'),
+    COALESCE(array_agg(r.player_id), '{}'),
+    COALESCE(array_agg(r.player_id) FILTER (WHERE r.member_id = p_member_id), '{}')
+    INTO ownership, owned_ids, my_owned_ids
     FROM public.roster_players r JOIN public.league_members m ON m.id = r.member_id
-    WHERE r.league_id = p_league_id AND r.league_season_id = (context->>'seasonId')::uuid;
-  SELECT COALESCE(jsonb_object_agg(player_id::text, clears_at), '{}') INTO waivers FROM (
+    WHERE r.league_id = p_league_id AND r.league_season_id = v_season_id;
+  SELECT COALESCE(jsonb_object_agg(player_id::text, clears_at), '{}'),
+    COALESCE(array_agg(player_id), '{}')
+    INTO waivers, waiver_ids_arr FROM (
     SELECT player_id, max(clears_at) AS clears_at FROM public.waiver_wire_log WHERE league_id = p_league_id
-      AND league_season_id = (context->>'seasonId')::uuid AND cleared_at IS NULL AND clears_at > now()
-      AND (context->'season'->>'is_current')::boolean GROUP BY player_id) logs;
+      AND league_season_id = v_season_id AND cleared_at IS NULL AND clears_at > now()
+      AND v_is_current GROUP BY player_id) logs;
   SELECT COALESCE(jsonb_agg(DISTINCT player_id), '[]') INTO pending FROM public.waiver_claims
-    WHERE member_id = p_member_id AND league_id = p_league_id AND league_season_id = (context->>'seasonId')::uuid
-      AND status = 'pending' AND (context->'season'->>'is_current')::boolean;
+    WHERE member_id = p_member_id AND league_id = p_league_id AND league_season_id = v_season_id
+      AND status = 'pending' AND v_is_current;
   IF p_params ? 'includePlayerIds' THEN SELECT array_agg(value::uuid) INTO include_ids FROM jsonb_array_elements_text(p_params->'includePlayerIds'); END IF;
-  IF p_params->>'availability' = 'rostered' THEN SELECT COALESCE(array_agg(key::uuid), '{}') INTO include_ids FROM jsonb_each(ownership);
-  ELSIF p_params->>'availability' = 'mine' THEN SELECT COALESCE(array_agg(key::uuid), '{}') INTO include_ids FROM jsonb_each(ownership) WHERE value->>'memberId' = p_member_id::text;
-  ELSIF p_params->>'availability' = 'waivers' THEN SELECT COALESCE(array_agg(key::uuid), '{}') INTO include_ids FROM jsonb_each(waivers);
+  IF p_params->>'availability' = 'rostered' THEN include_ids := owned_ids;
+  ELSIF p_params->>'availability' = 'mine' THEN include_ids := my_owned_ids;
+  ELSIF p_params->>'availability' = 'waivers' THEN include_ids := waiver_ids_arr;
   END IF;
   SELECT COALESCE(array_agg(value::uuid), '{}') INTO exclude_ids FROM jsonb_array_elements_text(COALESCE(p_params->'excludePlayerIds', '[]'));
   IF p_params->>'availability' IN ('available', 'free_agents') THEN
-    exclude_ids := exclude_ids || ARRAY(SELECT key::uuid FROM jsonb_each(ownership));
-    IF p_params->>'availability' = 'free_agents' THEN exclude_ids := exclude_ids || ARRAY(SELECT key::uuid FROM jsonb_each(waivers)); END IF;
+    exclude_ids := exclude_ids || owned_ids;
+    IF p_params->>'availability' = 'free_agents' THEN exclude_ids := exclude_ids || waiver_ids_arr; END IF;
   END IF;
-  SELECT COALESCE(jsonb_agg(to_jsonb(player) || jsonb_build_object('dynasty_rank', (SELECT dynasty_rank FROM public.players WHERE id = player.id))), '[]') INTO players
+  SELECT COALESCE(jsonb_agg(to_jsonb(player) || jsonb_build_object('dynasty_rank', dp.dynasty_rank)), '[]') INTO players
     FROM public.view_player_search(
       p_query := COALESCE(p_params->>'query', ''), p_position := COALESCE(p_params->>'position', 'ALL'),
       p_teams := ARRAY(SELECT jsonb_array_elements_text(COALESCE(p_params->'teams', '[]'))), p_league_id := p_league_id,
@@ -46,7 +54,8 @@ BEGIN
       p_sort_by := COALESCE(p_params->>'sortBy', 'fpts'), p_sort_dir := COALESCE(p_params->>'sortDir', 'desc'),
       p_season_year := (p_params->>'seasonYear')::integer, p_limit := page_size,
       p_stats_days := (p_params->>'statsDays')::integer,
-      p_offset := GREATEST(COALESCE((p_params->>'offset')::integer, 0), 0)) player;
+      p_offset := GREATEST(COALESCE((p_params->>'offset')::integer, 0), 0)) player
+    LEFT JOIN public.players dp ON dp.id = player.id;
   WITH dates AS MATERIALIZED (
     SELECT generate_series(CASE WHEN week.week_number = 1 THEN date_trunc('week', week.week_start::timestamp)::date ELSE week.week_start END,
       week.week_end, interval '1 day')::date AS day FROM public.season_weeks week
@@ -67,12 +76,16 @@ BEGIN
       SELECT g.id AS game_id, 0 AS side, g.home_team AS team FROM week_games g WHERE g.game_date = day
       UNION ALL SELECT g.id, 1, g.away_team FROM week_games g WHERE g.game_date = day
     ) teams), '[]')) ORDER BY day), '[]') INTO week_days FROM dates;
-  transaction_state := public.view_transaction_state(p_league_id, p_member_id, p_params);
+  SELECT jsonb_build_object('leagueSeasonId', state.league_season_id, 'weekNumber', state.week_number,
+    'weeklyAddLimit', state.weekly_add_limit, 'weeklyAddCount', state.weekly_add_count, 'waiverMode', state.waiver_mode,
+    'faabStartingBudget', state.faab_starting_budget, 'faabBalance', state.faab_balance, 'addLimitResetsAt', state.add_limit_resets_at,
+    'addLimitMessage', state.add_limit_message, 'addLimitResetsLabel', state.add_limit_resets_label) INTO transaction_state
+    FROM public.get_member_transaction_state(p_member_id, p_league_id) state;
   RETURN jsonb_build_object('context', context, 'players', players, 'ownedMap',
     CASE WHEN p_params->>'availability'='free_agents' AND NOT (p_params ? 'includePlayerIds') THEN '{}'::jsonb ELSE ownership END,
     'waiverClearsAt', waivers,
-    'waiverIds', COALESCE((SELECT jsonb_agg(key) FROM jsonb_each(waivers)), '[]'), 'pendingClaimIds', pending,
-    'transactionState', transaction_state, 'claims', public.view_claims(p_league_id, p_member_id, p_params)->'claims',
+    'waiverIds', to_jsonb(waiver_ids_arr), 'pendingClaimIds', pending,
+    'transactionState', transaction_state, 'claims', public.view_claims(p_league_id, p_member_id, p_params || jsonb_build_object('skipShared', true))->'claims',
     'hasMore', jsonb_array_length(players) = page_size, 'weekDays', week_days,
     'visibleTotals', CASE WHEN p_params->>'statsDays' IS NOT NULL THEN '[]'::jsonb ELSE COALESCE((SELECT jsonb_agg(to_jsonb(totals)) FROM public.get_visible_player_totals(p_league_id,
       ARRAY(SELECT (player->>'id')::uuid FROM jsonb_array_elements(players) player),

@@ -37,6 +37,16 @@ const PREFIX_LIMITS = [
 ] as const
 
 const memoryCache = new Map<string, CacheEnvelope<unknown>>()
+const parsedStorageCache = new WeakMap<Storage, Map<string, { raw: string; envelope: CacheEnvelope<unknown> }>>()
+
+function storageParsedMap(storage: Storage): Map<string, { raw: string; envelope: CacheEnvelope<unknown> }> {
+    let map = parsedStorageCache.get(storage)
+    if (!map) {
+        map = new Map()
+        parsedStorageCache.set(storage, map)
+    }
+    return map
+}
 
 function localStorageForCache(): Storage | null {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return null
@@ -55,6 +65,7 @@ function removeStorageKey(storage: Storage | null, key: string): void {
     memoryCache.delete(key)
     savedAtIndex.delete(key)
     if (!storage) return
+    parsedStorageCache.get(storage)?.delete(key)
     try {
         storage.removeItem(key)
     } catch {
@@ -86,16 +97,35 @@ function envelopeSavedAt(storage: Storage, key: string): number {
     }
 }
 
-function pruneStorage(storage: Storage): void {
+function pruneStorage(storage: Storage, writtenKey?: string): void {
     const byOldest = (a: string, b: string) => envelopeSavedAt(storage, a) - envelopeSavedAt(storage, b)
     const keys = cacheKeys(storage, true)
+    const removed = new Set<string>()
     for (const [prefix, limit] of PREFIX_LIMITS) {
-        const matching = keys.filter((key) => key.startsWith(prefix)).sort(byOldest)
-        for (const key of matching.slice(0, Math.max(0, matching.length - limit))) removeStorageKey(storage, key)
+        if (writtenKey && !writtenKey.startsWith(prefix)) continue
+        const matching: string[] = []
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i]
+            if (k.startsWith(prefix)) matching.push(k)
+        }
+        if (matching.length > limit) {
+            matching.sort(byOldest)
+            const excess = matching.length - limit
+            for (let i = 0; i < excess; i++) {
+                removeStorageKey(storage, matching[i])
+                removed.add(matching[i])
+            }
+        }
     }
-    const remaining = cacheKeys(storage, true).filter((key) => !isStartupKey(key)).sort(byOldest)
-    for (const key of remaining.slice(0, Math.max(0, remaining.length - MAX_CACHE_ENTRIES))) {
-        removeStorageKey(storage, key)
+    const remaining: string[] = []
+    for (let i = 0; i < keys.length; i++) {
+        const k = keys[i]
+        if (!removed.has(k) && !isStartupKey(k)) remaining.push(k)
+    }
+    if (remaining.length > MAX_CACHE_ENTRIES) {
+        remaining.sort(byOldest)
+        const excess = remaining.length - MAX_CACHE_ENTRIES
+        for (let i = 0; i < excess; i++) removeStorageKey(storage, remaining[i])
     }
 }
 
@@ -123,7 +153,15 @@ export function readPersistentCache<T>(key: string): T | null {
     try {
         const raw = storage.getItem(key)
         if (!raw) return null
-        const parsed = JSON.parse(raw) as CacheEnvelope<T>
+        const parsedMap = storageParsedMap(storage)
+        const cachedParsed = parsedMap.get(key)
+        let parsed: CacheEnvelope<T>
+        if (cachedParsed && cachedParsed.raw === raw) {
+            parsed = cachedParsed.envelope as CacheEnvelope<T>
+        } else {
+            parsed = JSON.parse(raw) as CacheEnvelope<T>
+            parsedMap.set(key, { raw, envelope: parsed })
+        }
         if (parsed.version === 1 && isFresh(parsed.savedAt, maxAgeForKey(key))) return parsed.value
         removeStorageKey(storage, key)
         return null
@@ -144,11 +182,13 @@ export function writePersistentCache<T>(key: string, value: T): void {
         return
     }
 
+    const serialized = JSON.stringify(envelope)
     try {
-        storage.setItem(key, JSON.stringify(envelope))
+        storage.setItem(key, serialized)
         memoryCache.delete(key)
         savedAtIndex.set(key, envelope.savedAt)
-        pruneStorage(storage)
+        storageParsedMap(storage).set(key, { raw: serialized, envelope })
+        pruneStorage(storage, key)
     } catch {
 
         try {
@@ -156,9 +196,10 @@ export function writePersistentCache<T>(key: string, value: T): void {
                 (a, b) => envelopeSavedAt(storage, a) - envelopeSavedAt(storage, b),
             )[0]
             if (oldest) removeStorageKey(storage, oldest)
-            storage.setItem(key, JSON.stringify(envelope))
+            storage.setItem(key, serialized)
             memoryCache.delete(key)
             savedAtIndex.set(key, envelope.savedAt)
+            storageParsedMap(storage).set(key, { raw: serialized, envelope })
         } catch {
             removeStorageKey(storage, key)
             memoryCache.set(key, envelope)

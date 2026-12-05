@@ -103,7 +103,16 @@ export function playerAverageLabel(seasonYear: number | null | undefined): strin
 }
 
 function uniqueSorted(values?: string[]): string[] {
-    return Array.from(new Set((values ?? []).filter(Boolean))).sort((a, b) => a.localeCompare(b))
+    if (!values || values.length === 0) return []
+    if (values.length === 1) return values[0] ? [values[0]] : []
+    const set = new Set<string>()
+    for (let i = 0; i < values.length; i++) {
+        const v = values[i]
+        if (v) set.add(v)
+    }
+    const arr = Array.from(set)
+    arr.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    return arr
 }
 
 export function availabilityPlayerScope(
@@ -112,24 +121,26 @@ export function availabilityPlayerScope(
     waiverIds: Set<string>,
     currentMemberId?: string,
 ): { includePlayerIds?: string[]; excludePlayerIds?: string[] } {
-    const ownedIds = uniqueSorted(Array.from(ownedMap.keys()))
-    const waiverIdList = uniqueSorted(Array.from(waiverIds))
-
     switch (availabilityFilter) {
-        case 'free_agents':
-            return { excludePlayerIds: uniqueSorted([...ownedIds, ...waiverIdList]) }
+        case 'free_agents': {
+            const combined: string[] = []
+            for (const id of ownedMap.keys()) if (id) combined.push(id)
+            for (const id of waiverIds) if (id && !ownedMap.has(id)) combined.push(id)
+            combined.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+            return { excludePlayerIds: combined }
+        }
         case 'waivers':
-            return { includePlayerIds: waiverIdList }
+            return { includePlayerIds: uniqueSorted(Array.from(waiverIds)) }
         case 'rostered':
-            return { includePlayerIds: ownedIds }
-        case 'mine':
-            return {
-                includePlayerIds: uniqueSorted(
-                    Array.from(ownedMap.entries())
-                        .filter(([, entry]) => entry.memberId === currentMemberId)
-                        .map(([playerId]) => playerId),
-                ),
+            return { includePlayerIds: uniqueSorted(Array.from(ownedMap.keys())) }
+        case 'mine': {
+            const mine: string[] = []
+            for (const [playerId, entry] of ownedMap.entries()) {
+                if (entry.memberId === currentMemberId && playerId) mine.push(playerId)
             }
+            mine.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+            return { includePlayerIds: mine }
+        }
         default:
             return {}
     }

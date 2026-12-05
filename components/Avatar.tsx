@@ -1,9 +1,102 @@
-import { useEffect, useRef, useState } from 'react'
-import { View, Text, Image, StyleSheet, Platform } from 'react-native'
+import { memo, useEffect, useRef, useState } from 'react'
+import { View, Text, Image, StyleSheet, Platform, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
 import { colors, controlSize, fontWeight, typeScale } from '@/constants/tokens'
 import { getInitials } from '@/lib/format'
 
 const loadedImageUris = new Set<string>()
+const circleStyleCache = new Map<string, ViewStyle[]>()
+const textStyleCache = new Map<string, TextStyle>()
+const imageStyleCache = new Map<string, ImageStyle>()
+const sourceCache = new Map<string, { uri: string }>()
+const baseCircleStyle = StyleSheet.create({
+    circle: {
+        flexShrink: 0,
+        borderCurve: 'continuous',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+}).circle
+
+let sharedObserver: IntersectionObserver | null = null
+let sharedObserverCtor: typeof IntersectionObserver | null = null
+const observerCallbacks = new WeakMap<Element, () => void>()
+
+function getSharedObserver(): IntersectionObserver | null {
+    if (Platform.OS !== 'web' || typeof IntersectionObserver === 'undefined') return null
+    if (typeof IntersectionObserver.prototype?.unobserve !== 'function') return null
+    if (!sharedObserver || sharedObserverCtor !== IntersectionObserver) {
+        sharedObserverCtor = IntersectionObserver
+        sharedObserver = new IntersectionObserver(entries => {
+            for (let i = 0; i < entries.length; i++) {
+                const entry = entries[i]
+                if (!entry.isIntersecting) continue
+                const cb = observerCallbacks.get(entry.target)
+                if (cb) {
+                    observerCallbacks.delete(entry.target)
+                    sharedObserver?.unobserve(entry.target)
+                    cb()
+                }
+            }
+        }, { rootMargin: '128px' })
+    }
+    return sharedObserver
+}
+
+function getCircleStyle(size: number, color: string): ViewStyle[] {
+    const key = `${size}:${color}`
+    let cached = circleStyleCache.get(key)
+    if (!cached) {
+        cached = [baseCircleStyle, { width: size, height: size, borderRadius: size / 2, backgroundColor: color }]
+        if (circleStyleCache.size > 64) circleStyleCache.clear()
+        circleStyleCache.set(key, cached)
+    }
+    return cached
+}
+
+function getTextStyle(fontSize: number, lineHeight: number, textColor: string): TextStyle {
+    const key = `${fontSize}:${lineHeight}:${textColor}`
+    let cached = textStyleCache.get(key)
+    if (!cached) {
+        cached = StyleSheet.create({
+            t: {
+                fontWeight: fontWeight.bold,
+                fontSize,
+                lineHeight,
+                color: textColor,
+            },
+        }).t
+        if (textStyleCache.size > 64) textStyleCache.clear()
+        textStyleCache.set(key, cached)
+    }
+    return cached
+}
+
+function getImageStyle(size: number, visible: boolean): ImageStyle {
+    const key = `${size}:${visible ? 1 : 0}`
+    let cached = imageStyleCache.get(key)
+    if (!cached) {
+        cached = StyleSheet.create({
+            i: { position: 'absolute', width: size, height: size, borderRadius: size / 2, opacity: visible ? 1 : 0 },
+        }).i
+        if (imageStyleCache.size > 64) imageStyleCache.clear()
+        imageStyleCache.set(key, cached)
+    }
+    return cached
+}
+
+function getImageSource(uri: string): { uri: string } {
+    let cached = sourceCache.get(uri)
+    if (!cached) {
+        if (sourceCache.size > 512) sourceCache.clear()
+        cached = { uri }
+        sourceCache.set(uri, cached)
+    }
+    return cached
+}
+
+function canLoadImmediately(uri: string | null | undefined): boolean {
+    return !uri || loadedImageUris.has(uri) || Platform.OS !== 'web' || typeof IntersectionObserver === 'undefined'
+}
 
 type Props = {
     name: string
@@ -13,91 +106,71 @@ type Props = {
     uri?: string | null
 }
 
-export function Avatar({ name, color = colors.bgMuted, textColor = colors.textSecondary, size = controlSize.avatar.md, uri }: Props) {
+export const Avatar = memo(function Avatar({ name, color = colors.bgMuted, textColor = colors.textSecondary, size = controlSize.avatar.md, uri }: Props) {
+    const immediate = canLoadImmediately(uri)
     const containerRef = useRef<View | null>(null)
-    const [visibleUri, setVisibleUri] = useState(() => uri && loadedImageUris.has(uri) ? uri : null)
-    const half = size / 2
+    const [visibleUri, setVisibleUri] = useState<string | null>(() => (uri && immediate ? uri : null))
+    const [loadState, setLoadState] = useState<{ uri: string | null | undefined; status: 0 | 1 | 2 }>({ uri: null, status: 0 })
     const type = size <= 38 ? typeScale.small : size <= 44 ? typeScale.number : typeScale.heading
 
     useEffect(() => {
         if (!uri) return
-        if (loadedImageUris.has(uri) || Platform.OS !== 'web' || typeof IntersectionObserver === 'undefined') {
-            setVisibleUri(uri)
+        if (canLoadImmediately(uri)) {
+            setVisibleUri(prev => (prev === uri ? prev : uri))
             return
         }
-        const container = containerRef.current
+        const container = containerRef.current as unknown as Element | null
         if (!container) return
+        const observer = getSharedObserver()
+        if (observer) {
+            observerCallbacks.set(container, () => setVisibleUri(uri))
+            observer.observe(container)
+            return () => {
+                observerCallbacks.delete(container)
+                observer.unobserve(container)
+            }
+        }
         let active = true
-        const observer = new IntersectionObserver(entries => {
+        const localObserver = new IntersectionObserver(entries => {
             if (active && entries.some(entry => entry.isIntersecting)) {
                 setVisibleUri(uri)
-                observer.disconnect()
+                localObserver.disconnect()
             }
         }, { rootMargin: '128px' })
-        observer.observe(container as unknown as Element)
+        localObserver.observe(container)
         return () => {
             active = false
-            observer.disconnect()
+            localObserver.disconnect()
         }
     }, [uri])
 
-    return (
-        <View
-            ref={containerRef}
-            style={[
-                styles.circle,
-                { width: size, height: size, borderRadius: half, backgroundColor: color },
-            ]}
-        >
-            <AvatarContent key={uri} uri={uri === visibleUri || (uri && loadedImageUris.has(uri)) ? uri : null} name={name} size={size} fontSize={type.fontSize} lineHeight={type.lineHeight} textColor={textColor} />
-        </View>
-    )
-}
+    const activeUri = uri && (immediate || uri === visibleUri || loadedImageUris.has(uri)) ? uri : null
+    const status = loadState.uri === activeUri ? loadState.status : 0
+    const loaded = status === 1
+    const failed = status === 2
+    const isCached = !!activeUri && loadedImageUris.has(activeUri)
+    const initials = (!loaded || failed) ? getInitials(name) : '?'
 
-function AvatarContent({ uri, name, size, fontSize, lineHeight, textColor }: {
-    uri?: string | null
-    name: string
-    size: number
-    fontSize: number
-    lineHeight: number
-    textColor: string
-}) {
-    const [loaded, setLoaded] = useState(false)
-    const [cached] = useState(() => !!uri && loadedImageUris.has(uri))
-    const [failed, setFailed] = useState(false)
-    const initials = getInitials(name)
     return (
-        <>
-            {(!loaded || failed) && initials !== '?' ? <Text style={[styles.text, { fontSize, lineHeight, color: textColor }]}>{initials}</Text> : null}
-            {uri && !failed ? (
+        <View ref={containerRef} style={getCircleStyle(size, color)}>
+            {initials !== '?' ? <Text style={getTextStyle(type.fontSize, type.lineHeight, textColor)}>{initials}</Text> : null}
+            {activeUri && !failed ? (
                 <Image
-                    source={{ uri }}
-                    style={{ position: 'absolute', width: size, height: size, borderRadius: size / 2, opacity: loaded || cached ? 1 : 0 }}
+                    source={getImageSource(activeUri)}
+                    style={getImageStyle(size, loaded || isCached)}
                     resizeMode="cover"
                     onLoad={() => {
-                        loadedImageUris.add(uri)
+                        loadedImageUris.add(activeUri)
                         if (loadedImageUris.size > 512) loadedImageUris.delete(loadedImageUris.values().next().value!)
-                        setLoaded(true)
+                        setLoadState({ uri: activeUri, status: 1 })
                     }}
                     onError={() => {
-                        loadedImageUris.delete(uri)
-                        setFailed(true)
+                        loadedImageUris.delete(activeUri)
+                        setLoadState({ uri: activeUri, status: 2 })
                     }}
                 />
             ) : null}
-        </>
+        </View>
     )
-}
-
-const styles = StyleSheet.create({
-    circle: {
-        flexShrink: 0,
-        borderCurve: 'continuous',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    text: {
-        color: colors.textWhite,
-        fontWeight: fontWeight.bold,
-    },
 })
+

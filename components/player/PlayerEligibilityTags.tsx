@@ -1,13 +1,11 @@
-import { useContext } from 'react'
+import { memo, useContext } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { isTaxiEligible } from '@pancake/core'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens'
 
-// A taxi icon and the career games count, with no background. Purple matches the taxi Activate button;
-// amber marks a taxi player who is no longer eligible. `separated` puts a " · " before it, after other stats.
-export function PlayerEligibilityTags({ yearsExp, careerGames, onTaxi = false, separated = false }: { yearsExp?: number | null; careerGames?: number | null; onTaxi?: boolean; separated?: boolean }) {
+export const PlayerEligibilityTags = memo(function PlayerEligibilityTags({ yearsExp, careerGames, onTaxi = false, separated = false }: { yearsExp?: number | null; careerGames?: number | null; onTaxi?: boolean; separated?: boolean }) {
     const taxiSlots = useContext(PlayerEligibilityContext)
     const eligible = isTaxiEligible(yearsExp ?? null, careerGames ?? null)
     if (!(taxiSlots > 0 && (eligible || onTaxi))) return null
@@ -17,12 +15,15 @@ export function PlayerEligibilityTags({ yearsExp, careerGames, onTaxi = false, s
     return <View style={styles.tag} accessible accessibilityLabel={description} testID="player-eligibility-tags">
         {separated ? <Text style={styles.separator}>·</Text> : null}
         <MaterialIcons name="local-taxi" size={styles.label.lineHeight} color={foreground} />
-        <Text style={[styles.label, { color: foreground }]}>{careerGames ?? '—'}</Text>
+        <Text style={warning ? LABEL_WARNING : LABEL_INFO}>{careerGames ?? '—'}</Text>
     </View>
-}
+})
 
 const styles = StyleSheet.create({
     tag: { flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, flexShrink: 0 },
     separator: { ...textStyles.stat, marginRight: spacing.xxs },
     label: { ...componentTokens.badge.label, fontVariant: ['tabular-nums'] },
 })
+
+const LABEL_WARNING = [styles.label, { color: colors.warningDark }]
+const LABEL_INFO = [styles.label, { color: colors.infoDark }]
