@@ -20,6 +20,16 @@ export function resolveLeagueTimezone(timezone?: string | null): string {
 const DEFAULT_DATETIME_OPTIONS: Intl.DateTimeFormatOptions = { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
 const genericZoneLabels = new Map<string, string | null>()
 const shortZoneLabels = new Map<string, string>()
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const defaultDateTimeCache = new Map<string, string>()
+const clockCache = new Map<string, string>()
+const todayCache = new Map<string, { minute: number; value: string }>()
+
+function putBounded(map: Map<string, string>, key: string, value: string): void {
+  if (map.size >= 256) map.clear()
+  map.set(key, value)
+}
 
 export function formatLeagueDateTime(
   value: string | number | Date,
@@ -27,20 +37,33 @@ export function formatLeagueDateTime(
   options?: Intl.DateTimeFormatOptions,
 ): string {
   const date = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(date.getTime())) return 'unknown'
+  const ms = date.getTime()
+  if (!Number.isFinite(ms)) return 'unknown'
   const zone = resolveLeagueTimezone(timezone)
   if (!options) {
-    return `${cachedFormatter('datetime', zone, DEFAULT_DATETIME_OPTIONS).format(date)} ${leagueTimezoneLabel(zone, date)}`
+    const minute = Math.floor(ms / 60_000)
+    const key = `${zone}:${minute}`
+    const cached = defaultDateTimeCache.get(key)
+    if (cached !== undefined) return cached
+    const formatted = `${cachedFormatter('datetime', zone, DEFAULT_DATETIME_OPTIONS).format(date)} ${leagueTimezoneLabel(zone, date)}`
+    putBounded(defaultDateTimeCache, key, formatted)
+    return formatted
   }
   const formatted = optionFormatter(zone, options).format(date)
   return options.hour || options.timeStyle ? `${formatted} ${leagueTimezoneLabel(zone, date)}` : formatted
 }
 
 export function formatLeagueDate(value: string | number | Date, timezone: string = DEFAULT_LEAGUE_TIMEZONE): string {
-  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-    const date = new Date(`${value}T12:00:00Z`)
-    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) return 'unknown'
-    return cachedFormatter('date-utc', 'UTC', { year: 'numeric', month: 'short', day: 'numeric' }).format(date)
+  if (typeof value === 'string' && value.length === 10 && value.charCodeAt(4) === 45 && value.charCodeAt(7) === 45) {
+    const year = Number(value.slice(0, 4))
+    const month = Number(value.slice(5, 7))
+    const day = Number(value.slice(8, 10))
+    if (Number.isInteger(year) && month >= 1 && month <= 12 && day >= 1) {
+      const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+      const maxDay = month === 2 && leap ? 29 : DAYS_IN_MONTH[month - 1]
+      if (day <= maxDay) return `${SHORT_MONTHS[month - 1]} ${day}, ${year}`
+    }
+    return 'unknown'
   }
   const date = value instanceof Date ? value : new Date(value)
   if (!Number.isFinite(date.getTime())) return 'unknown'
@@ -75,12 +98,24 @@ function cachedFormatter(kind: string, timezone: string, options: Intl.DateTimeF
 
 export function formatLeagueClock(value: string | number | Date, timezone: string = DEFAULT_LEAGUE_TIMEZONE): string {
   const date = value instanceof Date ? value : new Date(value)
-  if (!Number.isFinite(date.getTime())) return 'unknown'
-  return cachedFormatter('clock', resolveLeagueTimezone(timezone), { hour: 'numeric', minute: '2-digit' }).format(date)
+  const ms = date.getTime()
+  if (!Number.isFinite(ms)) return 'unknown'
+  const zone = resolveLeagueTimezone(timezone)
+  const minute = Math.floor(ms / 60_000)
+  const key = `${zone}:${minute}`
+  const cached = clockCache.get(key)
+  if (cached !== undefined) return cached
+  const formatted = cachedFormatter('clock', zone, { hour: 'numeric', minute: '2-digit' }).format(date)
+  putBounded(clockCache, key, formatted)
+  return formatted
 }
 
 export function todayLeague(timezone?: string | null, now: Date = new Date()): string {
-  const parts = cachedFormatter('day', resolveLeagueTimezone(timezone), {
+  const zone = resolveLeagueTimezone(timezone)
+  const minute = Math.floor(now.getTime() / 60_000)
+  const cached = todayCache.get(zone)
+  if (cached && cached.minute === minute) return cached.value
+  const parts = cachedFormatter('day', zone, {
     year: 'numeric', month: '2-digit', day: '2-digit',
   }).formatToParts(now)
   let year = '', month = '', day = ''
@@ -90,7 +125,9 @@ export function todayLeague(timezone?: string | null, now: Date = new Date()): s
     else if (p.type === 'month') month = p.value
     else if (p.type === 'day') day = p.value
   }
-  return `${year}-${month}-${day}`
+  const result = `${year}-${month}-${day}`
+  todayCache.set(zone, { minute, value: result })
+  return result
 }
 
 export function endOfLeagueDayUTC(day: string, timezone?: string | null): string {
