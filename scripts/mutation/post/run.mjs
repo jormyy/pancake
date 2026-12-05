@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 import { lane } from './lane.mjs'
 import { externalEvidencePath } from './evidence-path.mjs'
 
-const evidence = externalEvidencePath(process.env.POST_EVIDENCE ?? resolve(lane, 'evidence'), resolve(lane, 'repo'))
+const evidence = externalEvidencePath(process.env.POST_EVIDENCE ?? resolve(lane, 'evidence'), resolve(lane, 'repo'), lane)
 mkdirSync(evidence, { recursive: true })
 const db = 'postgresql://postgres:postgres@127.0.0.1:57422/postgres'
 assert.ok(['127.0.0.1', 'localhost'].includes(new URL(db).hostname))

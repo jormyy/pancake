@@ -22,7 +22,7 @@ node scripts/mutation/post/run.mjs picks
 node scripts/mutation/post/run.mjs rookie-draft-11
 ```
 
-Set `POST_EVIDENCE` to a new external directory under the admitted root for each run.
+Set `POST_EVIDENCE` to a new directory outside the repository and inside the admitted lane root for each run.
 SQL mutations replace deployed definitions; TypeScript mutations change the imported boundary module in the isolated copy.
 Each TypeScript oracle starts a new Deno process.
 The runner restores each definition and file and checks its SHA-256.

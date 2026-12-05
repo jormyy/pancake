@@ -13,12 +13,22 @@ const realPathOfNearestAncestor = (target) => {
   return path.join(realpathSync(current), ...parts)
 }
 
-export function externalEvidencePath(evidence, repository) {
+const contains = (root, target) => {
+  const relative = path.relative(root, target)
+  return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+export function externalEvidencePath(evidence, repository, admittedRoot) {
   const target = realPathOfNearestAncestor(path.resolve(evidence))
   const root = realPathOfNearestAncestor(path.resolve(repository))
-  const relative = path.relative(root, target)
-  if (relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative))) {
+  if (target === root || contains(root, target)) {
     throw new Error('Generated evidence must stay outside the repository')
+  }
+  if (admittedRoot != null) {
+    const admitted = realPathOfNearestAncestor(path.resolve(admittedRoot))
+    if (!contains(admitted, target)) {
+      throw new Error('Generated evidence must stay inside the admitted lane root')
+    }
   }
   return target
 }

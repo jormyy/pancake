@@ -25,3 +25,41 @@ test('a symlink into the repository is rejected and a real outside directory is 
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('an admitted lane root requires a strict child outside the repository', () => {
+  assert.equal(externalEvidencePath('/x/lane/evidence', '/x/lane/repo', '/x/lane'), '/x/lane/evidence')
+  assert.throws(() => externalEvidencePath('/x/lane', '/x/lane/repo', '/x/lane'), /inside the admitted lane root/)
+  assert.throws(() => externalEvidencePath('/x/lane/repo/evidence', '/x/lane/repo', '/x/lane'), /outside the repository/)
+  assert.throws(() => externalEvidencePath('/x/outside/evidence', '/x/lane/repo', '/x/lane'), /inside the admitted lane root/)
+  assert.throws(() => externalEvidencePath('/x/lane-other/evidence', '/x/lane/repo', '/x/lane'), /inside the admitted lane root/)
+})
+
+test('an admitted lane root resolves symlinks before comparing components', () => {
+  const root = mkdtempSync(path.join(tmpdir(), 'evidence-path-lane-'))
+  try {
+    const lane = path.join(root, 'lane')
+    const repository = path.join(lane, 'repo')
+    const outside = path.join(root, 'outside')
+    const evidenceReal = path.join(lane, 'evidence-real')
+    mkdirSync(repository, { recursive: true })
+    mkdirSync(outside)
+    mkdirSync(evidenceReal)
+    symlinkSync(outside, path.join(lane, 'escape'), 'dir')
+    assert.throws(() => externalEvidencePath(path.join(lane, 'escape', 'evidence.json'), repository, lane), /inside the admitted lane root/)
+    symlinkSync(evidenceReal, path.join(outside, 'into-lane'), 'dir')
+    assert.equal(externalEvidencePath(path.join(outside, 'into-lane', 'evidence.json'), repository, lane), path.join(realpathSync(evidenceReal), 'evidence.json'))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('the two-argument form keeps repository-only validation', () => {
+  assert.equal(externalEvidencePath('/x/lane', '/x/lane/repo'), '/x/lane')
+  assert.equal(externalEvidencePath('/x/lane-other/evidence', '/x/lane/repo'), '/x/lane-other/evidence')
+  assert.throws(() => externalEvidencePath('/x/lane/repo/evidence', '/x/lane/repo'), /outside the repository/)
+})
+
+test('containment compares path components rather than text prefixes', () => {
+  assert.throws(() => externalEvidencePath('/x/lane/repo/..x', '/x/lane/repo', '/x/lane'), /outside the repository/)
+  assert.equal(externalEvidencePath('/x/lane/..x', '/x/lane/repo', '/x/lane'), '/x/lane/..x')
+})
