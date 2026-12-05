@@ -1,5 +1,5 @@
 CREATE OR REPLACE FUNCTION private.live_score_basis(p_league_id uuid, p_season_id uuid, p_week integer, p_date date, p_detail_matchup_id uuid)
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE
   v_result jsonb;
 BEGIN
@@ -26,7 +26,7 @@ BEGIN
     FROM lineup_rows lr
     JOIN week_bounds wb ON wb.week_number=lr.week_number AND lr.game_date BETWEEN wb.week_start AND wb.week_end
     JOIN public.player_game_stats stat ON stat.player_id=lr.player_id AND stat.game_date=lr.game_date
-      AND stat.season_year=wb.season_year
+      AND NOT stat.did_not_play
   ), active_dates AS MATERIALIZED (
     SELECT DISTINCT game.game_date
     FROM public.nba_games game CROSS JOIN season_ctx season

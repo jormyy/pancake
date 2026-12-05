@@ -30,7 +30,7 @@ BEGIN
   END IF;
   IF has_more THEN next_cursor := jsonb_build_object('token', refs->(page_size - 1)->>'cursor_token'); END IF;
   RETURN jsonb_build_object('context', context, 'trades', rows, 'hasMore', has_more, 'nextCursor', next_cursor,
-    'pendingIncomingCount', public.get_pending_trade_count(p_member_id, p_league_id),
+    'pendingIncomingCount', context->'pendingIncomingCount',
     'block', public.view_trade_block(p_league_id, p_member_id, p_params || jsonb_build_object('blockOnly', true))->'block',
     'members', COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'team_name', team_name, 'role', role) ORDER BY id)
       FROM public.league_members WHERE league_id = p_league_id), '[]'));
