@@ -43,10 +43,10 @@ Fix the failure or delete the test in the same pull request.
 
 ## Checks
 
-`npm run check:gate` composes the quality checks, the app and core tests, attestations, and every `tools/formal/*/check.mjs`.
-`npm test` runs the unit and contract suites: Vitest plus the `node --test` suites.
+`npm run check:gate` runs the quality checks, the agent documentation check, the tests, the profile and oracle benchmark tests, the edge-function check, attestations, and every `tools/formal/*/check.mjs`.
+`npm test` runs Vitest, the `node --test` suites, and the Python `unittest` tests under `scripts/mutation/live`.
 `npm run test:db` runs the database recipes; append an area name to run one area, and `npm run` lists them.
-Other gates are `npm run check:edge-functions`, `npm run security:audit`, `npm run e2e:web-targets`, `npm run perf:budget`, and `npm run e2e:soak:release`.
+Other gates are `npm run security:audit`, `npm run e2e:web-targets`, `npm run perf:budget`, and `npm run e2e:soak:release`.
 Run focused tests while you work, and the full suites before a release.
 `npm run test:db:bugs` reproduces known product bugs from `tests/db/known-bugs.json`; it fails when a bug no longer reproduces.
 

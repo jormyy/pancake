@@ -80,6 +80,9 @@ To measure growth, capture `node scripts/db-health/index.mjs --output <file>` tw
 `PLAYER_SYNC_SOURCE` defaults to `espn`; `sleeper` turns on the Sleeper player fallback.
 Offseason FantasyPros skips and Sleeper coverage gaps are expected.
 
+OneNumberHoops supplies trade values. Michael has written permission to collect and copy them.
+The worker publishes at most one live sync per Eastern day and checks robots first.
+
 ### Recover a failed source
 
 1. Read the latest failed `sync_runs` row and its error.
