@@ -29,7 +29,16 @@ BEGIN
     'seasonId', season.id, 'seasonYear', COALESCE((p_params->>'seasonYear')::integer, season.season_year, public.current_season_year_et()),
     'weekNumber', COALESCE((p_params->>'weekNumber')::integer, week), 'today', today,
     'pendingIncomingCount', CASE WHEN COALESCE((p_params->>'skipShared')::boolean, false) OR COALESCE((p_params->>'statsOnly')::boolean, false) OR COALESCE((p_params->>'skipTradeCount')::boolean, false) THEN 0
-      ELSE public.get_pending_trade_count(p_member_id, p_league_id) END,
+      ELSE COALESCE((SELECT count(*)
+        FROM public.trades AS trade
+        JOIN public.trade_participants AS participant
+          ON participant.trade_id = trade.id
+         AND participant.member_id = p_member_id
+         AND participant.accepted_at IS NULL
+        WHERE trade.league_id = p_league_id
+          AND trade.status = 'pending'::public.trade_status
+          AND EXISTS (SELECT 1 FROM public.league_seasons AS cur_season
+            WHERE cur_season.id = trade.league_season_id AND cur_season.is_current)), 0) END,
     'version', context_version, 'stale', COALESCE(dirty, true))
     || CASE WHEN p_params ? 'tradeId' THEN jsonb_build_object('tradeAnalysisStale',
       CASE WHEN private.can_read_trade((p_params->>'tradeId')::uuid) THEN

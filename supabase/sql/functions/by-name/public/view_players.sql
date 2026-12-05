@@ -5,10 +5,11 @@
 CREATE OR REPLACE FUNCTION public.view_players(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE context jsonb; players jsonb; ownership jsonb; waivers jsonb; pending jsonb; transaction_state jsonb;
-  week_days jsonb;
-  owned_ids uuid[]; my_owned_ids uuid[]; waiver_ids_arr uuid[];
+  week_days jsonb; claims_data jsonb; visible_totals jsonb := '[]'::jsonb;
+  owned_ids uuid[]; my_owned_ids uuid[]; waiver_ids_arr uuid[]; visible_ids uuid[];
   include_ids uuid[]; exclude_ids uuid[]; page_size integer := LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 20), 1), 50);
   v_season_year integer; v_week_number integer; v_today date; v_season_id uuid; v_is_current boolean;
+  v_totals_season integer; v_needs_rounding boolean;
 BEGIN
   IF p_params->>'availability' = 'mine' THEN p_params := p_params - 'statsDays'; END IF;
   context := public.view_context(p_league_id, p_member_id, p_params);
@@ -76,20 +77,104 @@ BEGIN
       SELECT g.id AS game_id, 0 AS side, g.home_team AS team FROM week_games g WHERE g.game_date = day
       UNION ALL SELECT g.id, 1, g.away_team FROM week_games g WHERE g.game_date = day
     ) teams), '[]')) ORDER BY day), '[]') INTO week_days FROM dates;
-  SELECT jsonb_build_object('leagueSeasonId', state.league_season_id, 'weekNumber', state.week_number,
-    'weeklyAddLimit', state.weekly_add_limit, 'weeklyAddCount', state.weekly_add_count, 'waiverMode', state.waiver_mode,
-    'faabStartingBudget', state.faab_starting_budget, 'faabBalance', state.faab_balance, 'addLimitResetsAt', state.add_limit_resets_at,
-    'addLimitMessage', state.add_limit_message, 'addLimitResetsLabel', state.add_limit_resets_label) INTO transaction_state
-    FROM public.get_member_transaction_state(p_member_id, p_league_id) state;
+  IF NOT v_is_current THEN
+    SELECT jsonb_build_object('leagueSeasonId', state.league_season_id, 'weekNumber', state.week_number,
+      'weeklyAddLimit', state.weekly_add_limit, 'weeklyAddCount', state.weekly_add_count, 'waiverMode', state.waiver_mode,
+      'faabStartingBudget', state.faab_starting_budget, 'faabBalance', state.faab_balance, 'addLimitResetsAt', state.add_limit_resets_at,
+      'addLimitMessage', state.add_limit_message, 'addLimitResetsLabel', state.add_limit_resets_label) INTO transaction_state
+      FROM public.get_member_transaction_state(p_member_id, p_league_id) state;
+  ELSE
+    SELECT jsonb_build_object(
+      'leagueSeasonId', v_season_id,
+      'weekNumber', aw.week_number,
+      'weeklyAddLimit', (context->'league'->>'weekly_add_limit')::int,
+      'weeklyAddCount', COALESCE(count_row.add_count, 0),
+      'waiverMode', context->'league'->>'waiver_mode',
+      'faabStartingBudget', (context->'league'->>'faab_starting_budget')::int,
+      'faabBalance', COALESCE(balance_row.balance, (context->'league'->>'faab_starting_budget')::int, 100) - (
+        SELECT COALESCE(sum(item.faab_amount), 0)::int
+        FROM public.trade_items AS item
+        JOIN public.trades AS trade ON trade.id = item.trade_id
+        WHERE trade.league_id = p_league_id
+          AND trade.league_season_id = v_season_id
+          AND trade.status = 'accepted'
+          AND item.from_member_id = p_member_id
+      ),
+      'addLimitResetsAt', aw.resets_at,
+      'addLimitMessage', private.weekly_add_limit_message(COALESCE(count_row.add_count, 0), (context->'league'->>'weekly_add_limit')::int, aw.resets_at),
+      'addLimitResetsLabel', private.weekly_add_limit_reset_label(aw.resets_at)
+    ) INTO transaction_state
+    FROM private.current_add_week(p_league_id, v_season_id) AS aw
+    LEFT JOIN public.weekly_add_counts AS count_row
+      ON count_row.league_id = p_league_id
+     AND count_row.league_season_id = v_season_id
+     AND count_row.member_id = p_member_id
+     AND count_row.week_number = aw.week_number
+    LEFT JOIN public.faab_balances AS balance_row
+      ON balance_row.league_id = p_league_id
+     AND balance_row.league_season_id = v_season_id
+     AND balance_row.member_id = p_member_id;
+  END IF;
+  IF NOT v_is_current OR NOT EXISTS (
+    SELECT 1 FROM public.waiver_claims claim
+    WHERE claim.league_id = p_league_id AND claim.member_id = p_member_id
+      AND claim.league_season_id = v_season_id
+      AND claim.status IN ('pending', 'succeeded', 'failed_priority', 'failed_roster')
+  ) THEN
+    claims_data := '[]'::jsonb;
+  ELSE
+    claims_data := public.view_claims(p_league_id, p_member_id, p_params)->'claims';
+  END IF;
+  IF p_params->>'statsDays' IS NULL THEN
+    SELECT COALESCE(array_agg((player->>'id')::uuid), '{}') INTO visible_ids FROM jsonb_array_elements(players) player;
+    IF cardinality(visible_ids) > 0 THEN
+      v_totals_season := COALESCE((p_params->>'seasonYear')::integer, (players->0->>'stats_season_year')::integer, v_season_year);
+      SELECT EXISTS (
+        SELECT 1 FROM jsonb_each_text(context->'league'->'scoring_settings') coefficient
+        WHERE coefficient.key IN ('points','rebounds','assists','steals','blocks','turnovers',
+          'three_pointers_made','field_goals_made','field_goals_attempted',
+          'free_throws_made','free_throws_attempted','double_double','triple_double')
+          AND coefficient.value::numeric <> round(coefficient.value::numeric, 2)
+      ) INTO v_needs_rounding;
+      WITH today_games AS MATERIALIZED (
+        SELECT g.id, g.home_team, g.away_team, g.status, g.game_time, g.started_at
+        FROM public.nba_games g
+        WHERE g.game_date = (now() AT TIME ZONE 'America/New_York')::date
+          AND g.season_year = v_totals_season AND g.nba_game_id LIKE '002%'
+          AND private.lineup_game_available(g.status, g.game_status_text)
+      )
+      SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'player_id', p.id,
+        'totals', COALESCE(to_jsonb(t) - 'player_id' - 'season_year', '{}'::jsonb),
+        'rounded_fantasy_average', CASE WHEN v_needs_rounding THEN (
+          SELECT round(avg(fp.fantasy_points), 2)
+          FROM public.v_fantasy_points fp
+          JOIN public.player_game_stats stat ON stat.id = fp.stat_id AND NOT stat.did_not_play
+          WHERE fp.league_id = p_league_id AND fp.player_id = p.id AND fp.season_year = v_totals_season
+        ) ELSE NULL::numeric END,
+        'game_status', game.status::text,
+        'game_time', game.game_time,
+        'started_at', game.started_at
+      )), '[]'::jsonb)
+      INTO visible_totals
+      FROM public.players p
+      LEFT JOIN analytics.player_season_totals t ON t.player_id = p.id AND t.season_year = v_totals_season
+      LEFT JOIN LATERAL (
+        SELECT g.status, g.game_time, g.started_at
+        FROM today_games g
+        WHERE p.nba_team IN (g.home_team, g.away_team)
+        ORDER BY g.game_time NULLS LAST, g.id LIMIT 1
+      ) game ON true
+      WHERE p.id = ANY(visible_ids);
+    END IF;
+  END IF;
   RETURN jsonb_build_object('context', context, 'players', players, 'ownedMap',
     CASE WHEN p_params->>'availability'='free_agents' AND NOT (p_params ? 'includePlayerIds') THEN '{}'::jsonb ELSE ownership END,
     'waiverClearsAt', waivers,
     'waiverIds', to_jsonb(waiver_ids_arr), 'pendingClaimIds', pending,
-    'transactionState', transaction_state, 'claims', public.view_claims(p_league_id, p_member_id, p_params || jsonb_build_object('skipShared', true))->'claims',
+    'transactionState', transaction_state, 'claims', claims_data,
     'hasMore', jsonb_array_length(players) = page_size, 'weekDays', week_days,
-    'visibleTotals', CASE WHEN p_params->>'statsDays' IS NOT NULL THEN '[]'::jsonb ELSE COALESCE((SELECT jsonb_agg(to_jsonb(totals)) FROM public.get_visible_player_totals(p_league_id,
-      ARRAY(SELECT (player->>'id')::uuid FROM jsonb_array_elements(players) player),
-      COALESCE((p_params->>'seasonYear')::integer, (players->0->>'stats_season_year')::integer, (context->>'seasonYear')::integer)) totals), '[]') END)
+    'visibleTotals', visible_totals)
     || CASE WHEN p_params->>'statsDays' IS NULL THEN '{}'::jsonb
       ELSE jsonb_build_object('statsWindow', public.stats_window((p_params->>'statsDays')::integer)) END;
 END;

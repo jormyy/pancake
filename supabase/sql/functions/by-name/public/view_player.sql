@@ -3,9 +3,11 @@
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
 CREATE OR REPLACE FUNCTION public.view_player(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE context jsonb; player public.players%ROWTYPE; average jsonb; fantasy numeric; lines jsonb; transactions jsonb; projection jsonb;
   games jsonb; fantasy_map jsonb;
+  v_cur_season int; v_today date; v_scoring jsonb; v_uses_fp_unsupported boolean;
+  v_next_date date; v_next_opp text; v_next_time timestamptz; v_run_id uuid; v_wk int; v_base_proj jsonb;
 BEGIN
   IF p_params->>'section' IN ('overview', 'games', 'news', 'history') THEN
     DECLARE
@@ -78,8 +80,166 @@ BEGIN
         SELECT to_jsonb(row) INTO average FROM public.mv_player_season_averages row WHERE player_id = player.id AND season_year = (context->>'seasonYear')::integer;
         SELECT avg_fantasy_points INTO fantasy FROM public.v_player_avg_fantasy_points WHERE league_id = p_league_id AND player_id = player.id AND season_year = (context->>'seasonYear')::integer;
       END IF;
-      SELECT to_jsonb(row) INTO projection FROM public.get_league_projection_rows(p_league_id, public.current_season_year_et(),
-        (context->>'today')::date, 'today', ARRAY[player.id], 1, 0) row;
+      v_cur_season := public.current_season_year_et();
+      v_today := (context->>'today')::date;
+      v_scoring := context->'league'->'scoring_settings';
+      v_uses_fp_unsupported := (
+        COALESCE((v_scoring->>'field_goals_made')::numeric, 0) <> 0 OR
+        COALESCE((v_scoring->>'field_goals_attempted')::numeric, 0) <> 0 OR
+        COALESCE((v_scoring->>'free_throws_made')::numeric, 0) <> 0 OR
+        COALESCE((v_scoring->>'free_throws_attempted')::numeric, 0) <> 0
+      );
+      IF player.nba_team IS NOT NULL THEN
+        SELECT ng.game_date,
+          CASE WHEN ng.home_team = player.nba_team THEN 'vs ' || COALESCE(ng.away_team, '?') ELSE '@ ' || COALESCE(ng.home_team, '?') END,
+          ng.game_time
+        INTO v_next_date, v_next_opp, v_next_time
+        FROM public.nba_games ng
+        WHERE ng.season_year = v_cur_season
+          AND public.is_regular_season_game_id(ng.nba_game_id)
+          AND ng.game_date >= v_today
+          AND ng.status NOT IN ('InProgress', 'Final')
+          AND (ng.game_time IS NULL OR ng.game_time > now())
+          AND (ng.started_at IS NULL OR ng.started_at > now())
+          AND player.nba_team IN (ng.home_team, ng.away_team)
+        ORDER BY ng.game_date ASC, ng.game_time ASC NULLS LAST, ng.id ASC
+        LIMIT 1;
+      END IF;
+      v_base_proj := jsonb_build_object(
+        'player_id', player.id,
+        'display_name', COALESCE(player.display_name, concat_ws(' ', player.first_name, player.last_name)),
+        'nba_team', player.nba_team,
+        'position', player.position::text,
+        'eligible_positions', ARRAY(SELECT pos::text FROM unnest(player.eligible_positions) AS pos),
+        'injury_status', player.injury_status,
+        'headshot_url', player.headshot_url,
+        'nba_id', player.nba_id,
+        'next_game_date', v_next_date,
+        'next_game_opponent', v_next_opp,
+        'next_game_time', v_next_time
+      );
+      SELECT v_base_proj || jsonb_build_object(
+        'projection_source', 'sleeper', 'projection_source_label', 'Sleeper (RotoWire)', 'projection_view', 'today',
+        'projection_fantasy_points', ROUND(sum(public.projection_stat_fantasy_points(
+          r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+          r.field_goals_made, r.field_goals_attempted, r.free_throws_made, r.free_throws_attempted,
+          r.double_doubles, r.triple_doubles, v_scoring)), 2),
+        'projection_minutes', sum(r.minutes), 'projection_points', sum(r.points), 'projection_rebounds', sum(r.rebounds),
+        'projection_assists', sum(r.assists), 'projection_steals', sum(r.steals), 'projection_blocks', sum(r.blocks),
+        'projection_three_pointers_made', sum(r.three_pointers_made), 'projection_turnovers', sum(r.turnovers),
+        'projection_games_played', count(*)::int,
+        'projection_field_goal_pct', 100 * sum(r.field_goals_made) / NULLIF(sum(r.field_goals_attempted), 0),
+        'projection_free_throw_pct', 100 * sum(r.free_throws_made) / NULLIF(sum(r.free_throws_attempted), 0),
+        'projection_status', NULL::text, 'projection_fetched_at', max(r.fetched_at),
+        'projection_date', COALESCE(min(r.game_date), v_next_date), 'projection_week_number', min(r.week_number),
+        'projection_is_fresh', max(r.fetched_at) >= now() - interval '36 hours'
+      ) INTO projection
+      FROM public.sleeper_projection_rows r
+      WHERE r.season_year = v_cur_season AND r.player_id = player.id
+        AND (r.game_date < v_today OR r.team = player.nba_team)
+        AND r.game_date = COALESCE(v_next_date, v_today)
+        AND EXISTS (
+          SELECT 1 FROM public.nba_games ng
+          WHERE ng.season_year = v_cur_season AND public.is_regular_season_game_id(ng.nba_game_id)
+            AND ng.game_date = r.game_date
+            AND ((ng.home_team = r.team AND ng.away_team = r.opponent) OR (ng.away_team = r.team AND ng.home_team = r.opponent))
+        )
+      HAVING count(*) > 0;
+      IF projection IS NULL AND NOT v_uses_fp_unsupported THEN
+        SELECT latest_run.id INTO v_run_id FROM public.projection_sync_runs latest_run
+        WHERE latest_run.source = 'fantasypros' AND latest_run.projection_type = 'daily'
+          AND latest_run.projection_date = v_today AND latest_run.status = 'success' AND latest_run.completed_at IS NOT NULL
+        ORDER BY latest_run.started_at DESC, latest_run.id DESC LIMIT 1;
+        IF v_run_id IS NOT NULL THEN
+          SELECT v_base_proj || jsonb_build_object(
+            'projection_source', 'fantasypros_daily', 'projection_source_label', 'FantasyPros Daily', 'projection_view', 'today',
+            'projection_fantasy_points', public.projection_stat_fantasy_points(
+              r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+              NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, v_scoring),
+            'projection_minutes', r.minutes, 'projection_points', r.points, 'projection_rebounds', r.rebounds,
+            'projection_assists', r.assists, 'projection_steals', r.steals, 'projection_blocks', r.blocks,
+            'projection_three_pointers_made', r.three_pointers_made, 'projection_turnovers', r.turnovers,
+            'projection_games_played', r.games_played, 'projection_field_goal_pct', r.field_goal_pct,
+            'projection_free_throw_pct', r.free_throw_pct, 'projection_status', r.source_status,
+            'projection_fetched_at', r.fetched_at, 'projection_date', COALESCE(r.projection_date, v_next_date),
+            'projection_week_number', r.week_number, 'projection_is_fresh', true
+          ) INTO projection
+          FROM public.fantasypros_projection_rows r
+          WHERE r.run_id = v_run_id AND r.projection_type = 'daily' AND r.match_status = 'matched'
+            AND r.player_id = player.id AND r.projection_date = v_today AND r.fetched_at >= now() - interval '36 hours'
+          ORDER BY r.fetched_at DESC, r.run_id DESC LIMIT 1;
+        END IF;
+      END IF;
+      IF projection IS NULL THEN
+        SELECT sw.week_number INTO v_wk FROM public.season_weeks sw
+        WHERE sw.season_year = v_cur_season AND sw.week_start <= v_today AND sw.week_end >= v_today LIMIT 1;
+        IF NOT v_uses_fp_unsupported THEN
+          SELECT latest_run.id INTO v_run_id FROM public.projection_sync_runs latest_run
+          WHERE latest_run.source = 'fantasypros' AND latest_run.projection_type = 'weekly_avg'
+            AND latest_run.season_year = v_cur_season AND (v_wk IS NULL OR latest_run.week_number IS NULL OR latest_run.week_number = v_wk)
+            AND latest_run.status = 'success' AND latest_run.completed_at IS NOT NULL
+          ORDER BY latest_run.week_number DESC NULLS LAST, latest_run.started_at DESC, latest_run.id DESC LIMIT 1;
+          IF v_run_id IS NOT NULL THEN
+            SELECT v_base_proj || jsonb_build_object(
+              'projection_source', 'fantasypros_weekly_avg', 'projection_source_label', 'FantasyPros Week Avg', 'projection_view', 'week_avg',
+              'projection_fantasy_points', public.projection_stat_fantasy_points(
+                r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+                NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, v_scoring),
+              'projection_minutes', r.minutes, 'projection_points', r.points, 'projection_rebounds', r.rebounds,
+              'projection_assists', r.assists, 'projection_steals', r.steals, 'projection_blocks', r.blocks,
+              'projection_three_pointers_made', r.three_pointers_made, 'projection_turnovers', r.turnovers,
+              'projection_games_played', r.games_played, 'projection_field_goal_pct', r.field_goal_pct,
+              'projection_free_throw_pct', r.free_throw_pct, 'projection_status', r.source_status,
+              'projection_fetched_at', r.fetched_at, 'projection_date', COALESCE(r.projection_date, v_next_date),
+              'projection_week_number', r.week_number, 'projection_is_fresh', true
+            ) INTO projection
+            FROM public.fantasypros_projection_rows r
+            WHERE r.run_id = v_run_id AND r.projection_type = 'weekly_avg' AND r.match_status = 'matched'
+              AND r.player_id = player.id AND r.season_year = v_cur_season
+              AND (v_wk IS NULL OR r.week_number IS NULL OR r.week_number = v_wk)
+              AND r.fetched_at >= now() - interval '8 days'
+            ORDER BY r.week_number DESC NULLS LAST, r.fetched_at DESC, r.run_id DESC LIMIT 1;
+          END IF;
+        END IF;
+      END IF;
+      IF projection IS NULL AND v_wk IS NOT NULL THEN
+        SELECT v_base_proj || jsonb_build_object(
+          'projection_source', 'internal', 'projection_source_label', 'Internal Projection', 'projection_view', 'fallback',
+          'projection_fantasy_points', public.projection_stat_fantasy_points(
+            pp.projected_stat_points, pp.projected_rebounds, pp.projected_assists, pp.projected_steals, pp.projected_blocks,
+            pp.projected_three_pointers_made, pp.projected_turnovers, pp.projected_field_goals_made, pp.projected_field_goals_attempted,
+            pp.projected_free_throws_made, pp.projected_free_throws_attempted, pp.projected_double_doubles, pp.projected_triple_doubles, v_scoring),
+          'projection_minutes', pp.projected_minutes, 'projection_points', pp.projected_stat_points, 'projection_rebounds', pp.projected_rebounds,
+          'projection_assists', pp.projected_assists, 'projection_steals', pp.projected_steals, 'projection_blocks', pp.projected_blocks,
+          'projection_three_pointers_made', pp.projected_three_pointers_made, 'projection_turnovers', pp.projected_turnovers,
+          'projection_games_played', NULL::int, 'projection_field_goal_pct', NULL::numeric, 'projection_free_throw_pct', NULL::numeric,
+          'projection_status', NULL::text, 'projection_fetched_at', pp.fetched_at, 'projection_date', v_next_date,
+          'projection_week_number', pp.week_number, 'projection_is_fresh', true
+        ) INTO projection
+        FROM public.player_projections pp
+        WHERE pp.season_year = v_cur_season AND pp.week_number = v_wk AND pp.projected_stat_points IS NOT NULL AND pp.player_id = player.id
+        ORDER BY pp.fetched_at DESC LIMIT 1;
+      END IF;
+      IF projection IS NULL THEN
+        SELECT v_base_proj || jsonb_build_object(
+          'projection_source', 'season_avg', 'projection_source_label', 'Season Avg', 'projection_view', 'fallback',
+          'projection_fantasy_points', public.projection_stat_fantasy_points(
+            avg.avg_points, avg.avg_rebounds, avg.avg_assists, avg.avg_steals, avg.avg_blocks,
+            avg.avg_three_pointers_made, avg.avg_turnovers, avg.avg_field_goals_made, avg.avg_field_goals_attempted,
+            avg.avg_free_throws_made, avg.avg_free_throws_attempted,
+            CASE WHEN COALESCE(avg.games_played, 0) > 0 THEN COALESCE(avg.double_doubles, 0)::numeric / avg.games_played ELSE 0 END,
+            CASE WHEN COALESCE(avg.games_played, 0) > 0 THEN COALESCE(avg.triple_doubles, 0)::numeric / avg.games_played ELSE 0 END, v_scoring),
+          'projection_minutes', avg.avg_minutes_played, 'projection_points', avg.avg_points, 'projection_rebounds', avg.avg_rebounds,
+          'projection_assists', avg.avg_assists, 'projection_steals', avg.avg_steals, 'projection_blocks', avg.avg_blocks,
+          'projection_three_pointers_made', avg.avg_three_pointers_made, 'projection_turnovers', avg.avg_turnovers,
+          'projection_games_played', avg.games_played::int, 'projection_field_goal_pct', NULL::numeric, 'projection_free_throw_pct', NULL::numeric,
+          'projection_status', NULL::text, 'projection_fetched_at', NULL::timestamptz, 'projection_date', v_next_date,
+          'projection_week_number', NULL::int, 'projection_is_fresh', true
+        ) INTO projection
+        FROM public.mv_player_season_averages avg
+        WHERE avg.season_year = v_cur_season AND avg.player_id = player.id
+        LIMIT 1;
+      END IF;
       SELECT r.* INTO own FROM public.roster_players r WHERE r.league_id = p_league_id AND r.league_season_id = (context->>'seasonId')::uuid AND r.player_id = player.id LIMIT 1;
       SELECT team_name INTO owner_name FROM public.league_members WHERE id = own.member_id;
       SELECT max(clears_at) INTO waiver_time FROM public.waiver_wire_log WHERE league_id = p_league_id AND player_id = player.id AND cleared_at IS NULL AND clears_at > now() AND league_season_id = (context->>'seasonId')::uuid;
@@ -128,9 +288,182 @@ BEGIN
     'teamName', COALESCE(member.team_name, 'Unknown'), 'occurredAt', t.occurred_at) ORDER BY t.occurred_at DESC, t.id DESC), '[]')
     INTO transactions FROM (SELECT * FROM public.roster_transactions WHERE league_id = p_league_id AND player_id = player.id
       ORDER BY occurred_at DESC, id DESC LIMIT 20) t LEFT JOIN public.league_members member ON member.id = t.member_id;
-  SELECT to_jsonb(row) INTO projection FROM public.get_league_projection_rows(p_league_id, public.current_season_year_et(),
-    (context->>'today')::date, 'today', ARRAY[player.id], 1, 0) row;
-  WITH ordered AS (
+  v_cur_season := public.current_season_year_et();
+  v_today := (context->>'today')::date;
+  v_scoring := context->'league'->'scoring_settings';
+  v_uses_fp_unsupported := (
+    COALESCE((v_scoring->>'field_goals_made')::numeric, 0) <> 0 OR
+    COALESCE((v_scoring->>'field_goals_attempted')::numeric, 0) <> 0 OR
+    COALESCE((v_scoring->>'free_throws_made')::numeric, 0) <> 0 OR
+    COALESCE((v_scoring->>'free_throws_attempted')::numeric, 0) <> 0
+  );
+  IF player.nba_team IS NOT NULL THEN
+    SELECT ng.game_date,
+      CASE WHEN ng.home_team = player.nba_team THEN 'vs ' || COALESCE(ng.away_team, '?') ELSE '@ ' || COALESCE(ng.home_team, '?') END,
+      ng.game_time
+    INTO v_next_date, v_next_opp, v_next_time
+    FROM public.nba_games ng
+    WHERE ng.season_year = v_cur_season
+      AND public.is_regular_season_game_id(ng.nba_game_id)
+      AND ng.game_date >= v_today
+      AND ng.status NOT IN ('InProgress', 'Final')
+      AND (ng.game_time IS NULL OR ng.game_time > now())
+      AND (ng.started_at IS NULL OR ng.started_at > now())
+      AND player.nba_team IN (ng.home_team, ng.away_team)
+    ORDER BY ng.game_date ASC, ng.game_time ASC NULLS LAST, ng.id ASC
+    LIMIT 1;
+  END IF;
+  v_base_proj := jsonb_build_object(
+    'player_id', player.id,
+    'display_name', COALESCE(player.display_name, concat_ws(' ', player.first_name, player.last_name)),
+    'nba_team', player.nba_team,
+    'position', player.position::text,
+    'eligible_positions', ARRAY(SELECT pos::text FROM unnest(player.eligible_positions) AS pos),
+    'injury_status', player.injury_status,
+    'headshot_url', player.headshot_url,
+    'nba_id', player.nba_id,
+    'next_game_date', v_next_date,
+    'next_game_opponent', v_next_opp,
+    'next_game_time', v_next_time
+  );
+  SELECT v_base_proj || jsonb_build_object(
+    'projection_source', 'sleeper', 'projection_source_label', 'Sleeper (RotoWire)', 'projection_view', 'today',
+    'projection_fantasy_points', ROUND(sum(public.projection_stat_fantasy_points(
+      r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+      r.field_goals_made, r.field_goals_attempted, r.free_throws_made, r.free_throws_attempted,
+      r.double_doubles, r.triple_doubles, v_scoring)), 2),
+    'projection_minutes', sum(r.minutes), 'projection_points', sum(r.points), 'projection_rebounds', sum(r.rebounds),
+    'projection_assists', sum(r.assists), 'projection_steals', sum(r.steals), 'projection_blocks', sum(r.blocks),
+    'projection_three_pointers_made', sum(r.three_pointers_made), 'projection_turnovers', sum(r.turnovers),
+    'projection_games_played', count(*)::int,
+    'projection_field_goal_pct', 100 * sum(r.field_goals_made) / NULLIF(sum(r.field_goals_attempted), 0),
+    'projection_free_throw_pct', 100 * sum(r.free_throws_made) / NULLIF(sum(r.free_throws_attempted), 0),
+    'projection_status', NULL::text, 'projection_fetched_at', max(r.fetched_at),
+    'projection_date', COALESCE(min(r.game_date), v_next_date), 'projection_week_number', min(r.week_number),
+    'projection_is_fresh', max(r.fetched_at) >= now() - interval '36 hours'
+  ) INTO projection
+  FROM public.sleeper_projection_rows r
+  WHERE r.season_year = v_cur_season AND r.player_id = player.id
+    AND (r.game_date < v_today OR r.team = player.nba_team)
+    AND r.game_date = COALESCE(v_next_date, v_today)
+    AND EXISTS (
+      SELECT 1 FROM public.nba_games ng
+      WHERE ng.season_year = v_cur_season AND public.is_regular_season_game_id(ng.nba_game_id)
+        AND ng.game_date = r.game_date
+        AND ((ng.home_team = r.team AND ng.away_team = r.opponent) OR (ng.away_team = r.team AND ng.home_team = r.opponent))
+    )
+  HAVING count(*) > 0;
+  IF projection IS NULL AND NOT v_uses_fp_unsupported THEN
+    SELECT latest_run.id INTO v_run_id FROM public.projection_sync_runs latest_run
+    WHERE latest_run.source = 'fantasypros' AND latest_run.projection_type = 'daily'
+      AND latest_run.projection_date = v_today AND latest_run.status = 'success' AND latest_run.completed_at IS NOT NULL
+    ORDER BY latest_run.started_at DESC, latest_run.id DESC LIMIT 1;
+    IF v_run_id IS NOT NULL THEN
+      SELECT v_base_proj || jsonb_build_object(
+        'projection_source', 'fantasypros_daily', 'projection_source_label', 'FantasyPros Daily', 'projection_view', 'today',
+        'projection_fantasy_points', public.projection_stat_fantasy_points(
+          r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+          NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, v_scoring),
+        'projection_minutes', r.minutes, 'projection_points', r.points, 'projection_rebounds', r.rebounds,
+        'projection_assists', r.assists, 'projection_steals', r.steals, 'projection_blocks', r.blocks,
+        'projection_three_pointers_made', r.three_pointers_made, 'projection_turnovers', r.turnovers,
+        'projection_games_played', r.games_played, 'projection_field_goal_pct', r.field_goal_pct,
+        'projection_free_throw_pct', r.free_throw_pct, 'projection_status', r.source_status,
+        'projection_fetched_at', r.fetched_at, 'projection_date', COALESCE(r.projection_date, v_next_date),
+        'projection_week_number', r.week_number, 'projection_is_fresh', true
+      ) INTO projection
+      FROM public.fantasypros_projection_rows r
+      WHERE r.run_id = v_run_id AND r.projection_type = 'daily' AND r.match_status = 'matched'
+        AND r.player_id = player.id AND r.projection_date = v_today AND r.fetched_at >= now() - interval '36 hours'
+      ORDER BY r.fetched_at DESC, r.run_id DESC LIMIT 1;
+    END IF;
+  END IF;
+  IF projection IS NULL THEN
+    SELECT sw.week_number INTO v_wk FROM public.season_weeks sw
+    WHERE sw.season_year = v_cur_season AND sw.week_start <= v_today AND sw.week_end >= v_today LIMIT 1;
+    IF NOT v_uses_fp_unsupported THEN
+      SELECT latest_run.id INTO v_run_id FROM public.projection_sync_runs latest_run
+      WHERE latest_run.source = 'fantasypros' AND latest_run.projection_type = 'weekly_avg'
+        AND latest_run.season_year = v_cur_season AND (v_wk IS NULL OR latest_run.week_number IS NULL OR latest_run.week_number = v_wk)
+        AND latest_run.status = 'success' AND latest_run.completed_at IS NOT NULL
+      ORDER BY latest_run.week_number DESC NULLS LAST, latest_run.started_at DESC, latest_run.id DESC LIMIT 1;
+      IF v_run_id IS NOT NULL THEN
+        SELECT v_base_proj || jsonb_build_object(
+          'projection_source', 'fantasypros_weekly_avg', 'projection_source_label', 'FantasyPros Week Avg', 'projection_view', 'week_avg',
+          'projection_fantasy_points', public.projection_stat_fantasy_points(
+            r.points, r.rebounds, r.assists, r.steals, r.blocks, r.three_pointers_made, r.turnovers,
+            NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, NULL::numeric, v_scoring),
+          'projection_minutes', r.minutes, 'projection_points', r.points, 'projection_rebounds', r.rebounds,
+          'projection_assists', r.assists, 'projection_steals', r.steals, 'projection_blocks', r.blocks,
+          'projection_three_pointers_made', r.three_pointers_made, 'projection_turnovers', r.turnovers,
+          'projection_games_played', r.games_played, 'projection_field_goal_pct', r.field_goal_pct,
+          'projection_free_throw_pct', r.free_throw_pct, 'projection_status', r.source_status,
+          'projection_fetched_at', r.fetched_at, 'projection_date', COALESCE(r.projection_date, v_next_date),
+          'projection_week_number', r.week_number, 'projection_is_fresh', true
+        ) INTO projection
+        FROM public.fantasypros_projection_rows r
+        WHERE r.run_id = v_run_id AND r.projection_type = 'weekly_avg' AND r.match_status = 'matched'
+          AND r.player_id = player.id AND r.season_year = v_cur_season
+          AND (v_wk IS NULL OR r.week_number IS NULL OR r.week_number = v_wk)
+          AND r.fetched_at >= now() - interval '8 days'
+        ORDER BY r.week_number DESC NULLS LAST, r.fetched_at DESC, r.run_id DESC LIMIT 1;
+      END IF;
+    END IF;
+  END IF;
+  IF projection IS NULL AND v_wk IS NOT NULL THEN
+    SELECT v_base_proj || jsonb_build_object(
+      'projection_source', 'internal', 'projection_source_label', 'Internal Projection', 'projection_view', 'fallback',
+      'projection_fantasy_points', public.projection_stat_fantasy_points(
+        pp.projected_stat_points, pp.projected_rebounds, pp.projected_assists, pp.projected_steals, pp.projected_blocks,
+        pp.projected_three_pointers_made, pp.projected_turnovers, pp.projected_field_goals_made, pp.projected_field_goals_attempted,
+        pp.projected_free_throws_made, pp.projected_free_throws_attempted, pp.projected_double_doubles, pp.projected_triple_doubles, v_scoring),
+      'projection_minutes', pp.projected_minutes, 'projection_points', pp.projected_stat_points, 'projection_rebounds', pp.projected_rebounds,
+      'projection_assists', pp.projected_assists, 'projection_steals', pp.projected_steals, 'projection_blocks', pp.projected_blocks,
+      'projection_three_pointers_made', pp.projected_three_pointers_made, 'projection_turnovers', pp.projected_turnovers,
+      'projection_games_played', NULL::int, 'projection_field_goal_pct', NULL::numeric, 'projection_free_throw_pct', NULL::numeric,
+      'projection_status', NULL::text, 'projection_fetched_at', pp.fetched_at, 'projection_date', v_next_date,
+      'projection_week_number', pp.week_number, 'projection_is_fresh', true
+    ) INTO projection
+    FROM public.player_projections pp
+    WHERE pp.season_year = v_cur_season AND pp.week_number = v_wk AND pp.projected_stat_points IS NOT NULL AND pp.player_id = player.id
+    ORDER BY pp.fetched_at DESC LIMIT 1;
+  END IF;
+  IF projection IS NULL THEN
+    SELECT v_base_proj || jsonb_build_object(
+      'projection_source', 'season_avg', 'projection_source_label', 'Season Avg', 'projection_view', 'fallback',
+      'projection_fantasy_points', public.projection_stat_fantasy_points(
+        avg.avg_points, avg.avg_rebounds, avg.avg_assists, avg.avg_steals, avg.avg_blocks,
+        avg.avg_three_pointers_made, avg.avg_turnovers, avg.avg_field_goals_made, avg.avg_field_goals_attempted,
+        avg.avg_free_throws_made, avg.avg_free_throws_attempted,
+        CASE WHEN COALESCE(avg.games_played, 0) > 0 THEN COALESCE(avg.double_doubles, 0)::numeric / avg.games_played ELSE 0 END,
+        CASE WHEN COALESCE(avg.games_played, 0) > 0 THEN COALESCE(avg.triple_doubles, 0)::numeric / avg.games_played ELSE 0 END, v_scoring),
+      'projection_minutes', avg.avg_minutes_played, 'projection_points', avg.avg_points, 'projection_rebounds', avg.avg_rebounds,
+      'projection_assists', avg.avg_assists, 'projection_steals', avg.avg_steals, 'projection_blocks', avg.avg_blocks,
+      'projection_three_pointers_made', avg.avg_three_pointers_made, 'projection_turnovers', avg.avg_turnovers,
+      'projection_games_played', avg.games_played::int, 'projection_field_goal_pct', NULL::numeric, 'projection_free_throw_pct', NULL::numeric,
+      'projection_status', NULL::text, 'projection_fetched_at', NULL::timestamptz, 'projection_date', v_next_date,
+      'projection_week_number', NULL::int, 'projection_is_fresh', true
+    ) INTO projection
+    FROM public.mv_player_season_averages avg
+    WHERE avg.season_year = v_cur_season AND avg.player_id = player.id
+    LIMIT 1;
+  END IF;
+  WITH sc AS (
+    SELECT
+      COALESCE((v_scoring->>'points')::numeric, 0) AS c_pts,
+      COALESCE((v_scoring->>'rebounds')::numeric, 0) AS c_reb,
+      COALESCE((v_scoring->>'assists')::numeric, 0) AS c_ast,
+      COALESCE((v_scoring->>'steals')::numeric, 0) AS c_stl,
+      COALESCE((v_scoring->>'blocks')::numeric, 0) AS c_blk,
+      COALESCE((v_scoring->>'turnovers')::numeric, 0) AS c_tov,
+      COALESCE((v_scoring->>'three_pointers_made')::numeric, 0) AS c_tpm,
+      COALESCE((v_scoring->>'field_goals_made')::numeric, 0) AS c_fgm,
+      COALESCE((v_scoring->>'field_goals_attempted')::numeric, 0) AS c_fga,
+      COALESCE((v_scoring->>'free_throws_made')::numeric, 0) AS c_ftm,
+      COALESCE((v_scoring->>'free_throws_attempted')::numeric, 0) AS c_fta,
+      COALESCE((v_scoring->>'double_double')::numeric, 0) AS c_dd,
+      COALESCE((v_scoring->>'triple_double')::numeric, 0) AS c_td
+  ), ordered AS (
     SELECT line, line->'nba_games' AS game, COALESCE((line->>'is_home')::boolean,
       CASE WHEN line->'nba_games'->>'home_team' = player.nba_team THEN true WHEN line->'nba_games'->>'away_team' = player.nba_team THEN false END) AS home
     FROM jsonb_array_elements(lines) line
@@ -147,22 +480,22 @@ BEGIN
     'ftMade', COALESCE(NULLIF(line->'free_throws_made', 'null'), '0'), 'ftAttempted', COALESCE(NULLIF(line->'free_throws_attempted', 'null'), '0'),
     'plusMinus', COALESCE(NULLIF(line->'plus_minus', 'null'), '0'), 'doubleDouble', COALESCE(NULLIF(line->'double_double', 'null'), 'false'),
     'tripleDouble', COALESCE(NULLIF(line->'triple_double', 'null'), 'false')) ORDER BY game->>'game_date' DESC, line->>'id' DESC), '[]'),
-    COALESCE(jsonb_object_agg(line->>'id', CASE WHEN (line->>'did_not_play')::boolean THEN 0 ELSE public.projection_stat_fantasy_points(
-      (line->>'points')::numeric,
-      (line->>'rebounds')::numeric,
-      (line->>'assists')::numeric,
-      (line->>'steals')::numeric,
-      (line->>'blocks')::numeric,
-      (line->>'three_pointers_made')::numeric,
-      (line->>'turnovers')::numeric,
-      (line->>'field_goals_made')::numeric,
-      (line->>'field_goals_attempted')::numeric,
-      (line->>'free_throws_made')::numeric,
-      (line->>'free_throws_attempted')::numeric,
-      CASE WHEN (line->>'double_double')::boolean THEN 1 ELSE 0 END,
-      CASE WHEN (line->>'triple_double')::boolean THEN 1 ELSE 0 END,
-      context->'league'->'scoring_settings') END), '{}')
-    INTO games, fantasy_map FROM ordered;
+    COALESCE(jsonb_object_agg(line->>'id', CASE WHEN (line->>'did_not_play')::boolean THEN 0 ELSE round(
+      COALESCE((line->>'points')::numeric, 0) * sc.c_pts +
+      COALESCE((line->>'rebounds')::numeric, 0) * sc.c_reb +
+      COALESCE((line->>'assists')::numeric, 0) * sc.c_ast +
+      COALESCE((line->>'steals')::numeric, 0) * sc.c_stl +
+      COALESCE((line->>'blocks')::numeric, 0) * sc.c_blk +
+      COALESCE((line->>'turnovers')::numeric, 0) * sc.c_tov +
+      COALESCE((line->>'three_pointers_made')::numeric, 0) * sc.c_tpm +
+      COALESCE((line->>'field_goals_made')::numeric, 0) * sc.c_fgm +
+      COALESCE((line->>'field_goals_attempted')::numeric, 0) * sc.c_fga +
+      COALESCE((line->>'free_throws_made')::numeric, 0) * sc.c_ftm +
+      COALESCE((line->>'free_throws_attempted')::numeric, 0) * sc.c_fta +
+      CASE WHEN (line->>'double_double')::boolean THEN sc.c_dd ELSE 0 END +
+      CASE WHEN (line->>'triple_double')::boolean THEN sc.c_td ELSE 0 END
+    , 2) END), '{}')
+    INTO games, fantasy_map FROM ordered CROSS JOIN sc;
   IF fantasy IS NULL THEN
     SELECT COALESCE(avg((fantasy_map->>(line->>'id'))::numeric) FILTER (WHERE NOT (line->>'did_not_play')::boolean), 0) INTO fantasy
       FROM jsonb_array_elements(lines) line;
