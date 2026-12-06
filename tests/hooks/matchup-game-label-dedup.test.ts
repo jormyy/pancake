@@ -95,7 +95,7 @@ it('restores the live clock after a stale feed recovers with an unchanged status
     await act(async () => { window.dispatchEvent(new Event('online')) })
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusText).toBe('Q1 8:42')
     expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBe('Q1 8:42')
-    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.clockUnavailable).toBe(false)
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.clockUnavailable).not.toBe(true)
 
     boundary.online = false
     await act(async () => { window.dispatchEvent(new Event('offline')) })
@@ -148,7 +148,8 @@ async function mountMatchupData(payload: unknown) {
 }
 
 it('marks every in-progress game without a verified clock while offline', async () => {
-    await mountMatchupData(gamesPayload())
+    const first = await mountMatchupData(gamesPayload())
+    await act(async () => first.screen.unmount())
     boundary.online = false
     const { latest, screen } = await mountMatchupData(gamesPayload())
     expect(latest.liveSnapshot.freshness).toBe('offline')
@@ -156,12 +157,16 @@ it('marks every in-progress game without a verified clock while offline', async 
     for (const team of ['BOS', 'NYK', 'LAL', 'GSW', 'MIA', 'CHI']) {
         expect(matchups.get(team)).toMatchObject({ statusLabel: null, clockUnavailable: true })
     }
-    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final', clockUnavailable: false })
-    expect(matchups.get('HOU')).toMatchObject({ statusLabel: 'Final', clockUnavailable: false })
+    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('HOU')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('DAL')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('HOU')?.clockUnavailable).not.toBe(true)
     expect(matchups.get('PHX')?.statusLabel).toMatch(/7:00/)
-    expect(matchups.get('PHX')?.clockUnavailable).toBe(false)
-    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed', clockUnavailable: false })
-    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed', clockUnavailable: false })
+    expect(matchups.get('PHX')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed' })
+    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed' })
+    expect(matchups.get('CLE')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('UTA')?.clockUnavailable).not.toBe(true)
     await act(async () => screen.unmount())
 })
 
@@ -174,25 +179,35 @@ it('marks in-progress countdown, period, and halftime games when the feed is del
     for (const team of ['BOS', 'NYK', 'LAL', 'GSW', 'MIA', 'CHI']) {
         expect(matchups.get(team)).toMatchObject({ statusLabel: null, clockUnavailable: true })
     }
-    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final', clockUnavailable: false })
+    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('DAL')?.clockUnavailable).not.toBe(true)
     expect(matchups.get('PHX')?.statusLabel).toMatch(/7:00/)
-    expect(matchups.get('PHX')?.clockUnavailable).toBe(false)
-    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed', clockUnavailable: false })
-    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed', clockUnavailable: false })
+    expect(matchups.get('PHX')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed' })
+    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed' })
+    expect(matchups.get('CLE')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('UTA')?.clockUnavailable).not.toBe(true)
     await act(async () => screen.unmount())
 })
 
 it('keeps verified partial-feed periods and settled statuses intact', async () => {
     const { latest, screen } = await mountMatchupData(gamesPayload())
     const matchups = latest.liveSnapshot.teamMatchups
-    expect(matchups.get('BOS')).toMatchObject({ statusLabel: 'Q1 8:42', clockUnavailable: false })
-    expect(matchups.get('NYK')).toMatchObject({ statusLabel: 'Q1 8:42', clockUnavailable: false })
-    expect(matchups.get('LAL')).toMatchObject({ statusLabel: 'Q2', clockUnavailable: false })
-    expect(matchups.get('GSW')).toMatchObject({ statusLabel: 'Q2', clockUnavailable: false })
-    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final', clockUnavailable: false })
+    expect(matchups.get('BOS')).toMatchObject({ statusLabel: 'Q1 8:42' })
+    expect(matchups.get('NYK')).toMatchObject({ statusLabel: 'Q1 8:42' })
+    expect(matchups.get('LAL')).toMatchObject({ statusLabel: 'Q2' })
+    expect(matchups.get('GSW')).toMatchObject({ statusLabel: 'Q2' })
+    expect(matchups.get('BOS')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('NYK')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('LAL')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('GSW')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('DAL')?.clockUnavailable).not.toBe(true)
     expect(matchups.get('PHX')?.statusLabel).toMatch(/7:00/)
-    expect(matchups.get('PHX')?.clockUnavailable).toBe(false)
-    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed', clockUnavailable: false })
-    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed', clockUnavailable: false })
+    expect(matchups.get('PHX')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed' })
+    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed' })
+    expect(matchups.get('CLE')?.clockUnavailable).not.toBe(true)
+    expect(matchups.get('UTA')?.clockUnavailable).not.toBe(true)
     await act(async () => screen.unmount())
 })

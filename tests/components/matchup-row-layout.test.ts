@@ -74,14 +74,14 @@ it('uses the per-game status label shared by every player instead of recomputing
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC Q1 8:42', 'OKC vs TOR Q1 8:42'])
 })
 
-it('flags an unavailable game time when the game reports no clock while in progress', async () => {
+it('uses an empty per-game label when the game reports no clock while in progress', async () => {
     const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: null, statusLabel: null }
     const mirror = { opponent: 'TOR', isHome: true, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: null, statusLabel: null }
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), timezone: 'America/Los_Angeles',
         teamMatchups: new Map([['TOR', game], ['OKC', mirror]]),
     })) })
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
-    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
 })
 
 it('separates matchup rows with the shared border tokens', async () => {

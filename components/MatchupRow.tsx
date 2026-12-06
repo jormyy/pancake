@@ -16,9 +16,9 @@ import { MotionPressable, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
 import { LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
-import { gameClockLabel, gamePeriodLabel } from '@/lib/game-clock'
+import { gameClockLabel, gamePeriodLabel, sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
 
-export { gamePeriodLabel }
+export { gamePeriodLabel, sameMatchupGame, type MatchupGame }
 
 const SLOT_W = componentTokens.matchupRow.slotWidth
 const FPTS_W = componentTokens.matchupRow.pointsWidth
@@ -27,14 +27,6 @@ const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
 const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
 const STABLE_PLACEHOLDER = '—'
-
-export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string; statusLabel?: string | null; clockUnavailable?: boolean }
-
-export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | undefined): boolean {
-    return a === b || Boolean(a && b && a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
-        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel
-        && Boolean(a.clockUnavailable) === Boolean(b.clockUnavailable))
-}
 
 export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
     return a === b || Boolean(a && b && a.points === b.points && a.rebounds === b.rebounds && a.assists === b.assists
@@ -68,7 +60,7 @@ function matchupParts(team: string | null | undefined, matchup: MatchupGame | un
         suffix = gameClockLabel({ status: matchup.status, statusText: matchup.statusText })
             ?? (matchup.status === 'InProgress' ? null : time && time !== 'unknown' ? time : null)
     }
-    const clockUnavailable = Boolean(matchup.clockUnavailable ?? (matchup.status === 'InProgress' && !suffix))
+    const clockUnavailable = Boolean(matchup.clockUnavailable ?? (matchup.statusLabel === undefined && matchup.status === 'InProgress' && !suffix))
     return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix, clockUnavailable }
 }
 

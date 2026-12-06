@@ -15,7 +15,7 @@ import { useProfileResource } from '@/hooks/use-profile-resource'
 import { playerRow, memberTransactionState } from './helpers/fixtures'
 import type { ScreenName } from '@/lib/cache/screen-cache'
 const state = vi.hoisted(() => ({ requests: [] as string[], clears: [] as (() => void)[], userId: 'account' }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true, useFocusEffect: vi.fn() }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.userId, sessionGeneration: () => 0, onSessionCachesCleared: (callback: () => void) => state.clears.push(callback) }))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:59621/functions/v1/api', apiPost: vi.fn() }))

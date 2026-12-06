@@ -1,5 +1,13 @@
 import { gameAvailable } from '@pancake/core'
 
+export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string; statusLabel?: string | null; clockUnavailable?: boolean }
+
+export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | undefined): boolean {
+    return a === b || Boolean(a && b && a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
+        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel
+        && Boolean(a.clockUnavailable) === Boolean(b.clockUnavailable))
+}
+
 const ISO_CLOCK = /PT(?:(\d+)M)?(\d+(?:\.\d+)?)S/i
 const CLOCK_TEXT = /(?:^|\s)(\d{1,2}):(\d{2})(?:\.\d+)?(?=\s|$)/
 const QUARTER_CODE = /\bQ([1-4])\b/i

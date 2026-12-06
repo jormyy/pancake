@@ -1,5 +1,5 @@
 import { useMatchupGameTimes } from '@/hooks/use-matchup-game-times'
-import { sameMatchupGame, type MatchupGame } from '@/components/MatchupRow'
+import { sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
 import type { LeagueInfo } from '@/types/app'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
@@ -92,7 +92,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const liveLabel = clockUnavailable ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
             const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
-            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, clockUnavailable }
+            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, ...(clockUnavailable ? { clockUnavailable: true } : {}) }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
         }
