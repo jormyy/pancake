@@ -546,6 +546,7 @@ export const componentTokens = {
         compactSlotWidth: controlSize.minTouch,
         compactScoreWidth: unit(6),
         compactScoreGap: spacing.xs,
+        compactScoreHitInset: spacing.lg,
         compactGap: spacing.none,
         compactGameLogo: unit(3),
         compactGameLineGap: spacing.xxs,

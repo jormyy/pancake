@@ -26,6 +26,7 @@ const STAT_COL_W = componentTokens.matchupRow.statWidth
 const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
 const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
+const COMPACT_SCORE_HIT_INSET = componentTokens.matchupRow.compactScoreHitInset
 const STABLE_PLACEHOLDER = '—'
 
 export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
@@ -331,7 +332,7 @@ function PlayerSide({
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
+        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight)]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
             accessibilityRole="button" accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
@@ -447,6 +448,7 @@ function MatchupRowImpl({
                     compact && styles.slotChipCenterCompact,
                     { backgroundColor: alpha(chipColor, 0.13) },
                 ]}
+                pointerEvents="none"
                 accessibilityLabel={isExtraOppRow ? undefined : myPlayer
                     ? `${slotType} slot, ${myPlayer.displayName}`
                     : `Empty ${slotType} slot ${slotIndex + 1}`}
@@ -557,7 +559,9 @@ const styles = StyleSheet.create({
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: COMPACT_SCORE_W, minHeight: controlSize.minTouch },
+    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center', width: COMPACT_SCORE_W + COMPACT_SCORE_HIT_INSET, minHeight: controlSize.minTouch },
+    scoreTargetCompactLeft: { marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET },
+    scoreTargetCompactRight: { marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },
