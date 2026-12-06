@@ -22,7 +22,10 @@ function cursorState(leagueId: string): { seeded: string | null; lower: string |
 }
 
 function commit(leagueId: string, snapshot: LeagueVersionSnapshot): LeagueVersionSnapshot {
-    snapshots.set(leagueId, snapshot)
+    const persisted: LeagueVersionSnapshot = snapshot.reset === true
+        ? { version: snapshot.version, changes: snapshot.changes }
+        : snapshot
+    snapshots.set(leagueId, persisted)
     authoritative.set(leagueId, snapshot.version)
     tracking.delete(leagueId)
     for (const listener of listeners.get(leagueId) ?? []) listener(snapshot)
