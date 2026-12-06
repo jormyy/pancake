@@ -17,7 +17,7 @@ Deno.test('CDN import deadline includes an unfinished native HTTP response body'
     if (outcome !== 'AbortError') throw new Error(`Body deadline result: ${outcome}`)
   } finally {
     clearTimeout(limit)
-    try { body?.enqueue(new TextEncoder().encode('null}')); body?.close() } catch { /* Native abort closes the stream. */ }
+    try { body?.enqueue(new TextEncoder().encode('null}')); body?.close() } catch {  }
     await work
     await server.shutdown()
   }

@@ -4,13 +4,11 @@ import { usePageMetrics } from '@/components/ui'
 import { colors, layout, spacing, textStyles } from '@/constants/tokens'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 
-/** True on short landscape screens, where a form's first fields share one row. */
 export function useCompactFormLayout() {
     const { viewportWidth, viewportHeight } = useWebViewport()
     return viewportWidth > viewportHeight && viewportHeight < 520
 }
 
-// The scrolling, keyboard-aware body of a modal form. On compact landscape screens `rowFields` sit side by side.
 export function ModalForm({ compact, rowFields, children, error }: {
     compact: boolean
     rowFields: ReactNode[]

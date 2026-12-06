@@ -6,17 +6,12 @@ import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { playerRow } from './helpers/fixtures'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-// Render budget for list rows: when one row starts an add, only that row (and
-// the row that stopped) may re-render. Every row re-rendering on each state
-// change is what makes long lists feel sticky on phones.
-
 vi.mock('@/lib/format', () => ({ countLabel: String, formatAvgPoints: String, formatPoints: String, formatStat: String, playerHeadshotUrl: () => null }))
 vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
 vi.mock('@/lib/projections', () => ({ formatProjectionGame: () => null }))
 
 const ROWS = 20
 const players = Array.from({ length: ROWS }, (_, index) => playerRow({ id: `player-${index}`, display_name: `Player ${index}` }))
-// The screen memoizes these across renders; the rows are what is under test.
 const stableProps = {
     currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(),
     animate: false, onAdd: () => {}, onPress: () => {},

@@ -33,7 +33,7 @@ export function createAuthStorage(getStorage: () => Pick<Storage, 'getItem' | 's
             } catch {
 
                 blocked.add(key)
-                try { getStorage()?.removeItem(key) } catch { /* unavailable */ }
+                try { getStorage()?.removeItem(key) } catch {  }
             }
         },
         removeItem: (key: string) => {
@@ -45,7 +45,7 @@ export function createAuthStorage(getStorage: () => Pick<Storage, 'getItem' | 's
             } catch {
                 blocked.add(key)
 
-                try { getStorage()?.setItem(key, '') } catch { /* unavailable */ }
+                try { getStorage()?.setItem(key, '') } catch {  }
             }
         },
     }

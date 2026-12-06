@@ -1,4 +1,3 @@
-// Actual waiver-editor overlap controls. Requires an isolated local database.
 import { spawn } from 'node:child_process'
 import { randomUUID, createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -172,7 +171,6 @@ function prefixSql(f) {
     PERFORM pg_advisory_xact_lock(hashtext(${q(f.league)}),hashtext(${q(f.players[0])}));
     PERFORM 1 FROM public.roster_players WHERE id=${q(f.rosters[0])} FOR UPDATE;
   END $prefix$;`
-  // Exact unchanged completion prefix: trade, sorted members, sorted players, league.
   return `DO $prefix$ DECLARE lock_id uuid; BEGIN
     PERFORM 1 FROM public.trades WHERE id=${q(f.trade)} FOR UPDATE;
     FOR lock_id IN SELECT m FROM unnest(ARRAY[${list(f.members.slice(0, 2))}]::uuid[]) m ORDER BY m LOOP
@@ -252,7 +250,6 @@ async function race(kind, outcome) {
         assert.equal(resultB.sqlstate, '40P01')
       }
       if (!resultB.ok && kind === 'drop') assert(['40P01', 'P0001'].includes(resultB.sqlstate))
-      // Retry only the failed branch. Never claim rollback of the successful peer.
       if (!resultA.ok) {
         if (resultA.sqlstate === 'PA004') {
           const cleared = JSON.parse(await b.query(`BEGIN; ${editSql(f, null)} COMMIT;`))
@@ -284,7 +281,6 @@ async function race(kind, outcome) {
     if (resultA && kind === 'drop') assert.equal(resultA.subject, f.users[0])
     print('actual-overlap-result', { kind, outcome, expectation, resultA, resultB, cycle, realDeadlocks: deadlocks.length })
   } finally {
-    // Close only this draft's own sessions. Their close releases all held prefix locks.
     if (!a.pending && !a.ended) await a.query('ROLLBACK;').catch(() => {})
     if (a.pending) a.child.kill('SIGTERM')
     if (pendingA) await pendingA.catch(() => {})

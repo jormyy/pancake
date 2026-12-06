@@ -23,3 +23,13 @@ The server rechecks membership, locks, ownership, and legality on every write.
 The offline queue stores the account, league, input, and request ID, but no bearer token.
 Reconnect replays actions in order under the matching account.
 A failed action blocks later actions until the user retries.
+
+## League rules
+
+- A trade settlement that fails legality keeps the trade accepted and marks it **Needs attention**.
+- Errors and the lock badge name the trade or claim that holds an asset.
+
+## Interface rules
+
+- Keep input text at 16px so iOS does not zoom.
+- Wrap or shrink player names; do not truncate them with an ellipsis.

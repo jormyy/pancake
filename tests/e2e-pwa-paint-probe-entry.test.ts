@@ -5,14 +5,6 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { BUCKETS, beginEarlyObserver, runPaintProbe, runPaintProbeEntry } from './e2e/pwa-paint-probe.mjs'
 import { ownScenarioResource, releaseScenarioResource } from './e2e/scenario-resource-owner.mjs'
 
-// Executable regressions for the two probe runs that measured nothing
-// (phase 8: no scenario resource owner; phase 9: eval output is a JSON string
-// literal). The fake browser goes through the real ownScenarioResource /
-// releaseScenarioResource contract in createBrowser's order (release only
-// after a close succeeds; dispose closes for real), double-encodes eval
-// output exactly as agent-browser 0.25.4 prints it, and can fail `open` or
-// `close` on demand.
-
 const state = (overrides: Record<string, unknown> = {}) => ({
     path: '/roster', fcpByType: 40, paintByType: [{ name: 'first-paint', startTime: 30 }, { name: 'first-contentful-paint', startTime: 40 }],
     paintObserved: [{ name: 'first-contentful-paint', startTime: 40 }], paintEarly: null, shellMark: 6, mountMark: 30,
@@ -74,19 +66,18 @@ describe('pwa paint probe entry point', () => {
         expect(failed).toBe(0)
         expect(results.map((r) => r.mode)).toEqual(['fresh', 'reused', 'fresh', 'reused', 'fresh', 'reused'])
         expect(results.every((r) => r.measuredNavigationAttempts === 1)).toBe(true)
-        // gate prelude ran on every fresh launch and once for the reused session
         expect(results.map((r) => r.prelude)).toEqual(['full gate prelude', 'full gate prelude', 'full gate prelude', 'none (session already signed in)', 'full gate prelude', 'none (session already signed in)'])
-        expect(results.filter((r) => r.mode === 'fresh').every((r) => r.setupAttempts === 2)).toBe(true) // signed-out prelude: two opens of "/"
+        expect(results.filter((r) => r.mode === 'fresh').every((r) => r.setupAttempts === 2)).toBe(true)
         const measuredOpens = calls.filter((c) => c.args[0] === 'open' && c.args[1].endsWith('/roster'))
         expect(measuredOpens).toHaveLength(6)
         const freshSessions = results.filter((r) => r.mode === 'fresh').map((r) => r.session)
-        expect(new Set(freshSessions).size).toBe(3) // distinct fresh sessions
+        expect(new Set(freshSessions).size).toBe(3)
         const reused = new Set(results.filter((r) => r.mode === 'reused').map((r) => r.session))
         expect(reused.size).toBe(1)
         const closes = calls.filter((c) => c.args[0] === 'close').map((c) => c.session)
         expect(closes.sort()).toEqual([...freshSessions, ...reused].sort())
         expect(calls.some((c) => c.args.includes('--all'))).toBe(false)
-        expect(calls.some((c) => c.args[0] === 'get' && c.args[1] === 'cdp-url')).toBe(true) // the probe asks for the endpoint
+        expect(calls.some((c) => c.args[0] === 'get' && c.args[1] === 'cdp-url')).toBe(true)
         expect(results.every((r) => r.earlyObserver?.registered === false && r.earlyObserver?.ran === false)).toBe(true)
         expect(report.summary.buckets.pass).toBe(6)
         expect(JSON.parse(await readFile(path.join(artifactDir, 'report.json'), 'utf8')).results).toHaveLength(6)
@@ -103,8 +94,8 @@ describe('pwa paint probe entry point', () => {
         const opens = calls.filter((c) => c.args[0] === 'open').map((c) => c.args[1])
         expect(opens.slice(0, 4)).toEqual(['http://127.0.0.1:8081/', 'http://127.0.0.1:8081/', 'http://127.0.0.1:8081/sign-in', 'http://127.0.0.1:8081/roster'])
         const waits = calls.filter((c) => c.args[0] === 'wait').map((c) => c.args[1])
-        expect(waits.indexOf('2500')).toBeGreaterThan(-1) // signed-out relaunch settle
-        expect(waits.indexOf('2000')).toBeGreaterThan(waits.indexOf('2500')) // post-sign-in settle, after it
+        expect(waits.indexOf('2500')).toBeGreaterThan(-1)
+        expect(waits.indexOf('2000')).toBeGreaterThan(waits.indexOf('2500'))
         expect(results[0].setupAttempts).toBe(3)
         expect(results[1].prelude).toBe('full gate prelude')
         expect(results[1].setupAttempts).toBe(3)
@@ -167,10 +158,10 @@ describe('early observer through CDP', () => {
         const handle = await beginEarlyObserver(browser as never, 'probe-session', { openClient: async () => fakeClient(log) as never })
         expect(handle.outcome).toMatchObject({ registered: true, identifier: '7', error: null, endpointHost: '127.0.0.1' })
         expect(log).toEqual(['Target.getTargets', 'Target.attachToTarget', 'Page.enable@s1', 'Page.addScriptToEvaluateOnNewDocument@s1'])
-        expect(log.includes('close')).toBe(false) // still attached while the measured navigation runs
+        expect(log.includes('close')).toBe(false)
         await handle.finish()
         expect(log.slice(-2)).toEqual(['Page.removeScriptToEvaluateOnNewDocument@s1', 'close'])
-        await handle.finish() // idempotent
+        await handle.finish()
         expect(log.filter((l) => l === 'close')).toHaveLength(1)
     })
 
@@ -190,7 +181,7 @@ describe('early observer through CDP', () => {
             launches: 2, artifactDir: await tempDir(), earlyObserver: earlyObserver as never,
         })
         expect(results[0].earlyObserver).toMatchObject({ registered: true, ran: true })
-        expect(results[1].earlyObserver).toMatchObject({ registered: true, ran: false }) // registered, but the page never exposed it
+        expect(results[1].earlyObserver).toMatchObject({ registered: true, ran: false })
         expect(ran).toBe(2)
         const closeIndex = calls.findIndex((c) => c.args[0] === 'close')
         expect(log[0]).toBe('finish')

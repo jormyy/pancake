@@ -19,11 +19,11 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('react-native', () => ({
-    View: 'View', Text: 'Text', RefreshControl: 'RefreshControl', Platform: { OS: 'web' },
+    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', RefreshControl: 'RefreshControl', Platform: { OS: 'web' },
     StyleSheet: { create: (value: unknown) => value },
 }))
 vi.mock('@/components/ui', () => ({
-    Page: 'Page', PageHeader: 'PageHeader', SegmentedControl: 'SegmentedControl', ErrorBanner: 'ErrorBanner',
+    Page: 'Page', PageHeader: 'PageHeader', SegmentedControl: 'SegmentedControl', ErrorBanner: 'ErrorBanner', LoadingState: 'LoadingState',
     usePageMetrics: () => ({ padX: 16 }),
 }))
 vi.mock('@/components/ui/Card', () => ({ Card: 'Card' }))

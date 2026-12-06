@@ -40,7 +40,7 @@ describe('pwa paint probe', () => {
 
     it('decodes the real double-encoded agent-browser eval output (phase-9 raw sample)', async () => {
         const raw = await readFile('tests/fixtures/agent-browser-eval-sample.txt', 'utf8')
-        expect(raw.startsWith('"{\\"path\\"')).toBe(true) // the literal bytes agent-browser printed
+        expect(raw.startsWith('"{\\"path\\"')).toBe(true)
         expect(parseEvalJson(raw)).toEqual({ path: '/sign-in', text: 605 })
         expect(parseEvalJson('noise line\n"{\\"a\\":1}"\n')).toEqual({ a: 1 })
         expect(parseEvalJson('{"a":1}')).toEqual({ a: 1 })
@@ -68,7 +68,6 @@ describe('pwa paint probe', () => {
         expect(judgeLaunch({ fcpByType: null, paintObserved: [], paintEarly: { entries: [], error: 'observe threw' } }, 400)).toMatchObject({ status: 'FAIL', bucket: 'missing:early-error' })
         expect(judgeLaunch({ fcpByType: null, paintObserved: fcpEntry, paintEarly: null }, 400)).toMatchObject({ status: 'FAIL', bucket: 'missing:late-observer-saw' })
         expect(judgeLaunch({ fcpByType: null, paintObserved: [], paintEarly: null }, 400)).toMatchObject({ status: 'FAIL', bucket: 'missing:no-evidence' })
-        // a real FCP wins regardless of what the observers saw
         expect(judgeLaunch({ fcpByType: 30, paintObserved: [], paintEarly: { entries: [], error: 'x' } }, 400).bucket).toBe('pass')
         expect(BUCKETS).toHaveLength(8)
     })

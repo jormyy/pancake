@@ -66,13 +66,11 @@ class Session {
 }
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
-// Actual role and database checks use only uniquely owned synthetic fixtures.
 const checkout=fileURLToPath(new URL('../../', import.meta.url))
 const names=['public/get_member_transaction_state.sql','public/process_due_waiver_claims_atomic.sql',
  'public/process_next_waiver_claim_atomic.sql','private/assert_weekly_add_available.sql','private/ensure_faab_balance.sql']
 print('draft-source-binding',{hashes:Object.fromEntries(names.map(n=>[n,createHash('sha256')
  .update(readFileSync(checkout+'supabase/sql/functions/by-name/'+n,'utf8')).digest('hex')]))})
-// Capture errors only. No replacement, injected production failure, or sleep in production paths.
 const helpers=`CREATE FUNCTION pg_temp.capture_ui(l uuid,m uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER AS $cap$ DECLARE rows jsonb; BEGIN
  SELECT COALESCE(jsonb_agg(to_jsonb(r)),'[]') INTO rows FROM public.get_member_transaction_state(m,l) r;
@@ -198,8 +196,6 @@ try {
   const before=parse(await root.query(state(f)))
   const countSql=`SELECT COALESCE(jsonb_agg(to_jsonb(c) ORDER BY member_id),'[]') FROM public.weekly_add_counts c WHERE league_id=${quote(f.league)};`
   const countsBefore=parse(await root.query(countSql))
-  // A separate owned session holds the second claimant's balance.
-  // Neither actual authenticated reader acquires a synthetic lock.
   const barrier=open(control+'-balance-barrier')
   const barrierPid=Number(await barrier.query('SELECT pg_backend_pid();'))
   assert.equal(await barrier.query(`BEGIN; SELECT balance FROM public.faab_balances
@@ -213,8 +209,6 @@ try {
   assert.deepEqual(parse(await root.query(state(f))),before)
   const reads=[]
   for(let i=0;i<2;i++) {
-   // Two readers cover a balance changed but uncommitted by the first award,
-   // and an unchanged balance locked by the third-session barrier.
    const ui=parse(await u.query(`BEGIN; SET LOCAL statement_timeout='1500ms'; SET LOCAL ROLE authenticated;
     SELECT set_config('request.jwt.claim.sub',${quote(f.users[i])},true);
     SELECT pg_temp.capture_ui(${quote(f.league)},${quote(f.members[i])}); COMMIT;`).then(raw=>raw.split('\n').at(-1)))

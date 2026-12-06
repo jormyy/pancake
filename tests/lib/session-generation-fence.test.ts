@@ -3,10 +3,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Real AuthProvider, real supabase-js data client, real caches. Each database
-// response is held until the test releases it, so a request started by one user
-// can be made to land after a sign-out, an account switch, or a re-login.
-
 const net = vi.hoisted(() => ({
     callback: null as null | ((event: string, session: unknown) => void),
     seeded: null as unknown,
@@ -24,7 +20,6 @@ vi.mock('@/lib/supabase', async () => {
     const heldFetch = (input: RequestInfo | URL) => new Promise<Response>((resolve) => {
         const url = String(input instanceof Request ? input.url : input)
         const table = new URL(url).pathname.split('/').pop() ?? ''
-        // The server answers with the rows as they were when the request was sent.
         const body = JSON.stringify(net.rows[table] ?? [])
         net.held.push({
             url,
@@ -71,7 +66,6 @@ const releaseAll = async () => {
     await settle()
 }
 
-// The roster screen's shape: read, then cache what was read, with no ownership check.
 async function cacheRoster(memberId: string) {
     const { data, error } = await supabase.from('roster_players').select('id').eq('member_id', memberId)
     if (error) throw new Error(error.message)

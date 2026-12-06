@@ -14,8 +14,6 @@ export const attestedMigrationFiles = readdirSync('supabase/migrations')
 type ConvergedHelper = { name: string, identityArguments: string, bodySha256: string } & Record<string, unknown>
 type Redefinition = ConvergedHelper & { version: string }
 
-// The converged helper definitions a database shows after exactly these applied versions:
-// each approved redefinition counts only once its own migration has been applied.
 export function convergenceAfter(appliedVersions: Iterable<string>): ConvergedHelper[] {
   const applied = new Set(appliedVersions)
   const redefinitions: Redefinition[] = attestation.convergenceRedefinitions ?? []

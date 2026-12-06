@@ -29,7 +29,7 @@ const waitFor = async (port: number) => {
       const connection = await Deno.connect({ hostname: '127.0.0.1', port })
       connection.close()
       return
-    } catch { /* not up yet */ }
+    } catch {  }
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
   throw new Error(`worker on ${port} did not start`)
@@ -165,6 +165,6 @@ try {
   console.log(JSON.stringify(results))
 } finally {
   await sql(`UPDATE private.worker_controls SET paused=false WHERE id`).catch(() => {})
-  try { oldLineup.kill('SIGTERM') } catch { /* already gone */ }
-  try { newLineup.kill('SIGTERM') } catch { /* already gone */ }
+  try { oldLineup.kill('SIGTERM') } catch {  }
+  try { newLineup.kill('SIGTERM') } catch {  }
 }

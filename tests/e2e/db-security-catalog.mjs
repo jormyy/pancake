@@ -74,13 +74,10 @@ const verifyWeakSignupRejected = async (target) => {
   throw new Error(`Auth signup rejected for an unexpected reason: HTTP ${res.status}: ${cleanMessage(bodyText)}`)
 }
 
-// A leading SQL comment must not look like a CLI option in the positional argument.
 const catalogSql = '\n' + readFileSync(new URL('./db-security-catalog.sql', import.meta.url), 'utf8')
 const historySql = '\n' + readFileSync(new URL('./release-schema-history.sql', import.meta.url), 'utf8')
 const queryCatalog = (target, label, sql) => {
   if (target === 'linked') return queryDb(target, label, sql)
-  // The local CLI query uses a prepared statement and rejects BEGIN/SELECT/ROLLBACK.
-  // psql preserves the same read-only transaction without changing the linked route.
   const databaseUrl = localSupabaseStatus().DB_URL
   if (typeof databaseUrl !== 'string' || !databaseUrl) throw new Error('Local database URL is missing')
   const url = new URL(databaseUrl)

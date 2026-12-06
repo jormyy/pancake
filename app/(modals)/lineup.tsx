@@ -50,7 +50,6 @@ import { useGoBack } from '@/components/ui/useGoBack'
 
 const TWO_COLUMN_MIN_WIDTH = 940
 
-// Props shared by starter and bench rows.
 type LineupRowProps = {
     index: number
     isSelected: boolean

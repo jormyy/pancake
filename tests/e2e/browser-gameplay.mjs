@@ -240,7 +240,6 @@ const clickExactText = async (session, text, label, { preferDom = false } = {}) 
     await browser(session, ['find', 'role', 'button', 'click', '--name', text])
     return { ok: true, method: 'agent-browser-find-role-button' }
     } catch {
-      // Continue through the text and DOM fallbacks below.
     }
   }
 

@@ -22,10 +22,6 @@ const SERVICE_WORKER_PUBLIC_ASSETS = /const PUBLIC_ASSET_URLS = \[[^\n]*\]/
 const SERVICE_WORKER_PUBLIC_HASHES = /const PUBLIC_ASSET_HASHES = \{[^\n]*\}/
 const SERVICE_WORKER_SHELL_ROUTES = /const SHELL_ROUTES = \[[^\n]*\]/
 
-// Everything the shell HTML boots from. Precaching exactly this set means the
-// reload that follows a service-worker update paints from disk instead of
-// re-downloading the bundle, which is what turned every deploy into a blank
-// launch. Deliberately not the whole build: other per-route chunks stay lazy.
 const assetUrls = async (root) => {
   const walk = async (dir, prefix) => {
     const out = []
@@ -39,13 +35,8 @@ const assetUrls = async (root) => {
   return walk(path.join(root, 'dist', 'assets'), '/assets')
 }
 
-// Same-origin absolute paths only. "//host/path" also starts with a slash but
-// resolves off-origin, and the worker must never precache something it does not
-// serve.
 const isSameOriginPath = (url) => url.startsWith('/') && !url.startsWith('//')
 
-// Only files produced in the static export may authorize a shared cache fill.
-// Keep this separate from precaching: route chunks and unused fonts stay lazy.
 const publicDelivery = async (root) => {
   const files = []
   const walk = async (dir, prefix = '') => {
@@ -77,14 +68,9 @@ const bootAssets = (html, assets) => {
   for (const [, href] of html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)) {
     if (isSameOriginPath(href)) urls.add(href)
   }
-  // The boot shell paints its brand mark before any bundle runs.
   for (const [, url] of html.matchAll(/<(?:link[^>]+rel="manifest"[^>]+href|img[^>]+src)="([^"]+)"/g)) {
     if (isSameOriginPath(url) && (/manifest[^/]*\.webmanifest$/.test(url) || /boot-logo[^/]*\.png$/.test(url))) urls.add(url)
   }
-  // Fonts are fetched by the bundle, not the document, so they only start
-  // downloading once the app has mounted: the chrome renders empty icon boxes
-  // and fallback type for seconds after the shell hands off. Precache the ones
-  // the bundle actually names — they are small next to the bundle itself.
   for (const url of assets.fonts) urls.add(url)
   return [...urls].sort()
 }
@@ -101,11 +87,6 @@ const sourceText = async (dir) => {
   return parts.join('\n')
 }
 
-/**
- * Fonts under dist/assets that the app itself names. Deliberately not "named
- * anywhere in the bundle": @expo-google-fonts re-exports every weight, so that
- * would precache nine Outfit faces to render three.
- */
 const referencedFonts = async (root, assets) => {
   const fonts = assets.filter((url) => /\.(?:ttf|otf|woff2?)$/.test(url))
   if (fonts.length === 0) return []
@@ -131,8 +112,6 @@ const setServiceWorkerPrecache = async (root) => {
   if (!SERVICE_WORKER_PUBLIC_ASSETS.test(source) || !SERVICE_WORKER_PUBLIC_HASHES.test(source) || !SERVICE_WORKER_SHELL_ROUTES.test(source)) {
     throw new Error('Service worker is missing its public delivery allowlists')
   }
-  // Logout must reach usable public controls even if the session began at signup.
-  // Use the export's full sign-in dependency graph, with the same required-byte checks.
   const html = (await Promise.all(['index.html', 'sign-in.html'].map((file) =>
     readFile(path.join(root, 'dist', file), 'utf8')))).join('\n')
   const retained = await readFile(path.join(root, 'dist', 'release-compatibility.json'), 'utf8')
@@ -156,7 +135,6 @@ const setServiceWorkerPrecache = async (root) => {
   )
 }
 
-// Normalize before hashing. This makes repeated stamps deterministic.
 const setServiceWorkerVersion = async (root, version) => {
   const workerPath = path.join(root, 'dist', 'sw.js')
   let source
@@ -236,7 +214,6 @@ export const stampReleaseProvenance = async ({
     process.env.E2E_RELEASE_SHA || process.env.GITHUB_SHA || repositoryCommit(root),
 } = {}) => {
   if (!fullSha(commitSha)) throw new Error('Release marker requires a full commit SHA')
-  // Before the digest, so the precached set is covered by the cache version.
   await compactDocumentAssets(root)
   await contentAddressPublicFiles(root)
   await prepareReleaseCompatibility(root, previousRelease)

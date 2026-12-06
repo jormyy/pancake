@@ -1,4 +1,3 @@
-// Real accepted-completion/stale-action overlap, with owned fixtures and rollback controls.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -72,7 +71,6 @@ class Session {
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 
-// These session-local SECURITY INVOKER helpers return actual SQLSTATE values.
 const helpers = `CREATE FUNCTION pg_temp.capture_edit(p_user uuid,p_key uuid,p_member uuid,p_action text,p_payload jsonb)
   RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER AS $capture$
   DECLARE v_id uuid;
@@ -161,7 +159,6 @@ async function fixture(action, control) {
       SELECT public.accept_trade_atomic(${quote(f.source)},${quote(member)}); COMMIT;`))
     assert.equal(accepted.expired, false)
   }
-  // Explicit fixture clock setup, after real acceptance. No fabricated accepted status.
   await root.query(`UPDATE public.trades SET veto_window_expires_at=clock_timestamp()-interval '1 second'
     WHERE id=${quote(f.source)} AND status='accepted';`)
   assert.equal(await root.query(`SELECT status='accepted' AND veto_window_expires_at<clock_timestamp()
@@ -224,18 +221,15 @@ try {
     const before = parse(await root.query(stateSql(f)))
     let pendingA, aSettled = false
     try {
-      // Same row lock as completion and the queue's candidate prefix, exact owned ID only.
       await b.query(`BEGIN; DO $row$ BEGIN PERFORM 1 FROM public.trades WHERE id=${quote(f.source)} FOR UPDATE; END $row$;`)
       const staleCall = f.taxi
         ? `SELECT pg_temp.capture_taxi(${quote(f.source)},${quote(f.members[1])},${quote(f.users[1])});`
         : `SELECT pg_temp.capture_edit(${quote(f.users[0])},${quote(f.request)},${quote(f.members[0])},${quote(action)},${json(f.payload)});`
-      // Leave A's transaction open so the rollback control can end it explicitly.
       pendingA = a.query(`BEGIN; SET LOCAL ROLE service_role; ${staleCall}`)
         .then((output) => { aSettled = true; return { output } }, (error) => { aSettled = true; return { error } })
       const observed = await observeWaitOrSettlement(aPid, bPid, () => aSettled)
       assert.deepEqual(parse(await root.query(stateSql(f))), before)
       let resultA, resultB
-      // The accepted-state guard must reject before acquiring conflicting locks.
       assert.equal(observed.settled, true, 'Repair must reject accepted stale input without waiting on the accepted row')
       const early = await pendingA
       if ('error' in early) throw early.error
@@ -252,7 +246,6 @@ try {
       assert.deepEqual(after.participants, before.participants)
       print('actual-accepted-completion-result', { action, control, expected, resultA, resultB, after })
     } finally {
-      // Release B first so a waiting A can leave its row wait.
       if (!b.ended && !b.pending) await b.query('ROLLBACK;').catch(() => {})
       if (pendingA) await pendingA
       await a.close(); await b.close()

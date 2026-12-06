@@ -281,7 +281,6 @@ export function useQuickAdd({
         }
     }, [memberId, leagueId, dropPickerPlayer, ownsState, rosterSize, taxiSlots, irSlots, explainBlock, ownerIdentity, isCurrent, onChanged, checkIR, addFreeAgent, report])
 
-    // Runs one IR or taxi move from the resolution sheet, then continues the add if the roster now allows it.
     const runIRResolution = useCallback(async (resolve: (context: { memberId: string; leagueId: string; rosterSize: number; stillValid: () => boolean }) => Promise<IRResolution>) => {
         if (!memberId || !leagueId) return
         const expected = irModal ? irModal.limits : knownLimits

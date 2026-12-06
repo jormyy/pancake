@@ -18,22 +18,19 @@ const maxAgeForKey = (key: string) => key.startsWith(SELECTED_LEAGUE_PREFIX) ? I
     : key.startsWith(MEMBERSHIP_PREFIX) ? MEMBERSHIP_MAX_AGE_MS : DEFAULT_MAX_AGE_MS
 const PREFIX_LIMITS = [
     ['pancake:player-search:', 12],
-    ['pancake:dynasty-rankings:', 8],
-    ['pancake:dynasty-decisions:', 16],
-    ['pancake:dynasty-decisions-latest:', 8],
     ['pancake:dynasty-forecast-snapshot:', 16],
     ['pancake:dynasty-forecast-latest:', 8],
     ['pancake:dynasty-analyzer-snapshot:', 4],
-    ['pancake:dynasty-analyzer-latest:', 4],
     ['pancake:dynasty-analyzer-scope:', 4],
-    ['pancake:player-screen:', 12],
-    ['pancake:player-support:', 4],
-    ['pancake:home-matchup:', 4],
-    ['pancake:matchup-forecast:', 4],
     ['pancake:lineup-screen:', 4],
-    ['pancake:roster-screen:', 4],
-    ['pancake:trade-picks:', 4],
-    ['pancake:pending-trade-count:', 8],
+] as const
+const PRUNE_EXCLUDED_PREFIXES = [
+    'pancake:offline-mutation',
+    'pancake:screen-view:',
+    'pancake:screen-context:',
+    'pancake:editor-draft:',
+    'pancake:trade-composer-draft',
+    'pancake:theme',
 ] as const
 
 const memoryCache = new Map<string, CacheEnvelope<unknown>>()
@@ -76,7 +73,9 @@ function cacheKeys(storage: Storage, forPruning = false): string[] {
     const keys: string[] = []
     for (let index = 0; index < storage.length; index += 1) {
         const key = storage.key(index)
-        if (key?.startsWith(CACHE_PREFIX) && (!forPruning || !key.startsWith('pancake:offline-mutation'))) keys.push(key)
+        if (!key?.startsWith(CACHE_PREFIX)) continue
+        if (forPruning && PRUNE_EXCLUDED_PREFIXES.some(prefix => key.startsWith(prefix))) continue
+        keys.push(key)
     }
     return keys
 }

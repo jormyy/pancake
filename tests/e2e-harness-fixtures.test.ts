@@ -40,7 +40,6 @@ vi.mock('node:http', () => ({ default: { createServer: (handler: Handler) => {
     httpBoundary.handlers.push(handler)
     return { listen: (_port: number, done: () => void) => done(), close: (done: () => void) => done() }
 } } }))
-// These fixture tests never load project credentials or start a real backend.
 vi.mock('./e2e/env.mjs', () => ({
     resolvedEnv: () => { throw new Error('Fixture tests must not resolve credentials') },
     describeEndpoint: (value: string) => value,
@@ -201,8 +200,6 @@ describe('disposable calendar fixtures', () => {
 
 type Call = { table: string; op: string; args: unknown[] }
 
-// Minimal PostgREST-builder stand-in: records every call, resolves with the
-// scripted result for `${table}.${op}`.
 function fakeClient(results: Record<string, unknown> = {}) {
     const calls: Call[] = []
     const from = (table: string) => {
@@ -787,9 +784,6 @@ describe('harness cleanup table list', () => {
         }
     })
 
-    // Review round 2, S9: derive the set of live tables that reference players
-    // without ON DELETE from the migrations themselves, so a new plain foreign
-    // key to players cannot appear without the cleanup list going red.
     it('covers every live table with a plain foreign key to players', async () => {
         const { readdir, readFile } = await import('node:fs/promises')
         const dir = 'supabase/migrations'
@@ -808,9 +802,6 @@ describe('harness cleanup table list', () => {
                 else if (alter) table = alter[1]
                 const drop = line.match(/^\s*DROP TABLE(?: IF EXISTS)?\s+(?:public\.)?([a-z_]+)/i)
                 if (drop) { dropped.add(drop[1]); continue }
-                // "REFERENCES players" with or without "(id)"; the ON DELETE clause may
-                // sit on the next line. Only CASCADE / SET NULL / SET DEFAULT remove the
-                // row automatically; RESTRICT and NO ACTION block the delete like the default.
                 if (table && /REFERENCES\s+(?:public\.)?players\b/i.test(line)) {
                     const clause = `${line} ${lines[index + 1] ?? ''}`
                     if (!/ON DELETE\s+(CASCADE|SET\s+NULL|SET\s+DEFAULT)/i.test(clause)) referencing.add(table)

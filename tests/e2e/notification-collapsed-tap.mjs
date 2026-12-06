@@ -6,9 +6,6 @@ import path from 'node:path'
 import { createClient } from '@supabase/supabase-js'
 import { openWebTarget, readWebLayout, waitForWebTargetReads } from './web-targets-browser.mjs'
 
-// Counts the taps from the League Settings panel to one event switch inside a notification category that starts
-// collapsed, for every such category and for its first and last event, by two routes: scrolling to the category (direct)
-// or tapping Collapse all first. Every tap must toggle exactly that event on screen and in notification_preferences.
 const started = performance.now()
 const args = Object.fromEntries(process.argv.slice(2).map(value => {
   const match = /^--(frontend-url|api-url|api-proxy-port|db-port|build-sha|run)=(.+)$/.exec(value)
@@ -37,7 +34,6 @@ const buildSha = args['build-sha'] ?? process.env.PANCAKE_RELEASE_SHA
 const run = args.run ?? '1'
 assert.match(run, /^[a-zA-Z0-9-]+$/)
 const evidence = path.resolve(process.env.NOTIFICATION_TAP_EVIDENCE ?? `evidence/notification-collapsed-tap/run-${run}`)
-// Mutation runs stop each engine at its first failed flow so a broken build costs one timeout, not twenty.
 const failFast = process.env.NOTIFICATION_TAP_FAIL_FAST === '1'
 const status = execFileSync('supabase', ['status', '-o', 'env'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
 const keys = Object.fromEntries(status.split('\n').flatMap(line => {
@@ -75,8 +71,6 @@ const stored = row => {
 async function switchStates(page) {
   return page.getByRole('switch').evaluateAll(nodes => Object.fromEntries(nodes.map(node => [node.getAttribute('aria-label'), node.getAttribute('aria-checked')])))
 }
-// A target is tappable without scrolling when the top, middle and bottom of its centre line hit-test to it,
-// so neither the sticky screen header nor Primary navigation covers it.
 async function inView(page, locator) {
   const box = await locator.boundingBox()
   const nav = await page.getByRole('navigation', { name: 'Primary', exact: true }).boundingBox()

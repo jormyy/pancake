@@ -1,4 +1,3 @@
-// Real pending acceptance interleavings, legal pending actions, authorization and rollback controls.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -71,7 +70,6 @@ class Session {
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 
-// These session-local SECURITY INVOKER helpers return actual SQLSTATE values.
 const helpers = `CREATE FUNCTION pg_temp.capture_edit(p_user uuid,p_key uuid,p_member uuid,p_action text,p_payload jsonb)
   RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER AS $capture$
   DECLARE v_id uuid;
@@ -157,7 +155,6 @@ async function fixture(action, control) {
     : `public.propose_trade_atomic(${quote(f.league)},${quote(f.season)},${quote(f.members[0])},${quote(f.members[1])},ARRAY[${quote(f.players[0])}]::uuid[],ARRAY[${quote(f.players[1])}]::uuid[],ARRAY[]::uuid[],ARRAY[]::uuid[],'Owned accepted source',${quote(f.expiresAt)}::timestamptz,0,0)`
   f.source = await root.query(`BEGIN; SET LOCAL ROLE service_role; SELECT ${propose}; COMMIT;`)
   assert.match(f.source, /^[0-9a-f-]{36}$/)
-  // Leave exactly the final recipient unaccepted. The veto window stays open.
   if (f.multi) {
     const prior = parse(await root.query(`BEGIN; SET LOCAL ROLE service_role;
       SELECT public.accept_trade_atomic(${quote(f.source)},${quote(f.members[1])}); COMMIT;`))
@@ -253,7 +250,6 @@ try {
     assert.equal(before.receipts.length, 0)
     assert.equal(before.participants.find((row) => row.member_id === f.finalMember).accepted_at, null)
 
-    // Actual ownership rejection under the backend role, not a simulated guard.
     const wrongOwner = parse(await a.query(`BEGIN; SET LOCAL ROLE service_role;
       ${actionSql(f, f.users[2])} ROLLBACK;`))
     assert.equal(wrongOwner.ok, false); assert.equal(wrongOwner.sqlstate, '42501')
@@ -261,7 +257,6 @@ try {
     assert.match(wrongOwner.message, /Not authorized/)
     assert.deepEqual(parse(await root.query(stateSql(f))), before)
 
-    // Use a real authenticated role and owned JWT subject. The RPC ACL decides access.
     const publicSignature = f.taxi ? 'public.set_trade_taxi_destinations_atomic(uuid,uuid,uuid[],uuid)'
       : 'public.submit_trade_offer_atomic(uuid,uuid,uuid,text,jsonb)'
     const clientMayExecute = await root.query(`SELECT has_function_privilege('authenticated',${quote(publicSignature)},'EXECUTE');`) === 't'
@@ -282,7 +277,6 @@ try {
     const aPid = Number(await a.query('SELECT pg_backend_pid();')), bPid = Number(await b.query('SELECT pg_backend_pid();'))
     let pendingA, aSettled = false
     try {
-      // Acceptance's real prefix: final participant row, then first ordered member key.
       f.firstMember = await root.query(`SELECT member_id FROM public.trade_participants
         WHERE trade_id=${quote(f.source)} ORDER BY member_id LIMIT 1;`)
       assert(f.members.includes(f.firstMember))
@@ -307,7 +301,6 @@ try {
         assert.equal(acceptance.role, 'service_role')
         assert.equal(acceptance.result.expired, false); assert.equal(acceptance.result.allAccepted, true)
         if (!waiting.refused) assert.equal(aSettled, false, 'A must wait until the real acceptance transaction ends')
-        // Read B's own uncommitted acceptance effects, then compare them with final committed state.
         committedAcceptanceState = parse(await b.query(`RESET ROLE; ${stateSql(f)}`))
         assert.equal(committedAcceptanceState.trades[0].status, 'accepted')
         assert.ok(Date.parse(committedAcceptanceState.trades[0].veto_window_expires_at) > Date.now())
@@ -340,7 +333,6 @@ try {
         print('actual-pending-to-accepted-recheck', { action, acceptance, resultA, noStaleSideEffects: true, after })
       } else {
         assert.equal(resultA.ok, true)
-        // Inspect actual pending-action effects in A before deciding commit or rollback.
         const uncommitted = parse(await a.query(`RESET ROLE; ${stateSql(f)}`))
         positiveState(uncommitted, before, resultA, f)
         assert.deepEqual(parse(await root.query(stateSql(f))), before)

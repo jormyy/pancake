@@ -1,9 +1,7 @@
 import { OfflineMutationNotice } from '@/components/OfflineMutationNotice'
-import './player/[id]'
 import { DefaultTheme, ThemeProvider } from '@react-navigation/native'
 import { useFonts } from 'expo-font'
 import { Stack, useRouter, useSegments } from 'expo-router'
-import { StatusBar } from 'expo-status-bar'
 import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 
@@ -12,7 +10,7 @@ import { criticalFonts } from '@/constants/fonts'
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
 import { LeagueProvider } from '@/contexts/league-context'
 import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
-import { FeedbackProvider } from '@/components/ui'
+import { FeedbackProvider } from '@/components/ui/feedback'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
@@ -48,7 +46,6 @@ export default function RootLayout() {
                     <RootContent />
                 </AuthProvider>
             </FeedbackProvider>
-            <StatusBar style="dark" />
         </ThemeProvider>
     )
 }

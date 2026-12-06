@@ -45,7 +45,6 @@ export const checkWebEmptySlots = (target, captures, env) => runWithScenarioReso
       await waitForWebLineupReady(page)
     }
   }
-  // The roster splits active capacity into lineup slots; the team view lists it as one block.
   const countActive = async (route) => {
     if (route === '/roster') {
       await count('Empty PG slot', 1)

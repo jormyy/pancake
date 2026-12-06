@@ -1,12 +1,9 @@
-// A large dynasty league's week close reads stats for every rostered player. PostgREST
-// refuses request lines over about 16 KB (431, empty body), so the read must be batched.
 
 const MEMBER_A = '00000000-0000-4000-8000-00000000000a'
 const MEMBER_B = '00000000-0000-4000-8000-00000000000b'
 const GAME_DATE = '2101-01-03'
 const playerId = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-// 300 + 151 players: one in-list of all of them is longer than PostgREST accepts.
 const owners = new Map<string, string>()
 for (let n = 1; n <= 451; n += 1) owners.set(playerId(n), n <= 300 ? MEMBER_A : MEMBER_B)
 
@@ -63,7 +60,6 @@ Deno.test('week close scores a league whose rostered players exceed one request 
     '2101-01-07',
   )
 
-  // One UTIL starter: each member's best is their highest-scoring player.
   if (result.get(MEMBER_A) !== 300 || result.get(MEMBER_B) !== 451) {
     throw new Error(`unexpected max points ${JSON.stringify([...result])}`)
   }

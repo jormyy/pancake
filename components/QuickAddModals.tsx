@@ -4,7 +4,6 @@ import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import type { useQuickAdd } from '@/hooks/use-quick-add'
 import { partitionRoster, type RosterLimits } from '@/lib/roster-capacity'
 
-// The drop picker and IR resolution sheets behind a quick add, shared by the Players tab and the player page.
 export function QuickAddModals({ quickAdd, memberId, limits }: {
     quickAdd: ReturnType<typeof useQuickAdd>
     memberId: string | undefined

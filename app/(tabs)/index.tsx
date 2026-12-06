@@ -2,7 +2,6 @@ import { OtherMatchups } from '@/components/OtherMatchups'
 import { MatchupLineupView } from '@/components/MatchupLineupView'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
-import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 
 import { DeferredContent } from '@/components/ui/DeferredContent'
@@ -53,14 +52,7 @@ export default function HomeScreen() {
     const { openDraftRoom } = useDraftRoomLauncher(league?.id, { notifyOnError: true })
 
     const { matchup, leagueMatchups, weekDays, selectedDate, setSelectedDate, myLineup, oppLineup, matchupLoading, matchupRefreshing, lineupLoading, lineupError, loadLineups, matchupRef, error, refresh, emptyConfirmed, forecastState, liveSnapshot, timezone } = useMatchupData(current, user, league, membershipValidated, membershipError, refreshMemberships)
-    const homeActivity = useBrowserReadActivity()
-    const lastHomeActivityRevision = useRef(0)
     const refreshHome = refresh
-    useEffect(() => {
-        if (!homeActivity.active || homeActivity.revision <= lastHomeActivityRevision.current) return
-        lastHomeActivityRevision.current = homeActivity.revision
-        void refreshHome()
-    }, [homeActivity.active, homeActivity.revision, refreshHome])
     const refreshingHome = Boolean(matchupRefreshing)
     const railPullRefresh = usePullToRefresh(refreshHome, refreshingHome)
     const homeSurface = resolveHomeSurface({ leagueStatus: league?.status, hasMatchup: Boolean(matchup), loading: matchupLoading, error, emptyConfirmed })

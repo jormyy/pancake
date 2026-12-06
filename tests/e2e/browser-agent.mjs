@@ -71,8 +71,6 @@ let commandDriver = runAgentBrowser
 export const openCdpClient = async (endpoint) => {
   const socket = new WebSocket(endpoint)
   await new Promise((resolve, reject) => {
-    // A socket that never opens is closed here so a failed connect leaves no
-    // handle behind (the probe opens one per launch).
     const timer = setTimeout(() => {
       socket.close()
       reject(new Error('CDP connection timed out'))
@@ -265,8 +263,6 @@ export const createBrowser = ({
     args,
   })
   if (args[0] === 'close') releaseScenarioResource(resourceKey)
-  // Headed Chrome applies viewport emulation without firing a resize event,
-  // so React Native's dimension hooks never re-render. Dispatch one manually.
   if (args[0] === 'set' && args[1] === 'viewport') {
     await runCommand({
       cwd,
@@ -305,7 +301,6 @@ const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 /** @param {Browser} browser @param {string} session @param {string} role @param {string} name */
 const refForRoleByName = async (browser, session, role, name) => {
-  // State such as [expanded=false, ref=e5] precedes the ref.
   const pattern = new RegExp(`${escapeRegExp(role)} "${escapeRegExp(name)}" \\[(?:[^\\]]*, )?ref=([^\\],]+)\\]`)
   for (let attempt = 0; attempt < 20; attempt += 1) {
     const match = (await browser(session, ['snapshot'])).match(pattern)

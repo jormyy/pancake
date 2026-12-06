@@ -32,7 +32,6 @@ export function setThemePreference(preference: ThemePreference): void {
     try {
         localStorage.setItem(THEME_STORAGE_KEY, preference)
     } catch {
-        // Private mode or blocked storage: the choice still applies until reload.
     }
     document.documentElement.setAttribute('data-theme', preference)
     const dark = preference === 'dark'

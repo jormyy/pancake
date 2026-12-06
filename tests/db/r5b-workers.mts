@@ -40,7 +40,7 @@ const waitFor = async (port: number) => {
       const connection = await Deno.connect({ hostname: '127.0.0.1', port })
       connection.close()
       return
-    } catch { /* not up yet */ }
+    } catch {  }
     await new Promise((resolve) => setTimeout(resolve, 100))
   }
   throw new Error(`worker on ${port} did not start`)
@@ -117,7 +117,7 @@ try {
     irBefore: before, irAfter: after, awards, starters, dispatch,
   }))
 } finally {
-  try { lineup.kill('SIGTERM') } catch { /* already gone */ }
-  try { waivers.kill('SIGTERM') } catch { /* already gone */ }
+  try { lineup.kill('SIGTERM') } catch {  }
+  try { waivers.kill('SIGTERM') } catch {  }
   await sql(`DELETE FROM public.leagues WHERE id=${q(ids.league)}; DELETE FROM public.nba_games WHERE id=${q(ids.game)}; DELETE FROM public.season_weeks WHERE season_year=${year}; DELETE FROM auth.users WHERE id=ANY(ARRAY[${q(ids.user)},${q(ids.otherUser)}]::uuid[]);`)
 }

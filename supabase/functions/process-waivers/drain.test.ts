@@ -15,9 +15,6 @@ function assertEquals(actual: unknown, expected: unknown, label: string) {
 }
 
 Deno.test('a batch emptied by a claim settled after its candidate scan does not end the run', async () => {
-  // process_next_waiver_claim_atomic returns no row when the claim it picked was
-  // cancelled (or finished by a concurrent run) between its candidate scan and
-  // its claim lock, so the batch RPC comes back empty with other leagues due.
   const run = batches([[], ['league-b-claim-1', 'league-b-claim-2']])
   const rows = await drainDueClaims(run.processBatch)
   assertEquals(rows, ['league-b-claim-1', 'league-b-claim-2'], 'processed rows')

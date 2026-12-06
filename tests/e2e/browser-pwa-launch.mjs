@@ -8,14 +8,6 @@ import { resolvedEnv, requireEnv } from './env.mjs'
 import { captureBrowserScreenshot, createBrowser, fillSignInCredentials } from './browser-agent.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 
-// Installed-PWA launch gate.
-//
-// The web build is a client-rendered SPA. Before the static boot shell existed,
-// nothing was on screen until the whole JS bundle had mounted React — seconds of
-// blank screen on a cold launch and ~2s on a relaunch over a mobile link. This
-// asserts the shell paints first, paints the *right* thing, hands off cleanly,
-// and that the worker precached enough to relaunch offline.
-
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
 const ARTIFACT_ROOT = browserArtifactPath('artifacts')
@@ -51,7 +43,6 @@ const openPage = async (session, url, label, attempts = 3) => {
   throw new Error(`${label}: navigation failed after ${attempts} attempts: ${lastError instanceof Error ? lastError.message : 'unknown error'}`)
 }
 
-/** Everything the gate asserts on, read in one round trip. */
 const LAUNCH_STATE = `(() => {
   const mark = (name) => performance.getEntriesByName(name)[0]?.startTime ?? null;
   const paintEntries = performance.getEntriesByType('paint');
@@ -131,12 +122,10 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
   const record = (name, pass, detail) => checks.push({ name, status: pass ? 'PASS' : 'FAIL', detail })
 
   try {
-    // Verify the signed-in identity is real before trusting what the shell paints.
     const client = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } })
     const { error } = await client.auth.signInWithPassword({ email: user.email, password: state.password })
     if (error) throw new Error(`fixture sign-in failed: ${error.message}`)
 
-    // 1. Signed out: the chrome must never flash before the app decides.
     await openPage(session, joinUrl(env.frontendUrl, '/'), 'signed-out launch')
     await browser(session, ['eval', 'try { localStorage.clear() } catch (e) {}'])
     await openPage(session, joinUrl(env.frontendUrl, '/'), 'signed-out relaunch')
@@ -146,15 +135,11 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
       signedOut.boot === null && !signedOut.shellStillInDom,
       `boot=${JSON.stringify(signedOut.boot)} shellInDom=${signedOut.shellStillInDom}`)
 
-    // 2. The exported document must not prerender a background that differs
-    //    from the app's own, or a signed-out launch flashes it before React
-    //    paints. react-navigation's light theme defaults to #F2F2F2 grey.
     const documentHtml = await fetch(joinUrl(env.frontendUrl, '/')).then((response) => response.text())
     record('the exported document prerenders no foreign background',
       !/rgba?\(\s*242\s*,\s*242\s*,\s*242/.test(documentHtml),
       documentHtml.match(/rgba?\([^)]*242[^)]*\)/)?.[0] ?? 'none')
 
-    // 3. Sign in, then relaunch — the installed-PWA path.
     await signIn(session, env.frontendUrl, user.email, state.password)
     await browser(session, ['wait', '2000'])
 
@@ -184,8 +169,6 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
         relaunch.mountMark - relaunch.shellMark <= BUDGETS.launchShellHoldMaxMs,
       `held=${Math.round((relaunch.mountMark ?? 0) - (relaunch.shellMark ?? 0))}ms`)
 
-    // 4. Background then foreground: an installed PWA spends most of its life
-    //    suspended, and the worker re-checks for updates on every foreground.
     await browser(session, ['eval', `(() => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
@@ -203,8 +186,6 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
       foreground.rootText.length > 0 && !foreground.shellStillInDom,
       `text="${foreground.rootText.slice(0, 40)}" shellInDom=${foreground.shellStillInDom}`)
 
-    // 5. Cache aging: the persisted screen caches expire, but the launch must
-    //    still paint chrome immediately and refresh behind it.
     await browser(session, ['eval', `(() => {
       const aged = Date.now() - 1000 * 60 * 60 * 24 * 7;
       let rewritten = 0;
@@ -228,13 +209,11 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
       aged.shellMark !== null && aged.rootText.length > 0,
       `shell=${aged.shellMark === null ? 'none' : Math.round(aged.shellMark) + 'ms'} text="${aged.rootText.slice(0, 40)}"`)
 
-    // 6. The worker precached everything the shell boots from.
     const precache = await evaluate(session, CACHED_BOOT_ASSETS)
     record('the worker precached every boot asset it declares',
       precache.declared.length >= 3 && precache.missing.length === 0,
       `declared=${precache.declared.length} missing=${precache.missing.join(', ') || 'none'}`)
 
-    // 7. Offline relaunch still reaches the app.
     await browser(session, ['set', 'offline', 'on'])
     const offlineNetwork = await evaluate(session, `(async () => {
       let blocked = false;

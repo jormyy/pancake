@@ -12,8 +12,6 @@ module.exports.getCacheKey = () => {
   return hash.update(upstream.getCacheKey?.() ?? '').digest('hex')
 }
 
-// Lightning CSS exports an unordered map. Expo serializes its iteration order
-// into JS, so identical CSS can produce different chunk and release digests.
 const stableCssExports = () => ({
   visitor: {
     AssignmentExpression({ node }) {

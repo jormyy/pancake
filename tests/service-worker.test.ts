@@ -3,9 +3,6 @@ import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// public/sw.js ships as-is to the browser, so nothing type checks or exercises
-// it. Load it into a stand-in ServiceWorkerGlobalScope and drive its events.
-
 type Listener = (event: WorkerEvent) => void
 type WorkerEvent = { request?: Request; data?: { type: string }; waitUntil: (p: Promise<unknown>) => void; respondWith: (r: unknown) => void }
 
@@ -71,7 +68,6 @@ async function loadWorker(
     source = source.replace(/const PUBLIC_ASSET_HASHES = \{[^\n]*\}/, `const PUBLIC_ASSET_HASHES = ${JSON.stringify({ ...Object.fromEntries(precache.map(url => [url, createHash('sha256').update(`body:https://app.test${url}`).digest('hex')])), ...hashes })}`)
 
     const listeners = new Map<string, Listener>()
-    // Successive releases share one Cache Storage, as they do in a browser.
     const cacheStorage = storage ?? new FakeCaches()
     const fetches: string[] = []
     const harness = { listeners, caches: cacheStorage, fetches, skipWaitingCalls: 0, claimCalls: 0 } as Harness
@@ -90,8 +86,6 @@ async function loadWorker(
         location: { origin: 'https://app.test' },
     }
 
-    // In a worker, relative URLs resolve against the scope; Node's Request
-    // rejects them, so resolve before constructing.
     class ScopedRequest extends Request {
         constructor(input: RequestInfo, init?: RequestInit) {
             super(typeof input === 'string' ? new URL(input, 'https://app.test').toString() : input, init)
@@ -184,8 +178,6 @@ describe('service worker', () => {
         expect(worker.skipWaitingCalls).toBe(0)
     })
 
-    // Activation deletes the previous release's caches. Installing on a dead
-    // link and activating anyway would leave a launch with neither release.
     it('fails the install when the network is unavailable', async () => {
         const worker = await loadWorker({
             fetchImpl: async () => { throw new TypeError('Failed to fetch') },
@@ -221,13 +213,9 @@ describe('service worker', () => {
         headers: { 'content-type': 'application/javascript' },
     })
     const scoped = (pathname: string) => new Request(`https://app.test${pathname}`)
-    // Node's Request refuses mode 'navigate'; the worker only reads url/method/mode.
     const navigation = (pathname: string) =>
         ({ url: `https://app.test${pathname}`, method: 'GET', mode: 'navigate', headers: new Headers() }) as unknown as Request
 
-    // The host rewrites unknown paths to +not-found.html with HTTP 200. After a
-    // deploy, a still-running old bundle asking for its previous hashed chunk
-    // gets that document back; it must never be stored under the asset URL.
     it('never caches an HTML rewrite under an immutable asset URL', async () => {
         const worker = await loadWorker({ fetchImpl: async () => html() })
         const response = await worker.respond(scoped('/_expo/static/js/web/old-chunk.js'))
@@ -266,7 +254,6 @@ describe('service worker', () => {
             precache: ['/', '/_expo/static/js/web/renamed.js'],
             fetchImpl: async (input) => {
                 const url = typeof input === 'string' ? input : input.url
-                // The shell is a document; the renamed chunk comes back as the 404 rewrite.
                 return url.endsWith('renamed.js') ? html() : new Response('<!doctype html><title>Pancake</title>', { status: 200, headers: { 'content-type': 'text/html' } })
             },
         })
@@ -279,8 +266,6 @@ describe('service worker', () => {
         expect(assets.entries.size).toBe(0)
     })
 
-    // A cold cache plus a dead network used to resolve respondWith(undefined),
-    // which the browser treats as a hard failure the outer fallback never sees.
     it('rejects rather than resolving undefined when offline with a cold cache', async () => {
         const worker = await loadWorker({
             fetchImpl: async () => { throw new TypeError('Failed to fetch') },
@@ -330,9 +315,6 @@ describe('service worker', () => {
         expect(await (await cache.match(kind === 'shell' ? '/' : request))?.text()).toBe('updated')
     })
 
-    // An install that cannot fetch the shell must not activate: activation
-    // deletes the previous release's shell, and a launch with no shell at all
-    // has nothing to paint offline.
     it('fails the install when the shell itself is not served', async () => {
         const worker = await loadWorker({
             precache: ['/', '/_expo/static/js/web/app.js'],
@@ -657,7 +639,6 @@ describe('service worker', () => {
         const body = 'verified lazy module'
         const hashes = { [url]: createHash('sha256').update(body).digest('hex') }
         const storage = new FakeCaches()
-        // Creation order is oldest first; only the oldest generation holds the module.
         for (let i = 0; i < 10; i++) await storage.open(`pancake-old-${i}-public-v1-assets`)
         await (await storage.open('pancake-old-0-public-v1-assets')).put(url, script(body))
         const worker = await loadWorker({ hashes, storage })
@@ -669,7 +650,6 @@ describe('service worker', () => {
         const prior = opened.filter(name => name.startsWith('pancake-old-'))
         expect(prior).toEqual(Array.from({ length: 8 }, (_, i) => `pancake-old-${9 - i}-public-v1-assets`))
         expect(await (await storage.open('pancake-test-1-public-v1-assets')).match(url)).toBeUndefined()
-        // Nothing is removed before activation commits the new release.
         expect((await storage.keys()).filter(name => name.startsWith('pancake-old-'))).toHaveLength(10)
     })
 
@@ -677,7 +657,6 @@ describe('service worker', () => {
         const storage = new FakeCaches()
         const open = storage.open.bind(storage)
         let failingVersion: string | undefined
-        // Emulated storage quota: the failing release's own cache writes are refused.
         vi.spyOn(storage, 'open').mockImplementation(async (name) => {
             const cache = await open(name)
             if (failingVersion && name.startsWith(`${failingVersion}-`)) {
@@ -700,7 +679,6 @@ describe('service worker', () => {
             expect(await (await (await storage.open('pancake-active-public-v1-shell')).match('/'))!.text()).toBe(activeShellText)
             expect(await (await (await storage.open('pancake-active-public-v1-assets')).match('/_expo/static/js/web/app.js'))!.text())
                 .toBe('body:https://app.test/_expo/static/js/web/app.js')
-            // The installed release keeps serving while the candidate is stuck.
             expect(await (await active.respond(navigation('/'))).text()).toBe(activeShellText)
         }
         failingVersion = undefined
@@ -799,7 +777,6 @@ describe('service worker', () => {
         expect(worker.skipWaitingCalls).toBe(0)
         expect(await (await old.match('/_expo/static/js/web/chunk.js'))?.text()).toBe('saved')
     })
-
 
     it('reuses a loaded boot asset only after checking its release digest', async () => {
         const requests: Request[] = []

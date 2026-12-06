@@ -7,8 +7,6 @@ import { createBrowser, openCdpClient, selectCdpPageTarget } from './browser-age
 import { ownScenarioResource, runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 import { readPwaRelease } from './pwa-update-release.mjs'
 
-// Two complete production exports, one origin, one automatic controller-change
-// reload. This Chromium check does not prove installed PWA or Safari behavior.
 const ROOT = process.cwd()
 const BUDGETS = JSON.parse(await readFile(path.join(ROOT, 'tests/e2e/performance-budgets.json'), 'utf8')).globalBudgets
 const ARTIFACT_DIR = path.resolve(process.env.E2E_PWA_UPDATE_ARTIFACT_DIR ??
@@ -185,7 +183,6 @@ export async function runPwaUpdateGate({ previousRoot, nextRoot } = {}) {
     })()`])
     await symlink(next.root, path.join(liveRoot, 'next'), 'dir')
     await rename(path.join(liveRoot, 'next'), live)
-    // No manual navigation occurs between the swap and the following assertion.
     await browser(session, ['eval', `(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
       if (!registration) throw new Error('Previous registration missing');

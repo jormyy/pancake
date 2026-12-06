@@ -1,4 +1,3 @@
-/// <reference path="../../types/react-dom.d.ts" />
 import React from 'react'
 import Module from 'node:module'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
@@ -29,7 +28,6 @@ vi.mock('@/components/Avatar', () => ({ Avatar: (props: { uri: unknown }) => {
     mocks.renders.push({ owner: mocks.userId, uri: props.uri })
     return React.createElement('Avatar', props)
 } }))
-
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer

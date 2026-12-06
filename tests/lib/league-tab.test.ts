@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-// Mock supabase before importing anything that uses it
 vi.mock('@/lib/supabase', () => ({
     supabase: { from: vi.fn(), rpc: vi.fn() },
 }))

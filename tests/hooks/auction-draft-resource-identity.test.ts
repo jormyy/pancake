@@ -46,9 +46,6 @@ vi.mock('@/lib/draft', () => ({
     withdrawNomination: vi.fn(),
 }))
 vi.mock('@/lib/alert', () => ({ getErrorMessage: String, showAlert: vi.fn() }))
-// Pass-through debounce: these cases assert loader identity and fail-closed
-// behavior, not coalescing. Burst coalescing is covered in
-// tests/hooks/auction-draft-realtime-coalescing.test.ts against the real helper.
 vi.mock('@/lib/realtime', () => ({
     reportRealtimeCleanup: vi.fn(),
     debounceRealtimeRefresh: (onChange: () => void) => ({ trigger: onChange, cancel: () => {} }),
@@ -241,7 +238,6 @@ describe('auction draft resource identity', () => {
     })
 })
 
-
 describe('auction settlement requests', () => {
     it('holds a bid through its authoritative refresh and blocks same-render duplicate submissions', async () => {
         let resolveRead!: (value: DraftState) => void
@@ -312,7 +308,6 @@ describe('auction settlement requests', () => {
         await act(async () => { renderer.unmount() })
     })
 })
-
 
 it('paints a cached auction immediately on remount and keeps it throughout a pending recheck', async () => {
     mocks.getDraftState.mockResolvedValue(state('saved-room'))

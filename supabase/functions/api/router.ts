@@ -1,20 +1,4 @@
 import { json, handleApiRequest, routePath } from '../_shared/apiRuntime.ts'
-import { handleBeaconRoute } from './beacons/index.ts'
-import { handleDraftRoute } from './draft.ts'
-import { handleE2eRoute } from './e2e.ts'
-import { handleGamesRoute } from './games.ts'
-import { handleLeagueRoute } from './league.ts'
-import { handlePlayoffRoute } from './playoffs.ts'
-import { handlePlayersRoute } from './players.ts'
-import { handleProfileRoute } from './profile.ts'
-import { handleSyncRoute } from './sync.ts'
-import { handleTradeRoute } from './trades.ts'
-import { handleTradeActivationWork, handleTradeEstimateWork } from './tradeEstimateWork.ts'
-import { handlePickPredictionWork } from './pickPredictionWork.ts'
-import { handleWaiverRoute } from './waivers.ts'
-import { handleVersionRoute } from './version/index.ts'
-import { handleViewRoute } from './views/index.ts'
-import { handlePublicRoute } from './public/index.ts'
 import { EDGE_ARTIFACT_DIGEST, RELEASE_COMMIT_SHA } from '../_shared/releaseMetadata.ts'
 import { compressApiResponse } from '../_shared/compression.ts'
 
@@ -34,19 +18,19 @@ function firstSegment(path: string): string {
 
 async function dispatchRoute(req: Request, path: string): Promise<Response | null> {
   switch (firstSegment(path)) {
-    case 'beacons': return await handleBeaconRoute(req, path)
-    case 'version': return await handleVersionRoute(req, path)
-    case 'views': return await handleViewRoute(req, path)
-    case 'e2e': return await handleE2eRoute(req, path)
-    case 'games': return await handleGamesRoute(req, path)
-    case 'players': return await handlePlayersRoute(req, path)
-    case 'profile': return await handleProfileRoute(req, path)
-    case 'league': return await handleLeagueRoute(req, path)
-    case 'waivers': return await handleWaiverRoute(req, path)
-    case 'trades': return await handleTradeRoute(req, path)
-    case 'draft': return await handleDraftRoute(req, path)
-    case 'playoffs': return await handlePlayoffRoute(req, path)
-    case 'sync': return await handleSyncRoute(req, path)
+    case 'beacons': return await (await import('./beacons/index.ts')).handleBeaconRoute(req, path)
+    case 'version': return await (await import('./version/index.ts')).handleVersionRoute(req, path)
+    case 'views': return await (await import('./views/index.ts')).handleViewRoute(req, path)
+    case 'e2e': return await (await import('./e2e.ts')).handleE2eRoute(req, path)
+    case 'games': return await (await import('./games.ts')).handleGamesRoute(req, path)
+    case 'players': return await (await import('./players.ts')).handlePlayersRoute(req, path)
+    case 'profile': return await (await import('./profile.ts')).handleProfileRoute(req, path)
+    case 'league': return await (await import('./league.ts')).handleLeagueRoute(req, path)
+    case 'waivers': return await (await import('./waivers.ts')).handleWaiverRoute(req, path)
+    case 'trades': return await (await import('./trades.ts')).handleTradeRoute(req, path)
+    case 'draft': return await (await import('./draft.ts')).handleDraftRoute(req, path)
+    case 'playoffs': return await (await import('./playoffs.ts')).handlePlayoffRoute(req, path)
+    case 'sync': return await (await import('./sync.ts')).handleSyncRoute(req, path)
     default: return null
   }
 }
@@ -54,13 +38,14 @@ async function dispatchRoute(req: Request, path: string): Promise<Response | nul
 async function routeApiRequest(req: Request): Promise<Response> {
   const path = routePath(req)
   if (path.startsWith('/public/')) {
+    const { handlePublicRoute } = await import('./public/index.ts')
     const publicResponse = await handlePublicRoute(req, path)
     if (publicResponse) return publicResponse
   }
   if (req.method === 'POST') {
-    if (path === '/trades/pick-values-work') return handlePickPredictionWork(req)
-    if (path === '/trades/estimate-work') return handleTradeEstimateWork(req)
-    if (path === '/trades/activation-work') return handleTradeActivationWork(req)
+    if (path === '/trades/pick-values-work') return (await import('./pickPredictionWork.ts')).handlePickPredictionWork(req)
+    if (path === '/trades/estimate-work') return (await import('./tradeEstimateWork.ts')).handleTradeEstimateWork(req)
+    if (path === '/trades/activation-work') return (await import('./tradeEstimateWork.ts')).handleTradeActivationWork(req)
   }
   return handleApiRequest(req, 'api', async () => {
     if (req.method === 'GET' && path === '/health') {

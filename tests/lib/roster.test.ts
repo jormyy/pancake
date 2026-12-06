@@ -11,8 +11,6 @@ describe('isIREligible', () => {
     it('returns false for null', () => expect(isIREligible(null)).toBe(false))
 })
 
-// ── isDTD ──────────────────────────────────────────────────────────────────────
-
 describe('isDTD', () => {
     it('returns true for "DTD"', () => expect(isDTD('DTD')).toBe(true))
     it('returns false for "out"', () => expect(isDTD('out')).toBe(false))

@@ -1,7 +1,6 @@
 import { deepStrictEqual as assertEquals } from 'node:assert'
 import type { NBABoxScorePlayer } from './nba.ts'
 
-// This suite calls the row builder only. It has no database or provider traffic.
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:1')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'local-row-builder-test')
 const { buildStatRow } = await import('./syncStats.ts')

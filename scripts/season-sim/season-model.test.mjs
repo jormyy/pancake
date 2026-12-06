@@ -14,8 +14,6 @@ test('season profiles derive IDs and years for both real seasons', () => {
   assert.ok(regularGame('0022500001'))
 })
 
-// REAL-DERIVED: the real ESPN schedules of tests/fixtures/calendar, Cup final excluded, numbered in order under each season's
-// 002 prefix (the fixtures carry ESPN ids only).
 const realSchedule = year => JSON.parse(readFileSync(new URL(`../../tests/fixtures/calendar/espn-${year - 1}-${year}.json`, import.meta.url), 'utf8')).games
   .filter(game => !game.cupFinal).map((game, index) => ({ id: `002${String(year - 1).slice(-2)}${String(index + 1).padStart(5, '0')}`, date: game.gameDate }))
 

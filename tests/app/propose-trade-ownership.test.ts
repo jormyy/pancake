@@ -404,7 +404,6 @@ describe('propose trade async ownership', () => {
         const review = renderer.root.findByProps({ testID: 'trade-submit' })
         expect(review.props.accessibilityLabel).toBe('Review trade proposal')
         await act(async () => { review.props.onPress() })
-        // Review replaces the editor: its Send button shows and the editor's Review button is gone.
         expect(renderer.root.findAllByProps({ testID: 'trade-confirm-submit' })).not.toHaveLength(0)
         expect(renderer.root.findAllByProps({ testID: 'trade-submit' })).toHaveLength(0)
         expect(mocks.submitMultiTeamTradeComposer).not.toHaveBeenCalled()
@@ -617,7 +616,6 @@ describe('unsent trade across a page reload', () => {
         return renderer
     }
     const builder = (renderer: ReactTestRenderer) => renderer.root.findByType('MultiTeamTradeBuilder' as never)
-    // A reload tears the page down without React cleanup, so the saved copy is still there afterwards.
     const reload = async (renderer: ReactTestRenderer) => {
         const saved = stored.get(draftKey)
         await act(async () => { renderer.unmount() })
@@ -726,7 +724,6 @@ describe('unsent trade across a page reload', () => {
     })
 })
 
-
 const activity = vi.hoisted(() => ({ active: true, epoch: 0 }))
 vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = {
     canRead: () => activity.active, canAct: () => activity.active,
@@ -779,7 +776,6 @@ it('clears the former actor notes when the mounted composer changes owners', asy
     await act(async () => view.unmount())
 })
 
-
 it('reveals the editor only after selected participant assets settle', async () => {
     let screen!: ReactTestRenderer
     mocks.assetsLoaded = false
@@ -792,7 +788,6 @@ it('reveals the editor only after selected participant assets settle', async () 
     expect(screen.root.findAllByType('MultiTeamTradeBuilder' as React.ElementType)).toHaveLength(1)
     await act(async () => screen.unmount())
 })
-
 
 it.each(['editTradeId', 'counterTradeId'])('locks the original two-team counterparty for %s', async (sourceParam) => {
     mocks.params = { [sourceParam]: 'source' }
@@ -869,7 +864,6 @@ it.each(['edit', 'counter'])('prefills and submits the actor roster plan in %s m
         expect(mocks.submitTradeComposer.mock.calls[0][0].payload.rosterPlan).toEqual(expected)
     } finally { await act(async () => renderer?.unmount()) }
 })
-
 
 it('keeps the draft when SQL reports an ineligible taxi player', async () => {
     const reason = { rule: 'taxi_eligibility', message: 'Team A must move Player A from taxi.', suggestedMoves: [] }

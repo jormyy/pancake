@@ -4,8 +4,6 @@ Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:9')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'local-resolver-test')
 const { resolveCdnPlayers } = await import('./playerResolver.ts')
 
-// HTTP contract tests only. Matching, claims, and rollback run against real SQL
-// in tests/db/player-imports.sql and the concurrent importer regression.
 async function withImports(replies: (string | Error)[], run: () => Promise<void>) {
   const original = globalThis.fetch
   let calls = 0

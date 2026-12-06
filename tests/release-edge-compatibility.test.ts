@@ -170,7 +170,7 @@ it.skipIf(!available)('keeps deployed client subscriptions in the Realtime publi
         .filter(file => /\.tsx?$/.test(file))
     const subscribed = subscribedTables(git('show', ...files.map(file => `origin/main:${file}`)))
     expect(droppedSubscribedTables(releaseMigrations(), subscribed)).toEqual([])
-}, 90_000) // Reads every deployed client file through git; CI's blobless clone fetches each file the branch changed one at a time.
+}, 90_000)
 
 it('detects publication drops used by the deployed client', () => {
     const subscribed = subscribedTables(`channel.on('postgres_changes', { event: '*', schema: 'public', table: 'weekly_lineups' }, refresh)`)
@@ -470,7 +470,6 @@ function withoutExpoQueue(source: string) {
         .replace(/^[ \t]*AND queued\.expo_ticket_id IS NULL\n/gm, '')
         .replace(/ AND queued\.expo_ticket_id IS NULL/g, '')
 }
-
 
 it('preserves positional arguments and permits appended search columns', () => {
     const definition = (args: string, result = 'void') => latestFunctionDefinitionsInSource(`CREATE FUNCTION public.offer(${args}) RETURNS ${result} LANGUAGE sql AS $$ SELECT; $$;`)

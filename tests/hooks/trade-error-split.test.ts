@@ -5,8 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Trade } from '@/lib/trades'
 import { storedDraftYear } from '@/lib/picks'
 
-// Round-3 #25 / round-4 #2 and #6: add/remove and load-more failures are not
-// load errors, and a refresh (the banner's own recovery) clears them.
 const mocks = vi.hoisted(() => ({
     getTradeBlockItems: vi.fn(async () => []),
     getRoster: vi.fn(async () => []),

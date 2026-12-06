@@ -2,7 +2,6 @@ import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
 
-// Exercise real transactions against an isolated local database.
 const db = process.env.SUPABASE_DB_URL
 assert(db, 'Owner must inject SUPABASE_DB_URL')
 assert(['127.0.0.1', 'localhost'].includes(new URL(db).hostname), 'Use an isolated local database')
@@ -86,7 +85,6 @@ class Session {
   }
   close() {
     if (!this.closePromise) this.closePromise = (async () => {
-      // Kill only this owned connection if a pending query cannot accept ROLLBACK.
       if (this.pending) this.child.kill('SIGTERM')
       else if (!this.ended) await this.query('ROLLBACK;').catch(() => {})
       this.child.stdin.end()
@@ -99,8 +97,6 @@ const root = new Session(`${prefix}-inspector`)
 const open = (name) => { const session = new Session(`${prefix}-${name}`); sessions.push(session); return session }
 const parse = (output) => JSON.parse(output)
 
-// This temporary helper catches real PostgreSQL errors and returns their SQLSTATE.
-// It is SECURITY INVOKER. Each tested RPC executes as the explicitly selected role.
 const helperSql = `CREATE FUNCTION pg_temp.capture_offer(p_user uuid,p_key uuid,p_member uuid,p_action text,p_payload jsonb)
   RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER AS $capture$
   DECLARE v_result uuid;
@@ -171,7 +167,6 @@ async function waitForB(aPid, bPid, settled) {
 }
 
 try {
-  // All fixtures commit before either concurrent action begins.
   assert.equal(await root.query(`SELECT (SELECT count(*) FROM public.leagues WHERE id='${league}')
     +(SELECT count(*) FROM public.league_seasons WHERE id='${season}')
     +(SELECT count(*) FROM public.league_members WHERE id IN (${list(members)}))
@@ -203,7 +198,6 @@ try {
   assert.deepEqual(committedFixture, { users: 3, members: 3, season: 1 })
   print('committed-own-fixture', committedFixture)
 
-  // Real permission denial controls use the same function and actual SQL roles.
   const permission = open('permission')
   await permission.query(helperSql)
   for (const role of ['anon', 'authenticated']) {
@@ -246,7 +240,6 @@ try {
       assert.equal(resultA.role, 'service_role')
       assert.match(resultA.result, /^[0-9a-f-]{36}$/)
       observedTradeIds.add(resultA.result)
-      // Deliberately leave A open after its real completed receipt and offer writes.
       pendingB = b.query(`BEGIN ISOLATION LEVEL READ COMMITTED; SET LOCAL ROLE service_role;
         ${invocation(users[actor], key, members[actor], action, bPayload)} COMMIT;`)
         .then((output) => { bSettled = true; return { output } }, (error) => { bSettled = true; return { error } })
@@ -301,7 +294,6 @@ try {
       }
       print('actual-concurrent-result', { action, control, resultA, resultB, before, after, actual })
     } finally {
-      // Ending A first frees B. Both own connections close before cleanup.
       if (!a.ended && !a.pending) await a.query('ROLLBACK;').catch(() => {})
       if (pendingB) await pendingB
       await a.close()
@@ -311,7 +303,6 @@ try {
         WHERE trade.league_id='${league}' AND trade.status='pending';`)
     }
   }
-  // A successful receipt replays after real expiration. An uncommitted expired request does not persist.
   await root.query(helperSql)
   for (const action of ['propose', 'propose-multi']) {
     const multi = action.endsWith('-multi'), key = randomUUID(), failedKey = randomUUID()
@@ -350,7 +341,6 @@ try {
   const cleanupErrors = []
   const clean = async (work) => { try { await work() } catch (error) { cleanupErrors.push(error.message) } }
   for (const session of sessions) await clean(() => session.close())
-  // Reconnect if a setup SQL error closed the inspector. Failed BEGIN setup rolls back itself.
   const cleaner = !root.ended ? root : new Session(`${prefix}-cleanup`)
   if (mayCleanRevisions) await clean(async () => {
     if (ownsFixture) {
@@ -367,7 +357,6 @@ try {
         DELETE FROM auth.users WHERE id IN (${list(users)});
         COMMIT;`)
     }
-    // Only exact own revision scopes. Run this after all trigger-producing deletes.
     await cleaner.query(`DELETE FROM private.score_input_revisions WHERE scope IN ('league:${league}','season:${season}');`)
     const remaining = parse(await cleaner.query(`SELECT jsonb_build_object(
       'users',(SELECT count(*) FROM auth.users WHERE id IN (${list(users)})),

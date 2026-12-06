@@ -48,8 +48,6 @@ describe('revokeDetachedSession', () => {
     })
 
     it('treats a session signed out on another device as signed out', async () => {
-        // The SDK answers 403 session_not_found (the access token outlived its session) with
-        // AuthSessionMissingError, not AuthApiError.
         sdk.setSession.mockResolvedValue({ data: { session: null }, error: new AuthSessionMissingError() })
         const beforeRevoke = vi.fn()
 

@@ -65,7 +65,7 @@ export function createAuthInvalidation(
             const current = revision()
             const saved = storage.read(key).value
             let savedToken: string | undefined
-            try { savedToken = saved ? (JSON.parse(saved) as { access_token?: string }).access_token : undefined } catch { /* Invalid saved sessions have no authority. */ }
+            try { savedToken = saved ? (JSON.parse(saved) as { access_token?: string }).access_token : undefined } catch {  }
             if ((!ticket && token !== savedToken) || (ticket && ticket.revision !== current.id) || (current.signedOut && !ticket?.login)) {
                 throw new Error('An authentication response arrived after local sign-out.')
             }
@@ -133,7 +133,7 @@ export function createAuthInvalidation(
                         })
                         while (tickets.size > 8) tickets.delete(tickets.keys().next().value!)
                     }
-                } catch { /* Preserve the SDK's response parsing and error. */ }
+                } catch {  }
             }
             return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers })
         },

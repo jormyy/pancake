@@ -18,7 +18,6 @@ export async function prepareTwoInputs() {
   const stores = [path.join(miniRoot, 't3-inputs/2025'), path.join(miniRoot, 'fixtures')]
   const manifest = new Map(), games = [], entries = [], seasons = [], artifacts = []
   for (const [index, directory] of stores.entries()) {
-    // Each season's range comes from its raw NBA schedule: first to last regular-season game day.
     const raw = await sourceStore.json(`schedule-${2025 + index}-stats`), rows = raw.leagueSchedule.gameDates.flatMap(day => day.games)
     const dated = rows.map(row => ({ ...row, id: row.gameId, date: row.gameDateEst.slice(0, 10) })), profile = seasonProfile(2025 + index, dated)
     const input = JSON.parse(await readFile(path.join(directory, 'games.json'), 'utf8'))

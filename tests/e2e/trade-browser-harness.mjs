@@ -94,8 +94,6 @@ export const signInBrowser = async (session, env, user, password) => {
 
 /** @param {string} session @param {string[]} required @param {string} label */
 export const assertPageText = async (session, required, label) => {
-  // Poll instead of asserting a single snapshot: responsive re-layout after a
-  // viewport switch can take longer than the scenario's fixed waits.
   let parsed
   const deadline = Date.now() + 10_000
   do {

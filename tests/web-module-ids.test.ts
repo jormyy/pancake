@@ -69,7 +69,6 @@ describe('web module ID isolation', () => {
         const browserId = id('/client.js', client)
         if (mode === 'development') {
           expect(browserId).toBe(1)
-          // Metro's HMR server requests IDs without the serializer context.
           expect(id('/client.js')).toBe(browserId)
         } else {
           expect(browserId).toBe(0)

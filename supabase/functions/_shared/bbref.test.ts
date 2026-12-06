@@ -72,9 +72,7 @@ Deno.test('BBRef rejects omitted short appearances without equating team and pla
     throw new Error('Team turnover was assigned to a player or a player was lost')
   }
   await rejects(page(team('BOS', regulars, fullTotals)), /team total (trb|drb|minutes)/)
-  // Independent clock control has no rebound mismatch and includes an unassigned team turnover.
   await rejects(page(team('BOS', regulars, totals.replace('data-stat="tov">6', 'data-stat="tov">7'))), /team total minutes/)
-  // One missing second can fall within clock precision, but a scoring rebound cannot.
   await rejects(page(team('BOS', row(0, '39:59') + Array.from({ length: 5 }, (_, i) => row(i + 1)).join(''), fullTotals)), /team total (trb|drb)/)
 })
 

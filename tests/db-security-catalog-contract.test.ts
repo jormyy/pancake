@@ -33,7 +33,6 @@ it.each(['pre-migration', 'post-migration'] as const)('accepts the exact %s sche
   const result = validateSecurityCatalog(input)
   expect(result.migrationCount).toBe(phase === 'pre-migration' ? contract.preMigration.count : files.length)
   const cron = input.catalog.functions.find((row: { name: string }) => row.name === (phase === 'pre-migration' ? 'invoke_edge_function_at_et_time' : 'dispatch_work'))
-  // Production converged on the p_now helper before this baseline, so both phases carry it.
   expect(cron.identityArguments.includes('p_now')).toBe(phase === 'pre-migration')
   expect(cron.anonExecute).toBe(false)
   expect(cron.authenticatedExecute).toBe(false)
@@ -52,13 +51,11 @@ it.each(['pre-migration', 'post-migration'] as const)('requires every existing %
   expect(() => validateSecurityCatalog(input)).toThrow('Catalog functions: missing or unexpected objects')
 })
 
-// A one-migration range has no partial state; the exact-phase tests above cover it.
 it.skipIf(release.approvedMigrations.length < 2)('rejects a partial approved upgrade in either phase', () => {
   for (const phase of ['pre-migration', 'post-migration'] as const) {
     const input = fixture('post-migration')
     input.phase = phase
     input.history.history.splice(release.baselineCount + 1)
-    // The live helpers match the partial history, so only the phase contract can reject it.
     input.history.functions = convergenceAfter(input.history.history.map(({ version }) => version))
     expect(() => validateSecurityCatalog(input)).toThrow(`exact ${phase} contract`)
   }
@@ -95,7 +92,6 @@ it('binds every attested function body to pinned migration SQL', () => {
 it.each([
   ['unknown target', (x: ReturnType<typeof fixture>) => { x.projectRef = 'wrong-project' }, 'Unattested production project'],
   ['changed SQL of an applied migration', (x: ReturnType<typeof fixture>) => { x.history.history[release.baselineCount].statementsSha256 = '0'.repeat(64) }, 'Approved production migration attestation failed'],
-  // An approved migration that is also a pinned catalog source fails the source pin first.
   ['changed migration file', (x: ReturnType<typeof fixture>) => { x.repositoryFiles[release.baselineCount].sha256 = '0'.repeat(64) }, /Unexpected production migration range or SQL|Catalog source migration changed/],
   ['unknown alias', (x: ReturnType<typeof fixture>) => { x.history.history[0].name = 'unreviewed' }, 'Production migration history diverges'],
   ['reordered history', (x: ReturnType<typeof fixture>) => { x.history.history.reverse() }, 'Production migration attestation failed'],

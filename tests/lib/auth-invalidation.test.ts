@@ -58,7 +58,6 @@ describe('local auth invalidation', () => {
         const pending = new Promise<Response>((resolve) => { finish = resolve })
         const refresh = auth.fetch(vi.fn<typeof fetch>().mockReturnValue(pending))(
             'http://local/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: 'a-refresh' }) })
-        // Account B signs in on this device before A's refresh answers.
         await response(auth, 'b-access')
         auth.setItem(key, JSON.stringify({ access_token: 'b-access', refresh_token: 'b-refresh' }))
         finish(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }))
@@ -71,7 +70,6 @@ describe('local auth invalidation', () => {
         const pending = new Promise<Response>((resolve) => { finish = resolve })
         const older = auth.fetch(vi.fn<typeof fetch>().mockReturnValue(pending))(
             'http://local/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: 'refresh-original' }) })
-        // The same account refreshes in another tab; no sign-in happens, so the revision stays put.
         await response(tab, 'rotated', 'refresh_token')
         tab.setItem(key, JSON.stringify({ access_token: 'rotated', refresh_token: 'refresh-rotated' }))
         finish(new Response(JSON.stringify({ error: 'invalid_grant' }), { status: 400 }))

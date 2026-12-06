@@ -82,13 +82,11 @@ describe('calculateFantasyPoints', () => {
 
     it('calculates field goal efficiency correctly', () => {
         const stats: StatLine = { ...baseStats, fieldGoalsMade: 8, fieldGoalsAttempted: 20 }
-        // 8 * 1 + 20 * -1 = -12
         expect(calculateFantasyPoints(stats, defaultSettings)).toBe(-12)
     })
 
     it('calculates free throw efficiency correctly', () => {
         const stats: StatLine = { ...baseStats, freeThrowsMade: 5, freeThrowsAttempted: 6 }
-        // 5 * 1 + 6 * -1 = -1
         expect(calculateFantasyPoints(stats, defaultSettings)).toBe(-1)
     })
 
@@ -114,7 +112,6 @@ describe('calculateFantasyPoints', () => {
 
     it('handles partial settings', () => {
         const stats: StatLine = { ...baseStats, points: 25, steals: 2 }
-        // points counts (1), steals don't (no key)
         expect(calculateFantasyPoints(stats, { points: 1 })).toBe(25)
     })
 

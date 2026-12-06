@@ -1,6 +1,3 @@
-// Draft-order automation degraded modes: a failed scrape day writes nothing
-// and the next scheduled window day succeeds; a fully-failed window leaves
-// the prior order intact (no half-written board).
 
 type MockPlayer = {
   id: string
@@ -11,8 +8,6 @@ type MockPlayer = {
   nba_draft_number: number | null
 }
 
-// 60 existing players matching the mock draft board, plus one player holding
-// last year's draft number who is NOT in the new draft (stale -> cleared).
 const players: MockPlayer[] = Array.from({ length: 60 }, (_, index) => ({
   id: `player-${index + 1}`,
   display_name: `Mock Rookie ${index + 1}`,
@@ -76,7 +71,6 @@ const upstream = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, (
       props: { pageProps: { article: { contentText: lines.join('\n') } } },
     })}</script>`, { headers: { 'content-type': 'text/html' } })
   }
-  // Other article pages are missing so the stats fallback is exercised.
   return new Response('not found', { status: 404 })
 })
 
@@ -128,7 +122,6 @@ Deno.env.set('NBA_STATS_BASE_URL', `http://127.0.0.1:${(upstream.addr as Deno.Ne
 Deno.env.set('NBA_COM_BASE_URL', `http://127.0.0.1:${(upstream.addr as Deno.NetAddr).port}`)
 
 const { syncDraftOrder, defaultDraftOrderSeasonYear } = await import('./lib.ts')
-// The 2027 board is the latest class from June 2027 on.
 const DRAFT_WINDOW = new Date('2027-06-25T12:00:00Z')
 
 Deno.test({

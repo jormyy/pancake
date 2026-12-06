@@ -1,5 +1,3 @@
-// A filter-aware fake of the Supabase client: every table read or RPC counts
-// one request against its target and answers from in-memory fixtures.
 type Row = Record<string, unknown>
 
 export function createFakeSupabase(counts: Map<string, number>, fixtures: Record<string, Row[]>) {

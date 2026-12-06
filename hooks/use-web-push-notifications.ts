@@ -2,7 +2,6 @@ import { useEffect } from 'react'
 import { Platform } from 'react-native'
 import { useRouter, type Href } from 'expo-router'
 import { useAuth } from '@/hooks/use-auth'
-import { syncWebPushSubscription } from '@/lib/web-push'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 
 const NOTIFICATION_CLICK = 'PANCAKE_NOTIFICATION_CLICK'
@@ -23,7 +22,8 @@ export function useWebPushNotifications() {
             if (running) { queued ||= force; return }
             if (!force && Date.now() - lastSuccess < 300000) return
             running = true
-            void syncWebPushSubscription().then(() => { lastSuccess = Date.now() })
+            void import('@/lib/web-push').then(({ syncWebPushSubscription }) => syncWebPushSubscription())
+                .then(() => { lastSuccess = Date.now() })
                 .catch((error) => console.warn('Web push re-sync failed.', error))
                 .finally(() => {
                     running = false

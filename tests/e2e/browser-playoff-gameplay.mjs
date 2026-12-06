@@ -320,7 +320,6 @@ const setupBrowserPlayoffFixture = async (env, season) => {
   } catch (error) {
     semifinalAdvanceBlocked = true
     semifinalAdvanceBeforeFinalized = error instanceof Error ? error.message : String(error)
-    // Expected while semifinal rows are still open.
   }
   if (!semifinalAdvanceBlocked) throw new Error('advance unexpectedly succeeded before semifinals finalized')
   if (!semifinalAdvanceBeforeFinalized?.includes('Semifinals are not yet finalized')) {

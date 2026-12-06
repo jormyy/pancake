@@ -1,4 +1,3 @@
-// Actual isolated PostgreSQL queue, offer, rollback, and retry regression.
 import { spawn } from 'node:child_process'
 import { randomUUID, createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -70,10 +69,8 @@ class Session {
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 
-// Record the canonical source for the actual queue invocation.
 const checkout = fileURLToPath(new URL('../../', import.meta.url))
 
-// The owner supplies its existing local connection. No credential files are read.
 function bindSource() {
   const base = checkout + 'supabase/sql/functions/by-name/'
   const names = ['public/process_due_accepted_trades_atomic.sql',
@@ -86,8 +83,6 @@ function bindSource() {
   print('source-binding', { hashes: Object.fromEntries(names.map((name) =>
     [name, createHash('sha256').update(sources[name]).digest('hex')])), globalQueueExecuted: true })
 }
-// Session-local invoker capture records only the actual offer/retry SQLSTATE.
-// The real public queue supplies its own exception boundary and output rows.
 const helpers = `CREATE FUNCTION pg_temp.capture_offer(u uuid,k uuid,m uuid,p jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER AS $capture$
 DECLARE t uuid;
@@ -152,7 +147,6 @@ async function fixture(control) {
       SELECT public.accept_trade_atomic(${quote(id)},${quote(f.members[recipient])}); COMMIT;`))
     assert.equal(accept.expired,false); assert.equal(accept.allAccepted,true)
   }
-  // Actual proposal/acceptance produces both accepted statuses. Only own veto metadata changes.
   const oldMillis = Date.UTC(1900,0,1) + Number.parseInt(randomUUID().slice(0,8),16)
   f.oldDates = [new Date(oldMillis).toISOString(),new Date(oldMillis+1).toISOString()]
   await root.query(`UPDATE public.trades SET veto_window_expires_at=${quote(f.oldDates[0])}::timestamptz
@@ -231,8 +225,6 @@ const globalCandidates = (limit) => `SELECT trade.id
   ORDER BY trade.veto_window_expires_at,trade.proposed_at,trade.id LIMIT ${limit}`
 
 async function prepareQueue(q,f,ids=f.trades) {
-  // Same snapshot prevents a new/changed earlier unrelated candidate entering between guard and invocation.
-  // Own row locks prevent SKIP LOCKED from excluding these candidates; NOWAIT aborts instead of waiting.
   const found=parse(await q.query(`BEGIN ISOLATION LEVEL READ COMMITTED;
     DO $own$ BEGIN
       PERFORM 1 FROM public.trades WHERE id IN (${list(ids)}) ORDER BY id FOR UPDATE NOWAIT;
@@ -275,7 +267,6 @@ try {
     const before=parse(await root.query(stateSql(f)))
     let pendingA,pendingQueue
     try {
-      // This third session owns only T1's exact FAAB row. It owns no trade/member/league lock.
       const balance=await barrier.query(`BEGIN;
         SELECT balance FROM public.faab_balances WHERE league_id=${quote(f.league)}
           AND league_season_id=${quote(f.season)} AND member_id=${quote(f.members[0])} FOR UPDATE;`)
@@ -284,8 +275,6 @@ try {
       pendingQueue=q.query(queueCall(f)).then((output)=>({output}),(error)=>({error}))
       const queueWait=await observeWait(qPid,barrierPid,f)
       assert.equal(queueWait.waitsBTransaction,true,'Actual first completion waits on the exact FAAB row barrier')
-      // The actual completion acquires league/current-season rows before ensure_faab_balance.
-      // Inspect own PID/key only; there is no unrelated lock/write inspection.
       const held=parse(await root.query(`SELECT jsonb_build_object(
         'ownLeagueRelation',(SELECT EXISTS(SELECT 1 FROM pg_locks l WHERE l.pid=${qPid}
           AND l.granted AND l.locktype='relation' AND l.relation='public.leagues'::regclass
@@ -314,8 +303,6 @@ try {
       assert.deepEqual(parse(await root.query(stateSql(f))),before)
       let resultA,queueRows
       if (control==='actual-queue-rolls-back') {
-        // Cancel only the owned blocked queue statement. ON_ERROR_STOP closes that owned connection,
-        // which rolls back the whole queue transaction. This cancellation is not deadlock evidence.
         assert.equal(await root.query(`SELECT pg_cancel_backend(${qPid});`),'t')
         const cancelled=await pendingQueue
         assert('error' in cancelled,'Owned queue cancellation must fail the actual statement')
@@ -365,7 +352,6 @@ try {
       print('actual-queue-completions-and-offer-verified',{expected,control,after})
     } finally {
       await releaseBarrier(barrier).catch(()=>{})
-      // Releasing the owned barrier lets both outstanding actual calls leave their bounded waits.
       if (pendingQueue) await pendingQueue
       if (!q.ended && !q.pending) await q.query('ROLLBACK;').catch(()=>{})
       if (pendingA) await pendingA

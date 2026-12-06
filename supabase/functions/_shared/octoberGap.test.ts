@@ -1,7 +1,3 @@
-// Oct 1–21 season-year gap: currentSeasonYear() flips to the new year on
-// Oct 1, up to ~3 weeks before season_weeks/nba_games exist for it. With a
-// mocked date of Oct 10 and no new-season data, score syncing must complete
-// without erroring and without writing to any season.
 
 const requests: { method: string; path: string }[] = []
 
@@ -11,8 +7,6 @@ const postgrest = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, 
 
   let body: unknown = []
   if (url.pathname === '/rest/v1/league_seasons') {
-    // One league already rolled to the new season year; no season_weeks exist
-    // for it yet.
     const season = {
       id: '00000000-0000-4000-8000-000000000001',
       league_id: '00000000-0000-4000-8000-000000000002',

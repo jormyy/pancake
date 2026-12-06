@@ -1,4 +1,3 @@
-/// <reference path="../../types/react-dom.d.ts" />
 import '../setup-expo'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
@@ -41,6 +40,7 @@ vi.mock('expo-router', () => ({
     Stack: Object.assign(() => React.createElement(RouteProbe), { Screen: () => null }),
 }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
+vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({
     FeedbackProvider: ({ children }: React.PropsWithChildren) => children,
     Button: 'button', Input: 'input',
@@ -91,7 +91,6 @@ function RouteProbe() {
     const { user, loading, restorationStatus } = useAuth()
     const { current } = useLeagueContext()
     snapshots.push({ route: mocks.route, loading, user: user?.id ?? null, league: current?.id ?? null, status: restorationStatus })
-    // Render the real notice even on a stored auth route during restoration.
     return React.createElement(SignInScreen)
 }
 

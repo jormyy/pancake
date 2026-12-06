@@ -15,7 +15,6 @@ const filesBelow = async (root, prefix = '') => {
   return files.sort()
 }
 
-/** Verify the complete local export before using it as an update oracle. */
 export const readPwaRelease = async (root) => {
   const marker = JSON.parse(await readFile(path.join(root, 'release-provenance.json'), 'utf8'))
   const manifest = marker.artifact

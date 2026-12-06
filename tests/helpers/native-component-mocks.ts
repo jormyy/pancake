@@ -1,11 +1,7 @@
-// Shared mock preamble for rendering components with react-test-renderer.
-// Import this module first in a test file; vi.mock registrations are hoisted
-// inside it and apply to the component modules imported afterwards.
 import React from 'react'
 import { vi } from 'vitest'
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: () => false }))
-
 
 vi.mock('expo-router', () => ({ useRouter: () => navigation }))
 
@@ -31,7 +27,6 @@ vi.mock('@/components/Motion', () => ({
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
         React.createElement('View', props, children),
 }))
-/** How many times the mocked Avatar rendered; list render-budget tests read it. */
 export const renderCounts = { avatar: 0 }
 vi.mock('@/components/Avatar', () => ({
     Avatar: (props: Record<string, unknown>) => {

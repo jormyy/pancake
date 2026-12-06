@@ -31,9 +31,7 @@ beforeEach(() => { for (const mock of Object.values(db)) mock.mockReset() })
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
 it('scores a Sleeper stat line the way the server does', () => {
-    // 20 + 9.6 + 9 + 3 + 1.5 + 1 - 3 + 0.25*2 + 0.05*5
     expect(sleeperProjectionPoints(line(), settings)).toBe(41.85)
-    // Without Sleeper's expectations, 10+ categories decide: two tens is a double-double, not a triple.
     expect(sleeperProjectionPoints(line({ points: 20, rebounds: 10, assists: 4, double_doubles: null, triple_doubles: null }), settings))
         .toBe(Math.round((20 + 12 + 6 + 3 + 1.5 + 1 - 3 + 2) * 100) / 100)
     expect(sleeperProjectionPoints(line(), {})).toBe(0)
@@ -49,7 +47,6 @@ it('reads one day for the lineup players and keeps only rows for their current t
     const projections = await getDayProjections('league', '2026-11-24', [player('a'), player('b'), player('c'), player('d', null)], settings)
     expect(db.eq).toHaveBeenCalledExactlyOnceWith('game_date', '2026-11-24')
     expect(db.in).toHaveBeenCalledExactlyOnceWith('player_id', ['a', 'b', 'c'])
-    // The newest row wins; 'b' plays for LAL now, so its BOS row is ignored.
     expect([...projections]).toEqual([['a', sleeperProjectionPoints(line({ points: 30 }), settings)]])
     expect(await getDayProjections('league', '2026-11-24', [], settings)).toEqual(new Map())
     expect(db.in).toHaveBeenCalledOnce()

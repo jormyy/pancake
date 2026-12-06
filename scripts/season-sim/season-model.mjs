@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict'
 
-// Fallback for tools that carry no schedule; season-model.test.mjs pins it to the real schedules in tests/fixtures/calendar.
 const ranges = { 2025: ['2024-10-22', '2025-04-13'], 2026: ['2025-10-21', '2026-04-12'], 2027: ['2026-10-20', '2027-04-11'] }
 
-// With a schedule, a season runs from its first to its last regular-season (002) game day, the day the product opens its
-// calendar on: rows carry id or gameId and date or gameDateEst, as calendarOracle reads them.
 export function seasonProfile(year = 2026, schedule = null) {
   year = Number(year)
   const prefix = `002${String(year - 1).slice(-2)}`

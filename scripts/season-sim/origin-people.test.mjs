@@ -56,8 +56,6 @@ test('camp-only names without a historical NBA career cannot become NBA roster r
   assert.deepEqual(rosterForDate([{...camp,fromYear:2025}],'2024-10-22'),[])
 })
 
-// REAL-RAW slice of the sim-t12 fixtures: Keita Bates-Diop (1628966) played five MIN preseason games, and MIN's
-// opening-night box 0022400062 (2024-10-22 at LAL) lists 18 MIN players, 3 of them inactive, but not him.
 const minOpening = [1630183, 203944, 203497, 1630162, 201144, 1628978, 1629675, 1629638, 204060, 1642265, 1628408, 1630568, 1631159, 1631169, 1630545, 1641740, 1642399, 1630227]
 const openings = new Map([[2024, { date: '2024-10-22', teams: new Map([['MIN', { gameId: '0022400062', date: '2024-10-22', people: new Set(minOpening) }]]) }]])
 const camp = (nbaId, firstName, lastName, fromYear, dates) => ({ id: `espn-${nbaId}`, nbaId, firstName, lastName, fullName: `${firstName} ${lastName}`, fromYear, observations: dates.map(date => ({ date, team: 'MIN', position: 'F', rosterOnly: true })) })
@@ -116,10 +114,6 @@ test('the roster source audit names each superseded observation and the opening 
   assert.deepEqual(originPeople.rosterSourceAudit([batesDiop],'2024-10-21',openings).superseded,[])
 })
 
-// REAL-RAW slice of the pinned replay inputs: De'Anthony Melton (1629001) last dressed for GSW on 2024-11-12. GSW traded him
-// to BKN on 2024-12-15, and BKN's box 0022401224 (2024-12-16 vs CLE) lists him INACTIVE_TRADE; he never dressed again that
-// season, so no ESPN summary line ever moves him. Mark Williams (1631109): LAL's box 0022400742 (2025-02-08 vs IND) lists him
-// INACTIVE_TRADE, the trade was rescinded and CHA's box 0022400752 (2025-02-09 at DET) lists him again (subset shown).
 const boxTransfers = originPeople.boxTransfers ?? (() => [])
 const listed = rows => rows.map(([personId, status, notPlayingReason]) => ({ personId, status, notPlayingReason }))
 const bknCle = { id: '0022401224', date: '2024-12-16', time: '2024-12-17T00:30:00Z', home: 'BKN', away: 'CLE' }
@@ -168,8 +162,6 @@ test('a rescinded trade follows each dated box out and back',()=>{
   assert.deepEqual(['2025-02-07','2025-02-08','2025-02-09'].map(date=>rosterForDate(all,date)[0].team),['CHA','LAL','CHA'])
 })
 
-// REAL-RAW slices of the pinned replay inputs (subsets of one side each): the NBA box players and the ESPN summary athletes of
-// the same team and game. ESPN summaries carry no NBA person id.
 const boxSide = rows => rows.map(([personId, name, firstName, familyName, jerseyNum, status = 'ACTIVE', notPlayingReason = null, position = null]) => ({ personId, name, firstName, familyName, jerseyNum, status, notPlayingReason, position }))
 const espnSide = rows => rows.map(([id, displayName, jersey, position]) => ({ id, displayName, jersey, position: position && { abbreviation: position } }))
 const slices = {

@@ -4,7 +4,6 @@ import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/s
 
 type PlayerField = 'jersey_number' | 'birthdate'
 
-// One batched, session-cached reader per players column. Keys are "id:<uuid>" or "nba_id:<id>".
 const readers = new Map<PlayerField, (key: string) => Promise<string | null>>()
 
 function fieldReader(field: PlayerField) {
@@ -56,7 +55,6 @@ function fieldReader(field: PlayerField) {
     return read
 }
 
-/** A player's column value: the supplied one when the caller has it (even null), else a batched lookup. */
 export function usePlayerField(field: PlayerField, playerId?: string | null, nbaId?: string | null, supplied?: string | null) {
     const key = playerId ? `id:${playerId}` : nbaId ? `nba_id:${nbaId}` : null
     const generation = sessionGeneration()

@@ -1,13 +1,5 @@
 import { strict as assert } from 'node:assert'
 
-// The release decision through the real sync-players handler: only a listing
-// with no gaps (every NBA team, identifiable athletes, every record imported)
-// sends the espn_release call, after every import chunk and after the NBA index
-// step (which merges split rows) and its dedup; anything less, or an index step
-// that throws or fails a row, releases nobody. The call's receipt names who it
-// released (a stored box placed them in a game their team did not play) and who
-// it held (ESPN omits them: unproven if ESPN claimed them, unclaimed if not),
-// and the run reports both.
 for (const [name, value] of Object.entries({
   SUPABASE_URL: 'http://database.invalid',
   PANCAKE_SUPABASE_SECRET_KEY: 'fixture-key',
@@ -33,8 +25,6 @@ const codes = ['ATL', 'BOS', 'BKN', 'CHA', 'CHI', 'CLE', 'DAL', 'DEN', 'DET', 'G
 const players = Array.from({ length: 634 }, (_, index) => ({ id: String(1000 + index), team: index % 30, last: `Player${index}` }))
 
 type Feed = { teams?: string[]; emptyRoster?: string; nameless?: string; failChunk?: boolean; conflict?: string; release?: 'error' | 'invalid' | 'unheld'
-  // The NBA index: one active person whose name matches one stored row, the row resolving or going stale,
-  // a failed dedup, a 404 or an unexpected shape.
   index?: 'mapped' | 'stale' | 'dedup' | 'missing' | 'shape' }
 const indexed = { id: 'row-indexed', display_name: 'Indexed Person', nba_id: null, career_games_base: 0 }
 

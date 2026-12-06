@@ -555,8 +555,6 @@ const assertInactivePlayerAcceptanceAndDirectTriggerReject = async (fixture) => 
     .eq('member_id', fixture.proposer.id).eq('player_id', player.id).single()
   if (rosterError) throw new Error(`inactive acceptance roster lookup: ${rosterError.message}`)
 
-  // Seed the legacy inactive state solely to test stale-offer acceptance.
-  // Ordinary taxi entry is independently rejected above; this is not that path.
   const seedExistingTaxi = () => {
     const ids = [fixture.league.id, fixture.currentSeason.id, fixture.proposer.id, player.id, roster.id]
     for (const id of ids) assert.match(id, /^[0-9a-f-]{36}$/i)
@@ -640,8 +638,6 @@ const assertStaleAndUsedPickAcceptanceReject = async (fixture) => {
     notes: 'DB stale and used pick acceptance assertion',
   })
 
-  // A pick that is used or leaves its owner expires every pending offer that
-  // includes it; the reason stays on the trade and acceptance no longer applies.
   const expectOfferExpired = async (expiredTradeId, reasonPart) => {
     await expectRpcError(fixture.admin, 'accept_trade_atomic', {
       p_trade_id: expiredTradeId,

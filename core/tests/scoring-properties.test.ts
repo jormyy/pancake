@@ -2,8 +2,6 @@ import { describe, it, expect } from 'vitest'
 import { calculateFantasyPoints } from '../src/scoring/formula'
 import type { StatLine, ScoringSettings } from '../src/scoring/types'
 
-// Deterministic property battery: seed is recorded so every run replays the
-// same randomized cases.
 const SEED = 0x5eed2026
 
 function mulberry32(seed: number): () => number {
@@ -78,9 +76,6 @@ function randLine(rng: () => number): StatLine {
     return line
 }
 
-// Quarter-step weights (-3..3 in 0.25 increments) are exactly representable in
-// binary floating point, so integer stat lines score with zero rounding error
-// and additivity must hold EXACTLY.
 function dyadicSettings(rng: () => number): ScoringSettings {
     const settings: ScoringSettings = {}
     for (const stat of numericStats) settings[settingKeyByStat[stat]] = (randInt(rng, 24) - 12) * 0.25
@@ -88,8 +83,6 @@ function dyadicSettings(rng: () => number): ScoringSettings {
     return settings
 }
 
-// Tenth-step weights (like the real default 1.2) are NOT exactly representable,
-// so rounding is exercised and additivity only holds within round-off.
 function tenthSettings(rng: () => number): ScoringSettings {
     const settings: ScoringSettings = {}
     for (const stat of numericStats) settings[settingKeyByStat[stat]] = (randInt(rng, 60) - 30) / 10
@@ -157,8 +150,6 @@ describe('calculateFantasyPoints properties', () => {
             const b = { ...randLine(rng), doubleDouble: false, tripleDouble: false }
             const combined = calculateFantasyPoints(addLines(a, b), settings)
             const split = calculateFantasyPoints(a, settings) + calculateFantasyPoints(b, settings)
-            // One rounding on the combined line vs two on the split lines:
-            // at most 0.005 + 2 * 0.005 of round-off.
             expect(Math.abs(combined - split)).toBeLessThanOrEqual(0.02)
         }
     })

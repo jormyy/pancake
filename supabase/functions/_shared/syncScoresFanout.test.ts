@@ -1,5 +1,3 @@
-// Bounded league fan-out: one failing league must not abort or starve the
-// other leagues' score sync.
 
 import { strict as assert } from 'node:assert'
 
@@ -28,7 +26,6 @@ const postgrest = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, 
   } else if (url.pathname === '/rest/v1/matchups') {
     const leagueFilter = url.searchParams.get('league_id') ?? url.searchParams.get('league_season_id') ?? ''
     if (leagueFilter.includes(LEAGUE_A) || leagueFilter.includes(SEASON_A)) {
-      // League A is broken: every matchup read fails.
       return new Response(JSON.stringify({ message: 'simulated outage' }), {
         status: 500,
         headers: { 'content-type': 'application/json' },
@@ -68,11 +65,6 @@ Deno.test('a failing league does not abort the other leagues', async () => {
 Deno.test('every league failing surfaces as a sync failure', async () => {
   let threw = false
   try {
-    // League B has no season_weeks in this window -> no plan; force A-only by
-    // reusing the same run: A fails planning, B plans but the requirement is
-    // only that a total wipeout is not reported as success. Simulate by
-    // checking syncScores against a reference date where both leagues fail:
-    // league A errors and league B errors are both matchup reads.
     await syncScores(LEAGUE_A, new Date('2101-01-07T18:00:00Z'))
   } catch {
     threw = true

@@ -3,9 +3,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-// Drives the real AuthProvider and the real persistent cache: a request that
-// was in flight when the user signed out must not re-save that user's data.
-
 const auth = vi.hoisted(() => ({
     callback: null as null | ((event: string, session: unknown) => void),
     seeded: null as unknown,

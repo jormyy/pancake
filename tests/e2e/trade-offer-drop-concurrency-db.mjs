@@ -1,4 +1,3 @@
-// Actual offer/drop lock overlap and rollback controls against an isolated local database.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -81,8 +80,6 @@ const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 const print = (stage, evidence) => console.log(JSON.stringify({ stage, ...evidence }))
 
-// Temporary SECURITY INVOKER helpers capture errors from the actual public RPCs.
-// They change no persistent function, trigger, or response.
 const helperSql = `CREATE FUNCTION pg_temp.capture_offer(p_user uuid,p_key uuid,p_member uuid,p_action text,p_payload jsonb)
   RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER AS $capture$
   DECLARE v_id uuid;
@@ -204,8 +201,6 @@ try {
     let aSettled = false, pendingA
     const before = parse(await root.query(stateSql(f)))
     try {
-      // These are the exact prefix locks acquired by the real drop function.
-      // Replacement schedule includes league. Constructor schedule stops before league.
       await b.query(`BEGIN ISOLATION LEVEL READ COMMITTED;
         DO $lock$ BEGIN
           PERFORM pg_advisory_xact_lock(hashtext(${quote(f.league)}),hashtext(${quote(f.members[0])}));
@@ -273,7 +268,6 @@ try {
           assert.match(source.completion_failure_reason, /no longer on/)
         }
       }
-      // Committed rows must match the authenticated drop result.
       if (resultB?.ok) {
         assert.equal(after.rosters.some((roster) => roster.id === f.rosters[0]), false)
         assert.equal(after.waivers, 1); assert.equal(after.drops, 1)
@@ -282,7 +276,6 @@ try {
       if (resultB && !resultB.ok) { assert.deepEqual(after.rosters, before.rosters); assert.equal(after.waivers, 0); assert.equal(after.drops, 0) }
       print('actual-overlap-result', { action, outcome, expected, resultA, resultB, realDeadlocks: deadlocks.length, after })
     } finally {
-      // Free B first so an outstanding A can finish before fixture cleanup.
       if (!b.ended && !b.pending) await b.query('ROLLBACK;').catch(() => {})
       if (pendingA) await pendingA
       await a.close(); await b.close()

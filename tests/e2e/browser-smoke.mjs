@@ -378,7 +378,6 @@ export const runWorkerUpdateProof = async ({
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 const refForAccessibleNode = (snapshot, role, name) => {
-  // State such as [expanded=false, ref=e5] precedes the ref.
   const pattern = new RegExp(`${escapeRegExp(role)} "${escapeRegExp(name)}" \\[(?:[^\\]]*, )?ref=([^\\],]+)\\]`)
   const match = snapshot.match(pattern)
   if (!match) throw new Error(`Could not find ${role} "${name}" in browser snapshot.`)
@@ -769,8 +768,6 @@ export async function runBrowserSmoke({
       routes.push(...sweep.routes)
       notes.push(...sweep.notes)
     } else {
-      // Tab smoke measures the roster workflow too, and its ready state needs a
-      // rostered player. The seed leaves rosters empty by design.
       notes.push(await ensureTabSmokeRosterReadiness(env, state, user))
     }
 

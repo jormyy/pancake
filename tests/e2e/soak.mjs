@@ -375,7 +375,6 @@ const main = async () => {
         notes.push('CORS preflight check passed for the configured frontend origin.')
       }
 
-
       let previousSnapshot = checkpoint?.previousSnapshot ?? null
       const perfMetrics = [...(checkpoint?.perfMetrics ?? [])]
       for (let season = shard.firstSeason; season <= shard.lastSeason; season += 1) {
@@ -686,8 +685,6 @@ const main = async () => {
       }
 
       if (shard.lastSeason < args.seasons) {
-        // An intermediate shard passes only when every season through its last one passed;
-        // the next shard resumes from exactly this state.
         const shardFailures = completedSoakFailures(rows, shard.lastSeason)
         const finishedAt = timestamp()
         if (shardFailures.length === 0) {

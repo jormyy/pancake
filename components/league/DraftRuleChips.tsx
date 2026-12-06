@@ -4,7 +4,6 @@ import { panelStyles } from '@/components/league/draftPanelStyles'
 import type { NominationOrderMode, RookieTimerExpiryBehavior } from '@/lib/draft'
 import type { RookieRoundOption } from '@/lib/draft-options'
 
-// Nomination order for an auction; rounds and timeout behavior for a rookie draft. Shared by real and mock setup.
 export function DraftRuleChips({
     auction, mock = false,
     nominationMode, onNominationModeChange,

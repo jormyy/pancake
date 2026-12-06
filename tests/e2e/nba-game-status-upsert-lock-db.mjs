@@ -3,9 +3,6 @@ import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import process from 'node:process'
 
-// Live-poll writes game status with an upsert keyed by id (same columns as supabase/functions/live-poll). While
-// scoring holds the shared game-source lock for a season, that status write must still succeed; only a real
-// identity change (date, teams, season, provider id) must wait for scoring.
 const databaseUrl = process.env.SUPABASE_DB_URL
 if (!databaseUrl) throw new Error('SUPABASE_DB_URL is required')
 const season = 2163
@@ -55,7 +52,6 @@ try {
   if (!held) throw new Error('Timed out waiting for the scoring-side shared lock')
 
   const write = await upsertStatus('InProgress')
-  // Some psql builds still print the INSERT tag; the status read is the last line.
   if (write.code !== 0 || write.stdout.trim().split('\n').at(-1) !== 'InProgress') {
     throw new Error(`Live status upsert failed while scoring held its shared lock:\n${write.stdout}${write.stderr}`)
   }

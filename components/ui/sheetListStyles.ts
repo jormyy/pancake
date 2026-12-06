@@ -1,7 +1,6 @@
 import { StyleSheet } from 'react-native'
 import { colors, spacing, table } from '@/constants/tokens'
 
-// The ruled player list inside roster sheets: drop pickers, activation overflow and IR resolution.
 export const sheetListStyles = StyleSheet.create({
     list: { borderTopWidth: 1, borderTopColor: colors.separator },
     row: {

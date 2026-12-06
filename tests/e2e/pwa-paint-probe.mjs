@@ -11,32 +11,6 @@ import { resolvedEnv } from './env.mjs'
 import { captureBrowserScreenshot, createBrowser, fillSignInCredentials, openCdpClient, selectCdpPageTarget } from './browser-agent.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 
-// Diagnostic probe for the missing `first-contentful-paint` entry (release soak
-// attempt 2, season 3, 2026-09-13: shell mark 6.8 ms and app mount 29.8 ms were
-// recorded and the screenshot showed the app, yet `performance.getEntriesByType
-// ('paint')` was empty on a visible, focused document with paint timing
-// supported). It repeats the launch gate's own sequence N times, alternating a
-// FRESH probe-owned session (full gate prelude, closed after its launch) with
-// one REUSED probe-owned session (prelude once, then measured relaunches), and
-// records for each launch what three readers report:
-//   1. an EARLY observer registered through the browser's CDP endpoint with
-//      Page.addScriptToEvaluateOnNewDocument before the measured navigation,
-//      kept attached until after the read (the script is removed and the
-//      CDP client closed afterwards) — "ran" only when the page exposed it;
-//   2. performance.getEntriesByType('paint')             (what the gate reads);
-//   3. a LATE buffered PerformanceObserver evaluated after the load.
-// Plus the boot marks, visibility, focus, readiness, navigation type and user
-// agent, and one screenshot. Sign-in setup may retry and every attempt is
-// counted; the measured navigation is exactly one attempt. Every launch is
-// kept; nothing is filtered. The gate is the product gate: FCP present as a
-// finite number and <= launchShellPaintMs passes; a missing entry fails and is
-// never speed evidence. Each launch lands in exactly one bucket. Exit 1 if any
-// launch fails. Only probe-owned sessions are ever opened or closed.
-//
-// Usage (after `npm run e2e:seed`, with the release build served on
-// E2E_FRONTEND_URL; see tests/e2e/README.md):
-//   node tests/e2e/pwa-paint-probe.mjs [--launches=20] [--path=/roster] [--wait-ms=3000] [--signed-out]
-
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
 const DEFAULT_ARTIFACT_DIR = path.join(ROOT, 'tests/artifacts/pwa-paint-probe')
@@ -45,7 +19,6 @@ const COMMAND_TIMEOUT_MS = Number(process.env.E2E_PWA_LAUNCH_TIMEOUT_MS ?? 90_00
 const execFileAsync = promisify(execFile)
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1'])
 
-// `--name=value` and `--name value` are both accepted; a bare flag is an error.
 export const readArg = (argv, name, fallback) => {
   const prefix = `--${name}=`
   const inline = argv.find((value) => value.startsWith(prefix))
@@ -74,9 +47,6 @@ export const isLoopbackUrl = (value) => {
 
 const joinUrl = (base, pathname) => new URL(pathname, base.endsWith('/') ? base : `${base}/`).toString()
 
-// agent-browser prints an eval result as a JSON string literal (the value is
-// double-encoded), exactly what browser-pwa-launch.mjs decodes: take the last
-// non-empty line, parse it, and parse again when it is a string.
 export const parseEvalJson = (output) => {
   const line = String(output).split('\n').filter((value) => value.trim()).at(-1)
   if (line === undefined) throw new Error('eval returned no output')
@@ -84,8 +54,6 @@ export const parseEvalJson = (output) => {
   return typeof value === 'string' ? JSON.parse(value) : value
 }
 
-// Runs at document start once registered through CDP: records paint entries as
-// the engine emits them and exposes them for the late read.
 export const EARLY_OBSERVER_SCRIPT = `(() => {
   const store = { installedAt: performance.now(), entries: [], error: null };
   window.__pancakePaintProbe = store;
@@ -99,7 +67,6 @@ export const EARLY_OBSERVER_SCRIPT = `(() => {
   }
 })()`
 
-// Everything the diagnosis needs, read in one round trip after the settle wait.
 export const PAINT_STATE = `(async () => {
   const early = window.__pancakePaintProbe ? { installedAt: window.__pancakePaintProbe.installedAt, entries: window.__pancakePaintProbe.entries.slice(), error: window.__pancakePaintProbe.error } : null;
   const byType = performance.getEntriesByType('paint').map((entry) => ({ name: entry.name, startTime: entry.startTime }));
@@ -140,10 +107,6 @@ export const PAINT_STATE = `(async () => {
   });
 })()`
 
-// Attach to the session's page target over the browser CDP endpoint and
-// register the early observer. The returned handle keeps the client attached
-// (the script belongs to that CDP session) until `finish` removes the script
-// and closes the client after the paint read.
 export const beginEarlyObserver = async (browser, session, { openClient = openCdpClient } = {}) => {
   const outcome = { registered: false, identifier: null, error: null, endpointHost: null }
   let client = null
@@ -184,20 +147,13 @@ export const beginEarlyObserver = async (browser, session, { openClient = openCd
   }
 }
 
-// Sample allocation: launches alternate FRESH (odd-numbered) and REUSED
-// (even-numbered) so the two conditions are interleaved in time rather than
-// blocked, and any drift on the host affects both equally.
 export const allocateLaunches = (count) => Array.from({ length: parseCount(count) }, (_, index) => ({
   index: index + 1,
   mode: index % 2 === 0 ? 'fresh' : 'reused',
 }))
 
-// Verdict buckets, exhaustive and mutually exclusive:
 export const BUCKETS = ['pass', 'budget', 'missing:early-saw', 'missing:early-none', 'missing:early-error', 'missing:late-observer-saw', 'missing:no-evidence', 'probe-error']
 
-// The product gate. A timing that is not a finite number >= 0 is missing:
-// undefined, NaN, Infinity or a negative value can never pass. The early
-// observer counts as having RUN only when the page exposed its store.
 export const judgeLaunch = (state, budgetMs) => {
   const fcp = state?.fcpByType
   if (typeof fcp === 'number' && Number.isFinite(fcp) && fcp >= 0) {
@@ -215,14 +171,11 @@ export const judgeLaunch = (state, budgetMs) => {
   return { status: 'FAIL', bucket: 'missing:no-evidence', reason: 'missing-timing: no-late-reader-evidence (no early observer ran; neither late reader saw first-contentful-paint; engine output not established)' }
 }
 
-// Close exactly one probe-owned session; never anything else on the host.
 const closeOwnedSession = async (browser, session) => { await browser(session, ['close']) }
 
 /** @param {string} message @param {{ setupAttempts: number }} counter */
 const setupFailure = (message, counter) => Object.assign(new Error(message), { setupAttempts: counter.setupAttempts })
 
-// Setup navigation (gate prelude and sign-in page): may retry; the count is
-// carried on success and on the thrown error so the record always has it.
 const openSetupPage = async (browser, session, url, counter) => {
   let lastError = null
   for (let attempt = 1; attempt <= 3; attempt += 1) {
@@ -238,9 +191,6 @@ const openSetupPage = async (browser, session, url, counter) => {
   throw setupFailure(`setup navigation failed after ${counter.setupAttempts} attempt(s): ${lastError instanceof Error ? lastError.message : 'unknown error'}`, counter)
 }
 
-// The launch gate's prelude, verbatim: a signed-out launch of "/", a cleared
-// localStorage relaunch, a 2500 ms settle, sign-in, a 2000 ms settle. The
-// measured relaunch of the route follows in the caller.
 const runGatePrelude = async (browser, evaluate, session, frontendUrl, user, password, counter, signedOut) => {
   await openSetupPage(browser, session, joinUrl(frontendUrl, '/'), counter)
   await browser(session, ['eval', 'try { localStorage.clear() } catch (e) {}'])
@@ -295,7 +245,6 @@ export const runPaintProbe = async (options = {}) => {
     user = state.users[0]
     password = state.password
     if (!env.anonKey) throw new Error('anonKey is required for a signed-in probe')
-    // Same identity check the gate makes before trusting what the shell paints.
     const verify = options.verifySignIn ?? (async () => {
       const client = createClient(env.supabaseUrl, env.anonKey, { auth: { persistSession: false } })
       return client.auth.signInWithPassword({ email: user.email, password })
@@ -325,10 +274,8 @@ export const runPaintProbe = async (options = {}) => {
         if (launch.mode === 'reused') reusedPreludeDone = true
       }
       record.setupAttempts = counter.setupAttempts
-      // Early reader, registered before the measured navigation and kept attached through it.
       early = await earlyObserver(browser, session)
       record.earlyObserver = { ...early.outcome, ran: false }
-      // Measured navigation: exactly one attempt, whatever happens is the result.
       record.measuredNavigationAttempts = 1
       await browser(session, ['open', record.url], { timeout: COMMAND_TIMEOUT_MS })
       await browser(session, ['wait', String(WAIT_MS)])
@@ -386,10 +333,6 @@ export const runPaintProbe = async (options = {}) => {
   return { failed, results, report }
 }
 
-// Entry point: every browser session the probe touches is owned by a scenario
-// resource owner, exactly like the launch gate (phase-8 run 1 failed with
-// 'Cannot own browser session ... without an active scenario resource owner').
-// A SIGINT/SIGTERM closes the probe-owned sessions before exiting.
 export const runPaintProbeEntry = (options = {}) => {
   const ownedSessions = options.ownedSessions ?? new Set()
   const browserFactory = options.browserFactory ?? (() => createBrowser({ cwd: ROOT, defaultTimeout: COMMAND_TIMEOUT_MS }))
