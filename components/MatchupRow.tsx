@@ -331,7 +331,7 @@ function PlayerSide({
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight)]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
+        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
             accessibilityRole="button" accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
@@ -539,27 +539,25 @@ const styles = StyleSheet.create({
     starterActiveLeft: { paddingRight: spacing.md, marginRight: -spacing.md },
     sideActiveRight: { borderRightWidth: borderWidth.accent, borderRightColor: colors.primary, paddingRight: spacing.md - borderWidth.accent, paddingLeft: spacing.sm, marginLeft: -spacing.sm },
     starterActiveRight: { paddingLeft: spacing.md, marginLeft: -spacing.md },
-    rowSideLeftCompact: { paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal, paddingRight: spacing.none },
-    rowSideRightCompact: { paddingLeft: spacing.none, paddingRight: componentTokens.matchupRow.compactPaddingHorizontal },
+    rowSideLeftCompact: { paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal, paddingRight: componentTokens.matchupRow.compactScoreGap },
+    rowSideRightCompact: { paddingLeft: componentTokens.matchupRow.compactScoreGap, paddingRight: componentTokens.matchupRow.compactPaddingHorizontal },
     sideActiveLeftCompact: {
         borderLeftWidth: borderWidth.accent,
         borderLeftColor: colors.primary,
         paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
-        paddingRight: componentTokens.matchupRow.compactGap,
+        paddingRight: componentTokens.matchupRow.compactScoreGap,
         marginRight: spacing.none,
     },
     sideActiveRightCompact: {
         borderRightWidth: borderWidth.accent,
         borderRightColor: colors.primary,
         paddingRight: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
-        paddingLeft: componentTokens.matchupRow.compactGap,
+        paddingLeft: componentTokens.matchupRow.compactScoreGap,
         marginLeft: spacing.none,
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch, minHeight: controlSize.minTouch },
-    scoreTargetCompactLeft: { marginRight: -componentTokens.matchupRow.compactScoreInset, paddingRight: componentTokens.matchupRow.compactScoreInset },
-    scoreTargetCompactRight: { marginLeft: -componentTokens.matchupRow.compactScoreInset, paddingLeft: componentTokens.matchupRow.compactScoreInset },
+    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: COMPACT_SCORE_W, minHeight: controlSize.minTouch },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },
