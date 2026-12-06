@@ -433,3 +433,36 @@ it('starts the version cursor from the envelope version instead of a nested payl
         expect(mocks.check).toHaveBeenCalledWith('5')
     } finally { vi.stubGlobal('window', undefined) }
 })
+
+it('rejects a scores patch for a different cached date and converges on a full read', async () => {
+    const selected: ScreenScope = { ...scope, screen: 'home' }
+    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, selectedDate: '2026-10-27',
+        matchup: { id: 'matchup', myPoints: 42 }, myLineup: { starters: ['saved'] }, forecast: null }
+    saveScreenView(selected, saved, '1')
+    mocks.version = '2'
+    mocks.changes = [{ version: '2', topic: 'game', scope: { topics: ['game'], tables: ['nba_games'] }, created_at: '' }]
+    const fields = { matchup: { id: 'matchup', myPoints: 42 }, selectedDate: '2026-10-28', weekDays: [], leagueMatchups: [],
+        todaysGames: [], liveStats: {}, startedTeams: [], teamMatchups: {}, liveBasis: [] }
+    const patch = { section: 'scores', context: { ...saved.context, version: '2' }, ...fields, forecastStale: null }
+    const full = { ...saved, ...fields, context: { ...saved.context, version: '2' } }
+    mocks.fetch.mockImplementation(async (url: string) => Response.json({ ok: true,
+        view: JSON.parse(new URL(url).searchParams.get('params')!).section ? patch : full }))
+    expect(await readScreenView(selected)).toEqual(full)
+    expect(JSON.parse(new URL(mocks.fetch.mock.calls[0][0]).searchParams.get('params')!).section).toBe('scores')
+    expect(JSON.parse(new URL(mocks.fetch.mock.lastCall![0]).searchParams.get('params')!).section).toBeUndefined()
+})
+
+it('restores a lower official score over a saved optimistic total', async () => {
+    const selected: ScreenScope = { ...scope, screen: 'home' }
+    const saved = { context: { leagueId: 'league', seasonId: 'season', version: '1' }, selectedDate: '2026-10-27',
+        matchup: { id: 'matchup', myPoints: 42 }, myLineup: { starters: ['saved'] }, forecast: null }
+    saveScreenView(selected, saved, '1')
+    mocks.version = '2'
+    mocks.changes = [{ version: '2', topic: 'score', scope: { topics: ['score'], tables: ['matchups'] }, created_at: '' }]
+    const fields = { matchup: { id: 'matchup', myPoints: 30 }, selectedDate: '2026-10-27', weekDays: [], leagueMatchups: [],
+        todaysGames: [], liveStats: {}, startedTeams: [], teamMatchups: {}, liveBasis: [] }
+    mocks.fetch.mockResolvedValue(Response.json({ ok: true, view: { section: 'scores', context: { ...saved.context, version: '2' }, ...fields, forecastStale: null } }))
+    expect(await readScreenView(selected)).toEqual({ ...saved, ...fields, context: { ...saved.context, version: '2' } })
+    expect(mocks.fetch).toHaveBeenCalledOnce()
+    expect(JSON.parse(new URL(mocks.fetch.mock.calls[0][0]).searchParams.get('params')!).section).toBe('scores')
+})

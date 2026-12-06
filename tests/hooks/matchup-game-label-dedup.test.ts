@@ -1,15 +1,26 @@
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
 import { act, create } from 'react-test-renderer'
-import { expect, it, vi } from 'vitest'
+import { beforeEach, expect, it, vi } from 'vitest'
 import { useMatchupData } from '@/hooks/use-matchup-data'
+import type { LiveSnapshot } from '@pancake/core'
 const clock = vi.hoisted(() => ({ calls: [] as { status?: string | null; statusText?: string | null }[] }))
 vi.mock('@/lib/game-clock', async importOriginal => {
     const actual = await importOriginal<typeof import('@/lib/game-clock')>()
     return { ...actual, gameClockLabel: (input: Parameters<typeof actual.gameClockLabel>[0]) => { clock.calls.push(input); return actual.gameClockLabel(input) } }
 })
+const liveSource = vi.hoisted(() => ({ snapshot: null as LiveSnapshot | null, active: true }))
+vi.mock('@/hooks/use-public-live-snapshot', () => ({
+    usePublicLiveSnapshot: (_date: string, _games: unknown[], enabled: boolean) => ({
+        snapshot: liveSource.snapshot,
+        snapshots: liveSource.snapshot ? [liveSource.snapshot] : [],
+        active: enabled && liveSource.active,
+        mode: liveSource.snapshot?.mode,
+    }),
+}))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+beforeEach(() => { liveSource.snapshot = null; liveSource.active = true })
 
 const player = (playerId: string, nbaTeam: string) => ({ rosterPlayerId: playerId, playerId, displayName: playerId, position: 'PG', eligiblePositions: ['PG'], nbaTeam, injuryStatus: null, nbaId: null })
 
@@ -338,5 +349,138 @@ it('clears verified periods when the league changes', async () => {
     expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Q1' })
     await h.setLeague('other', forLeague('other'))
     expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => h.screen.unmount())
+})
+
+const liveDate = '2026-10-31'
+const liveRow = (id: string, nbaGameId: string, home: string, away: string, status: string, statusText: string | null) =>
+    ({ id, nba_game_id: nbaGameId, home_team: home, away_team: away, status, game_status_text: statusText, game_date: liveDate })
+const liveGame = (id: string, home: string, away: string, statusText: string | null,
+    players: LiveSnapshot['games'][number]['home']['players'] = [], updatedAt = Date.now()): LiveSnapshot['games'][number] => ({
+    id, nbaId: id, espnId: null, source: 'nba', status: 'InProgress', updatedAt,
+    statusText: statusText ?? undefined, clock: undefined, period: undefined,
+    home: { team: home, score: 20, players }, away: { team: away, score: 10, players: [] },
+})
+const liveSnapshot = (games: LiveSnapshot['games']): LiveSnapshot => ({ version: 1, mode: 'public', date: liveDate, capturedAt: Date.now(), games })
+const livePayload = (todaysGames: unknown[], extra: Record<string, unknown> = {}) => ({
+    context: { version: '1', league: { timezone: 'America/New_York' } },
+    selectedDate: liveDate,
+    matchup: { id: 'matchup', myMemberId: 'home', opponentMemberId: 'away', myPoints: 100, opponentPoints: 80 },
+    myLineup: { starters: [], bench: [], ir: [], taxi: [] },
+    oppLineup: { starters: [], bench: [], ir: [], taxi: [] },
+    todaysGames, teamMatchups: {}, liveStats: {}, startedTeams: [],
+    liveBasis: [{ id: 'matchup', homeMemberId: 'home', awayMemberId: 'away', homePoints: 100, awayPoints: 80, finalized: false, ready: true,
+        players: [
+            { playerId: 'ten', memberId: 'home', nbaId: '10', espnId: null, team: 'BOS', gameId: '0021', savedPoints: 10, savedAt: Date.now() - 30000, starter: true },
+            { playerId: 'eleven', memberId: 'home', nbaId: '11', espnId: null, team: 'LAL', gameId: '0022', savedPoints: 12, savedAt: Date.now() - 30000, starter: true },
+        ] }],
+    ...extra,
+})
+
+it('keeps both clocks when one simultaneous starter box line is missing', async () => {
+    liveSource.snapshot = liveSnapshot([
+        liveGame('0021', 'BOS', 'NYK', 'Q2 4:15'),
+        liveGame('0022', 'LAL', 'GSW', 'Q3 8:30', [['11', 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0]]),
+    ])
+    const h = await mountLive(livePayload([
+        liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', ''),
+        liveRow('b', '0022', 'LAL', 'GSW', 'InProgress', ''),
+    ]))
+    const matchups = h.latest.liveSnapshot.teamMatchups
+    expect(h.latest.liveDelayed).toBe(true)
+    expect(h.latest.matchup?.myPoints).toBe(100)
+    expect(matchups.get('BOS')).toMatchObject({ statusLabel: 'Q2 4:15' })
+    expect(matchups.get('NYK')).toMatchObject({ statusLabel: 'Q2 4:15' })
+    expect(matchups.get('LAL')).toMatchObject({ statusLabel: 'Q3 8:30' })
+    expect(matchups.get('GSW')).toMatchObject({ statusLabel: 'Q3 8:30' })
+    await act(async () => h.screen.unmount())
+})
+
+it('retains a verified quarter through periodless partials and a feed outage', async () => {
+    const payload = (statusText: string | null) => livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', statusText)])
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
+    const h = await mountLive(payload('Q2 5:00'))
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 5:00' })
+
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', '')])
+    await h.refreshWith(payload(''))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', '4:12')])
+    await h.refreshWith(payload('4:12'))
+    expect(bos()).toMatchObject({ statusLabel: '4:12' })
+    expect(bos()?.clockUnavailable).not.toBe(true)
+
+    liveSource.snapshot = null
+    await h.refreshWith(payload('4:12'))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q3 9:00')])
+    await h.refreshWith(payload('Q3 9:00'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q3 9:00' })
+    liveSource.snapshot = null
+    await h.refreshWith(payload('Q3 9:00'))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q3' })
+    await act(async () => h.screen.unmount())
+})
+
+it('clears a verified quarter on final and isolates a different game id', async () => {
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
+    const h = await mountLive(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')]))
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 5:00' })
+
+    await h.refreshWith(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'Final', 'Final')]))
+    expect(bos()).toMatchObject({ statusLabel: 'Final' })
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', '')])
+    await h.refreshWith(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', '')]))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
+    await h.refreshWith(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')]))
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', '')])
+    await h.refreshWith(livePayload([liveRow('b', '0021', 'BOS', 'NYK', 'InProgress', '')]))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => h.screen.unmount())
+})
+
+it('never exposes a stale saved schedule clock without verified live evidence', async () => {
+    liveSource.snapshot = liveSnapshot([liveGame('0022', 'LAL', 'GSW', 'Q2 5:15')])
+    const h = await mountLive(livePayload([
+        liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q1 8:42'),
+        liveRow('b', '0022', 'LAL', 'GSW', 'InProgress', 'Q1 8:42'),
+    ]))
+    const team = (name: string) => h.latest.liveSnapshot.teamMatchups.get(name)
+    expect(team('BOS')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    expect(team('NYK')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    expect(team('LAL')).toMatchObject({ statusLabel: 'Q2 5:15' })
+    await h.offline()
+    expect(team('LAL')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+    expect(team('BOS')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => h.screen.unmount())
+})
+
+it('treats a scheduled live shape as unverified while saved says in progress', async () => {
+    liveSource.snapshot = liveSnapshot([{ ...liveGame('0021', 'BOS', 'NYK', 'Q1 8:42'), status: 'Scheduled' }])
+    const h = await mountLive(livePayload([
+        liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q1 8:42'),
+        liveRow('b', '0022', 'LAL', 'GSW', 'InProgress', 'Q2 5:15'),
+    ]))
+    expect(h.latest.liveSnapshot.teamMatchups.get('BOS')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => h.screen.unmount())
+})
+
+it('never seeds verified periods from a stale saved context', async () => {
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
+    const stale = livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')],
+        { context: { version: '1', league: { timezone: 'America/New_York' }, stale: true } })
+    const h = await mountLive(stale)
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await h.refreshWith(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')]))
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 5:00' })
+    await h.offline()
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
     await act(async () => h.screen.unmount())
 })

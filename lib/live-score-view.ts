@@ -40,15 +40,18 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
     }
     const freshById = new Map<string, LiveSnapshot['games'][number]>()
     for (const row of current?.games ?? []) if (row.nbaId) freshById.set(row.nbaId, row)
+    const verifiedClocks = new Set<string>()
     const todaysGames = (saved.todaysGames ?? []).map(game => {
-        const fresh = current?.mode === 'public' && !displayed?.stale ? freshById.get(game.nba_game_id ?? '') ?? current.games.find(row => row.nbaId == null
-            && row.gameDate === (game.game_date ?? saved.selectedDate) && row.home.team === game.home_team && row.away.team === game.away_team) : null
+        const fresh = current?.mode === 'public' ? freshById.get(game.nba_game_id ?? '') ?? current.games.find(row => row.nbaId == null
+            && row.gameDate === (game.game_date ?? saved.selectedDate) && row.home.team === game.home_team && row.away.team === game.away_team) : undefined
         if (!fresh || game.status === 'Final' || fresh.status === 'Scheduled') return game
+        if (!Number.isFinite(fresh.updatedAt) || fresh.updatedAt > now + 5000) return game
+        verifiedClocks.add(game.id)
         const statusText = gameClockLabel({ status: fresh.status, statusText: fresh.statusText, clock: fresh.clock, period: fresh.period })
         return { ...game, home_score: fresh.home.score, away_score: fresh.away.score, status: fresh.status,
             game_status_text: statusText ?? (fresh.status === 'InProgress' ? null : game.game_status_text) }
     })
-    return { matchup, todaysGames, liveStats, onCourt: overlay.onCourt, delayed: overlay.stale,
+    return { matchup, todaysGames, liveStats, onCourt: overlay.onCourt, delayed: overlay.stale, clockMode: current?.mode ?? null, verifiedClocks,
         leagueMatchups: (saved.leagueMatchups ?? []).map(matchup => {
             const score = points.get(matchup.id)
             return score ? { ...matchup, homePoints: score.homePoints, awayPoints: score.awayPoints } : matchup

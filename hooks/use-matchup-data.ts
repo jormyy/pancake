@@ -80,7 +80,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
     const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
     const delayed = live.active && display?.delayed === true
-    const liveFeedStale = view.offline || delayed
+    const feedVerified = !view.offline && data?.context?.stale !== true
     const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
     const verifiedPeriodsRef = useRef<{ key: string; periods: Map<string, string> }>({ key: '', periods: new Map() })
     const displayMatchups = useMemo(() => {
@@ -92,12 +92,14 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
-            if (!liveFeedStale) {
-                const period = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' ? gamePeriodLabel(game.game_status_text) : null
+            const activeClock = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed'
+            const clockVerified = feedVerified && (!live.active || display?.clockMode === 'database' || display?.verifiedClocks?.has(game.id) === true)
+            if (!activeClock) verifiedPeriods.delete(game.id)
+            else if (clockVerified) {
+                const period = gamePeriodLabel(game.game_status_text)
                 if (period) verifiedPeriods.set(game.id, period)
-                else verifiedPeriods.delete(game.id)
             }
-            const clockUnavailable = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' && (liveFeedStale || !reported)
+            const clockUnavailable = activeClock && (!clockVerified || !reported)
             const liveLabel = clockUnavailable ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
             const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
@@ -108,7 +110,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
         matchupsRef.current = stable
         return stable
-    }, [data, display, gameTimes, liveFeedStale, identity, selectedDate])
+    }, [data, display, gameTimes, feedVerified, live.active, identity, selectedDate])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
         const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)

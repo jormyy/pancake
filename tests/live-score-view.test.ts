@@ -189,3 +189,41 @@ it('keeps postponed and suspended status text out of overlay candidates', () => 
         expect(liveScoreView(saved,snapshot(),{points:1},now).matchup?.myPoints).toBe(104)
     }
 })
+
+it('overlays both healthy clocks when one simultaneous starter box line is missing', () => {
+    const saved = home()
+    saved.liveBasis![0].players.push({ ...saved.liveBasis![0].players[0], playerId: 'second', nbaId: '11', gameId: '0022', team: 'LAL', savedPoints: 12 })
+    saved.todaysGames.push({ ...saved.todaysGames[0], id: 'g2', nba_game_id: '0022', home_team: 'LAL', away_team: 'GSW', status: 'InProgress' })
+    const source = snapshot()
+    source.games = [
+        { ...source.games[0], statusText: 'Q2 4:15', clock: 'PT04M15.00S', period: 2, home: { team: 'BOS', score: 14, players: [] } },
+        { ...source.games[0], id: '0022', nbaId: '0022', statusText: 'Q3 8:30', clock: 'PT08M30.00S', period: 3,
+            home: { team: 'LAL', score: 20, players: [['11',20,0,0,0,0,0,0,0,0,0,0,0,25,0]] }, away: { team: 'GSW', score: 10, players: [] } },
+    ]
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect(view.matchup?.myPoints).toBe(100)
+    expect(view.delayed).toBe(true)
+    expect(view.clockMode).toBe('public')
+    expect([...view.verifiedClocks].sort()).toEqual(['g', 'g2'])
+    expect(view.todaysGames[0].game_status_text).toBe('Q2 4:15')
+    expect(view.todaysGames[1].game_status_text).toBe('Q3 8:30')
+})
+
+it('verifies only games matched by a valid fresh public snapshot', () => {
+    const saved = home()
+    saved.todaysGames[0] = { ...saved.todaysGames[0], id: 'a', game_status_text: 'Q1 8:42' }
+    saved.todaysGames.push({ ...saved.todaysGames[0], id: 'b', nba_game_id: '0022', home_team: 'LAL', away_team: 'GSW', game_status_text: 'Q1 8:42' })
+    const source = snapshot()
+    source.games = [{ ...source.games[0], id: '0022', nbaId: '0022', statusText: 'Q2 5:15', clock: 'PT05M15.00S', period: 2,
+        home: { team: 'LAL', score: 20, players: [] }, away: { team: 'GSW', score: 10, players: [] } }]
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect([...view.verifiedClocks]).toEqual(['b'])
+    expect(view.todaysGames[0].game_status_text).toBe('Q1 8:42')
+    expect(view.todaysGames[1].game_status_text).toBe('Q2 5:15')
+
+    source.games[0] = { ...source.games[0], status: 'Scheduled' }
+    expect([...liveScoreView(saved, source, { points: 1 }, now).verifiedClocks]).toEqual([])
+
+    source.games[0] = { ...source.games[0], status: 'InProgress', updatedAt: now + 5001 }
+    expect([...liveScoreView(saved, source, { points: 1 }, now).verifiedClocks]).toEqual([])
+})
