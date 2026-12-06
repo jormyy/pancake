@@ -101,7 +101,6 @@ const runGarbageCollector = () => {
       v8.setFlagsFromString('--expose_gc')
       globalThis.gc = vm.runInNewContext('gc')
     } catch {
-      // GC is unavailable in some Node builds; memory drift will still be measured.
     }
   }
   if (typeof globalThis.gc === 'function') {

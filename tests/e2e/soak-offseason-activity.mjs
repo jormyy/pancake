@@ -1,10 +1,3 @@
-// AC-23 (decided by Michael 2026-08-14): the offseason is genuinely busy in
-// every simulated season, not just a status flip. Between one season's reset
-// and the next, a free-agent add, a drop, a processed waiver claim, a
-// two-team player+pick trade, a multi-team trade, a commissioner settings
-// change, and a full rookie draft all happen while the league is in the
-// offseason window — and every one of them is asserted to survive the
-// rollover into the next season.
 import {
   ARTIFACT_ROOT,
   createDisposableLeagueFromSeedUsers,
@@ -79,7 +72,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   await ensureSyntheticSeasonWeeks(supabase, fixtureSeasonYear + 1, 26, label, resourceOwner)
   await ensureSyntheticSeasonWeeks(supabase, fixtureSeasonYear + 2, 26, label, resourceOwner)
 
-  // Roster players + a free agent, unique to this run.
   const runTag = `${season}-${fixtureSeasonYear}`
   const [p1, p2, p3, p4, freeAgent] = await insertPlayers(supabase, label, [
     ...[1, 2, 3, 4].map((index) => ({
@@ -158,7 +150,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   )
   if (priorityError) throw new Error(`${label}: waiver priority fixture insert failed: ${priorityError.message}`)
 
-  // Season N closes -> the busy offseason begins.
   const firstReset = await stageAndReset(supabase, env, label, fixture.league.id)
   if (firstReset.newYear !== fixtureSeasonYear + 1) {
     failures.push(`${label}: first reset year ${firstReset.newYear}; expected ${fixtureSeasonYear + 1}`)
@@ -166,13 +157,11 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   }
   const offseasonSeasonId = firstReset.newSeasonId
 
-  // 1. Free-agent add as a signed-in manager.
   const m3Client = await signInSupabaseClient(env, state.users[2].email, state.password, label)
   await rpc(m3Client, 'add_free_agent_atomic', {
     p_member_id: m3.id, p_league_id: fixture.league.id, p_player_id: freeAgent.id,
   }, `${label} offseason add`)
 
-  // 2. Drop the pickup (lands on the waiver wire).
   const addedRoster = await fetchSingle(supabase, 'roster_players', 'id', {
     league_season_id: offseasonSeasonId, member_id: m3.id, player_id: freeAgent.id,
   })
@@ -181,7 +170,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   }, `${label} offseason drop`)
   await m3Client.auth.signOut()
 
-  // 3. Waiver claim by another manager, processed same-offseason.
   await rpc(supabase, 'create_waiver_claim_atomic', {
     p_league_id: fixture.league.id, p_member_id: m4.id, p_player_id: freeAgent.id,
   }, `${label} offseason claim`)
@@ -200,7 +188,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
     failures.push(`${label}: processed offseason waiver claim did not roster the player on the claimant`)
   }
 
-  // 4. Two-team player + pick trade through the real trade RPCs.
   const tradedPick = await fetchSingle(supabase, 'draft_picks', 'id', {
     league_id: fixture.league.id,
     current_owner_id: m1.id,
@@ -231,8 +218,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   if (twoTeamWindowError) throw new Error(`${label}: two-team veto expiry failed: ${twoTeamWindowError.message}`)
   await backendJson(env, '/e2e/process-trades')
 
-  // 5. Multi-team trade (three teams, routed player items) built on the
-  // completed two-team trade's rosters.
   const multiTradeId = await rpc(supabase, 'propose_multi_team_trade_atomic', {
     p_league_id: fixture.league.id,
     p_league_season_id: offseasonSeasonId,
@@ -272,7 +257,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
     failures.push(`${label}: traded pick did not move in the pick ledger`)
   }
 
-  // 6. Commissioner settings change through the real authenticated RPC.
   const commissionerClient = await signInSupabaseClient(env, state.users[0].email, state.password, label)
   await rpc(commissionerClient, 'update_league_settings_atomic', {
     p_league_id: fixture.league.id,
@@ -280,7 +264,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
   }, `${label} settings change`)
   await commissionerClient.auth.signOut()
 
-  // 7. Rookie draft, started and auto-completed in the offseason.
   const draftResult = await backendJson(env, '/e2e/start-rookie-draft', { leagueId: fixture.league.id })
   const draftId = draftResult.draft?.id
   if (!draftId) throw new Error(`${label}: rookie draft did not start: ${JSON.stringify(draftResult)}`)
@@ -307,7 +290,6 @@ export const assertOffseasonActivityScenario = async ({ supabase, env, state, se
     .select('member_id, player_id').eq('draft_id', draftId)
   if (draftedError) throw new Error(`${label}: drafted rows lookup failed: ${draftedError.message}`)
 
-  // Season N+1 closes: everything the offseason produced must survive.
   const { error: reseedError } = await supabase.from('standings').insert(
     fixture.members.map((member, index) => ({
       league_id: fixture.league.id,

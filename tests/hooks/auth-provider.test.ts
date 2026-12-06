@@ -140,10 +140,8 @@ describe('AuthProvider bootstrap ownership', () => {
             renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
         })
 
-        // First paint already has the persisted user — no loading gate.
         expect(snapshots[0]).toEqual({ userId: 'user-seeded', loading: false })
 
-        // A transient bootstrap failure (offline boot) must not log the user out.
         await act(async () => {
             bootstrap.reject(new Error('network down'))
             await bootstrap.promise.catch(() => undefined)

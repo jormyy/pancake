@@ -74,7 +74,6 @@ export type IRResolution =
 
 type IRResolutionContext = { memberId: string; leagueId: string; rosterSize?: number; stillValid?: () => boolean }
 
-// Refuses a move while any of the players' games has started, applies it, then reports what still blocks the roster.
 async function resolveIRMove({ memberId, leagueId, rosterSize = 20, stillValid }: IRResolutionContext,
     players: RosterPlayer[], apply: () => Promise<void>): Promise<IRResolution> {
     if (stillValid && !stillValid()) return { status: 'stale' }

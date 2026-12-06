@@ -93,8 +93,6 @@ export const prepareSoakSeason = async ({ supabase, env, leagueId, season }) => 
   if (members < 4) throw new Error('The season loop requires at least four league members')
   const expected = ((season.playoff_start_week ?? 20) - 1) * Math.floor(members / 2)
   const before = await readSchedule(supabase, leagueId, season.id)
-  // The seed contains one matchup for browser latency. Replace that incomplete
-  // fixture through the guarded API, which refuses a started schedule.
   const force = before.length > 0 && before.length !== expected
   if (force) {
     const { data: first, error } = await supabase.from('season_weeks').select('week_start')
@@ -107,8 +105,6 @@ export const prepareSoakSeason = async ({ supabase, env, leagueId, season }) => 
   const after = await readSchedule(supabase, leagueId, season.id)
   if (!force && before.length > 0 && !isDeepStrictEqual(after, before)) throw new Error('Existing schedule changed after non-force generation')
   if (after.length !== expected) throw new Error(`Soak regular schedule has ${after.length} matchups; expected ${expected}`)
-  // This owned simulation fixture enters its regular season here. Draft/reset
-  // workflows run separately through their guarded scenario contracts.
   const { error } = await supabase.from('leagues').update({ status: 'active' }).eq('id', leagueId)
   if (error) throw new Error(`Soak active-season fixture failed: ${error.message}`)
 }
@@ -156,7 +152,6 @@ export const completeSoakSeason = async ({ supabase, env, fake, fakePort, league
     await postJson(`http://127.0.0.1:${fakePort}/admin/now`, { now: reference })
     await backendJson(env, '/e2e/sync-stats', { date: reference, leagueId })
   }
-  // Past the last round and the correction window; complete box scores stay settled.
   const reference = new Date(Date.parse(`${dates.at(-1)}T12:00:00Z`) + 5 * 86_400_000).toISOString()
   const boundary = (action) => applySoakBoundary({ supabase, env, leagueId, season }, action)
   await backendJson(env, '/e2e/sync-scores', { date: reference, leagueId })

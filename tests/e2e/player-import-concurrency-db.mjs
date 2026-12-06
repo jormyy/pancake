@@ -61,7 +61,6 @@ const root = new Session('inspect')
 const sessions = []
 const cohorts = []
 const open = name => { const s = new Session(name); sessions.push(s); return s }
-// A rookie on the latest draft board has no NBA experience; a board matching an experienced player is refused.
 const metadata = {nba_team:'BOS',position:'G',eligible_positions:['G'],status:'ACT',injury_status:null,years_exp:0}
 function records(source, tag) {
   if(source==='nba_draft') return Array.from({length:50},(_,i)=>({display_name:`Athlete${i} ${tag}`,nba_draft_number:i+1}))
@@ -108,8 +107,6 @@ try {
     if(sourceA!==sourceB && ![sourceA,sourceB].includes('nba_draft') && outcome==='COMMIT') {
       assert.equal(observed[0].nba_id,'nba-'+tag);assert.equal(observed[0].espn_id,'espn-'+tag)
     }
-    // Full draft replacement remains within an uncommitted test transaction.
-    // No test commits a replacement of another fixture's draft board.
     await b.query(sourceB==='nba_draft'?'ROLLBACK;':'COMMIT;')
     const afterDraft=await root.query("SELECT md5(COALESCE(jsonb_agg(jsonb_build_array(id,nba_draft_number) ORDER BY id)::text,'')) FROM public.players WHERE nba_draft_number IS NOT NULL;")
     assert.equal(afterDraft,beforeDraft,'Existing draft numbers must be unchanged')

@@ -30,11 +30,9 @@ vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithC
 vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 const details = (screen: ReactTestRenderer) => screen.root.findAllByProps({ testID: 'player-meta-line' }).map(row => row.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(''))
-// The taxi tag is a taxi icon and the career games count; read it back as "T:<count>". Scoped to a line when given.
 const taxiTags = (screen: ReactTestRenderer, line?: string) => (line ? screen.root.findAllByProps({ testID: line }) : [screen.root])
     .flatMap(root => root.findAll(node => node.props?.testID === 'player-eligibility-tags' && typeof node.type === 'string'))
     .map(tag => `T:${tag.findAllByType('Text' as React.ElementType).map(node => node.props.children).filter(text => text !== '·').join('')}`)
-// R and Yr N are plain colored text, found by their test ID.
 const experienceTags = (root: ReactTestInstance) => root.findAll(node => node.props?.testID === 'player-experience-tag' && typeof node.type === 'string').map(node => String(node.props.children))
 const labels = (screen: ReactTestRenderer) => screen.root.findAllByType(Badge).map(node => node.props.label)
 const render = async (child: React.ReactNode, slots = 2) => {
@@ -48,13 +46,10 @@ it.each([[0, null, 2], [0, 65, 2], [2, 0, 2], [2, 64, 2], [0, 90, 0], [null, nul
         item: playerRow({ years_exp: years, career_regular_season_games: games }),
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
     }), slots)
-    // R and Yr tags sit beside the name, as on Roster.
     const shown = experienceTags(screen.root.findByProps({ testID: 'player-name-line' }).parent!)
     expect(shown.includes('R')).toBe(years === 0)
-    // Every taxi-eligible player, rookies included, gets the taxi tag at the end of the stats line.
     expect(taxiTags(screen, 'player-stats-line')).toEqual(slots > 0 && isTaxiEligible(years, games) ? [`T:${games ?? '—'}`] : [])
     expect(taxiTags(screen, 'player-meta-line')).toEqual([])
-    // Rookies carry the R tag alone; the year tag starts at Yr 2.
     const yearTags = shown.filter(label => String(label).startsWith('Yr '))
     expect([...new Set(yearTags)]).toEqual(years ? [`Yr ${years + 1}`] : [])
     await act(async () => screen.unmount())
@@ -76,7 +71,6 @@ it('shows eligibility badges on roster rows but not on the player page header or
 
 it.each([[0, 'R'], [3, 'Yr 4']] as const)('puts the experience tag beside the name on both Roster and Players rows (experience %s)', async (years, label) => {
     const source = rosterPlayer().players
-    // Tags beside the name share a line container with it; otherwise the name sits alone above the meta line.
     const besideName = (screen: ReactTestRenderer) => {
         const line = screen.root.findByProps({ testID: 'player-name-line' }).parent!
         return line.findAllByProps({ testID: 'player-meta-line' }).length ? [] : experienceTags(line)
@@ -186,7 +180,6 @@ it.each(['Day-To-Day', 'day-to-day', 'DTD', 'dtd', 'GTD', ' gtd ', 'Out', 'OUT',
     await act(async () => screen.unmount())
 })
 
-
 it('shows the same second line in the roster sheet, without age or experience', async () => {
     const source = rosterPlayer()
     source.players.birthdate = '2001-10-29'
@@ -195,7 +188,6 @@ it('shows the same second line in the roster sheet, without age or experience', 
     expect(details(screen)[0]).not.toMatch(/Yr|\b24\b/)
     await act(async () => screen.unmount())
 })
-
 
 it.each(['DTD', 'O', 'OUT', 'IR', 'R', 'T:1'])('renders %s below the game-line size with the compact token', async label => {
     const screen = await render(React.createElement(Badge, { label, size: 'compact' }))
@@ -208,7 +200,6 @@ it.each(['DTD', 'O', 'OUT', 'IR', 'R', 'T:1'])('renders %s below the game-line s
     expect(compactBadgeTokens.fontSize).toBe(9)
     await act(async () => screen.unmount())
 })
-
 
 it('loads jersey numbers for trade cards, listings and routed trade rows', async () => {
     const { TradeBlockListingRow } = await import('@/components/trades/TradeListRow')

@@ -69,7 +69,6 @@ const ContextProbe = React.memo(function ContextProbe() {
     snapshots.push(snapshot)
     const visible = pendingEvents.filter((event) => event.name === snapshot.name)
     if (visible.length) {
-        // A newer row also satisfies earlier events in the same batch.
         const through = pendingEvents.lastIndexOf(visible.at(-1)!)
         latencies.push(...pendingEvents.splice(0, through + 1).map((event) => snapshot.at - event.at))
     }
@@ -83,7 +82,6 @@ const MatchupProbe = React.memo(function MatchupProbe() {
 const children = React.createElement(React.Fragment, null, React.createElement(ContextProbe), React.createElement(MatchupProbe))
 const tree = () => React.createElement(LeagueProvider, null, children)
 const advance = async (ms: number) => {
-    // Commit React after each timer boundary, rather than batching a five-second stream into one render.
     for (let elapsed = 0; elapsed < ms; elapsed += 5) {
         await act(async () => { await vi.advanceTimersByTimeAsync(Math.min(5, ms - elapsed)) })
     }
@@ -99,7 +97,6 @@ const mount = async () => {
 const membershipSubscription = () => boundary.subscriptions.findLast(subscription => subscription.watches.some(watch => watch.table === 'league_members'))!
 const ownEvent = async () => {
     const subscription = membershipSubscription()
-    // One own-member UPDATE matches the user filter and its league's member filter.
     await act(async () => { subscription.onChange?.(); subscription.onChange?.() })
 }
 const changeTeam = (version: number) => {
@@ -285,7 +282,7 @@ it('fences account switch, sign-out and retained callbacks while reads are pendi
     await act(async () => { void latest.refresh() })
     await advance(50)
     boundary.owner = 'b'
-    boundary.cache.clear() // Auth owns cache clearing; the real-auth startup tests cover that boundary.
+    boundary.cache.clear()
     boundary.nextDelay = 500
     const switchedAt = Date.now()
     await act(async () => { renderer!.update(tree()) })

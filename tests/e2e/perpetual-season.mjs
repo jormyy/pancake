@@ -1,19 +1,3 @@
-// Perpetual-season simulation harness.
-//
-// Fast-forwards leagues through full seasons against the LOCAL Supabase stack
-// and asserts every season-boundary step happens with zero manual
-// commissioner actions: weekly finalization, playoff bracket auto-generation,
-// round-by-round auto-advancement, season rollover, and new-season matchup
-// generation, repeated across consecutive rollovers.
-//
-// The harness controls the clock: every sync/boundary tick receives an
-// explicit simulated date; nothing here depends on wall-clock "now" for
-// simulation decisions.
-//
-// Run (requires `supabase start` and `supabase functions serve`):
-//   npm run e2e:perpetual                 # 2 rollovers (season N -> N+1 -> N+2)
-//   npm run e2e:perpetual -- --rollovers=1
-//   npm run e2e:perpetual -- --disable-boundary   # proof the check can go red
 import { execFileSync } from 'node:child_process'
 import path from 'node:path'
 import process from 'node:process'
@@ -24,12 +8,8 @@ import { deletePlayersWithReferences } from './harness-cleanup.mjs'
 const ROOT = process.cwd()
 const ARTIFACT_DIR = path.join(ROOT, 'tests/artifacts/perpetual-season')
 
-// Synthetic season-year ranges owned by this harness. Each league gets its own
-// base year so per-year tables (season_weeks, nba_games, player_game_stats)
-// never interleave across leagues; rollovers advance +1 within the gap.
 const HARNESS_YEAR_MIN = 4200
 const HARNESS_YEAR_MAX = 4299
-// Synthetic calendar anchor: all simulated week dates live here.
 const CALENDAR_ANCHOR_UTC = Date.UTC(2101, 0, 4)
 
 const args = Object.fromEntries(process.argv.slice(2).flatMap((arg) => {
@@ -60,8 +40,6 @@ if (!SERVICE_KEY) throw new Error('No local service key found; run `supabase sta
 const supabase = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } })
 const PUBLIC_KEY = process.env.PERPETUAL_SUPABASE_PUBLISHABLE_KEY ?? status.PUBLISHABLE_KEY ?? status.ANON_KEY
 
-// Some manager RPCs (adds, drops, claims) authorize via auth.uid(); the
-// offseason scenario calls them as real signed-in users, not service role.
 async function signedInClient(email) {
   const client = createClient(SUPABASE_URL, PUBLIC_KEY, { auth: { persistSession: false } })
   const { error } = await client.auth.signInWithPassword({ email, password: 'perpetual-season-pass-1' })
@@ -107,9 +85,6 @@ async function callEdge(name, body = {}) {
 const isoDate = (dayOffset) => new Date(CALENDAR_ANCHOR_UTC + dayOffset * 86_400_000)
   .toISOString().slice(0, 10)
 
-// Global simulated-day cursor: every league season occupies its own slice of
-// the synthetic calendar so a season's week dates never collide with another
-// simulated season's dates for the same league.
 const weekStartDay = (seasonIndex, weekNumber) => seasonIndex * 400 + (weekNumber - 1) * 7
 const weekDates = (seasonIndex, weekNumber) => ({
   start: isoDate(weekStartDay(seasonIndex, weekNumber)),
@@ -160,8 +135,6 @@ async function ensureUsers(count) {
   return users
 }
 
-// Shared rookie pool for the auto-complete backstop: auto_pick selects the
-// lowest nba_draft_number not yet rostered in the league.
 async function seedRookiePool() {
   const rows = Array.from({ length: 100 }, (_, index) => ({
     sportsdata_id: `perpetual-rookie-${index + 1}`,
@@ -201,9 +174,6 @@ async function cleanupPreviousRuns() {
       .lte('season_year', HARNESS_YEAR_MAX)
     throwOn(tableError, `cleanup ${table}`)
   }
-  // Previous-run players may still be rostered by leagues this harness did not
-  // create (the browser smoke fixture used to pick players globally), so every
-  // referencing row is removed before the player rows.
   await deletePlayersWithReferences(supabase, { sportsdataIdLike: 'perpetual-%', label: 'cleanup' })
 }
 
@@ -270,8 +240,6 @@ async function createLeague({ name, users, memberCount, playoffStartWeek, baseYe
   )
   throwOn(priorityError, `${name} waiver priorities seed`)
 
-  // Three-year pick bank, as create_league seeds for real leagues; the rookie
-  // draft backstop consumes these at each new season's week 1.
   const pickRows = []
   for (const member of members) {
     for (let year = baseYear; year <= baseYear + 2; year += 1) {
@@ -289,8 +257,6 @@ async function createLeague({ name, users, memberCount, playoffStartWeek, baseYe
   const { error: pickError } = await supabase.from('draft_picks').insert(pickRows)
   throwOn(pickError, `${name} draft_picks seed`)
 
-  // Season-1 schedule stands in for the commissioner's one-time initial
-  // schedule generation; every later season must come from the automation.
   const rounds = roundRobin(members.map((member) => member.id))
   const rows = []
   for (let week = 1; week < playoffStartWeek; week += 1) {
@@ -362,8 +328,6 @@ async function seedWeekGameAndStats(ctx, weekNumber) {
     season_year: seasonYear,
     week_number: weekNumber,
     game_date: start,
-    // Deterministic member strength: earlier members score more, with a
-    // week-parity wobble so records are not all-or-nothing.
     points: 20 + (ctx.members.length - index) * 2 + ((weekNumber + index) % 2),
     rebounds: 5,
     assists: 5,
@@ -411,9 +375,6 @@ async function boundaryTick(ctx, tickDate) {
   }
 }
 
-// Commissioner override: performs the manual button actions (bracket
-// generation / advancement) the moment they become available, always ahead of
-// the automation tick, mirroring a commissioner who never waits.
 async function manualCommissionerActs(ctx) {
   const byType = await matchupTypeCounts(ctx)
   const bracketExists = byType.playoff_quarterfinal.length > 0 ||
@@ -438,8 +399,6 @@ async function manualCommissionerActs(ctx) {
   }
   const finals = byType.playoff_final
   if (finals.length > 0 && finals.every((m) => m.is_finalized && m.winner_member_id != null)) {
-    // Commissioner advances the season first; the automation tick after must
-    // only backfill missing matchups, never create a second season.
     const { error } = await supabase.rpc('advance_season_atomic', { p_league_id: ctx.league.id })
     throwOn(error, `${ctx.name} manual season advance`)
   }
@@ -570,19 +529,12 @@ async function assertRollover(ctx) {
   await assertRolloverCompleteness(ctx, previousSeason, currentSeason)
   if (ctx.offseasonScenario) await runOffseasonOpenScenario(ctx, currentSeason)
 
-  // Rollover carries roster_players over; the harness only updates its own
-  // bookkeeping here. The league stays 'offseason' until the rookie-draft
-  // backstop completes at the new season's week 1.
   ctx.season = currentSeason
   ctx.seasonIndex += 1
   log(`${ctx.name}: rolled over to season ${currentSeason.season_year} (${newMatchups} matchups generated)`)
   return true
 }
 
-// AC: rookie-draft backstop. A league whose rookie draft never ran reaches
-// new-season week 1 with the draft auto-completed best-available: every team
-// holds its picks' players on its roster, nothing dumped to waivers, and the
-// league is active again with no commissioner.
 async function assertRookieDraftBackstop(ctx) {
   const { data: leagueRow } = await supabase.from('leagues').select('status').eq('id', ctx.league.id).single()
   if (leagueRow?.status !== 'active') {
@@ -625,9 +577,6 @@ async function assertRookieDraftBackstop(ctx) {
   log(`${ctx.name}: rookie draft auto-completed best-available at week 1 (${picks?.length} picks)`)
 }
 
-// AC: rollover completeness. Waiver priority reflects inverse final
-// standings, FAAB budgets equal the configured amount, add-limit counters are
-// fresh, and the rookie draft has a default scheduled date.
 async function assertRolloverCompleteness(ctx, previousSeason, currentSeason) {
   const { data: seasonRow } = await supabase.from('league_seasons')
     .select('rookie_draft_scheduled_at').eq('id', currentSeason.id).single()
@@ -673,9 +622,6 @@ async function assertRolloverCompleteness(ctx, previousSeason, currentSeason) {
   }
 }
 
-// AC: offseason fully open. Between the bracket final and new-season week 1
-// (league status 'offseason'), an add, a drop, a waiver claim, and a trade
-// all succeed, and the trade lands in rosters and the pick ledger.
 async function runOffseasonOpenScenario(ctx, currentSeason) {
   const label = `${ctx.name} offseason`
   const suffix = `${ctx.seasonIndex}-${currentSeason.season_year}`
@@ -693,8 +639,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
     return data
   }
   const [adder, claimer] = [ctx.members[2], ctx.members[3]]
-  // Trade the first two original starters between their CURRENT owners (a
-  // prior season's offseason trade may already have moved them).
   const ownerOf = async (playerId) => {
     const { data, error } = await supabase.from('roster_players')
       .select('member_id').eq('league_season_id', currentSeason.id).eq('player_id', playerId).single()
@@ -705,7 +649,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
   let recipient = await ownerOf(ctx.players[1].id)
   if (recipient.id === proposer.id) recipient = ctx.members.find((member) => member.id !== proposer.id)
 
-  // Add, as the signed-in manager (RPC authorizes via auth.uid())
   const addTarget = await mkPlayer('add')
   const adderIndex = ctx.members.indexOf(adder)
   const adderClient = await signedInClient(ctx.users[adderIndex].email)
@@ -717,7 +660,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
     return
   }
 
-  // Drop (puts the player on the waiver wire)
   const { data: rosterRow } = await supabase.from('roster_players')
     .select('id').eq('league_season_id', currentSeason.id)
     .eq('member_id', adder.id).eq('player_id', addTarget.id).single()
@@ -730,7 +672,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
   }
   await adderClient.auth.signOut()
 
-  // Waiver claim on the dropped player by another member
   const { error: claimError } = await supabase.rpc('create_waiver_claim_atomic', {
     p_league_id: ctx.league.id, p_member_id: claimer.id, p_player_id: addTarget.id,
   })
@@ -738,8 +679,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
     fail(`${label}: waiver claim failed: ${claimError.message}`)
     return
   }
-  // Simulate the waiver window elapsing: clears_at is stamped ~2 real days
-  // out; the harness clock is far past that.
   const { error: clearsError } = await supabase.from('waiver_wire_log')
     .update({ clears_at: new Date(Date.now() - 60_000).toISOString() })
     .eq('league_id', ctx.league.id).eq('player_id', addTarget.id)
@@ -756,7 +695,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
     fail(`${label}: processed waiver claim did not roster the player (results: ${rows || 'none'})`)
   }
 
-  // Trade: proposer's original starter + a future pick for recipient's starter
   const { data: proposerPick } = await supabase.from('draft_picks')
     .select('id').eq('league_id', ctx.league.id)
     .eq('current_owner_id', proposer.id).eq('is_used', false)
@@ -812,9 +750,6 @@ async function runOffseasonOpenScenario(ctx, currentSeason) {
   log(`${label}: add, drop, waiver claim, and trade all succeeded in the offseason window`)
 }
 
-// AC: stat-correction safety. A correction inside the 48h grace window
-// re-decides the matchup before the bracket advances; a correction after
-// advancement updates stat rows but never re-decides the closed matchup.
 async function runGraceCorrectionScenario(users) {
   const ctx = await createLeague({ name: 'Grace', users, memberCount: 4, playoffStartWeek: 18, baseYear: 4250 })
   const psw = ctx.playoffStartWeek
@@ -894,7 +829,6 @@ async function runGraceCorrectionScenario(users) {
     fail('Grace: bracket advanced with the pre-correction winner')
   }
 
-  // Post-advancement correction: stat rows update, closed matchup does not.
   await correctStats(1)
   await callEdge('sync-scores', { date: afterGrace, leagueId: ctx.league.id })
   const lockedSemis = await readSemis()
@@ -915,7 +849,6 @@ async function runGraceCorrectionScenario(users) {
   }
 }
 
-// AC: 150+ due waiver claims across leagues all drain in ONE processor run.
 async function runWaiverDrainScenario(users) {
   const leagues = []
   for (let index = 0; index < 4; index += 1) {
@@ -945,8 +878,6 @@ async function runWaiverDrainScenario(users) {
       clears_at: pastDate,
     })))
     throwOn(wireError, `${ctx.name} wire log`)
-    // A trigger stamps clears_at from league waiver rules on insert; simulate
-    // the waiver window having elapsed.
     const { error: clearsError } = await supabase.from('waiver_wire_log')
       .update({ clears_at: pastDate })
       .eq('league_id', ctx.league.id)
@@ -1014,8 +945,6 @@ async function runDbIntegrityChecks(contexts) {
       if (orphanRows.length > 0) fail(`${ctx.name}: ${orphanRows.length} orphan ${table} rows`)
     }
 
-    // Every simulated nba_game must fall inside a season_weeks window for its
-    // season year (schedule/week consistency).
     for (const season of seasons ?? []) {
       const { data: weeks } = await supabase.from('season_weeks')
         .select('week_number, week_start, week_end').eq('season_year', season.season_year)

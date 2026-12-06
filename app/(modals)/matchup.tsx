@@ -13,7 +13,7 @@ import { ScoreBreakdownSheet } from '@/components/ScoreBreakdownSheet'
 import { MatchupPlayerSheet } from '@/components/player/MatchupPlayerSheet'
 import { useDayProjections } from '@/hooks/use-day-projections'
 import { statLineupWidth } from '@/components/MatchupRow'
-import { ErrorBanner, Page, usePageMetrics } from '@/components/ui'
+import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { breakpoints, layout, spacing } from '@/constants/tokens'
@@ -52,6 +52,7 @@ export default function OtherMatchupScreen() {
     }
     return (
         <Page title="Matchup" width="full">
+            <PageHeader title="Matchup" showTitle onBack={back} />
             <ScrollView testID="other-matchup-page" style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: padX, paddingBottom: spacing.xl }}>
                 <View style={{ width: '100%', alignSelf: 'center', maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
                     {data.error ? <ErrorBanner message={data.error} onRetry={data.refresh} /> : null}

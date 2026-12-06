@@ -277,8 +277,6 @@ export const validateWorkflowReportKeys = (manifest, report, reportPath, expecte
         && measurement.routeJsNetworkEntryCount === 0
         && Number.isInteger(measurement.routeJsEntryCount) && measurement.routeJsEntryCount > 0
         && Number.isFinite(measurement.routeJsDecodedKb) && measurement.routeJsDecodedKb > 0
-      // A route whose code already ships in the shared bundle loads no route script at all. With the
-      // route ready and its interaction observed, an explicitly empty route ledger is the evidence.
       const sharedBundleRoute = measurement.routeJsEntryCount === 0 && measurement.routeJsNetworkEntryCount === 0
         && Array.isArray(measurement.routeJsLedger) && measurement.routeJsLedger.length === 0
         && measurement.readyState === true && measurement.feedbackObserved === true

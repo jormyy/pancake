@@ -328,7 +328,6 @@ export async function runBrowserMultiTeamTradeScenario({
     await browser(session, ['screenshot', path.join(artifactDir, 'multi-team-after-submit.png')], { timeout: 60_000 })
 
     await openOffersTab(session, env)
-    // Phone cards stay compact; the full routing opens in the details sheet.
     await clickTestId(session, `trade-details-${tradeProposal.trade.id}`, 'mobile multi-team offer details')
     await assertPageText(
       session,

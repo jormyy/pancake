@@ -11,9 +11,11 @@ export type ScreenScope = { accountId: string; leagueId?: string | null; memberI
 export type ViewContext = { league?: { timezone?: string | null }; pendingIncomingCount?: number; leagueId: string; memberId: string; seasonId: string | null; seasonYear: number; weekNumber: number | null; today: string; version: number | string | null; stale: boolean }
 export type ScreenEnvelope<T> = { schema: 1; scope: ScreenScope; lookupScope?: ScreenScope; version: string; savedAt: number; value: T; dirty: boolean }
 const prefix = 'pancake:screen-view:v1:'
+const contextPrefix = 'pancake:screen-context:v1:'
 const maxBytes = 4 * 1024 * 1024
 const maxEntries = 48
 const entries = new Map<string, ScreenEnvelope<unknown>>()
+const latestContextByScope = new Map<string, { savedAt: number; context: ViewContext }>()
 const pending = new Map<string, Promise<unknown>>()
 const readTokens = new Map<string, { generation: number; epoch: number }>()
 const checks = new Map<string, Promise<LeagueVersionSnapshot>>()
@@ -245,10 +247,17 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     const context = value && typeof value === 'object' && 'context' in value ? value.context as ViewContext | null : null
     if (context?.leagueId && context.league) rememberLeagueTimezone(context.leagueId, context.league.timezone)
     const resolvedScope = context?.seasonId ? { ...scope, seasonId: context.seasonId } : scope
-    const entry: ScreenEnvelope<T> = { schema: 1, scope: resolvedScope, lookupScope: scope, value, version, savedAt: Date.now(), dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
+    const savedAt = Date.now()
+    const entry: ScreenEnvelope<T> = { schema: 1, scope: resolvedScope, lookupScope: scope, value, version, savedAt, dirty: Boolean(partial || !replace && scope.screen === 'players' && previous?.dirty) }
     const serialized = JSON.stringify(entry)
     const serializedBytes = byteLength(serialized)
     if (serializedBytes > maxBytes) return
+    if (context && scope.leagueId) {
+        const ctxKey = `${contextPrefix}${scope.accountId}:${scope.leagueId}`
+        const ctxRecord = { savedAt, context }
+        latestContextByScope.set(ctxKey, ctxRecord)
+        try { local?.setItem(ctxKey, JSON.stringify(ctxRecord)) } catch {}
+    }
     const currentKey = screenCacheKey(resolvedScope)
     const previousScopeKey = previous ? (scopeKeyByLookup.get(key) ?? screenCacheKey(previous.scope)) : undefined
     if (previousScopeKey && previousScopeKey !== currentKey) { try { local?.removeItem(previousScopeKey) } catch {} }
@@ -484,6 +493,7 @@ export function clearScreenViews(): void {
     }
     epoch += 1
     entries.clear()
+    latestContextByScope.clear()
     entryBytes.clear()
     serializedEntries.clear()
     scopeKeyByLookup.clear()
@@ -499,7 +509,16 @@ export function clearScreenViews(): void {
     revisions.clear()
     forecastReads.clear()
     scoreReads.clear()
-    for (const key of savedKeys()) { try { storage()?.removeItem(key) } catch {} }
+    const local = storage()
+    for (const key of savedKeys()) { try { local?.removeItem(key) } catch {} }
+    if (local) {
+        const ctxKeys: string[] = []
+        for (let i = 0; i < local.length; i++) {
+            const k = local.key(i)
+            if (k?.startsWith(contextPrefix)) ctxKeys.push(k)
+        }
+        for (const key of ctxKeys) { try { local.removeItem(key) } catch {} }
+    }
     for (const key of listeners.keys()) publish(key)
     for (const listener of contextListeners) listener()
 }
@@ -514,8 +533,9 @@ export function subscribeScreenView(scope: ScreenScope, listener: () => void): (
     if (leagueId) {
         let stream = leagueStops.get(leagueId)
         if (!stream) {
-            restore()
-            const replayVersion = ![...entries.values()].some(entry => entry.scope.leagueId === leagueId)
+            const hasInMemory = [...entries.values()].some(entry => entry.scope.leagueId === leagueId)
+            const hasOnDisk = hasInMemory || savedKeys().some(k => k.includes(`"${leagueId}"`))
+            const replayVersion = !hasOnDisk
             stream = { count: 0, stop: subscribeLeagueVersion(leagueId, snapshot => applyVersion(leagueId, snapshot), replayVersion) }
             leagueStops.set(leagueId, stream)
         }
@@ -634,15 +654,41 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
 onSessionCachesCleared(clearScreenViews)
 
 export function latestScreenContext(accountId: string, leagueId: string): ViewContext | undefined {
-    restore()
+    const ctxKey = `${contextPrefix}${accountId}:${leagueId}`
+    let best = latestContextByScope.get(ctxKey)
+    if (!best) {
+        const local = storage()
+        if (local) {
+            try {
+                const raw = local.getItem(ctxKey)
+                if (raw) {
+                    const parsed = JSON.parse(raw) as { savedAt?: number; context?: ViewContext }
+                    if (parsed?.context && typeof parsed.savedAt === 'number') {
+                        best = { savedAt: parsed.savedAt, context: parsed.context }
+                        latestContextByScope.set(ctxKey, best)
+                    }
+                }
+            } catch {}
+        }
+    }
     let latest: ScreenEnvelope<unknown> | undefined
     for (const item of entries.values()) {
         if (item.scope.accountId === accountId && item.scope.leagueId === leagueId) {
             if (!latest || item.savedAt > latest.savedAt) latest = item
         }
     }
-    const value = latest?.value as { context?: ViewContext } | undefined
-    return value?.context
+    const entryContext = (latest?.value as { context?: ViewContext } | undefined)?.context
+    if (entryContext && (!best || (latest && latest.savedAt >= best.savedAt))) return entryContext
+    if (best) return best.context
+    restore()
+    for (const item of entries.values()) {
+        if (item.scope.accountId === accountId && item.scope.leagueId === leagueId) {
+            if (!latest || item.savedAt > latest.savedAt) latest = item
+        }
+    }
+    const fallback = (latest?.value as { context?: ViewContext } | undefined)?.context
+    if (fallback && latest) latestContextByScope.set(ctxKey, { savedAt: latest.savedAt, context: fallback })
+    return fallback
 }
 
 export function subscribeScreenContext(listener: () => void): () => void {

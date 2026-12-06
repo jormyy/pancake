@@ -343,7 +343,6 @@ export const assertWeeklyScoringFinalizationScenario = async ({ supabase, env, s
   if (finalGameError) throw new Error(`${label}: final game update failed: ${finalGameError.message}`)
   await saveStats(true)
 
-  // Complete an elapsed week outside the four-day upstream correction window.
   const finalReferenceDate = `${scoringFixtureDate(season, 7)}T12:00:00Z`
   await backendJson(env, '/e2e/sync-scores', { leagueId: fixture.league.id, date: finalReferenceDate })
   const finalizedMatchup = await readScoringMatchup(supabase, matchup.id, label)

@@ -443,7 +443,6 @@ export default function RookieDraftRoomScreen() {
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
-// A roster player the manager can tap to drop, in the roster-full and trim sheets.
 function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disabled: boolean; onPress: () => void }) {
     const info = player.players
     return (

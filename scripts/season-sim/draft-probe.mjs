@@ -26,8 +26,6 @@ export function openingCutoff(date){
   return at
 }
 
-// The opening-night scenarios jump to the eve of the first 002 game day (05:59, settled 06:10 ET) and to one minute before that
-// day's 09:00 ET boundary (settled 09:16 ET). Wall times follow ET, so an opening after the November clock change keeps them.
 export function openingJumps(opening){
   const eve=openingCutoff(shiftDay(opening,-1)),boundary=openingCutoff(opening),at=value=>new Date(value).toISOString().replace('.000Z','Z')
   return {eve:at(eve-181*60000),eveSettled:at(eve-170*60000),beforeBoundary:at(boundary-60000),afterBoundary:at(boundary+16*60000)}

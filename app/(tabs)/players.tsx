@@ -9,6 +9,7 @@ import {
     Text,
     TextInput,
     Pressable,
+    ScrollView,
     StyleSheet,
     useWindowDimensions,
 } from 'react-native'
@@ -21,7 +22,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { NoLeagueState } from '@/components/NoLeagueState'
-import { Card, FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
+import { Card, FilterSelect, LoadingState, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
@@ -130,7 +131,7 @@ function PlayerSearchSection({
     const leagueId = currentLeague?.id ?? null
 
     const searchEnabled = membershipValidated && !!user && !!current?.id && !!leagueId && (!isSavedMode || savedPlayers.savedIdList.length > 0)
-    const { padX, compact } = usePageMetrics()
+    const { padX } = usePageMetrics()
     const showStatTable = width >= 1180
     const [filtersOpen, setFiltersOpen] = useState(false)
 
@@ -393,12 +394,47 @@ function PlayerSearchSection({
                             </View>
                         ) : null}
                     </Pressable>
-                    {!compact && search.activeFilterCount > 0 ? (
+                    {search.activeFilterCount > 0 ? (
                         <Pressable onPress={search.clearAllFilters} style={localStyles.clearButton} accessibilityRole="button" accessibilityLabel="Clear all filters">
                             <Text style={localStyles.clearButtonText}>Clear</Text>
                         </Pressable>
                     ) : null}
                 </View>
+                <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={localStyles.quickFilterScroll}
+                    contentContainerStyle={localStyles.quickFilterRow}
+                >
+                    {(['all', 'PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos) => {
+                        const active = search.position.value === pos
+                        return (
+                            <Pressable
+                                key={pos}
+                                onPress={() => search.position.setValue(pos)}
+                                accessibilityRole="button"
+                                accessibilityState={{ selected: active }}
+                                style={[localStyles.quickChip, active && localStyles.quickChipActive]}
+                            >
+                                <Text style={[localStyles.quickChipText, active && localStyles.quickChipTextActive]}>
+                                    {pos === 'all' ? 'All Pos' : pos}
+                                </Text>
+                            </Pressable>
+                        )
+                    })}
+                    {!isSavedMode ? (
+                        <Pressable
+                            onPress={() => search.availabilityFilter.setValue(search.availabilityFilter.value === 'free_agents' ? 'all' : 'free_agents')}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: search.availabilityFilter.value === 'free_agents' }}
+                            style={[localStyles.quickChip, search.availabilityFilter.value === 'free_agents' && localStyles.quickChipActive]}
+                        >
+                            <Text style={[localStyles.quickChipText, search.availabilityFilter.value === 'free_agents' && localStyles.quickChipTextActive]}>
+                                Free agents
+                            </Text>
+                        </Pressable>
+                    ) : null}
+                </ScrollView>
                 {savedPlayers.error && (!hasNoSavedPlayers || !isSavedMode) ? (
                     <Text accessibilityRole="alert" style={localStyles.saveError}>{savedPlayers.error}</Text>
                 ) : null}
@@ -580,11 +616,11 @@ function PlayersScreen() {
                         <PlayerSearchSection mode="saved" savedPlayers={savedPlayers} onBrowsePlayers={() => openSection('players')} />
                     </RetainedPanel>
                 ) : null}
-                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><Suspense fallback={null}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></Suspense></RetainedPanel> : null}
+                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><Suspense fallback={<LoadingState />}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></Suspense></RetainedPanel> : null}
 
                 {opened.has('rankings') || opened.has('news') ? (
                     <RetainedPanel active={focused && (section === 'rankings' || section === 'news')}>
-                        <Suspense fallback={null}><DynastyHub section={section === 'news' || (section !== 'rankings' && lastDynasty === 'news') ? 'news' : 'rankings'} /></Suspense>
+                        <Suspense fallback={<LoadingState />}><DynastyHub section={section === 'news' || (section !== 'rankings' && lastDynasty === 'news') ? 'news' : 'rankings'} /></Suspense>
                     </RetainedPanel>
                 ) : null}
             </View>
@@ -609,6 +645,36 @@ const localStyles = StyleSheet.create({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: spacing.sm,
+    },
+    quickFilterScroll: { flexGrow: 0, flexShrink: 0 },
+    quickFilterRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.xs,
+        paddingTop: spacing.xs,
+    },
+    quickChip: {
+        minHeight: controlSize.button.sm.height,
+        paddingHorizontal: spacing.md,
+        borderRadius: radii.full,
+        borderWidth: 1,
+        borderColor: colors.borderLight,
+        backgroundColor: colors.bgCard,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    quickChipActive: {
+        borderColor: colors.primary,
+        backgroundColor: colors.primaryLight,
+    },
+    quickChipText: {
+        ...typeScale.caption,
+        fontWeight: fontWeight.semibold,
+        color: colors.textSecondary,
+    },
+    quickChipTextActive: {
+        color: colors.primaryDark,
+        fontWeight: fontWeight.bold,
     },
     filterButton: {
         flexShrink: 0,

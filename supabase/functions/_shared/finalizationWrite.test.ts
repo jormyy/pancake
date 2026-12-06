@@ -1,5 +1,3 @@
-// The generated syncScores module builds a Supabase client at import time, so
-// point it at a placeholder; nothing here touches the network.
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:1')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'sb_secret_test')
 
@@ -30,9 +28,6 @@ Deno.test('an unfinalized matchup is always written', () => {
   assert(finalizationWriteNeeded(candidate({ is_finalized: null })), 'null is_finalized must write')
 })
 
-// The regression: a closed playoff round re-synced every live-poll tick for the
-// following week. Unchanged decisions must preserve finalized_at so the
-// 48h boundary grace can elapse while the read boundary advances.
 Deno.test('a finalized matchup with an unchanged decision keeps its grace timestamp', () => {
   assert(!finalizationWriteNeeded(candidate()), 'unchanged decision must not write')
 })

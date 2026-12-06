@@ -21,7 +21,6 @@ function loadSolver(path: string): { solve: Solver; allowed: Record<string, stri
 
 const canonical = loadSolver('supabase/shared-src/sync/scoreLineups.ts')
 
-// Preserve the original exhaustive recurrence as the independent numeric oracle.
 const original: Solver = (candidates, slots) => {
     const memo = new Map<string, number>()
     function visit(slot: number, used: bigint): number {

@@ -1,4 +1,5 @@
 export const SHELL_SECTION_CHILDREN: Partial<Record<string, string[]>> = {
+    '/': ['/matchup'],
     '/roster': ['/lineup'],
     '/players': ['/player/', '/claim-player'],
     '/trades': ['/propose-trade'],
@@ -6,6 +7,7 @@ export const SHELL_SECTION_CHILDREN: Partial<Record<string, string[]>> = {
 }
 
 export const SHELL_BACK_HEADER_ROUTES = [
+    '/matchup',
     '/player/',
     '/profile',
     '/notification-settings',

@@ -11,7 +11,6 @@ const player = (index: number, eligiblePositions: string[], projected = 10): Ass
   avoidInLineup: false,
 })
 
-// One PG at index 0, one C at the last index, everyone between ineligible for PG/C/UTIL.
 function boundaryRoster(size: number): AssignablePlayer[] {
   return Array.from({ length: size }, (_, index) =>
     player(index, index === 0 ? ['PG'] : index === size - 1 ? ['C'] : []))
@@ -29,7 +28,6 @@ Deno.test('auto-set never reuses a player at or beyond the 53-bit Number boundar
   const brokenAt54 = numberMaskReference(['PG', 'C', 'UTIL'], boundaryRoster(54), () => true).map((a) => a.playerId)
   if (new Set(brokenAt54).size === brokenAt54.length) throw new Error('reference no longer reproduces the 54-player defect')
 })
-
 
 function numberMaskReference(slots: string[], players: AssignablePlayer[], hasGame: (p: AssignablePlayer) => boolean) {
   type Score = { filled: number; healthy: number; game: number; projected: number }
@@ -83,7 +81,6 @@ Deno.test('auto-set preserves the exhaustive filled healthy game and projection 
     if (actual.some((value, index) => Math.abs(value - expected[index]) > 1e-8)) throw new Error(`trial ${trial} differs: ${actual} vs ${expected}`)
   }
 })
-
 
 Deno.test('projection objective skips negative scores while the default keeps manual fill behavior', () => {
   const players = [player(0, ['PG'], -10), player(1, ['C'], -5)]

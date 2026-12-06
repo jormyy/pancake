@@ -55,11 +55,9 @@ it('keeps injuries beside names and games visible without no-game team text', as
     const props = rowProps()
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     const texts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
-    // rowProps: Mine is DTD, Theirs is Out — each gets a tag on the headshot.
     expect(screen.root.findAllByProps({ testID: 'injury-tag' }).map(tag => [tag.props.children, tag.props.accessibilityLabel])).toEqual([['DTD', 'Day-To-Day'], ['OUT', 'Out']])
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
-    // The game line shows the opponent's logo; the player's own logo sits beside their name.
     expect(lines.map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['OKC'], ['TOR']])
     expect(screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['TOR'], ['OKC']])
     for (const badge of screen.root.findAllByType('InjuryBadge' as React.ElementType)) {
@@ -67,9 +65,7 @@ it('keeps injuries beside names and games visible without no-game team text', as
     }
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, playingTeams: new Set<string>(), teamMatchups: new Map<string, { opponent: string; isHome: boolean }>() })))
     expect(texts().join(' ')).not.toMatch(/TOR|OKC|OFF|No game/)
-    // No game: no blank game line, so the name and photo centre in the row.
     expect(screen.root.findAllByProps({ testID: 'matchup-game-line' })).toHaveLength(0)
-    // A player with no game scores a dash, not a zero.
     expect(texts().filter(text => text === '-')).toHaveLength(2)
     expect(texts()).not.toContain('0')
 })

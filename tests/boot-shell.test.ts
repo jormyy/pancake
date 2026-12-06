@@ -12,7 +12,6 @@ vi.mock('react-native', () => ({
     StyleSheet: { create: (styles: unknown) => styles, flatten: (style: unknown) => style },
 }))
 
-
 const { BOOT_SHELL_ID } = await import('@/constants/boot-shell-ids')
 const {
     BOOT_SHELL_MARK,
@@ -24,7 +23,6 @@ type Storage = Record<string, string>
 
 const NAV_HREFS = ['/', '/roster', '/players', '/trades', '/league']
 
-/** Minimal DOM stand-in: the shell script only reads storage and one element. */
 function runBootScript(pathname: string, storage: Storage) {
     const texts: Record<string, string> = {}
     const attributes: Record<string, string> = {}
@@ -95,9 +93,6 @@ const membershipStorage = ({ role = 'member', teamName = 'E2E Team 1', leagueNam
     'pancake:selected-league:v1:u1': JSON.stringify({ version: 1, savedAt: Date.now(), value: 'm1' }),
 })
 
-// The boot shell is emitted as a raw string into the document, so nothing type
-// checks it. A single lost escape once left the whole script unparsable, which
-// silently disabled the instant paint while every other gate stayed green.
 describe('boot shell', () => {
     it('emits a script the browser can actually parse', () => {
         expect(() => new Function(BOOT_SHELL_SCRIPT)).not.toThrow()
@@ -108,12 +103,9 @@ describe('boot shell', () => {
             'data-visible': '1',
             [BOOT_SHELL_READY_ATTR]: '1',
         })
-        // Signed out: the app boots to a marketing/auth screen, not the chrome.
         expect(runBootScript('/', {}).attributes).toEqual({})
-        // Signed in but heading to auth: that screen owns the whole viewport.
         expect(runBootScript('/sign-in', { 'sb-auth-fixture-auth-token': session() }).attributes).toEqual({})
         expect(runBootScript('/sign-up', { 'sb-auth-fixture-auth-token': session() }).attributes).toEqual({})
-        // Corrupt storage entry must not break the launch.
         expect(runBootScript('/', { 'sb-auth-fixture-auth-token': '{not json' }).attributes).toEqual({})
     })
 
@@ -143,8 +135,6 @@ describe('boot shell', () => {
     })
 
     it('renders plain chrome when the cached shape is not what it expects', () => {
-        // Cache keys carry their own version, so a schema change makes these
-        // reads miss rather than match. The shell must degrade, not break.
         const shapes = [
             JSON.stringify({ version: 2, savedAt: Date.now(), value: [{ id: 'm1', team_name: 'T' }] }),
             JSON.stringify({ version: 1, savedAt: Date.now(), value: { not: 'an array' } }),
@@ -161,7 +151,6 @@ describe('boot shell', () => {
         }
     })
 
-    // Missing cached membership data cannot establish an authoritative empty league list.
     it('keeps boot membership state unknown until the app checks league access', () => {
         const { attributes, texts, breadcrumb } = runBootScript('/', { 'sb-auth-fixture-auth-token': session() })
         expect(attributes['data-visible']).toBe('1')
@@ -172,13 +161,11 @@ describe('boot shell', () => {
     it('marks the active route exactly as isRouteActive does', () => {
         const storage = membershipStorage()
         const activeFor = (pathname: string) => runBootScript(pathname, storage).activeHrefs
-        // Every form isRouteActive treats as the home route.
         for (const home of ['/', '/index', '/(tabs)', '/(tabs)/index']) {
             expect(activeFor(home), `home form ${home}`).toContain('/')
         }
         expect(activeFor('/roster')).toEqual(['/roster'])
         expect(activeFor('/players')).toEqual(['/players'])
-        // A route outside the nav highlights nothing, as in the component.
         expect(activeFor('/profile')).toEqual([])
         expect(activeFor('/player/abc')).toEqual(['/players'])
         expect(activeFor('/lineup')).toEqual(['/roster'])
@@ -214,7 +201,6 @@ describe('boot shell', () => {
             'pancake:selected-league:v1:u1': JSON.stringify({ version: 1, savedAt: Date.now(), value: selected }),
         })
         expect(runBootScript('/', two('m2')).texts.league).toBe('Second League')
-        // Cached rows cannot confirm that the saved membership was removed.
         expect(runBootScript('/', two('gone')).texts.league).toBeUndefined()
     })
 

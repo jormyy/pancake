@@ -5,7 +5,6 @@ import { RequestError } from '@/lib/shared/errors'
 const alerts = vi.hoisted(() => ({ show: vi.fn(), confirm: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: alerts.show, confirmAction: alerts.confirm }))
 
-// Midnight ET on Monday 2026-11-02 (EST, UTC-5).
 const RESET = '2026-11-02T05:00:00.000Z'
 const BEFORE_RESET = Date.parse('2026-11-01T20:00:00.000Z')
 const AFTER_RESET = Date.parse('2026-11-02T05:00:01.000Z')

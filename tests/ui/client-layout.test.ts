@@ -114,7 +114,6 @@ it.skipIf(!process.env.PANCAKE_LAYOUT_BROWSER).each(['players-case', 'roster-cas
                 expect.soft(geometry.avatar.right).toBeLessThanOrEqual(geometry.name.left)
                 expect.soft(Math.abs((geometry.avatar.top + geometry.avatar.bottom) / 2 - (geometry.row.top + geometry.row.bottom) / 2)).toBeLessThanOrEqual(1)
                 if (geometry.action) expect.soft(Math.abs((geometry.action.top + geometry.action.bottom) / 2 - (geometry.row.top + geometry.row.bottom) / 2)).toBeLessThanOrEqual(1)
-                // Rookies show R alone; R already means taxi eligible. Roster and Players rows put it right after the name.
                 const rosterRow = ['roster-case', 'ir-case', 'taxi-case', 'players-case', 'desktop-case'].includes(caseId)
                 expect.soft(geometry.tags.map(tag => [tag.text, tag.label])).toEqual(rosterRow ? [] : [['R', 'Rookie']])
                 expect.soft(geometry.nameTags.map(tag => tag.label)).toEqual(rosterRow ? ['Rookie'] : [])

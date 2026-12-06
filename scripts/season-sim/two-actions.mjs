@@ -48,7 +48,6 @@ export async function activateRealRookies(c, plan, report) {
   report.realRookieActivation = { passed: true, rookies: c.draftedRookies, provenance: 'REAL-RAW NBA draft identities; SYNTHETIC authenticated fantasy selections and roster actions' }
 }
 
-// Every real NBA box listing of a real draftee: his team is the box side that lists him, inactive listings included.
 export async function rookieListings(rookies, games, boxOf) {
   const ids = new Set(rookies.flatMap(rookie => rookie.gameIds)), listings = []
   for (const game of games.filter(row => ids.has(row.id))) {
@@ -60,9 +59,6 @@ export async function rookieListings(rookies, games, boxOf) {
   return listings
 }
 
-// A draftee whose real boxes list him for a second team (Walter Clayton Jr. UTA to MEM on 2026-02-04, INACTIVE_TRADE; John
-// Tonje UTA to BOS on 2026-02-06, two-way) moves like a deadline trade subject: his fantasy owner keeps the same row and he
-// scores for the new team. The move is his first listing for another team; firstAfter is his first played game for it.
 export function rookieMoves(rookies, listings, year) {
   const moves = []
   for (const rookie of rookies) {
@@ -86,7 +82,6 @@ export async function nbaTradeSetup(c, date, plan, moves = []) {
     assert.ok(player, 'NBA deadline subject exists before the real trade')
     let roster = await activeRoster(c), owned = roster.find(row => row.player_id === player.id)
     if (!owned) {
-      // Each subject goes to a member who holds no other subject this season, so no two compete for one owner's starts.
       const held = c.nbaTradeSubjects.filter(row => row.year === c.seasonYear), veteran = row => !c.draftedRookies?.some(rookie => rookie.playerId === row.player_id) && !held.some(subject => subject.playerId === row.player_id)
       const drop = roster.find(row => veteran(row) && !held.some(subject => subject.owner === row.member_id)) ?? roster.find(veteran)
       assert.ok(drop, 'NBA trade continuity uses a genuine veteran roster slot')
@@ -168,8 +163,6 @@ export async function realRookieActions(c, date, move, report) {
   }
 }
 
-// Two starters: an NBA-moved subject due for its first start for the new team first, then the listed watched players, then
-// other NBA players; the measured bench rookie sits.
 export function rookieStarters(rookies, active, bench, due = []) {
   const listed = rookies.filter(row => row.player_id !== bench)
   return [...listed.filter(row => due.includes(row.player_id)), ...listed.filter(row => !due.includes(row.player_id)), ...active.filter(row => !rookies.includes(row) && row.players?.nba_id != null)].slice(0, 2)

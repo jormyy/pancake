@@ -18,7 +18,6 @@ type Props = {
     reserveCopy?: { message: string; description: string }
 }
 
-// A list's empty or loading placeholder that screen readers hear as a polite live status.
 export function StatusEmptyState({ loading = false, message, description, accessibilityLabel, nativeID }: {
     loading?: boolean
     message: string

@@ -201,11 +201,6 @@ export const signInClient = async (env, email, password) => {
   return client
 }
 
-// get_dynasty_forecast_inputs (soak dynasty checks) only returns players that
-// have a hashtagbasketball.com ranking row. A fresh local stack has none, so
-// the seed writes synthetic rows for its own players. Ranks live in a high
-// band and carry an e2e- source_player_id so they never collide with, or
-// overwrite, real rankings on a shared database.
 export const DYNASTY_FIXTURE_SOURCE = 'hashtagbasketball.com'
 export const DYNASTY_FIXTURE_RANK_BASE = 9000
 

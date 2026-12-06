@@ -6,9 +6,9 @@ vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => 
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ tab: 'history' }), useRouter: () => ({ dismissTo: vi.fn() }) }))
 
 const refresh = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => ({ current: { id: 'member' }, tab: 'history', isTabLoaded: true, isTabRefreshing: true, transactions: [], retryCurrentTab: refresh }) }))
-vi.mock('@/components/ui', () => ({ Page: 'Page', PageHeader: 'PageHeader', SegmentedControl: 'SegmentedControl', ErrorBanner: 'ErrorBanner' }))
+vi.mock('@/components/ui', () => ({ Page: 'Page', PageHeader: 'PageHeader', SegmentedControl: 'SegmentedControl', ErrorBanner: 'ErrorBanner', LoadingState: 'LoadingState', usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/league/LeaguePlayoffs', () => ({ LeaguePlayoffs: 'LeaguePlayoffs' }))
 vi.mock('@/components/league/LeagueActivityFeed', () => ({ ActivityFeed: (props: Record<string, unknown>) => React.createElement('ActivityFeed', props) }))
 vi.mock('@/components/league/LeagueHistory', () => ({ LeagueHistory: 'LeagueHistory' }))

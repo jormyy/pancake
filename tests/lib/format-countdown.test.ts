@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 
-// lib/format reads API_URL, whose module pulls in react-native.
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
 
 import { formatCountdown } from '@/lib/format'

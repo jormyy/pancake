@@ -149,7 +149,6 @@ export const summarizeJavaScriptDelivery = (resources, sharedScriptUrls = []) =>
 const javascriptDeliveryExpression = (sharedScriptUrls = []) =>
   `(${summarizeJavaScriptDelivery.toString()})(performance.getEntriesByType('resource'), ${JSON.stringify(sharedScriptUrls)})`
 
-/** Captures the current page's actual network-delivered JS and cache evidence. */
 export const measureJavaScriptDelivery = (browser, session) =>
   browserJson(browser, session, `(() => JSON.stringify(${javascriptDeliveryExpression()}))()`)
 

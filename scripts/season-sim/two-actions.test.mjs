@@ -10,8 +10,6 @@ test('rookie owner oracle follows intended trade, drop, and successful waiver ac
   assert.equal(intendedOwner(c,'p',35),'c')
 })
 
-// REAL-RAW slices of the pinned replay inputs (manifest.jsonl de4ce76f, boxscore-<gameId>): every box listing of the draftee in
-// the window, as [gameId, date, tip-off, box side, played].
 const listingsOf = (nbaId, rows) => rows.map(([gameId, date, time, team, played]) => ({ nbaId, gameId, date, time, team, played }))
 const clayton = listingsOf('1642383', [['0022500706', '2026-02-01', '2026-02-01T23:00:00Z', 'UTA', '1'], ['0022500717', '2026-02-03', '2026-02-04T00:00:00Z', 'UTA', '0'], ['0022500731', '2026-02-04', '2026-02-05T03:00:00Z', 'MEM', '0'], ['0022500745', '2026-02-06', '2026-02-07T03:00:00Z', 'MEM', '1'], ['0022500755', '2026-02-07', '2026-02-08T03:00:00Z', 'MEM', '1']])
 const tonje = listingsOf('1642910', [['0022500706', '2026-02-01', '2026-02-01T23:00:00Z', 'UTA', '0'], ['0022500717', '2026-02-03', '2026-02-04T00:00:00Z', 'UTA', '0'], ['0022500741', '2026-02-06', '2026-02-07T00:30:00Z', 'BOS', '0'], ['0022500757', '2026-02-08', '2026-02-08T17:30:00Z', 'BOS', '0'], ['0022500778', '2026-02-11', '2026-02-12T00:30:00Z', 'BOS', '0'], ['0022500799', '2026-02-19', '2026-02-20T03:00:00Z', 'BOS', '0'], ['0022500823', '2026-02-22', '2026-02-22T23:30:00Z', 'BOS', '0'], ['0022500839', '2026-02-24', '2026-02-25T02:00:00Z', 'BOS', '1']])
@@ -53,7 +51,6 @@ test('every raw-box NBA move of the season gets a fantasy owner on January 1, on
     },
   }
   const plan = { nbaTrades: [{ year: 2025, nbaId: '203076', from: 'LAL', to: 'DAL', firstAfter: '2025-02-08' }, { year: 2026, nbaId: '201935', from: 'LAC', to: 'CLE', firstAfter: '2026-02-08' }] }
-  // The two moves rookieMoves derives from the full pinned 2025-26 boxes (W/evidence/post/t20/rookie-moves.json).
   const moves = [{ year: 2026, nbaId: '1642383', from: 'UTA', to: 'MEM', movedOn: '2026-02-04', firstAfter: '2026-02-06' }, { year: 2026, nbaId: '1642910', from: 'UTA', to: 'BOS', movedOn: '2026-02-06', firstAfter: '2026-02-24' }]
   await nbaTradeSetup(c, '2026-01-02', plan, moves)
   assert.equal(c.nbaTradeSubjects, undefined)
@@ -71,8 +68,6 @@ test('an NBA-moved subject due for its first new-team start starts ahead of its 
 })
 
 test('an NBA-moved subject listed for the new team before his first game for it stays benched until the due date', async () => {
-  // REAL-RAW: boxscore-0022500731 (2026-02-04, MEM at SAC) lists Clayton for MEM as INACTIVE_TRADE; boxscore-0022500745 (2026-02-06,
-  // MEM at POR) is his first game for MEM. Owner b's two drafted rookies are SYNTHETIC listings in the same boxes.
   const box = { game: { homeTeam: { players: [{ personId: 1 }, { personId: 2 }] }, awayTeam: { players: [{ personId: 1642383 }] } } }
   const roster = [{ id: 'b-r1', player_id: 'b-r1', member_id: 'b', players: { nba_id: 1 } }, { id: 'b-r2', player_id: 'b-r2', member_id: 'b', players: { nba_id: 2 } }, { id: 'b-clayton', player_id: 'clayton', member_id: 'b', players: { nba_id: 1642383 } }]
   const moves = [], preferences = []

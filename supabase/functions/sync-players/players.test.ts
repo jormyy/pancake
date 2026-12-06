@@ -3,7 +3,6 @@ import { fetchAllPlayers, PLAYER_PAGE } from './players.ts'
 type Row = { id: string; display_name: string }
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 
-// In-memory players table whose contents an overlapping sync changes between page reads.
 function table(initial: Row[], betweenPages: (rows: Row[], page: number) => void) {
   const rows = [...initial]
   let page = 0
@@ -51,7 +50,6 @@ Deno.test('player reads return every stable row once while an overlapping sync u
   const merged = id(50)
   const result = await fetchAllPlayers<Row>(table(initial, (rows, page) => {
     if (page === 1) {
-      // A merge deletes an already-read loser and an insert lands before the cursor.
       rows.splice(rows.findIndex((row) => row.id === merged), 1)
       rows.push({ id: id(55), display_name: 'Inserted behind cursor' })
       for (const row of rows) row.display_name = `${row.display_name} updated`

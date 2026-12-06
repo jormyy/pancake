@@ -41,7 +41,6 @@ export async function replay(options = {}) {
   const scenario = await loadScenarioProfile()
   if (scenario) return (await import('./official-replay.mjs')).officialReplay(options, scenario)
   const realPlan = await twoPlan(), profile = realPlan?.seasons[0]
-  // A real launch replays season one over the range its pinned schedule gives (prepare-two.mjs), not the fallback table.
   const season = profile ?? fallbackSeason
   assert.ok(!realPlan||!options.resume||options.recoveryEvidence,'A real-season resume requires validated recovery evidence')
   const start = options.resume?.date ?? options.start ?? (options['late-season'] ? shiftDay(season.end,-27) : season.start)

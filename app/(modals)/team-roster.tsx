@@ -206,7 +206,7 @@ export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFa
 const styles = StyleSheet.create({
 
     list: { flex: 1 },
-    listContent: { width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.md },
+    listContent: { width: '100%', maxWidth: layout.statLineupMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.md },
     sections: { gap: spacing.md },
     card: {
         backgroundColor: colors.bgCard,

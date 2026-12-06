@@ -39,7 +39,6 @@ describe('stable generated CSS exports', () => {
     }
     const left = source(maps)
     const right = source([...maps].reverse())
-    // This control must differ without the fix; source order reaches the bundle.
     expect(compile(left, 'control.module.css', upstream)).not.toBe(compile(right, 'control.module.css', upstream))
     expect(compile(left)).toBe(compile(right))
     expect(evaluate(compile(left))).toEqual(evaluate(left))

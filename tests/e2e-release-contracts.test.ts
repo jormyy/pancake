@@ -42,7 +42,6 @@ const WORKER_TEMPLATE = [
 const SHELL_HTML =
   '<html><head><meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/_expo/static/css/app.css"></head><body><img src="/boot-logo.png">' +
   '<script src="/_expo/static/js/web/entry-abc.js" defer></script>' +
-  // Must not reach the manifest: the worker only serves its own origin.
   '<script src="//cdn.example.com/off-origin.js" defer></script>' +
   '<script src="https://cdn.example.com/absolute.js" defer></script>' +
   '</body></html>'
@@ -176,7 +175,6 @@ describe('release E2E contracts', () => {
     }
     await mkdir(path.join(root, 'dist', 'assets', 'fonts'), { recursive: true })
     await writeFile(path.join(root, 'dist', 'assets', 'fonts', 'MaterialIcons.abc123.ttf'), 'font')
-    // A font the app never names must stay out, even though it is in the build.
     await writeFile(path.join(root, 'dist', 'assets', 'fonts', 'Outfit_900Black.def456.ttf'), 'font')
     await mkdir(path.join(root, 'app'), { recursive: true })
     await writeFile(path.join(root, 'app', '_layout.tsx'), "import MaterialIcons from '@expo/vector-icons/MaterialIcons'\n")
@@ -218,8 +216,6 @@ describe('release E2E contracts', () => {
     expect(firstWorker).toContain('const SHELL_ROUTES = ["/","/index.html","/sign-in","/sign-in.html"]')
 
     expect(firstWorker).toMatch(/pancake-aaaaaaaaaaaa-[a-f0-9]{12}/)
-    // The worker must precache what the shell boots from, or the reload that
-    // follows an update re-downloads the whole bundle over the network.
     expect(firstWorker).toContain(
       `const PRECACHE_URLS = ${JSON.stringify([
         '/', '/_expo/static/css/app.css', '/_expo/static/js/web/sign-in-abc.js',

@@ -81,8 +81,6 @@ export const validateSecurityCatalog = ({ phase, target, projectRef, repositoryF
         ? release.approvedMigrations.slice(before.count - release.baselineCount).map((row) => row.version) : [])) {
     throw new Error(`Migration history does not match the exact ${phase} contract`)
   }
-  // Local histories use canonical names; the production planner separately
-  // validates the audited historical aliases and their stored SQL fingerprints.
   for (const expected of release.approvedMigrations) {
     const file = repositoryFiles.find((row) => row.filename === `${expected.version}_${expected.name}.sql`)
     if (file?.sha256 !== expected.sha256) throw new Error('Approved migration source changed')

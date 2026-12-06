@@ -1,8 +1,6 @@
 import process from 'node:process'
 import { planReleaseMigrations } from './release-soak-migration-plan.mjs'
 
-// Each soak shard receives the plan attested against production once. It re-derives the
-// repository side from its own checkout so every shard runs the same pending range.
 export const soakShardPlanFailures = ({ filenames, deployedVersion, pendingFiles, pendingVersions, repositoryHead }) => {
   let plan
   try {

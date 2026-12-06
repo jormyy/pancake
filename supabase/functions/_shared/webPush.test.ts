@@ -24,7 +24,6 @@ async function hkdf(salt: Uint8Array<ArrayBuffer>, ikm: Uint8Array<ArrayBuffer>,
   return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info: infoBytes }, key, length * 8))
 }
 
-// Browser-side keys: what PushManager.subscribe() would hold.
 async function userAgent() {
   const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']) as CryptoKeyPair
   const publicRaw = new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey))
@@ -32,7 +31,6 @@ async function userAgent() {
   return { keys, publicRaw, auth, p256dh: base64UrlEncode(publicRaw), authB64: base64UrlEncode(auth) }
 }
 
-// Independent RFC 8291 receiver, as a user agent would decrypt.
 async function decrypt(body: Uint8Array<ArrayBuffer>, ua: Awaited<ReturnType<typeof userAgent>>) {
   const salt = body.slice(0, 16)
   const recordSize = new DataView(body.buffer, body.byteOffset).getUint32(16)

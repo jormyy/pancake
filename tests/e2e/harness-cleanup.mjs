@@ -1,8 +1,3 @@
-// Deletes harness-created players together with every row that still points at
-// them. `players` is referenced by several tables without ON DELETE CASCADE, so a
-// bare `delete from players` fails on the second run against the same database
-// (the perpetual harness hit `roster_players_player_id_fkey` twice on
-// 2026-09-12). Children are listed before their parents.
 
 /** @type {Array<{ table: string, column: string }>} */
 export const PLAYER_REFERENCE_TABLES = [

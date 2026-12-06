@@ -2,8 +2,6 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 import { getGameDisplayState, readHomeGameDisplay, resolveHomeSurface, saveHomeGameDisplay } from '@/lib/home-surface'
 
-// Review S4: the live-draft card must win over a failed refresh, and a failed
-// refresh must never be shown as "no matchup".
 describe('resolveHomeSurface', () => {
     const base = { leagueStatus: 'active', hasMatchup: false, loading: false, error: null, emptyConfirmed: true }
 
@@ -53,7 +51,6 @@ it('keeps live labels during a refresh and clears them on failed or offline read
     expect(getGameDisplayState(games, 'offline').liveTeams.size).toBe(0)
     expect(getGameDisplayState([{ ...games[0], status: 'Final' }], 'fresh').liveTeams.size).toBe(0)
 })
-
 
 it('reuses a complete game display only for the same owner, date, players, and read window', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)

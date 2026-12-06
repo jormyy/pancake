@@ -17,8 +17,6 @@ describe('persistent cache bounds', () => {
         vi.useRealTimers()
     })
 
-    // Both sides of the boundary. Asserting only the expired side passes even
-    // if the default age collapses to a millisecond and nothing is ever cached.
     it('keeps entries until a day old, then expires them', () => {
         vi.useFakeTimers()
         vi.setSystemTime(new Date('2026-07-09T00:00:00Z'))

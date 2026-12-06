@@ -124,7 +124,6 @@ afterEach(() => {
     vi.unstubAllGlobals()
 })
 
-// Logout cleanup runs after this tab already cleared its session (lib/auth.ts signOut).
 const LOGOUT = { ownerId: 'owner-a', accessToken: 'signed-out-access' }
 const afterLocalSignOut = () => mocks.sessionOwner.mockReturnValue(null)
 
@@ -443,7 +442,6 @@ it('recovers a lost registration response during sync by replacing stale authori
     expect(current?.endpoint).toBe('https://web.push.apple.com/new')
     await expect(getWebPushStatus()).resolves.toBe('on')
 })
-
 
 it.each(['expired', 'missing', 'future'] as const)('renews an unchanged subscription with a %s saved time', async age => {
     vi.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000)

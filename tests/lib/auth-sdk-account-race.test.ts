@@ -52,7 +52,6 @@ describe('installed SDK overlapping startup and password login', () => {
             expect(login.error).toBeNull()
             expect(JSON.parse(disk.get(key)!).user.id).toBe('B')
             release(new Response(JSON.stringify(status === 200 ? refreshedA : { msg: 'Refresh token revoked', error_code: 'refresh_token_not_found' }), { status }))
-            // Exercise the real SDK retry loop, not only the first rejected response.
             await vi.advanceTimersByTimeAsync(35_000)
             await initialized
             expect(refreshRequests).toBe(1)

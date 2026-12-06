@@ -10,29 +10,17 @@ import type { MatchupContext } from '@/lib/scoring'
 import type { NBAGameRow, LiveStatLine } from '@/lib/games'
 import type { LeagueAnnouncement } from '@/lib/league-announcements'
 import type { MatchupForecastDisplay } from '@/types/matchup-forecast'
-import { endOfLeagueDayUTC, resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
+import { resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
+import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePublicLiveSnapshot } from '@/hooks/use-public-live-snapshot'
 import { liveScoreView } from '@/lib/live-score-view'
-import { onLifecycle } from '@/lib/lifecycle'
 
 type HomePayload = HomeView & { forecast: MatchupForecastDisplay | null; announcements: LeagueAnnouncement[]; todaysGames: NBAGameRow[]; liveStats: Record<string, LiveStatLine>; startedTeams: string[]; teamMatchups: Record<string, { opponent: string; isHome: boolean }> }
 
 export function useMatchupData(current: { id: string; team_name?: string | null; role?: string } | null, user: { id: string } | null, league: Pick<LeagueInfo, 'id'> & Partial<LeagueInfo> | null, membershipValidated = true, membershipError: Error | null = null, refreshMemberships?: () => Promise<void>, matchupId?: string, initialDate?: string) {
     const focused = useIsFocused()
     const timezone = resolveLeagueTimezone(league?.timezone)
-    const [calendar, setCalendar] = useState(() => ({ timezone, day: todayLeague(timezone) }))
-    const day = calendar.timezone === timezone ? calendar.day : todayLeague(timezone)
-    const setDay = useCallback((value: string) => setCalendar(previous => previous.timezone === timezone && previous.day === value ? previous : { timezone, day: value }), [timezone])
-    useEffect(() => {
-        const update = () => setDay(todayLeague(timezone))
-        update()
-        const timer = setTimeout(update, Math.max(1, Date.parse(endOfLeagueDayUTC(day, timezone)) - Date.now() + 1))
-        const stop = onLifecycle(['focus', 'online', 'visible', 'hidden'], update)
-        return () => {
-            clearTimeout(timer)
-            stop()
-        }
-    }, [day, timezone, setDay])
+    const day = useLeagueDay(timezone)
     const identity = JSON.stringify([user?.id, league?.id, current?.id, timezone, day, matchupId, initialDate])
     const [selection, setSelection] = useState({ identity, date: initialDate ?? todayLeague(timezone) })
     if (selection.identity !== identity) setSelection({ identity, date: initialDate ?? day })
@@ -56,12 +44,12 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const matchupRef = useRef(matchup)
     matchupRef.current = matchup
     const setSelectedDate = useCallback((date: string) => setSelection({ identity, date }), [identity])
-    const refresh = useCallback(async () => { if (todayLeague(timezone) !== day) { setDay(todayLeague(timezone)); return }; if (membershipError) await refreshMemberships?.(); await refreshView(true) }, [day, timezone, setDay, membershipError, refreshMemberships, refreshView])
+    const refresh = useCallback(async () => { if (membershipError) await refreshMemberships?.(); await refreshView(true) }, [membershipError, refreshMemberships, refreshView])
     const latestSelection = useRef({ identity, date: requestedDate })
     latestSelection.current = { identity, date: requestedDate }
     const loadMyLineup = useCallback(async (_matchup: MatchupContext, date: string) => { if (latestSelection.current.identity !== identity || latestSelection.current.date !== date) return false; return refreshView(true) }, [identity, refreshView])
     const loadLineups = loadMyLineup
-    const refreshSilently = useCallback(async () => { if (todayLeague(timezone) !== day) { setDay(todayLeague(timezone)); return false }; return refreshView(false, false) }, [day, timezone, setDay, refreshView])
+    const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
     const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
     const displayMatchups = useMemo(() => {
         const matchups = new Map<string, MatchupGame>(Object.entries(data?.teamMatchups ?? {}))

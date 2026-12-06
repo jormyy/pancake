@@ -91,7 +91,7 @@ vi.mock('@/lib/format', () => ({
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/ui', () => ({
-    Button: 'Button', ErrorBanner: 'ErrorBanner', Page: 'Page', PageHeader: 'PageHeader',
+    Button: 'Button', ErrorBanner: 'ErrorBanner', LoadingState: 'LoadingState', Page: 'Page', PageHeader: 'PageHeader',
     usePageMetrics: () => ({ padX: 16, usableWidth: mocks.usableWidth }),
 }))
 vi.mock('@/components/roster/RosterItems', () => ({

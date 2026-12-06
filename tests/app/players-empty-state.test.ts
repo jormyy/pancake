@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/app/(tabs)/players'
 
 const state = vi.hoisted(() => ({ support: {} as Record<string, unknown>, search: {} as Record<string, unknown>, retry: vi.fn(), refresh: vi.fn() }))
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
 vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: ({ data, renderItem, ListEmptyComponent, ListFooterComponent }: { data: unknown[]; renderItem: (x: unknown) => React.ReactNode; ListEmptyComponent: React.ReactNode; ListFooterComponent: React.ReactNode }) => React.createElement(React.Fragment, null, data.length ? data.map(item => renderItem({ item })) : ListEmptyComponent, ListFooterComponent) }))
@@ -28,7 +28,7 @@ vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
 vi.mock('@/components/ui/RetainedPanel', () => ({ RetainedPanel: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: ({ children }: React.PropsWithChildren) => children, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
-vi.mock('@/components/ui', () => ({ Card: 'View', FilterSelect: 'FilterSelect', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16, compact: true }) }))
+vi.mock('@/components/ui', () => ({ Card: 'View', FilterSelect: 'FilterSelect', LoadingState: 'LoadingState', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16, compact: true }) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer | undefined
 const empty = () => screen!.root.findAllByType('EmptyState' as React.ElementType)

@@ -24,7 +24,6 @@ it.each([['Gary Trent Jr.', 'G. Trent', '1629018'], ['Jaren Jackson III', 'J. Ja
         }))
     })
     expect(screen.root.findAllByType('Avatar' as React.ElementType)).toHaveLength(1)
-    // As tall as the 16px name line, 2px gap and 16px game line; the image sits inside a 1px border.
     expect(flatStyle(screen.root.findByProps({ testID: 'matchup-player-avatar' }).props.style)).toMatchObject({ width: 34, height: 34 })
     expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(32)
     expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
@@ -38,12 +37,10 @@ it('mirrors headshots to the outer edges with scores beside the slot', async () 
     const props = rowProps()
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
-    // Each side is [headshot, name + game line], mirrored so both headshots sit on the outer edges.
     const sides = avatars.map(avatar => avatar.parent!.parent!.parent!.parent!.children.filter(child => typeof child !== 'string').map(child => typeof child === 'string' ? child : child.type))
     expect(sides[0]).toEqual([expect.any(Function), 'View'])
     expect(sides[1]).toEqual(['View', expect.any(Function)])
     const nameRows = screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!.children.filter(child => typeof child !== 'string').map(child => typeof child === 'string' ? child : child.type))
-    // Injury badges sit on the outer edge; the team logo is always right of the name.
     expect(nameRows).toEqual([['InjuryBadge', 'Text', expect.any(Function)], ['Text', expect.any(Function), 'InjuryBadge']])
     const names = screen.root.findAllByProps({ testID: 'matchup-player-name' })
     expect(names).toHaveLength(2)
@@ -92,7 +89,6 @@ it.each([
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual([`TOR @ OKC${suffix}`, `OKC vs TOR${suffix}`])
     expect(lines.every(line => line.findAllByType('Image' as React.ElementType).length === 1)).toBe(true)
-    // The game line is a centred row ("@", logo, time) so the logo sits level with the text; the time shrinks and clips to fit.
     expect(lines.every(line => String(line.type) === 'View' && flatStyle(line.props.style).alignItems === 'center')).toBe(true)
     const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.adjustsFontSizeToFit))
     expect(times).toHaveLength(suffix ? 2 : 0)

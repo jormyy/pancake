@@ -2,9 +2,6 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-// A release soak too long for one job runs as a chain of shards. Each shard runs a
-// contiguous block of the same simulated seasons and hands the next one the database
-// volume plus this checkpoint, so every cross-season check sees one continuous run.
 export const CHECKPOINT_SCHEMA_VERSION = 1
 
 /** @param {number} totalSeasons @param {number} shardCount */
@@ -71,7 +68,6 @@ const seasonSequenceFailures = (label, items, through) => {
     `${unexpected.length ? `; unexpected ${unexpected.join(', ')}` : ''}`]
 }
 
-/** Rows of a finished run: every season exactly once, in order, each PASS. */
 export const completedSoakFailures = (rows, totalSeasons) => {
   const seasonRows = rows.filter((row) => Number(row.season) !== 0)
   const failures = seasonSequenceFailures('Soak result', seasonRows, totalSeasons)
@@ -80,10 +76,6 @@ export const completedSoakFailures = (rows, totalSeasons) => {
   return failures
 }
 
-/**
- * The checkpoint a shard resumes from must come from the same release and plan and
- * cover exactly the seasons and shards before it.
- */
 export const checkpointFailures = (checkpoint, { releaseSha, planSha256, totalSeasons, shard, candidate }) => {
   if (shard.shard === 1) {
     return checkpoint ? ['Shard 1 must start without a soak checkpoint'] : []

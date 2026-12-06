@@ -1,6 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
 
-// Mock supabase before importing anything that uses it
 vi.mock('@/lib/supabase', () => ({
     supabase: { from: vi.fn() },
 }))
@@ -27,9 +26,6 @@ function row(overrides: Partial<StandingRow> = {}): StandingRow {
     }
 }
 
-// Precedence contract: wins DESC, pointsFor DESC, maxPointsFor DESC,
-// pointsAgainst ASC, teamName ASC, memberId ASC. Each entry's `first`
-// overrides make a row that must sort ahead of one built from `second`.
 const precedence: { key: string; first: Partial<StandingRow>; second: Partial<StandingRow> }[] = [
     { key: 'wins DESC', first: { wins: 7 }, second: { wins: 6 } },
     { key: 'pointsFor DESC', first: { pointsFor: 1100 }, second: { pointsFor: 1050 } },
@@ -52,9 +48,6 @@ describe('compareStandingsRows precedence matrix', () => {
         higher: entry,
         lower: precedence[index + 1],
     })))('$higher.key beats $lower.key when they disagree', ({ higher, lower }) => {
-        // A wins the higher-precedence key but loses the next key; A must still
-        // sort first. Distinct memberIds oppose A unless memberId is the key
-        // under test, so any accidental fallback would flip the order.
         const memberIdUnderTest = 'memberId' in { ...higher.first, ...lower.second }
         const a = row({ ...higher.first, ...lower.second, ...(memberIdUnderTest ? {} : { memberId: 'm-zzz' }) })
         const b = row({ ...higher.second, ...lower.first, ...(memberIdUnderTest ? {} : { memberId: 'm-aaa' }) })

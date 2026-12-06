@@ -38,7 +38,7 @@ import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, RosterAverage } from '@/lib/roster-stat
 import { colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { EmptyState } from '@/components/EmptyState'
 import { NoLeagueState } from '@/components/NoLeagueState'
-import { Button, ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
+import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
 
 import { countLabel, formatAvgPoints, formatStat } from '@/lib/format'
 import { ROSTER_SLOT_TAG_WIDTH, RosterClaimItem, RosterPickItem, RosterPlayerItem, RosterSectionBand, RosterSlotTag, TaxiPlayerItem } from '@/components/roster/RosterItems'
@@ -200,7 +200,7 @@ export default function RosterScreen() {
     const { claims: claimsParam } = useLocalSearchParams<{ claims?: string }>()
     const { padX, usableWidth } = usePageMetrics()
     const { user } = useAuth()
-    const { current, currentLeague, loading: leagueLoading, membershipStatus } = useLeagueContext()
+    const { current, currentLeague, loading: leagueLoading } = useLeagueContext()
     const leagueId = currentLeague?.id
 
     const listRef = useRef<ScrollView>(null)
@@ -295,8 +295,10 @@ export default function RosterScreen() {
     const load = refresh
 
     const columnWidth = Math.min(usableWidth + 2 * padX, layout.contentMaxWidth) - 2 * padX
-    const showRosterTable = columnWidth >= TABLE_MIN_WIDTH
-    const twoPane = columnWidth >= TABLE_MIN_WIDTH + spacing['2xl'] + layout.railWidth
+    const twoPane = columnWidth >= 1060
+    const railWidth = columnWidth >= TABLE_MIN_WIDTH + spacing['2xl'] + layout.railWidth ? layout.railWidth : 280
+    const mainWidth = twoPane ? columnWidth - spacing['2xl'] - railWidth : columnWidth
+    const showRosterTable = mainWidth >= (twoPane ? 760 : TABLE_MIN_WIDTH)
     const { openDraftRoom } = useDraftRoomLauncher(leagueId, { notifyOnError: true })
 
     const partitioned = useMemo(() => partitionRoster(roster), [roster])
@@ -769,11 +771,10 @@ export default function RosterScreen() {
     ), [renderRosterContent])
 
     if (!current) {
-
         if (leagueLoading) {
-            return <View style={styles.container} />
+            return <Page title="Roster"><LoadingState /></Page>
         }
-        return membershipStatus === 'empty' ? <EmptyState message="Join or create a league first." /> : <NoLeagueState />
+        return <NoLeagueState />
     }
 
     const sideCards = (
@@ -832,8 +833,8 @@ export default function RosterScreen() {
                 onMoveToIR={(player) => { void rosterLegality.modalProps.onMoveToIR(player) }}
             />
 
-            <DeferredContent ready={data != null} busy={loading || refreshing}>
-            {roster.length === 0 && loading ? <View style={{ flex: 1, minHeight: 320 }} aria-busy accessibilityState={{ busy: true }} /> : (
+            <DeferredContent ready={data != null} busy={loading || refreshing} fallback={<LoadingState />}>
+            {roster.length === 0 && loading ? <LoadingState /> : (
                 <View style={[styles.body, twoPane && styles.bodyTwoPane, { paddingHorizontal: twoPane ? padX : spacing.none }]}>
                     <View style={styles.main}>
                         <ScrollView
@@ -861,7 +862,7 @@ export default function RosterScreen() {
                         </ScrollView>
                     </View>
                     {twoPane ? (
-                        <ScrollView style={styles.rail} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
+                        <ScrollView style={[styles.rail, { width: railWidth }]} contentContainerStyle={styles.listContent} showsVerticalScrollIndicator={false}>
                             {sideCards}
                         </ScrollView>
                     ) : null}

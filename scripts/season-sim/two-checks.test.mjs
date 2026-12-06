@@ -18,8 +18,6 @@ test('declared draft input unavailability cannot hide an unrelated worker failur
 })
 
 test('every NBA-moved subject is checked each day, so a later subject is verified while an earlier one is not yet due', async () => {
-  // REAL-RAW box slices (six scoring categories) of the pinned 2025-26 inputs: Clayton's first two games for MEM and Harden's
-  // first for CLE. Subjects are in nbaTradeSetup's order (the plan's deadline trade first); owners and starts are SYNTHETIC.
   const line = (personId, name, [points, reboundsTotal, assists, steals, blocks, turnovers]) => ({ personId, name, statistics: { points, reboundsTotal, assists, steals, blocks, turnovers } })
   const boxes = {
     '0022500745': { home: 'POR', away: 'MEM', date: '2026-02-06', player: line(1642383, 'Walter Clayton Jr.', [11, 3, 4, 1, 0, 3]), id: 'clayton', points: 20.6 },

@@ -25,9 +25,6 @@ export const installRuntimeOverrides = async (browser, session, env, options = {
   try {
     await setOverrides()
   } catch (error) {
-    // Under heavy parallel sessions the document can still be mid-navigation
-    // (about:blank), where localStorage access throws SecurityError. Re-open
-    // the app origin once and retry.
     if (!/SecurityError|Access is denied/i.test(String(error))) throw error
     await browser(session, ['open', overrideUrl.toString()])
     await setOverrides()

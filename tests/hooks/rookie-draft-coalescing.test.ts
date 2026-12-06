@@ -84,7 +84,6 @@ const mount = async (resetCounters = true) => {
     }
 }
 const event = async (_table: 'drafts' | 'snake_draft_picks' = 'snake_draft_picks') => {
-    // Both watches use this same fallback callback in subscribeToRookieDraft.
     await act(async () => { boundary.callbacks.at(-1)!() })
 }
 const transaction = async () => { await event('snake_draft_picks'); await event('drafts') }
@@ -230,8 +229,6 @@ it('coalesces a 20-event reset and returns picked players to prospects', async (
     expect(measured.stateReads).toBe(1)
     expect(measured.prospectReads).toBe(1)
 })
-
-
 
 it('defers hidden notifications and catches up once on resume', async () => {
     await mount()
@@ -441,8 +438,6 @@ it.each(['no-op', 'error'])('retries an early expiry %s until the server accepts
     expect(latest.prospects.map(player => player.id)).toEqual(['b'])
 })
 
-// 110 s of fake time in 5 ms act() steps is 22,000 round-trips: about 0.6 s on an idle laptop, 3.2 s and over 5 s on a
-// loaded CI host. The 30 s limit (50x idle, 6x the 5 s default it hit) covers that harness cost; a hang still fails.
 it('caps retry frequency without permanently latching a very fast device clock', async () => {
     boundary.board!.draft.timerExpiryBehavior = 'auto_pick'
     boundary.board!.picks[0].timerExpiresAt = new Date(Date.now() - 1000).toISOString()

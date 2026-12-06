@@ -3,10 +3,6 @@ import type { LeagueStatus, LeagueMemberRole, Json } from './database'
 type WaiverMode = 'rolling' | 'faab'
 export type TradeVetoMode = 'disabled' | 'commissioner' | 'member_vote'
 
-/**
- * League data as returned from Supabase nested select.
- * This is the shape of `leagues` inside a `league_members` row.
- */
 export interface LeagueInfo {
     id: string
     name: string
@@ -39,9 +35,6 @@ export interface LeagueInfo {
     deleted_by?: string | null
 }
 
-/**
- * A league membership row with the nested league object fully typed.
- */
 export interface LeagueMembership {
     id: string
     role: LeagueMemberRole

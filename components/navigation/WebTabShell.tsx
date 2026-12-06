@@ -42,6 +42,7 @@ const SECTION_TITLES: { label: string; href: RouteHref }[] = [
 ]
 
 const PAGE_TITLES: { prefix: string; label: string }[] = [
+    { prefix: '/matchup', label: 'Matchup' },
     { prefix: '/timeline', label: 'Season timeline' },
     { prefix: '/lineup', label: 'Lineup' },
     { prefix: '/claim-player', label: 'Waiver Claim' },

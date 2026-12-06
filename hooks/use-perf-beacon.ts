@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Platform } from 'react-native'
 import { usePathname, useNavigationContainerRef, useGlobalSearchParams } from 'expo-router'
-import Constants from 'expo-constants'
+import appConfig from '@/app.json'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { API_URL } from '@/lib/shared/api'
@@ -91,7 +91,7 @@ function usePerfBeacon() {
         const observation = collector.current.open(screen, start, {
             cold, device_class: matchMedia('(pointer: coarse)').matches ? (innerWidth < 768 ? 'phone' : 'tablet') : 'desktop',
             connection_type: connection === 'slow-2g' || connection === '2g' || connection === '3g' || connection === '4g' ? connection : 'unknown',
-            app_version: (Constants.expoConfig?.version ?? 'unknown').slice(0, 40),
+            app_version: (appConfig.expo?.version ?? 'unknown').slice(0, 40),
         })
         if (!observation.selected) return
         return observeUsefulContent(screen, start, () => {

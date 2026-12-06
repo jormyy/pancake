@@ -379,7 +379,6 @@ export async function proposeTrade(
     return result.tradeId
 }
 
-// The request body shared by proposing, countering and editing a multi-team trade.
 function multiTeamTradeBody(memberId: string, payload: MultiTeamTradeProposalPayload) {
     return {
         ...(payload.estimateId ? { estimateId: payload.estimateId } : {}),

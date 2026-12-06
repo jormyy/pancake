@@ -1,4 +1,3 @@
-// Actual isolated trade settlement, waiver priority, busy retry, and rollback regression.
 import { spawn } from 'node:child_process'
 import { randomUUID,createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -69,7 +68,6 @@ class Session {
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 
-
 const checkout=fileURLToPath(new URL('../../',import.meta.url))
 function bindSource() {
   const names=['public/process_due_waiver_claims_atomic.sql','public/process_next_waiver_claim_atomic.sql',
@@ -78,7 +76,6 @@ function bindSource() {
   print('source-binding',{hashes:Object.fromEntries(names.map((name)=>[name,
     createHash('sha256').update(readFileSync(checkout+'supabase/sql/functions/by-name/'+name,'utf8')).digest('hex')]))})
 }
-// These invoker helpers capture real public-path errors. They add no production faults or delays.
 const helpers=`CREATE FUNCTION pg_temp.capture_complete(t uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY INVOKER AS $cap$ BEGIN
   PERFORM public.complete_accepted_trade_atomic(t);
@@ -152,7 +149,6 @@ async function fixture(control) {
       FROM unnest(ARRAY[${list(f.rosters)}]::uuid[],ARRAY[${list(f.players)}]::uuid[],
         ARRAY[${list(f.members)}]::uuid[]) t(r,p,m);
     COMMIT;`)
-  // The real public drop checks its actual authenticated identity. Player Q has no NBA team/slate.
   await root.query(`BEGIN; SET LOCAL ROLE authenticated;
     SELECT set_config('request.jwt.claim.sub',${quote(f.users[2])},true);
     SELECT public.drop_player_atomic(${quote(f.rosters[2])},${quote(f.season)},NULL::uuid); COMMIT;`)
@@ -197,8 +193,6 @@ const stateSql=(f)=>`SELECT jsonb_build_object(
   'priorities',(SELECT jsonb_agg(to_jsonb(p) ORDER BY member_id) FROM public.waiver_priorities p WHERE league_id=${quote(f.league)}),
   'transactions',(SELECT count(*) FROM public.roster_transactions WHERE league_id=${quote(f.league)}),
   'activity',(SELECT count(*) FROM public.league_activity WHERE league_id=${quote(f.league)}));`
-// Require ALL globally eligible claims at this date to be the two owned pending claims.
-// This is stronger than checking only the head: the processor can try-lock and skip busy leagues.
 const eligibleSql=(f)=>`SELECT c.id FROM public.waiver_claims c
   JOIN public.leagues l ON l.id=c.league_id AND l.status IN ('active','playoffs','offseason')
   JOIN public.league_seasons s ON s.id=c.league_season_id AND s.is_current=true
@@ -314,7 +308,6 @@ try {
             if('error' in cancelled) throw cancelled.error
             resultW=parse(cancelled.output); assert.equal(resultW.sqlstate,'57014')
           }
-          // capture_waiver rolls back its call; COMMIT releases own guard batch key.
           assert.deepEqual(parse(await root.query(stateSql(f))),before)
           await barrier.query('ROLLBACK;')
           const done=await pendingC; if('error' in done) throw done.error

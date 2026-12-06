@@ -63,8 +63,6 @@ Deno.test('a caller abort cancels the whole call instead of retrying', async () 
   assert((thrown as Error)?.message === 'caller gave up', `expected caller abort reason, got ${String(thrown)}`)
 })
 
-// Review C1: headers arrive, then the body stalls. The caller's overall
-// deadline must still cancel the body read.
 Deno.test('a caller deadline aborts a body that stalls after headers', async () => {
   let thrown: unknown = null
   await withFetch(async (_url, init) => {
@@ -77,8 +75,6 @@ Deno.test('a caller deadline aborts a body that stalls after headers', async () 
     return new Response(body, { status: 200 })
   }, async () => {
     const res = await fetchWithRetry('https://cdn.test/box', { signal: AbortSignal.timeout(30) }, { attemptTimeoutMs: 1000, ...noDelay })
-    // Bounded so a helper that leaves the body unlinked fails instead of hanging
-    // the runner; the guard timer is cleared so Deno's leak sanitizer stays quiet.
     let guard: number | undefined
     const bounded = new Promise((_, reject) => {
       guard = setTimeout(() => reject(new Error('body read did not abort')), 500)

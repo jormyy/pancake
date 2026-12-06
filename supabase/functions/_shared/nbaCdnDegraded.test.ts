@@ -1,7 +1,3 @@
-// NBA CDN degraded modes: a down or garbage source throws before any row can
-// be written (sync-schedule/sync-stats only write after a good parse), a
-// reshaped payload yields zero games rather than corrupt rows, and the next
-// good poll works with no manual action.
 
 let mode: 'good' | 'down' | 'garbage' | 'reshaped' = 'good'
 
@@ -20,7 +16,7 @@ const goodSchedule = {
           weekNumber: 1,
         },
         {
-          gameId: '0012700001', // preseason: filtered by callers via gameId
+          gameId: '0012700001',
           gameDateEst: '2026-10-10T00:00:00Z',
           homeTeam: { teamTricode: 'LAL' },
           awayTeam: { teamTricode: 'GSW' },

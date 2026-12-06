@@ -208,8 +208,6 @@ function buildRosterEligibilityAtCutoff(
                 cutoff,
             )
             if (latestAvailabilityTransaction && ROSTER_INACTIVE_TRANSACTION_TYPE_SET.has(latestAvailabilityTransaction.transaction_type)) return []
-            // NULL is legacy history without destination evidence. Acquiring straight into taxi did not exist
-            // then, so those players joined the active roster and a later taxi move has its own transaction.
             if (!latestAvailabilityTransaction && latestOwnershipTransaction.acquired_to_taxi === true) return []
             return rosterPlayerEligibility(latestOwnershipTransaction)
         }
@@ -460,9 +458,6 @@ async function loadLineupRows(
         .range(from, to))
 }
 
-// PostgREST refuses request lines over about 16 KB with an empty 431, which a single
-// in-list reaches near 430 players. A league's roster plus a season of adds and drops
-// can pass that, so stats are read in player batches; each player stays in one batch.
 const STATS_PLAYER_BATCH = 150
 
 function loadPlayerStatsForWeek(
@@ -487,7 +482,6 @@ function loadPlayerStatsForWeek(
         .order('game_date')
         .order('id')
         .range(from, to)
-        // The concatenated select string defeats PostgREST's response typing.
         .returns<StatRow[]>())
 }
 

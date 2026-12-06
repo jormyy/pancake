@@ -1,4 +1,3 @@
-// Real function-entry overlap. A third owned transaction gates the draft row.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import assert from 'node:assert/strict'
@@ -113,7 +112,6 @@ try {
   assert.equal(after.league,'drafting');
   if(action==='activate') assert.equal(resultA.activated,true);
   if(action==='reseed') assert.equal(resultA.reseeded,2);
-  // Restore this new fixture to completed and prove both legal operations succeed sequentially.
   await root.query(`UPDATE drafts SET status=${quote(initialStatus)},completed_at=NULL,pause_reason='member_absent' WHERE id=${quote(draft)}; UPDATE snake_draft_picks SET skipped_at=now(),skip_reason='No eligible players' WHERE draft_id=${quote(draft)};UPDATE leagues SET status='drafting' WHERE id=${quote(league)};`);
   await root.query(actionHelper);
   const controlA=parse(await root.query(`SELECT pg_temp.run_action(${quote(action)},${quote(draft)},${quote(user)});`));

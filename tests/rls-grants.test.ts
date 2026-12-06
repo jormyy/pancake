@@ -8,20 +8,6 @@ import {
     tablePrivilegeStatements,
 } from './source-guard'
 
-// Persistence-layer IDOR guard.
-//
-// These SECURITY DEFINER RPCs mutate gameplay state and DO NOT verify auth.uid()
-// — they trust a caller-supplied member_id/league_id. That is safe ONLY because
-// they are granted to `service_role` alone and reached exclusively through the
-// backend, which re-derives the member from the authenticated JWT. If any were
-// ever GRANTed EXECUTE to `authenticated`/`anon`, they become instant
-// cross-team takeover primitives (steal players, forge bids/waivers/vetoes,
-// toggle another team's IR, advance seasons).
-//
-// This test fails the build if any migration grants one of them to a client
-// role — the exact mistake a future "make this feature work from the client"
-// change would introduce.
-
 const MIGRATIONS = path.resolve(__dirname, '../supabase/migrations')
 
 const ANON_SELECT_TABLE_ALLOWLIST = new Set([
@@ -58,7 +44,6 @@ describe('service-role-only RPCs are never granted to client roles', () => {
     const sql = allMigrationSql()
 
     it('no migration grants EXECUTE to client roles via a blanket / default-privilege statement', () => {
-        // e.g. GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO authenticated;
         const blanketAll = sql.match(
             /GRANT\s+EXECUTE\s+ON\s+ALL\s+(?:FUNCTIONS|ROUTINES)\s+IN\s+SCHEMA\s+public\s+TO\s+[^;]+;/gi,
         ) ?? []
@@ -67,7 +52,6 @@ describe('service-role-only RPCs are never granted to client roles', () => {
                 /\b(authenticated|anon|public)\b/,
             )
         }
-        // e.g. ALTER DEFAULT PRIVILEGES ... GRANT EXECUTE ON FUNCTIONS TO authenticated;
         const defaultPriv = sql.match(
             /ALTER\s+DEFAULT\s+PRIVILEGES[^;]*GRANT\s+EXECUTE\s+ON\s+(?:FUNCTIONS|ROUTINES)\s+TO\s+[^;]+;/gi,
         ) ?? []

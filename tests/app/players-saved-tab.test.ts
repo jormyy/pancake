@@ -13,7 +13,7 @@ const savedApi = vi.hoisted(() => ({
     setPlayerSaved: vi.fn<(leagueId: string, playerId: string, saved: boolean) => Promise<boolean>>(),
 }))
 
-vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', Image: 'Image', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
+vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Image: 'Image', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
 vi.mock('expo-router', () => ({ useRouter: () => router, useLocalSearchParams: () => ({}) }))
@@ -76,6 +76,7 @@ vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({
 vi.mock('@/components/ui', () => ({
     Card: 'View',
     FilterSelect: 'FilterSelect',
+    LoadingState: 'LoadingState',
     MultiSelect: 'MultiSelect',
     Page: ({ children }: React.PropsWithChildren) => React.createElement('View', null, children),
     PageHeader: ({ tabs }: { tabs?: React.ReactNode }) => React.createElement('View', null, tabs),

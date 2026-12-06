@@ -1,15 +1,3 @@
-/**
- * Dependency audit gate.
- *
- * `npm audit --audit-level=high` cannot be used directly: the dependency tree
- * carries advisories with no published fix, so the gate fails on every run and
- * stops meaning anything. This wrapper fails on any high/critical advisory that
- * is not explicitly accepted below, and — just as importantly — fails when an
- * accepted advisory stops appearing, so the list cannot rot unnoticed.
- *
- * Adding an entry is a decision, not a formality: record why the risk is
- * acceptable and what would let us drop it.
- */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import process from 'node:process'
@@ -38,8 +26,6 @@ const ACCEPTED = [
 const GATED_SEVERITIES = new Set(['high', 'critical'])
 
 const runAudit = async () => {
-  // npm audit exits non-zero when it finds anything, so a rejection is expected
-  // and only the payload matters. A missing payload is a real failure.
   try {
     const { stdout } = await promisify(execFile)('npm', ['audit', '--json'], {
       maxBuffer: 32 * 1024 * 1024,

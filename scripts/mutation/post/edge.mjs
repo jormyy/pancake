@@ -25,7 +25,6 @@ function docker(args) {
 }
 
 function edgeContainer() {
-  // The CLI also names the Edge runtime's cache volume after the container.
   const inspected = docker(['inspect', '--type', 'container', container])
   if (inspected.status !== 0) return null
   const [info] = JSON.parse(inspected.stdout)

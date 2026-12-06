@@ -67,8 +67,6 @@ export const planReleaseMigrationsFromHistory = (filenames, deployedRows) => {
   return { ...plan, deployedHistory: applied }
 }
 
-// An approved migration may replace a converged helper. Its expected definition follows the
-// applied history: the audited base until that migration is applied, its recorded body after.
 export const expectedConvergence = (appliedVersions) => {
   const approvedVersions = new Set(attestations.approvedMigrations.map(({ version }) => version))
   const redefinitions = attestations.convergenceRedefinitions ?? []
@@ -93,8 +91,6 @@ export const expectedConvergence = (appliedVersions) => {
   })
 }
 
-// The generic planner above stays strict. Only this production entry point
-// accepts the audited aliases, with both recorded SQL and live convergence.
 export const planAttestedProductionMigrations = (repositoryFiles, snapshot, projectRef) => {
   if (projectRef !== attestations.projectRef) throw new Error('Unattested production project')
   if (!Array.isArray(snapshot?.history) || !Array.isArray(snapshot?.functions)) {
@@ -150,7 +146,6 @@ export const planAttestedProductionMigrations = (repositoryFiles, snapshot, proj
   }
   return {
     ...plan,
-    // Preserve actual recorded labels in evidence; canonicalization is comparison-only.
     deployedHistory: history.map(({ version, name }) => ({ version, name })),
     attestedAliases: attestations.aliases.map(({ version, difference }) => ({ version, difference })),
     projectRef,
@@ -158,7 +153,6 @@ export const planAttestedProductionMigrations = (repositoryFiles, snapshot, proj
 }
 
 export const readProductionHistorySnapshot = (payload) => {
-  // Supabase CLI versions emit either an array or a { rows } envelope.
   const rows = Array.isArray(payload) ? payload : payload?.rows
   if (!Array.isArray(rows) || rows.length !== 1 || !rows[0]?.snapshot) {
     throw new Error('Production history query must return one attestation snapshot')

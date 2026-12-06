@@ -82,7 +82,6 @@ async function clear(client, owner, endpoint, next) {
   return result.rows[0];
 }
 
-// Collect rejection immediately so a blocked request cannot cause an unhandled rejection.
 const settled = promise => promise.then(value => ({ value }), error => ({ error }));
 
 async function assertBlocked(holder, holderPid, waiterPid, advisory = false) {
@@ -117,7 +116,6 @@ async function runServerConcurrencyDraft(connect, fixture) {
   let completed = 0;
   const endpoint = label => `${fixture.endpointPrefix}${label}`;
   try {
-    // An uncommitted clear serializes the absent endpoint before first registration.
     for (const commit of [false, true]) {
       const target = endpoint(`clear-first-${commit}`);
       await first.query('BEGIN');
@@ -136,7 +134,6 @@ async function runServerConcurrencyDraft(connect, fixture) {
       completed++;
     }
 
-    // An uncommitted first registration also serializes an absent-row clear.
     for (const commit of [false, true]) {
       const target = endpoint(`register-first-${commit}`);
       await first.query('BEGIN');
@@ -155,7 +152,6 @@ async function runServerConcurrencyDraft(connect, fixture) {
       completed++;
     }
 
-    // Transfer commits before old-owner deletion; deletion must preserve B.
     {
       const owner = fixture.transferBeforeDeleteOwner;
       const target = endpoint('transfer-before-delete');
@@ -191,7 +187,6 @@ async function runServerConcurrencyDraft(connect, fixture) {
       assert.equal(Number(state.generation), 2);
       completed++;
     }
-    // Profile deletion blocks a register for that same profile before endpoint locks.
     for (const commit of [false, true]) {
       const owner = commit ? fixture.deleteCommitOwner : fixture.deleteRollbackOwner;
       const target = endpoint(`delete-first-${commit}`);
@@ -216,7 +211,6 @@ async function runServerConcurrencyDraft(connect, fixture) {
     }
     return { completed, connections: 2 };
   } finally {
-    // Disconnecting the waiter first releases pending work if an assertion fails.
     await first.query('ROLLBACK').catch(() => {});
     await second.end();
     await first.end();

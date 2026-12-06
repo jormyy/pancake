@@ -1,4 +1,3 @@
-// Actual isolated trade settlement, waiver priority, busy retry, and rollback regression.
 import { spawn } from 'node:child_process'
 import { randomUUID,createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -70,9 +69,6 @@ class Session {
 const root = new Session('inspector')
 const open = (name) => { const session = new Session(name); sessions.push(session); return session }
 
-
-// Own-fixture regression. Refuses non-local database targets.
-// No production function, trigger, or result is replaced.
 const checkout = fileURLToPath(new URL('../../', import.meta.url))
 const definitions = [
   'public.process_due_accepted_trades_atomic(integer)',

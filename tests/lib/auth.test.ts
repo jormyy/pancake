@@ -40,7 +40,6 @@ describe('signOut', () => {
         vi.mocked(captureLocalAuthSession).mockReturnValue({ session: { access_token: 'captured-A', user: { id: 'owner-A' } } } as never)
         vi.mocked(localAuthSessionMatches).mockReturnValue(true)
         vi.mocked(readStoredSessionTokens).mockReturnValue(tokens)
-        // Like the real helper: clears only while the captured account is still current, then drops the owner.
         vi.mocked(invalidateLocalAuthSession).mockImplementation(async (_expected, stillCurrent) => {
             if (!stillCurrent()) return false
             clearPersistentCaches()
@@ -103,7 +102,6 @@ describe('signOut', () => {
         expect(revokeDetachedSession).not.toHaveBeenCalled()
         await vi.advanceTimersByTimeAsync(5000)
         expect(await pending).toEqual({ serverSignOutConfirmed: true })
-        // A late SDK sign-out is not queued behind a stuck startup; storage is already cleared.
         expect(mockAuth.signOut).not.toHaveBeenCalled()
         expect(revokeDetachedSession).toHaveBeenCalledOnce()
     })
@@ -137,7 +135,6 @@ describe('signOut', () => {
         vi.mocked(revokeDetachedSession).mockRejectedValueOnce(new Error('network'))
         expect(await signOut()).toEqual({ serverSignOutConfirmed: false })
         expect(invalidateLocalAuthSession).toHaveBeenCalledOnce()
-        // Without a usable session the browser subscription is still stopped locally.
         expect(vi.mocked(detachWebPushFromAccount).mock.calls[0][0]).toEqual({ ownerId: 'owner-A', accessToken: null })
     })
 

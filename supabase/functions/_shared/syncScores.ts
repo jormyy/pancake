@@ -17,8 +17,6 @@ import {
     weekRange,
 } from './scoreShared.ts'
 
-// NBA stat corrections arrive 1–2 days after a game; past that a Final box score
-// is settled and does not need re-fetching. Kept generous over the observed lag.
 const STAT_CORRECTION_WINDOW_DAYS = 4
 
 const LEAGUE_SYNC_CONCURRENCY = 8
@@ -43,7 +41,6 @@ type MatchupForScore = {
     home_points: number | null
     away_points: number | null
 }
-
 
 type MatchupForFinalization = {
     id: string
@@ -107,8 +104,6 @@ type MatchupWinnerInput = {
     away_member_id: string
 }
 
-
-
 type GameDateForRefresh = {
     stats_synced_at: string | null
     game_date: string
@@ -121,12 +116,10 @@ type FinalizedRegularSeasonMatchupWeek = {
     is_finalized: boolean | null
 }
 
-
 type StandingSnapshotMember = {
     week_number: number
     member_id: string
 }
-
 
 function scoringSettingsFromJson(value: Json | null | undefined): Record<string, number> {
     if (value == null || typeof value !== 'object' || Array.isArray(value)) return {}
@@ -143,11 +136,6 @@ function isPlayoffMatchupType(matchupType: string): boolean {
         matchupType === 'playoff_final'
 }
 
-// Once the next playoff round exists, the prior round's result has been
-// consumed by bracket advancement and is immutable: a stat correction landing
-// after advancement updates player stat rows but never re-decides the closed
-// playoff matchup. Corrections inside the pre-advancement grace window still
-// reconcile normally.
 async function loadLockedPlayoffTypes(
     leagueId: string,
     leagueSeasonId: string,
@@ -215,10 +203,6 @@ async function buildStandingsSnapshotRows(
     maxPossiblePointsByMember: Map<string, number>,
     scoringReadStartedAt: string,
 ): Promise<StandingSnapshotUpsertRow[] | null> {
-    // Standings (wins/losses/PF/PA/max) only accumulate from regular_season
-    // matchups. Playoff matchups (QF/SF/Final) are finalized in the same week
-    // loop but must not inflate season records — they're tracked separately
-    // via matchups.matchup_type and surfaced through the bracket UI.
     const regularSeasonMatchups = matchups.filter(
         (m) => m.matchup_type === 'regular_season',
     )
@@ -403,10 +387,6 @@ async function hasPendingScoreGames(startDate: string, endDate: string, seasonYe
     return (data ?? []).some(game => isRegularSeasonGameId(game.nba_game_id))
 }
 
-// If all games in a week are finished, mark matchups as finalized. Already
-// finalized rows are reconciled without notifications so late NBA stat
-// corrections cannot leave displayed scores, winners, max possible, and
-// standings snapshots out of sync.
 async function finalizeWeekIfComplete(
     leagueId: string,
     leagueSeasonId: string,
@@ -416,7 +396,6 @@ async function finalizeWeekIfComplete(
     referenceDate: Date,
     failedRecoveryDates: ReadonlySet<string>,
 ) {
-    // Get the week's date range from season_weeks (authoritative)
     const { data: weekData, error: weekErr } = await supabase
         .from('season_weeks')
         .select('week_start, week_end')
@@ -583,10 +562,6 @@ async function finalizeWeekIfComplete(
     console.log(`[scores] Finalized/reconciled week ${weekNumber} for league ${leagueId}`)
 }
 
-// Calculates and persists home/away points for all matchups in a given week.
-//
-// Finalized playoff points persist with their decision in finalizeWeekIfComplete.
-// The database rejects a late live-score write after finalization or advancement.
 async function updateWeekPoints(
     leagueId: string,
     seasonId: string,
@@ -652,8 +627,6 @@ async function updateWeekPoints(
         ))
     }
 
-    // matchups has realtime enabled; an unchanged-score upsert still produces WAL
-    // and a broadcast to every subscribed client, so no-op rows are filtered out.
     const updates = matchups.flatMap((matchup) => {
         const homePoints = pointsByMember.get(matchup.home_member_id) ?? 0
         const awayPoints = pointsByMember.get(matchup.away_member_id) ?? 0
@@ -843,8 +816,6 @@ async function syncStatsForCompletedWeeks(
                     const weekNumber = weekNumberForGameDate(game.game_date, weekBounds)
                     if (weekNumber == null || !weekSet.has(weekNumber)) return false
                     if (game.game_date < today) {
-                        // Age limits correction polling only after a successful stats sync.
-                        // Missing initial box scores still need recovery in longer rounds.
                         return gamePhase(game) !== 'settled' || game.game_date >= settledBefore
                     }
                     return game.status !== 'Scheduled' && game.status !== 'InProgress'
@@ -856,7 +827,6 @@ async function syncStatsForCompletedWeeks(
     await syncStatsForDates(dateKeys, onDateError)
 }
 
-// Update current matchups and replay corrected historical seasons.
 export async function syncScores(leagueId?: string, referenceDate = new Date(), options: { recoverStats?: boolean; onPublicationRetry?: () => void } = {}) {
     const seasons = await fetchAllPages<{
         id: string
@@ -876,10 +846,6 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
     })
     if (!seasons.length) return
 
-    // Per-league work is independent across leagues. Fan out with bounded
-    // concurrency so the 60s live-poll wall clock scales with the slowest
-    // leagues without an unbounded connection burst, and isolate per-league
-    // failures: one broken or slow league must not abort or starve the rest.
     type SeasonPlan = {
         season: (typeof seasons)[number]
         weekNumber: number
@@ -913,9 +879,6 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
         console.error(`[scores] planning failed for some league(s): ${errorText(error)}`)
     })
 
-    // Stat sync writes global player_game_stats, so running it per league would
-    // duplicate the same CDN box-score fetches and race identical upserts. Run
-    // it once per season year over the union of every league's weeks.
     const weeksBySeasonYear = new Map<number, Set<number>>()
     for (const plan of plans) {
         const weeks = weeksBySeasonYear.get(plan.season.season_year) ?? new Set<number>()
@@ -944,23 +907,14 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
         plans.map(({ season, weekNumber, weeksToSync }) => async () => {
             if (failedRecoveryYears.has(season.season_year)) return
             const settings = scoringSettingsFromJson(season.leagues?.scoring_settings)
-            // Score every week the season covers. Playoff rounds use the
-            // week_number stored on each generated matchup, and the scoring pass
-            // is matchup-type agnostic: it sums lineup×stats for whichever rows
-            // exist at the given week. Skipping playoff weeks here would leave
-            // bracket matchups with null home_points/away_points forever,
-            // blocking advanceToFinal.
 
             console.log(`[scores] Syncing week ${weekNumber} for league ${season.league_id}`)
 
-            // An overlapping correction must remain newer than this read boundary.
             const scoringReadStartedAt = new Date().toISOString()
             for (const scoreWeek of weeksToSync) {
                 await updateWeekPoints(season.league_id, season.id, season.season_year, scoreWeek, settings, options.onPublicationRetry)
             }
 
-            // Finalize older weeks before newer weeks so cumulative standings for
-            // week N always build on the week N-1 snapshot when both close late.
             for (const finalizeWeek of weeksToSync) {
                 await finalizeWeekIfComplete(season.league_id, season.id, finalizeWeek, season.season_year,
                     scoringReadStartedAt, referenceDate, failedRecoveryDates.get(season.season_year) ?? new Set())
@@ -972,7 +926,6 @@ export async function syncScores(leagueId?: string, referenceDate = new Date(), 
         console.error(`[scores] sync failed for some league(s): ${errorText(error)}`)
     })
 
-    // Finish independent healthy work before reporting any incomplete scoring.
     const failures = [...recoveryFailures, ...planFailures.map((message) => new Error(message)),
         ...syncFailures.map((message) => new Error(message))]
     if (failures.length) throw new AggregateError(failures, 'Score sync failed for some inputs; healthy scoring completed')

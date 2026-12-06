@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-// The lineup read's short-lived caches: silent refreshes reuse slot templates
-// (5 min) and rosters (60 s), concurrent reads share one request, a realtime
-// roster invalidation forces a fresh read, and a failed read is never kept.
-
 const state = vi.hoisted(() => ({
     counts: new Map<string, number>(),
     failTemplates: 0,

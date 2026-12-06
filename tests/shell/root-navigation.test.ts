@@ -19,6 +19,7 @@ vi.mock('@/contexts/league-context', () => ({ LeagueProvider: ({ children }: Rea
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
+vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/auth/AuthHydrationFrame', () => ({ AuthHydrationFrame: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/LeagueAccessNotice', () => ({ LeagueAccessNotice: () => null }))

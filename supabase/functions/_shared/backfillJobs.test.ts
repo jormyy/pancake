@@ -1,4 +1,3 @@
-// backfillJobs reads the Supabase client configuration at import.
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:9')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'sb_secret_test')
 const { BackfillAdmissionError, backfillJobAuthority } = await import('./backfillJobs.ts')

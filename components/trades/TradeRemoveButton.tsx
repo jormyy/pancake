@@ -1,7 +1,6 @@
 import { Pressable, StyleSheet, Text } from 'react-native'
 import { colors, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
 
-// "Remove" for a team or asset in the trade builder.
 export function TradeRemoveButton({ label, testID, onPress }: { label: string; testID: string; onPress: () => void }) {
     return (
         <Pressable

@@ -1,11 +1,5 @@
 import { strict as assert } from 'node:assert'
 
-// Degraded-source contract for the ESPN player source: a broken, truncated,
-// or reshaped payload is refused outright (no writes possible), and a
-// recovered source works again on the next run with no manual action.
-// Completeness contract: only a listing that covers every NBA team with
-// identifiable athletes has no gaps, so only it can release unlisted players.
-
 let draftYear = 2025
 
 let mode: 'good' | 'league' | 'few-teams' | 'garbage' | 'down' | 'empty-rosters' | 'missing-injuries' | 'empty-injuries' | 'reshaped-injuries' | 'unmapped-injuries' | 'missing-experience' | 'malformed-injury' | 'injuries-down' | 'brown-collision' = 'good'
