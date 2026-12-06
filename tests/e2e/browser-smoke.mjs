@@ -261,7 +261,7 @@ export const routeEvidenceFailures = ({ online, offline, reconnect }, requiredLa
       if (phase === 'offline' ? observation.networkProbeReached !== false : observation.networkProbeReached !== true) {
         failures.push(`${phase}.${observation.label} has the wrong measured network state`)
       }
-      if (!Array.isArray(observation.cacheNames) || !observation.cacheNames.some((name) => name.endsWith('-shell'))) {
+      if (!Array.isArray(observation.cacheNames) || !observation.cacheNames.some((name) => name.endsWith('-public-v1-shell'))) {
         failures.push(`${phase}.${observation.label} has no versioned shell cache`)
       }
       if (phase !== 'offline' && (!observation.navigation || !Number.isFinite(observation.navigation.responseEndMs))) {
@@ -272,9 +272,18 @@ export const routeEvidenceFailures = ({ online, offline, reconnect }, requiredLa
   return failures
 }
 
+const PUBLIC_SHELL_CACHE_SUFFIX = '-public-v1-shell'
+
+export const expectedShellCacheName = (version) => `${version}${PUBLIC_SHELL_CACHE_SUFFIX}`
+
+export const hasRestoredOriginalWorker = ({ cacheNames, originalVersion, testVersion }) =>
+  Array.isArray(cacheNames) &&
+  cacheNames.includes(expectedShellCacheName(originalVersion)) &&
+  !cacheNames.some((name) => typeof name === 'string' && name.startsWith(String(testVersion)))
+
 export const workerUpdateFailures = (proof) => [
   proof?.oldCachesDeleted === true ? null : 'old worker caches remain',
-  proof?.newShellCache === `${proof?.testVersion}-shell` ? null : 'new shell cache is missing',
+  proof?.newShellCache === expectedShellCacheName(proof?.testVersion) ? null : 'new shell cache is missing',
   proof?.workerWaitingAfterUpdate === false ? null : 'updated worker remains waiting',
   proof?.controllerChanged === true ? null : 'controller did not change',
   proof?.pageReloaded === true ? null : 'controller change did not load a new page document',
@@ -287,8 +296,13 @@ const verifyWorkerUpdate = async (session) => {
   if (!versionMatch || versionMatch[1] === 'pancake-dev') {
     throw new Error('PWA update proof requires a release-stamped service worker')
   }
+  const shellCacheMatch = originalSource.match(/const SHELL_CACHE = `\$\{VERSION\}([^`]+)`/)
+  if (!shellCacheMatch || shellCacheMatch[1] !== PUBLIC_SHELL_CACHE_SUFFIX) {
+    throw new Error('PWA update proof requires the public-v1 shell cache identity')
+  }
   const originalVersion = versionMatch[1]
   const testVersion = `pancake-e2e-update-${Date.now()}`
+  const updatedShellCache = expectedShellCacheName(testVersion)
   const originalCaches = await browserJson(session, 'caches.keys().then((value) => JSON.stringify(value))')
   const originalTimeOrigin = await browserJson(session, 'JSON.stringify(performance.timeOrigin)')
   let restoredOriginalWorker = false
@@ -325,7 +339,7 @@ const verifyWorkerUpdate = async (session) => {
       })()`).catch(() => null)
       const oldCachesDeleted = observed && originalCaches.every((name) => !observed.cacheNames.includes(name))
       if (
-        observed?.cacheNames.includes(`${testVersion}-shell`) &&
+        observed?.cacheNames.includes(updatedShellCache) &&
         observed.controllerChanged &&
         observed.timeOrigin !== originalTimeOrigin &&
         oldCachesDeleted
@@ -338,7 +352,7 @@ const verifyWorkerUpdate = async (session) => {
       originalCaches,
       cacheNamesAfterUpdate: observed.cacheNames,
       oldCachesDeleted: originalCaches.every((name) => !observed.cacheNames.includes(name)),
-      newShellCache: observed.cacheNames.find((name) => name === `${testVersion}-shell`) ?? null,
+      newShellCache: observed.cacheNames.find((name) => name === updatedShellCache) ?? null,
       workerWaitingAfterUpdate: observed.waiting,
       controllerChanged: observed.controllerChanged,
       pageNavigationType: observed.navigationType,
@@ -357,7 +371,7 @@ const verifyWorkerUpdate = async (session) => {
     for (let attempt = 0; attempt < 40; attempt += 1) {
       await browser(session, ['wait', '500'])
       const restoredCaches = await browserJson(session, 'caches.keys().then((value) => JSON.stringify(value))').catch(() => [])
-      if (restoredCaches.includes(`${originalVersion}-shell`) && !restoredCaches.some((name) => name.startsWith(testVersion))) {
+      if (hasRestoredOriginalWorker({ cacheNames: restoredCaches, originalVersion, testVersion })) {
         restoredOriginalWorker = true
         break
       }
