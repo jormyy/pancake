@@ -53,6 +53,10 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
+function stopSlotLabelTap(event: { stopPropagation?: () => void }) {
+    event.stopPropagation?.()
+}
+
 function matchupParts(team: string | null | undefined, matchup: MatchupGame | undefined, timezone?: string) {
     if (!team || !matchup) return null
     let suffix = matchup.statusLabel
@@ -448,12 +452,15 @@ function MatchupRowImpl({
                     compact && styles.slotChipCenterCompact,
                     { backgroundColor: alpha(chipColor, 0.13) },
                 ]}
-                pointerEvents="none"
+                pointerEvents="box-none"
                 accessibilityLabel={isExtraOppRow ? undefined : myPlayer
                     ? `${slotType} slot, ${myPlayer.displayName}`
                     : `Empty ${slotType} slot ${slotIndex + 1}`}
             >
-                <Text style={[styles.slotChipText, strongSlot && styles.slotChipTextStrong, { color: chipColor }]}>
+                <Text
+                    style={[styles.slotChipText, strongSlot && styles.slotChipTextStrong, { color: chipColor }]}
+                    {...(Platform.OS === 'web' ? ({ onClick: stopSlotLabelTap } as object) : {})}
+                >
                     {isExtraOppRow ? '—' : slotType}
                 </Text>
             </View>
