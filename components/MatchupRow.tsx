@@ -25,6 +25,7 @@ const FPTS_W = componentTokens.matchupRow.pointsWidth
 const STAT_COL_W = componentTokens.matchupRow.statWidth
 const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
+const COMPACT_SCORE_TARGET_W = componentTokens.matchupRow.compactScoreTargetWidth
 const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
 const COMPACT_SCORE_HIT_INSET = componentTokens.matchupRow.compactScoreHitInset
 const STABLE_PLACEHOLDER = '—'
@@ -566,9 +567,9 @@ const styles = StyleSheet.create({
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', alignItems: 'center', width: COMPACT_SCORE_W + COMPACT_SCORE_HIT_INSET, minHeight: controlSize.minTouch },
-    scoreTargetCompactLeft: { marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET },
-    scoreTargetCompactRight: { marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET },
+    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', width: COMPACT_SCORE_TARGET_W, minHeight: controlSize.minTouch },
+    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET },
+    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },

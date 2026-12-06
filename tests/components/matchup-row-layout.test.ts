@@ -152,16 +152,18 @@ it('keeps the non-compact game line at the caption size', async () => {
 it('lays out compact rows with the shared compact tokens', async () => {
     expect(componentTokens.matchupRow).toMatchObject({
         compactSlotWidth: controlSize.minTouch,
+        compactScoreTargetWidth: controlSize.minTouch,
         compactScoreWidth: 24,
         compactScoreGap: spacing.xs,
-        compactScoreHitInset: spacing.lg,
+        compactScoreHitInset: spacing.md,
         compactGap: 0,
         compactGameLogo: 12,
         compactGameLineGap: 2,
         compactPaddingHorizontal: 6,
     })
-    expect(componentTokens.matchupRow.compactScoreHitInset).toBe(12)
-    expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(36)
+    expect(componentTokens.matchupRow.compactScoreTargetWidth).toBe(44)
+    expect(componentTokens.matchupRow.compactScoreHitInset).toBe(8)
+    expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(32)
     expect('compactScoreInset' in componentTokens.matchupRow).toBe(false)
     await act(async () => { screen = create(React.createElement(MatchupRow, rowProps())) })
     const row = screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance
@@ -177,13 +179,13 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(chipText!.props.onPress).toBeUndefined()
     expect(chipText!.props.accessibilityRole).not.toBe('button')
     const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
-    expect(scores.every(node => flatStyle(node.props.style).width === 36)).toBe(true)
+    expect(scores.every(node => flatStyle(node.props.style).width === 44)).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).minHeight === 44)).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).alignSelf === 'stretch')).toBe(true)
-    expect(flatStyle(scores[0].props.style)).toMatchObject({ marginRight: -12, paddingRight: 12 })
+    expect(flatStyle(scores[0].props.style)).toMatchObject({ alignItems: 'flex-end', marginRight: -8, paddingRight: 8 })
     expect(flatStyle(scores[0].props.style).marginLeft).toBeUndefined()
     expect(flatStyle(scores[0].props.style).paddingLeft).toBeUndefined()
-    expect(flatStyle(scores[1].props.style)).toMatchObject({ marginLeft: -12, paddingLeft: 12 })
+    expect(flatStyle(scores[1].props.style)).toMatchObject({ alignItems: 'flex-start', marginLeft: -8, paddingLeft: 8 })
     expect(flatStyle(scores[1].props.style).marginRight).toBeUndefined()
     expect(flatStyle(scores[1].props.style).paddingRight).toBeUndefined()
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
@@ -201,32 +203,34 @@ const estimatedTextWidth = (text: string, fontSize: number) => [...text]
     .reduce((total, char) => total + fontSize * (/[0-9]/.test(char) ? 0.56 : /[.:]/.test(char) ? 0.3 : /\s/.test(char) ? 0.35 : 0.62), 0)
 
 it.each([375, 390])('keeps compact score targets clear of player text and the slot chip at %spx', async viewport => {
-    const { compactSlotWidth, compactScoreWidth, compactScoreGap, compactScoreHitInset, compactPaddingHorizontal, compactGameLogo, compactGameLineGap, gameLineHeight } = componentTokens.matchupRow
+    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactPaddingHorizontal, compactGameLogo, compactGameLineGap, gameLineHeight } = componentTokens.matchupRow
     const avatarFrame = textStyles.rowTitle.lineHeight + spacing.xxs + gameLineHeight
-    const rowWidth = viewport - 24
+    const rowWidth = viewport
+    const scoreFootprint = compactScoreTargetWidth - compactScoreHitInset
     const sideWidth = (rowWidth - compactSlotWidth) / 2
     const chipLeft = rowWidth / 2 - compactSlotWidth / 2
     const chipRight = rowWidth / 2 + compactSlotWidth / 2
     const leftBlockLeft = compactPaddingHorizontal
-    const leftBlockRight = leftBlockLeft + sideWidth - compactPaddingHorizontal - compactScoreGap - compactScoreWidth
-    const leftScoreLeft = chipLeft - compactScoreGap - compactScoreWidth
+    const leftBlockRight = leftBlockLeft + sideWidth - compactPaddingHorizontal - compactScoreGap - scoreFootprint
+    const leftScoreLeft = chipLeft - compactScoreGap - scoreFootprint
     const leftScoreRight = chipLeft - compactScoreGap
     const rightScoreLeft = chipRight + compactScoreGap
-    const rightScoreRight = rightScoreLeft + compactScoreWidth
+    const rightScoreRight = rightScoreLeft + scoreFootprint
     const rightBlockLeft = rightScoreRight
     const rightBlockRight = rowWidth - compactPaddingHorizontal
-    const hitWidth = compactScoreWidth + compactScoreHitInset
+    const hitWidth = compactScoreTargetWidth
     const leftScoreHitLeft = leftBlockRight
     const leftScoreHitRight = leftScoreRight + compactScoreHitInset
     const rightScoreHitLeft = rightScoreLeft - compactScoreHitInset
     const rightScoreHitRight = rightBlockLeft
+    expect(scoreFootprint + compactScoreHitInset).toBe(hitWidth)
     expect(leftBlockRight).toBe(leftScoreLeft)
     expect(rightScoreRight).toBe(rightBlockLeft)
     expect(leftScoreHitLeft).toBe(leftBlockRight)
     expect(rightScoreHitRight).toBe(rightBlockLeft)
     expect(leftScoreHitRight - leftScoreHitLeft).toBe(hitWidth)
     expect(rightScoreHitRight - rightScoreHitLeft).toBe(hitWidth)
-    expect(hitWidth).toBe(36)
+    expect(hitWidth).toBe(44)
     expect(controlSize.minTouch + spacing.lg).toBe(56)
     expect(hitWidth * (controlSize.minTouch + spacing.lg)).toBeGreaterThan(controlSize.minTouch * controlSize.minTouch)
     expect(leftScoreLeft).toBeGreaterThanOrEqual(leftBlockLeft)
@@ -246,6 +250,8 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     expect(utilWidth).toBeLessThan(compactSlotWidth)
     expect(leftScoreHitRight).toBeLessThan(utilLeft)
     expect(rightScoreHitLeft).toBeGreaterThan(utilRight)
+    expect(utilLeft - leftScoreHitRight).toBeGreaterThan(spacing.xs)
+    expect(rightScoreHitLeft - utilRight).toBeGreaterThan(spacing.xs)
     expect(compactScoreGap + (compactSlotWidth - utilWidth) / 2).toBeGreaterThan(spacing.sm)
 })
 

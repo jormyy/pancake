@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupLineupView } from '@/components/MatchupLineupView'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
+import { colors, radii } from '@/constants/tokens'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
 
@@ -60,6 +61,10 @@ const props = (): React.ComponentProps<typeof MatchupLineupView> => ({
     capacity: { bench: 1, ir: 0, taxi: 0 }, compact: true, dense: true,
 })
 const totals = () => ['left', 'right'].map(side => screen.root.findByProps({ testID: `matchup-daily-total-${side}` }).props.children)
+const flatStyle = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
+const sectionStyles = () => screen.root.findAllByType('View' as React.ElementType)
+    .map(node => flatStyle(node.props.style))
+    .filter(style => style.borderCurve === 'continuous' && style.backgroundColor === colors.bgCard)
 
 it('puts one band after the starters and before the bench, with matching row totals', async () => {
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
@@ -95,4 +100,15 @@ it('hides lineup slot counts when viewing another team', async () => {
     expect(counts().length).toBeGreaterThan(0)
     await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), hideSlotCounts: true })))
     expect(counts()).toEqual([])
+})
+
+it('makes phone lineup sections full bleed and square while keeping regular sections rounded', async () => {
+    await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
+    const compactSections = sectionStyles()
+    expect(compactSections.length).toBeGreaterThan(0)
+    expect(compactSections.every(style => style.marginHorizontal === -12 && style.borderRadius === 0)).toBe(true)
+    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), compact: false })))
+    const regularSections = sectionStyles()
+    expect(regularSections.length).toBeGreaterThan(0)
+    expect(regularSections.every(style => style.borderRadius === radii.xl && style.marginHorizontal === undefined)).toBe(true)
 })
