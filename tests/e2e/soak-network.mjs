@@ -24,6 +24,7 @@ export const backendJson = async (env, pathname, body = {}) => {
     headers: {
       'content-type': 'application/json',
       'x-e2e-secret': env.e2eAdminSecret,
+      'x-request-id': randomUUID(),
     },
     body: JSON.stringify(body),
   })
@@ -48,6 +49,7 @@ export const backendAuthedJson = async (env, pathname, token, body = {}) => {
     headers: {
       authorization: `Bearer ${token}`,
       'content-type': 'application/json',
+      'x-request-id': randomUUID(),
     },
     body: JSON.stringify(pathname.startsWith('/trades/') ? { requestId: randomUUID(), ...body } : body),
   })
