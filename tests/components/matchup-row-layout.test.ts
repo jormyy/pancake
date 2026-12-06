@@ -158,6 +158,9 @@ it('lays out compact rows with the shared compact tokens', async () => {
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
     const playerContents = avatars.map(avatar => avatar.parent!.parent!.parent!.parent!)
     expect(playerContents.every(content => flatStyle(content.props.style).gap === 2)).toBe(true)
+    const nameRows = screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => flatStyle(name.parent!.props.style))
+    expect(nameRows[0]).toMatchObject({ paddingRight: 2 })
+    expect(nameRows[1]).toMatchObject({ paddingLeft: 2 })
 })
 
 it('keeps compact live accents flush to the outer edge and the slot chip', async () => {

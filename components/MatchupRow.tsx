@@ -283,7 +283,7 @@ function PlayerSide({
         const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
         const text = (
             <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
-                <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
+                <View style={[styles.nameRow, compact && styles.nameRowCompact, compact && (left ? styles.nameRowCompactLeft : styles.nameRowCompactRight), styles.nameRowBesideAvatar, { justifyContent: align }]}>
 
                     {left ? [badge, name, logo] : [name, logo, badge]}
                 </View>
@@ -585,6 +585,8 @@ const styles = StyleSheet.create({
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: componentTokens.matchupRow.nameLineHeight, maxWidth: '100%' },
     nameRowCompact: { maxWidth: '100%', minWidth: 0, height: componentTokens.matchupRow.compactNameLineHeight, gap: spacing.xxs, flexShrink: 1 },
+    nameRowCompactLeft: { paddingRight: spacing.xxs },
+    nameRowCompactRight: { paddingLeft: spacing.xxs },
     gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
 
