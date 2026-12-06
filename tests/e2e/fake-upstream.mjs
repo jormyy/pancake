@@ -208,6 +208,10 @@ export function createFakeUpstreamServer({ seasonYear = 2027, calendarWeeks = 26
         })
       }
 
+      if (req.method === 'GET' && url.pathname === '/apis/site/v2/sports/basketball/nba/news') {
+        return json(res, 200, { articles: [] })
+      }
+
       if (req.method === 'GET' && url.pathname === '/v1/players/nba') {
         state.hits.sleeper += 1
         return json(res, 200, Object.fromEntries(state.players))

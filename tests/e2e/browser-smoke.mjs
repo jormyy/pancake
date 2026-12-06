@@ -52,6 +52,17 @@ export const REQUIRED_FULL_SWEEP_LABELS = [
   ...NAVIGATION_SWEEP_ROUTES.map(([label]) => label),
 ]
 
+export const dedupeRoutesByLabel = (...routeLists) => {
+  const seen = new Set()
+  const routes = []
+  for (const [label, route] of routeLists.flat()) {
+    if (seen.has(label)) continue
+    seen.add(label)
+    routes.push([label, route])
+  }
+  return routes
+}
+
 export const timelineSurfaceFailures = ({ text = '', buttons = Object.keys({}) } = {}) => {
   const failures = []
   if (!text.includes('Timeline')) failures.push('Timeline heading is missing')
@@ -762,16 +773,17 @@ export async function runBrowserSmoke({
       ['dynasty', '/players?section=rankings'],
     ]
 
+    let sweepRoutes = []
     if (fullSweep) {
       const sweep = await fetchSweepContext(env, state, user)
       routes.push(['profile', '/profile'])
-      routes.push(...sweep.routes)
+      sweepRoutes = sweep.routes
       notes.push(...sweep.notes)
     } else {
       notes.push(await ensureTabSmokeRosterReadiness(env, state, user))
     }
 
-    for (const [label, route] of routes) {
+    for (const [label, route] of dedupeRoutesByLabel(routes, sweepRoutes)) {
       await openSurfaceRoute({ session, frontendUrl: env.frontendUrl, label, route, phase: 'online' })
       const workflowId = routeWorkflowIds.get(label)
       if (workflowId) {

@@ -44,6 +44,7 @@ const seedPlayerFixtures = async (admin) => {
       last_name: `Player${String(n).padStart(3, '0')}`,
       nba_team: teams[index % teams.length],
       position,
+      birthdate: '1999-01-15',
       eligible_positions: [position],
       status: 'Active',
       injury_status: null,
@@ -241,7 +242,7 @@ const seedLatencyFixtures = async (admin, leagueId, members) => {
     .single()
   if (seasonError) throw new Error(`latency fixture season: ${seasonError.message}`)
 
-  const matchupCount = process.env.E2E_SOAK_SHARD ? 0 : 1
+  const matchupCount = process.env.E2E_SOAK_SHARD || process.env.E2E_RELEASE_GATE || process.env.E2E_SOAK ? 0 : 1
   if (matchupCount) {
     const { error: matchupError } = await admin.from('matchups').insert({
       league_id: leagueId,
