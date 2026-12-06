@@ -7,9 +7,10 @@ RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET 
 DECLARE context jsonb; matchup public.matchups%ROWTYPE; opponent uuid; subject uuid; selected date;
   requested_week integer := (p_params->>'weekNumber')::integer;
   is_compact boolean := (p_params->>'compact' = 'true');
+  is_scores boolean := (p_params->>'section' = 'scores');
   v_season_id uuid; v_season_year integer; v_week_number integer; v_is_current boolean;
   mine jsonb; theirs jsonb; records jsonb; matchup_data jsonb; league_matchups jsonb; announcements jsonb;
-  league_today date; league_week integer; basis jsonb; forecast_data jsonb;
+  league_today date; league_week integer; basis jsonb; forecast_data jsonb; forecast_stale jsonb;
   week_days jsonb; games_data jsonb; started_teams jsonb; team_matchups jsonb; live_stats jsonb;
   all_player_ids uuid[]; bench_slots integer;
   payload jsonb; live_games jsonb;
@@ -50,13 +51,15 @@ BEGIN
       'seasonId',context->'seasonId','version',context->'version'),'matchup',jsonb_build_object('id',matchup.id),
       'forecast',private.compact_home_forecast(forecast_data));
   END IF;
-  SELECT COALESCE(jsonb_agg(to_jsonb(row)), '[]') INTO announcements FROM (
-    SELECT * FROM (
-      SELECT * FROM public.league_announcements WHERE league_id = p_league_id ORDER BY published_at DESC, id DESC LIMIT 50
-    ) item
-    WHERE item.author_member_id IS DISTINCT FROM p_member_id AND item.published_at >= now() - interval '14 days'
-    LIMIT 5
-  ) row;
+  IF NOT (is_scores AND matchup.id IS NOT NULL) THEN
+    SELECT COALESCE(jsonb_agg(to_jsonb(row)), '[]') INTO announcements FROM (
+      SELECT * FROM (
+        SELECT * FROM public.league_announcements WHERE league_id = p_league_id ORDER BY published_at DESC, id DESC LIMIT 50
+      ) item
+      WHERE item.author_member_id IS DISTINCT FROM p_member_id AND item.published_at >= now() - interval '14 days'
+      LIMIT 5
+    ) row;
+  END IF;
   IF matchup.id IS NULL THEN RETURN jsonb_build_object('context', context, 'matchup', NULL, 'weekDays', '[]'::jsonb,
     'leagueMatchups', '[]'::jsonb, 'myLineup', NULL, 'oppLineup', NULL, 'forecast', NULL, 'announcements', announcements,
     'todaysGames', '[]'::jsonb, 'liveStats', '{}'::jsonb, 'startedTeams', '[]'::jsonb, 'teamMatchups', '{}'::jsonb,
@@ -67,6 +70,15 @@ BEGIN
   SELECT GREATEST(LEAST(selected, week_end), CASE WHEN week_number = 1 THEN date_trunc('week', week_start::timestamp)::date ELSE week_start END)
     INTO selected FROM public.season_weeks WHERE season_year = v_season_year AND week_number = v_week_number;
 
+  IF is_scores THEN
+    SELECT COALESCE(array_agg(DISTINCT player_id), ARRAY[]::uuid[]) INTO all_player_ids FROM (
+      SELECT player_id FROM public.roster_players
+      WHERE league_id = p_league_id AND league_season_id = v_season_id AND member_id IN (subject, opponent)
+      UNION
+      SELECT player_id FROM public.weekly_lineups
+      WHERE league_id = p_league_id AND league_season_id = v_season_id AND member_id IN (subject, opponent) AND game_date = selected
+    ) needed_players;
+  ELSE
   SELECT COALESCE((SELECT slot_count FROM public.lineup_slot_templates WHERE league_id = p_league_id AND slot_type = 'BE'), 0) INTO bench_slots;
 
   WITH target_members AS (
@@ -155,6 +167,7 @@ BEGIN
       FROM by_member bm WHERE bm.member_id = opponent),
     COALESCE((SELECT array_agg(DISTINCT player_id) FROM needed_players), ARRAY[]::uuid[])
   INTO mine, theirs, all_player_ids;
+  END IF;
 
   WITH dates AS MATERIALIZED (
     SELECT generate_series(CASE WHEN week.week_number = 1 THEN date_trunc('week', week.week_start::timestamp)::date ELSE week.week_start END,
@@ -240,16 +253,25 @@ BEGIN
     FROM public.matchups m JOIN public.league_members home ON home.id = m.home_member_id
       JOIN public.league_members away ON away.id = m.away_member_id
     WHERE m.league_id = p_league_id AND m.league_season_id = matchup.league_season_id AND NOT m.is_voided
-      AND m.week_number <= v_week_number AND COALESCE(m.end_week_number, m.week_number) >= v_week_number),
-    (SELECT cached.forecast||jsonb_build_object('matchupId',cached.matchup_id,'calculatedAt',cached.calculated_at,
+      AND m.week_number <= v_week_number AND COALESCE(m.end_week_number, m.week_number) >= v_week_number)
+  INTO matchup_data, league_matchups;
+  IF is_scores THEN
+    forecast_stale := (SELECT to_jsonb(COALESCE(queued.dirty,false) OR cached.valid_until<=now() OR EXISTS(
+      SELECT 1 FROM private.forecast_refresh_requests requested
+      WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id) AND requested.available_at<=now()))
+    FROM public.matchup_forecasts cached
+    LEFT JOIN private.matchup_forecast_queue queued ON queued.matchup_id=cached.matchup_id
+    WHERE cached.matchup_id=matchup.id);
+  ELSE
+    SELECT (SELECT cached.forecast||jsonb_build_object('matchupId',cached.matchup_id,'calculatedAt',cached.calculated_at,
       'inputRevision',cached.input_revision,'validUntil',cached.valid_until,
       'stale',COALESCE(queued.dirty,false) OR cached.valid_until<=now() OR EXISTS(
         SELECT 1 FROM private.forecast_refresh_requests requested
         WHERE requested.scope IN('all','league:'||p_league_id,'matchup:'||matchup.id) AND requested.available_at<=now()))
     FROM public.matchup_forecasts cached
     LEFT JOIN private.matchup_forecast_queue queued ON queued.matchup_id=cached.matchup_id
-    WHERE cached.matchup_id=matchup.id)
-  INTO matchup_data, league_matchups, forecast_data;
+    WHERE cached.matchup_id=matchup.id) INTO forecast_data;
+  END IF;
 
   basis := CASE WHEN selected=league_today OR EXISTS(SELECT 1 FROM public.nba_games game
     WHERE game.season_year=v_season_year
@@ -305,7 +327,7 @@ BEGIN
   IF p_params->>'section'='scores' THEN
     RETURN (payload-ARRAY['myLineup','oppLineup','forecast','announcements'])||jsonb_build_object('section','scores',
       'context',jsonb_build_object('leagueId',p_league_id,'seasonId',context->'seasonId','version',context->'version'),
-      'forecastStale',payload->'forecast'->'stale');
+      'forecastStale',forecast_stale);
   END IF;
   RETURN payload;
 END;
