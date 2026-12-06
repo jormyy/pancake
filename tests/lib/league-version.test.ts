@@ -215,6 +215,40 @@ it('resets a high persisted cursor after repeated lower authoritative replies', 
     expect(versions.leagueVersionSnapshot('league').version).toBe('13')
 })
 
+it('confirms a reset over HTTP while connected realtime hints stay below a high seeded cursor', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const home = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-01' } }
+    const stop = cache.subscribeScreenView(home, () => {})
+    try {
+        cache.saveScreenView(home, { context: { version: '25' }, matchup: { id: 'mine' }, myPoints: 1 }, '25')
+        expect(versions.seedLeagueVersion('league', 25)).toBe('25')
+        expect(versions.leagueVersionSnapshot('league')).toMatchObject({ version: '25', needsVerification: true })
+        stream.setLeagueChangesConnected('league', true)
+        stream.notifyLeagueChange('league', { topic: 'version', version: '12', changes: [change('12')], scopes: null })
+        stream.notifyLeagueChange('league', { topic: 'version', version: '13', changes: [change('13')], scopes: null })
+        expect(versions.leagueVersionSnapshot('league').version).toBe('25')
+        const replies = ['12', '13']
+        const request = vi.fn(async (input: RequestInfo | URL) => {
+            const url = String(input)
+            if (url.includes('/version?')) return Response.json({ version: replies.shift(), changes: [] })
+            if (url.includes('/views/home')) return Response.json({ ok: true, view: { context: { version: '13' }, matchup: { id: 'mine' }, myPoints: 9 } })
+            throw new Error(`Unexpected request ${url}`)
+        })
+        vi.stubGlobal('fetch', request)
+        expect(await cache.readScreenView(home)).toMatchObject({ myPoints: 1 })
+        expect(replies).toEqual(['13'])
+        expect(await cache.readScreenView(home)).toMatchObject({ myPoints: 9 })
+        expect(replies).toEqual([])
+        expect(request.mock.calls.filter(([input]) => String(input).includes('/version?')).length).toBe(2)
+        expect(cache.cachedScreenView(home)).toMatchObject({ version: '13', dirty: false })
+        expect(versions.leagueVersionSnapshot('league')).toMatchObject({ version: '13' })
+        expect(versions.leagueVersionSnapshot('league').needsVerification).toBeUndefined()
+    } finally {
+        stop()
+        stream.setLeagueChangesConnected('league', false)
+    }
+})
+
 it('keeps a version reset scoped to one league and clears it on an account change', async () => {
     sessions.setSessionOwner('one')
     const cache = await import('@/lib/cache/screen-cache')
@@ -232,7 +266,7 @@ it('keeps a version reset scoped to one league and clears it on an account chang
         await versions.readLeagueVersion('league-a')
         await versions.readLeagueVersion('league-a')
         expect(versions.leagueVersionSnapshot('league-a')).toMatchObject({ version: '13', reset: true })
-        expect(versions.leagueVersionSnapshot('league-b')).toEqual({ version: '7', changes: [] })
+        expect(versions.leagueVersionSnapshot('league-b')).toEqual({ version: '7', changes: [], needsVerification: true })
         expect(cache.cachedScreenView(homeA)).toMatchObject({ version: '13', dirty: true })
         expect(cache.cachedScreenView(homeB)).toMatchObject({ version: '7', dirty: false })
         sessions.setSessionOwner('two')
@@ -248,7 +282,7 @@ it('keeps a version reset scoped to one league and clears it on an account chang
 
 it('seeds a league cursor from a saved screen version and never lowers it', () => {
     expect(versions.seedLeagueVersion('league', 7)).toBe('7')
-    expect(versions.leagueVersionSnapshot('league')).toEqual({ version: '7', changes: [] })
+    expect(versions.leagueVersionSnapshot('league')).toEqual({ version: '7', changes: [], needsVerification: true })
     expect(versions.seedLeagueVersion('league', '3')).toBe('7')
     expect(versions.leagueVersionSnapshot('league').version).toBe('7')
     expect(() => versions.seedLeagueVersion('league', '01')).toThrow()

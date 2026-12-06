@@ -680,7 +680,7 @@ function checkVersion(scope: ScreenScope, force = false): Promise<LeagueVersionS
     const existing = checks.get(key)
     if (existing) return existing
     const snapshot = leagueVersionSnapshot(leagueId)
-    if (!force && snapshot.version !== '0' && leagueVersionsConnected(leagueId, snapshot.version, verifiedAt.get(key))) {
+    if (!force && snapshot.version !== '0' && snapshot.needsVerification !== true && leagueVersionsConnected(leagueId, snapshot.version, verifiedAt.get(key))) {
         applyVersion(leagueId, snapshot)
         return Promise.resolve(snapshot)
     }
@@ -688,7 +688,11 @@ function checkVersion(scope: ScreenScope, force = false): Promise<LeagueVersionS
     const minimum = snapshot.version === '0' ? minimumCleanVersion(leagueId) : undefined
     const since = minimum ?? (cached && /^\d+$/.test(cached.version) ? cached.version : undefined)
     const checkedEpoch = epoch
-    const task = readLeagueVersion(leagueId, since).then(snapshot => { if (checkedEpoch === epoch) verifiedAt.set(key, Date.now()); applyVersion(leagueId, snapshot); return snapshot }).finally(() => { if (checks.get(key) === task) checks.delete(key) })
+    const task = readLeagueVersion(leagueId, since).then(snapshot => {
+        if (checkedEpoch === epoch && leagueVersionSnapshot(leagueId).needsVerification !== true) verifiedAt.set(key, Date.now())
+        applyVersion(leagueId, snapshot)
+        return snapshot
+    }).finally(() => { if (checks.get(key) === task) checks.delete(key) })
     checks.set(key, task)
     return task
 }

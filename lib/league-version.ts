@@ -3,7 +3,7 @@ import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-r
 import { API_URL } from '@/lib/shared/api-url'
 
 export type LeagueVersionChange = { version: string; topic: string; scope: Record<string, unknown>; created_at: string }
-export type LeagueVersionSnapshot = { version: string; changes: LeagueVersionChange[]; reset?: boolean }
+export type LeagueVersionSnapshot = { version: string; changes: LeagueVersionChange[]; reset?: boolean; needsVerification?: boolean }
 const snapshots = new Map<string, LeagueVersionSnapshot>()
 const listeners = new Map<string, Set<(snapshot: LeagueVersionSnapshot) => void>>()
 const stops = new Map<string, () => void>()
@@ -51,8 +51,14 @@ export function compareLeagueVersions(left: string, right: string): number {
     return a > b ? 1 : a < b ? -1 : 0
 }
 
+export function leagueVersionNeedsVerification(leagueId: string): boolean {
+    const state = tracking.get(leagueId)
+    return Boolean(state && (state.seeded !== null || state.lower !== null))
+}
+
 export function leagueVersionSnapshot(leagueId: string): LeagueVersionSnapshot {
-    return snapshots.get(leagueId) ?? empty
+    const snapshot = snapshots.get(leagueId) ?? empty
+    return leagueVersionNeedsVerification(leagueId) ? { ...snapshot, needsVerification: true } : snapshot
 }
 
 export function seedLeagueVersion(leagueId: string, value: unknown): string {
@@ -124,9 +130,13 @@ export async function readLeagueVersion(leagueId: string, since = leagueVersionS
         }
         return current
     }
+    const applied = applyLeagueVersion(leagueId, data)
     const state = tracking.get(leagueId)
-    if (state) state.lower = null
-    return applyLeagueVersion(leagueId, data)
+    if (state) {
+        state.seeded = null
+        state.lower = null
+    }
+    return applied.needsVerification ? { version: applied.version, changes: applied.changes } : applied
 }
 
 export function subscribeLeagueVersion(leagueId: string, listener: (snapshot: LeagueVersionSnapshot) => void, replayVersion = false): () => void {
