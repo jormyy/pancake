@@ -80,7 +80,6 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
     const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
     const delayed = live.active && display?.delayed === true
-    const feedVerified = !view.offline && data?.context?.stale !== true
     const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
     const verifiedPeriodsRef = useRef<{ key: string; periods: Map<string, string> }>({ key: '', periods: new Map() })
     const displayMatchups = useMemo(() => {
@@ -93,7 +92,11 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
             const activeClock = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed'
-            const clockVerified = feedVerified && (!live.active || display?.clockMode === 'database' || display?.verifiedClocks?.has(game.id) === true)
+            const clockVerified = !view.offline && (
+                live.active && display?.clockMode === 'public'
+                    ? display.verifiedClocks.has(game.id)
+                    : (!live.active || display?.clockMode === 'database') && data?.context?.stale !== true
+            )
             if (!activeClock) verifiedPeriods.delete(game.id)
             else if (clockVerified) {
                 const period = gamePeriodLabel(game.game_status_text)
@@ -110,7 +113,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
         matchupsRef.current = stable
         return stable
-    }, [data, display, gameTimes, feedVerified, live.active, identity, selectedDate])
+    }, [data, display, gameTimes, live.active, view.offline, identity, selectedDate])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
         const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)

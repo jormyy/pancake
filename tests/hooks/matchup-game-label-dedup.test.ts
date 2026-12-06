@@ -471,16 +471,37 @@ it('treats a scheduled live shape as unverified while saved says in progress', a
     await act(async () => h.screen.unmount())
 })
 
-it('never seeds verified periods from a stale saved context', async () => {
-    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
+it('never seeds verified periods from a stale saved context without live evidence', async () => {
     const stale = livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')],
         { context: { version: '1', league: { timezone: 'America/New_York' }, stale: true } })
     const h = await mountLive(stale)
     const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
     expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q2 5:00')])
     await h.refreshWith(livePayload([liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', 'Q2 5:00')]))
     expect(bos()).toMatchObject({ statusLabel: 'Q2 5:00' })
     await h.offline()
     expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+    await act(async () => h.screen.unmount())
+})
+
+it('keeps verified public live clocks when the saved context is stale', async () => {
+    liveSource.snapshot = liveSnapshot([liveGame('0021', 'BOS', 'NYK', 'Q3 8:30')])
+    const h = await mountLive(livePayload([
+        liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', ''),
+        liveRow('b', '0022', 'LAL', 'GSW', 'InProgress', 'Q1 8:42'),
+    ], { context: { version: '1', league: { timezone: 'America/New_York' }, stale: true } }))
+    const team = (name: string) => h.latest.liveSnapshot.teamMatchups.get(name)
+    expect(team('BOS')).toMatchObject({ statusLabel: 'Q3 8:30' })
+    expect(team('NYK')).toMatchObject({ statusLabel: 'Q3 8:30' })
+    expect(team('BOS')?.clockUnavailable).not.toBe(true)
+    expect(team('NYK')?.clockUnavailable).not.toBe(true)
+    expect(team('LAL')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    expect(team('GSW')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await h.offline()
+    expect(team('BOS')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q3' })
+    expect(team('NYK')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q3' })
+    expect(team('LAL')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    expect(team('GSW')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
     await act(async () => h.screen.unmount())
 })
