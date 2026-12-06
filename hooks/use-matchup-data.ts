@@ -28,7 +28,7 @@ function sameLiveStatLine(a: LiveStatLine, b: LiveStatLine): boolean {
 
 function sameMatchupGame(a: MatchupGame, b: MatchupGame): boolean {
     return a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
-        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone
+        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel
 }
 
 function reuseValues<T>(previous: Map<string, T>, next: Map<string, T>, same: (a: T, b: T) => boolean): Map<string, T> {

@@ -76,6 +76,32 @@ it('suppresses in-progress clocks while offline and keeps final and tip times', 
     await act(async () => screen.unmount())
 })
 
+it('restores the live clock after a stale feed recovers with an unchanged status text', async () => {
+    boundary.read.mockResolvedValue(statusPayload())
+    let latest: ReturnType<typeof useMatchupData> | null = null
+    const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
+    let screen!: ReturnType<typeof create>
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => screen.unmount())
+
+    boundary.online = false
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    expect(latest!.liveSnapshot.freshness).toBe('offline')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusText).toBe('Q1 8:42')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
+
+    boundary.online = true
+    await act(async () => { window.dispatchEvent(new Event('online')) })
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusText).toBe('Q1 8:42')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBe('Q1 8:42')
+
+    boundary.online = false
+    await act(async () => { window.dispatchEvent(new Event('offline')) })
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusText).toBe('Q1 8:42')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
+    await act(async () => screen.unmount())
+})
+
 it('suppresses in-progress clocks when the live feed is delayed', async () => {
     boundary.read.mockResolvedValue(statusPayload({
         liveBasis: [{ id: 'matchup', homeMemberId: 'home', awayMemberId: 'away', homePoints: 0, awayPoints: 0, finalized: false, ready: false, players: [] }],
