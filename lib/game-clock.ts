@@ -39,6 +39,7 @@ export function gameClockLabel(input: { status?: string | null; statusText?: str
     if (/\bdelayed\b/i.test(text)) return 'Delayed'
     if (input.status && ['Scheduled', 'InProgress', 'Final'].includes(input.status) && !gameAvailable({ status: input.status, game_status_text: text })) return 'Postponed'
     if (input.status === 'Scheduled') return null
+    if (input.status !== 'InProgress') return null
     const period = gamePeriodLabel(text, input.period)
     if (period === 'Half') return 'Half'
     const clock = feedClockText(text) ?? feedClockText(input.clock)

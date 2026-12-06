@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { createLiveHandler } from '../server/live/handler'
 
 const now = Date.parse('2026-10-31T23:00:05Z')
@@ -52,7 +53,56 @@ async function sourceSelection(source: typeof event, nbaTime = now, nbaBox = box
   return {response,body:await response.json(),calls}
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+type BundledHandler = (request: { url?: string; method?: string }, response: {
+  statusCode: number
+  setHeader(name: string, value: string): void
+  end(body?: string): void
+}) => Promise<void>
+
+function bundledLiveHandler(): BundledHandler {
+  const require = createRequire(import.meta.url)
+  const path = require.resolve('../api/live/[date].js')
+  delete require.cache[path]
+  return (require(path) as { default: BundledHandler }).default
+}
+
+async function readBundled(handler: BundledHandler) {
+  let body = ''
+  const response = { statusCode: 0, setHeader: () => {}, end: (value?: string) => { body = value ?? '' } }
+  await handler({ url: `/api/live/${date}`, method: 'GET' }, response)
+  if (response.statusCode !== 200) throw new Error(`Bundled live route returned ${response.statusCode}`)
+  return JSON.parse(body)
+}
+
+function halftimeRefreshFeed(clock: { value: number }, halftimeClock: string) {
+  const halftime = liveBox('0022600201','BOS','NYK',{period:2,clock:halftimeClock,statusText:'Halftime'})
+  const midquarter = liveBox('0022600202','LAL','GSW',{period:2,clock:'PT05M30S',statusText:'Q2'})
+  const boxes = [halftime, midquarter]
+  const boards = boxes.map(boardRow)
+  const calls: string[] = []
+  let resumed = false
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const url = new URL(input instanceof Request ? input.url : input)
+    if (url.hostname === 'site.api.espn.com') return Response.json({events:[]})
+    calls.push(url.pathname)
+    const meta = {time:new Date(clock.value).toISOString()}
+    if (url.pathname.includes('scoreboard')) return Response.json({meta,scoreboard:{games:boards}})
+    const box = boxes.find(item => url.pathname.endsWith(`boxscore_${item.gameId}.json`))!
+    const game = resumed && box.gameId === halftime.gameId ? {...box,period:3,gameClock:'PT11M52S',gameStatusText:'Q3 11:52'} : box
+    return Response.json({meta,game})
+  })
+  return {
+    advance: (ms: number) => { clock.value += ms },
+    resume: () => { resumed = true },
+    boxFetches: (id: string) => calls.filter(path => path.endsWith(`boxscore_${id}.json`)).length,
+    halftimeId: halftime.gameId,
+    midquarterId: midquarter.gameId,
+  }
+}
+
+const halftimeClocks = [{ label: 'PT00M00.00S', value: 'PT00M00.00S' }, { label: 'empty clock', value: '' }]
 
 describe('public live route', () => {
   it('skips the large ESPN summary when a current NBA box agrees with its scoreboard', async () => {
@@ -164,6 +214,42 @@ describe('public live route', () => {
     await handler(new Request(`http://local/api/live/${date}`))
     expect(boxFetches(boxes[0].gameId)).toBe(2)
     expect(boxes.slice(1).map(item => boxFetches(item.gameId))).toEqual(Array(9).fill(1))
+  })
+
+  it.each(halftimeClocks)('refreshes an unchanged Halftime scoreboard on the next origin tick ($label)', async ({value}) => {
+    const clock = { value: now }
+    const feed = halftimeRefreshFeed(clock, value)
+    const handler = createLiveHandler({now:()=>clock.value})
+    const read = async () => (await handler(new Request(`http://local/api/live/${date}`))).json()
+    const first = await read()
+    expect(first.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Halftime')
+    feed.resume()
+    feed.advance(21000)
+    const next = await read()
+    expect(next.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Q3 11:52')
+    expect(next.games.find((game: {id:string}) => game.id === feed.midquarterId).statusText).toBe('Q2')
+    expect(feed.boxFetches(feed.halftimeId)).toBe(2)
+    expect(feed.boxFetches(feed.midquarterId)).toBe(1)
+  })
+
+  it.each(halftimeClocks)('keeps the bundled live route in parity for Halftime refresh ($label)', async ({value}) => {
+    const clock = { value: now }
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => clock.value)
+    try {
+      const feed = halftimeRefreshFeed(clock, value)
+      const handler = bundledLiveHandler()
+      const first = await readBundled(handler)
+      expect(first.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Halftime')
+      feed.resume()
+      feed.advance(21000)
+      const next = await readBundled(handler)
+      expect(next.games.find((game: {id:string}) => game.id === feed.halftimeId).statusText).toBe('Q3 11:52')
+      expect(next.games.find((game: {id:string}) => game.id === feed.midquarterId).statusText).toBe('Q2')
+      expect(feed.boxFetches(feed.halftimeId)).toBe(2)
+      expect(feed.boxFetches(feed.midquarterId)).toBe(1)
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it('falls back past blank NBA status text to the board and ESPN detail', async () => {

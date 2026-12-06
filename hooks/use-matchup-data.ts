@@ -84,6 +84,8 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const loadLineups = loadMyLineup
     const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
     const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
+    const delayed = live.active && display?.delayed === true
+    const liveFeedStale = view.offline || delayed
     const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
     const displayMatchups = useMemo(() => {
         const matchups = new Map<string, MatchupGame>(Object.entries(data?.teamMatchups ?? {}))
@@ -91,8 +93,9 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
+            const liveLabel = liveFeedStale && game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
-            const statusLabel = reported ?? (tip && tip !== 'unknown' ? tip : null)
+            const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
             const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
@@ -100,7 +103,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
         matchupsRef.current = stable
         return stable
-    }, [data, display, gameTimes])
+    }, [data, display, gameTimes, liveFeedStale])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
         const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)
@@ -119,7 +122,6 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         onCourtRef.current = stable
         return stable
     }, [display])
-    const delayed = live.active && display?.delayed === true
     const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? [], liveStats: liveStatsMap, startedTeams, onCourt, teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, liveStatsMap, startedTeams, onCourt, view.offline, delayed])
     const announcements = useMemo(() => ({ announcements: data?.announcements ?? [], loaded: view.loaded || Boolean(view.error), refreshing: view.refreshing, refresh }), [data, view.loaded, view.error, view.refreshing, refresh])
     const forecastState = useMemo(() => ({ forecast: data?.forecast ?? null, pending: view.loading, error: Boolean(view.error), stale: data?.forecast?.stale === true || view.offline || view.refreshing }), [data, view.loading, view.error, view.offline, view.refreshing])

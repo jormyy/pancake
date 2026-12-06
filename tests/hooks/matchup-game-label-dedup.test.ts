@@ -44,3 +44,50 @@ it('formats each shared game clock once for every player on both sides', async (
     expect(matchups.get('LAL')?.statusLabel).toBe(matchups.get('GSW')?.statusLabel)
     await act(async () => screen.unmount())
 })
+
+const statusGames = [
+    { id: 'live', home_team: 'BOS', away_team: 'NYK', status: 'InProgress', game_status_text: 'Q1 8:42' },
+    { id: 'final', home_team: 'LAL', away_team: 'GSW', status: 'Final', game_status_text: 'Final' },
+    { id: 'scheduled', home_team: 'MIA', away_team: 'CHI', status: 'Scheduled', game_status_text: null, game_time: '2026-10-28T23:00:00Z' },
+]
+
+const statusPayload = (extra: Record<string, unknown> = {}) => ({
+    context: { version: '1', league: { timezone: 'America/New_York' } }, matchup: {},
+    myLineup: { starters: [], bench: [], ir: [], taxi: [] },
+    oppLineup: { starters: [], bench: [], ir: [], taxi: [] },
+    todaysGames: statusGames, teamMatchups: {}, liveStats: {}, startedTeams: [], ...extra,
+})
+
+it('suppresses in-progress clocks while offline and keeps final and tip times', async () => {
+    boundary.read.mockResolvedValue(statusPayload())
+    let latest: ReturnType<typeof useMatchupData> | null = null
+    const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
+    let screen!: ReturnType<typeof create>
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBe('Q1 8:42')
+    await act(async () => screen.unmount())
+    boundary.online = false
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    expect(latest!.liveSnapshot.freshness).toBe('offline')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
+    expect(latest!.liveSnapshot.teamMatchups.get('NYK')?.statusLabel).toBeNull()
+    expect(latest!.liveSnapshot.teamMatchups.get('LAL')?.statusLabel).toBe('Final')
+    expect(latest!.liveSnapshot.teamMatchups.get('MIA')?.statusLabel).toMatch(/7:00/)
+    await act(async () => screen.unmount())
+})
+
+it('suppresses in-progress clocks when the live feed is delayed', async () => {
+    boundary.read.mockResolvedValue(statusPayload({
+        liveBasis: [{ id: 'matchup', homeMemberId: 'home', awayMemberId: 'away', homePoints: 0, awayPoints: 0, finalized: false, ready: false, players: [] }],
+    }))
+    let latest: ReturnType<typeof useMatchupData> | null = null
+    const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }); return null }
+    let screen!: ReturnType<typeof create>
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    expect(latest!.liveSnapshot.freshness).toBe('failed')
+    expect(latest!.liveSnapshot.teamMatchups.get('BOS')?.statusLabel).toBeNull()
+    expect(latest!.liveSnapshot.teamMatchups.get('NYK')?.statusLabel).toBeNull()
+    expect(latest!.liveSnapshot.teamMatchups.get('LAL')?.statusLabel).toBe('Final')
+    expect(latest!.liveSnapshot.teamMatchups.get('MIA')?.statusLabel).toMatch(/7:00/)
+    await act(async () => screen.unmount())
+})

@@ -28,7 +28,7 @@ function clockSeconds(clock: string | null | undefined): number | null {
 function reuseWindow(game: PublicLiveGame): number {
   if (game.status === 'Final') return Infinity
   if (game.completionPending) return 300000
-  if (firstText(game.statusText) === 'Halftime') return 60000
+  if (firstText(game.statusText) === 'Halftime') return 0
   const remaining = clockSeconds(game.clock)
   return remaining !== null && remaining <= 10 ? 0 : 60000
 }
@@ -57,7 +57,7 @@ function compactPlayer(player: NBABoxScorePlayer, id = String(player.personId ==
 
 function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEvent | undefined, observedAt: number, ids?: Map<NBABoxScorePlayer, string>): PublicLiveGame {
   if (![2,3].includes(box.gameStatus)) throw new Error('Provider box has not started')
-  if (box.gameStatus !== 3) gameElapsedSeconds(box)
+  if (box.gameStatus !== 3 && firstText(box.gameStatusText, board?.gameStatusText, event?.status.type.detail) !== 'Halftime') gameElapsedSeconds(box)
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? '')
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt+5000) throw new Error('Provider snapshot has an invalid source timestamp')
   const sides = [box.homeTeam,box.awayTeam].map(side => {

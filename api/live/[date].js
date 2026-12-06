@@ -598,7 +598,7 @@ function reuseWindow(game) {
   if (game.completionPending)
     return 300000;
   if (firstText2(game.statusText) === "Halftime")
-    return 60000;
+    return 0;
   const remaining = clockSeconds(game.clock);
   return remaining !== null && remaining <= 10 ? 0 : 60000;
 }
@@ -655,7 +655,7 @@ function compactPlayer(player, id = String(player.personId === 196295686 ? 16417
 function compactBox(box, board, event, observedAt, ids) {
   if (![2, 3].includes(box.gameStatus))
     throw new Error("Provider box has not started");
-  if (box.gameStatus !== 3)
+  if (box.gameStatus !== 3 && firstText2(box.gameStatusText, board?.gameStatusText, event?.status.type.detail) !== "Halftime")
     gameElapsedSeconds(box);
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? "");
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt + 5000)
