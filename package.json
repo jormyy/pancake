@@ -362,7 +362,7 @@
     "test:db:roster-action-matrix": "node scripts/db-local-guard.mjs && psql \"${SUPABASE_DB_URL:?SUPABASE_DB_URL is required}\" -X -v ON_ERROR_STOP=1 -f tests/db/roster-action-matrix.sql",
     "test:node": "node --test 'scripts/**/*.test.mjs' 'tools/**/*.test.mjs' 'tests/**/*.test.mjs' 'scripts/season-sim/*.test.mjs' 'scripts/bench/game-night/*.test.mjs'",
     "test:vitest": "vitest run",
-    "test:python": "python3 -B -m unittest discover -s scripts/mutation/live -p 'test_*.py'",
+    "test:python": "python3 -m unittest discover -s scripts/mutation/live -p 'test_*.py'",
     "check:agent-docs": "node scripts/agent-docs-check.mjs",
     "test:bench:oracle": "deno test --no-lock --node-modules-dir=none scripts/bench/oracle.test.ts"
   },

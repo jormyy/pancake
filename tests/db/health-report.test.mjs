@@ -3,22 +3,19 @@ import { test } from 'node:test'
 import { localDatabase, projectGrowth, snapshot } from '../../scripts/db-health/index.mjs'
 
 test('health report refuses unassigned targets before opening a connection', () => {
-  const assignedPort = process.env.PANCAKE_TEST_DB_PORT ?? '57422'
-  const wrongPort = assignedPort === '58922' ? '58923' : '58922'
-  for (const value of [undefined, `https://127.0.0.1:${assignedPort}/postgres`,
-    `postgres://postgres@ceeytbfmwsnzalxlkalc.supabase.co:${assignedPort}/postgres`,
-    `postgres://postgres@127.0.0.1:${wrongPort}/postgres`, `postgres://postgres@127.0.0.1:${assignedPort}/other`,
-    `postgres://postgres@127.0.0.1:${assignedPort}/postgres?host=example.com`]) {
+  for (const value of [undefined, 'https://127.0.0.1:57422/postgres',
+    'postgres://postgres@ceeytbfmwsnzalxlkalc.supabase.co:57422/postgres',
+    'postgres://postgres@127.0.0.1:58922/postgres', 'postgres://postgres@127.0.0.1:57422/other',
+    'postgres://postgres@127.0.0.1:57422/postgres?host=example.com']) {
     let connected = false
     assert.throws(() => snapshot(value, () => { connected = true }))
     assert.equal(connected, false)
   }
-  assert.equal(localDatabase(`postgres://postgres@127.0.0.1:${assignedPort}/postgres`).port, assignedPort)
+  assert.equal(localDatabase('postgres://postgres@127.0.0.1:57422/postgres').port, '57422')
 })
 
 test('health report uses a read-only query and keeps passwords out of arguments', () => {
-  const assignedPort = process.env.PANCAKE_TEST_DB_PORT ?? '57422'
-  const result = snapshot(`postgres://postgres:local-secret@127.0.0.1:${assignedPort}/postgres`, (command, args, options) => {
+  const result = snapshot('postgres://postgres:local-secret@127.0.0.1:57422/postgres', (command, args, options) => {
     assert.equal(command, 'psql')
     assert.ok(!args.join(' ').includes('local-secret'))
     assert.match(options.input, /^BEGIN READ ONLY;/)
@@ -58,9 +55,8 @@ test('accelerated workloads use explicit simulated days without changing capture
 
 
 test('growth capture time comes from the host while database time stays visible',()=>{
-  const assignedPort = process.env.PANCAKE_TEST_DB_PORT ?? '57422'
   const started=Date.now()
-  const report=snapshot(`postgres://postgres@127.0.0.1:${assignedPort}/postgres`,()=>'{"capturedAt":"2077-01-01T00:00:00Z","tables":[]}')
+  const report=snapshot('postgres://postgres@127.0.0.1:57422/postgres',()=>'{"capturedAt":"2077-01-01T00:00:00Z","tables":[]}')
   assert.equal(report.databaseCapturedAt,'2077-01-01T00:00:00Z')
   assert.ok(Date.parse(report.capturedAt)>=started&&Date.parse(report.capturedAt)<=Date.now())
 })
