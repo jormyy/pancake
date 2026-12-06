@@ -75,11 +75,12 @@ const GAME_LOGO_SIZE = 14
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
 
-function LineupAvatar({ player }: { player: LineupPlayer }) {
-    const size = AVATAR_FRAME - 2
+function LineupAvatar({ player, compact = false }: { player: LineupPlayer; compact?: boolean }) {
+    const frame = compact ? controlSize.avatar.sm : AVATAR_FRAME
+    const size = frame - 2
     return (
         <View style={styles.avatarSlot}>
-            <View testID="matchup-player-avatar" style={[styles.lineupAvatarFrame, { width: AVATAR_FRAME, height: AVATAR_FRAME, borderRadius: AVATAR_FRAME / 2 }]}>
+            <View testID="matchup-player-avatar" style={[styles.lineupAvatarFrame, { width: frame, height: frame, borderRadius: frame / 2 }]}>
                 <Avatar
                     name={player.displayName}
                     uri={playerHeadshotUrl(player.nbaId && /^\d+$/.test(player.nbaId) ? player.nbaId : null) ?? undefined}
@@ -88,7 +89,7 @@ function LineupAvatar({ player }: { player: LineupPlayer }) {
                     size={size}
                 />
             </View>
-            <InjuryTag status={player.injuryStatus} avatarSize={AVATAR_FRAME} />
+            <InjuryTag status={player.injuryStatus} avatarSize={frame} />
         </View>
     )
 }
@@ -316,7 +317,7 @@ function PlayerSide({
             </View>
         )
         block = <View style={[styles.playerContent, compact && styles.playerContentCompact, { justifyContent: align }]}>
-            {mirror([<LineupAvatar key="avatar" player={player} />, text])}
+            {mirror([<LineupAvatar key="avatar" player={player} compact={compact} />, text])}
         </View>
     }
 
@@ -537,18 +538,18 @@ const styles = StyleSheet.create({
         borderLeftColor: colors.primary,
         paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
         paddingRight: componentTokens.matchupRow.compactGap,
-        marginRight: -componentTokens.matchupRow.compactGap,
+        marginRight: spacing.none,
     },
     sideActiveRightCompact: {
         borderRightWidth: borderWidth.accent,
         borderRightColor: colors.primary,
         paddingRight: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
         paddingLeft: componentTokens.matchupRow.compactGap,
-        marginLeft: -componentTokens.matchupRow.compactGap,
+        marginLeft: spacing.none,
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch, marginHorizontal: (COMPACT_SCORE_W - controlSize.minTouch) / 2, zIndex: 1 },
+    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },

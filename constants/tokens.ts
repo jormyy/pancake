@@ -545,7 +545,7 @@ export const componentTokens = {
         gap: spacing.md,
         compactSlotWidth: unit(9),
         compactScoreWidth: unit(8),
-        compactGap: spacing.sm,
+        compactGap: spacing.none,
         compactPaddingHorizontal: spacing.xs,
     },
     pageHeader: {
