@@ -3963,13 +3963,6 @@
       "statementCount": 9,
       "statementsSha256": "bcfabe64b9d8d9231105ea4549a1509f00d2b2ba230ec7cdb7b0e8ef4527a0ff",
       "sha256": "8de7fbe1921dd4b02560113b9fff135fd3555d6d7093df8d4d8b77f224d12a2f"
-    },
-    {
-      "name": "view_home_scores_fast_path",
-      "version": "20261231220000",
-      "statementCount": 4,
-      "statementsSha256": "d30c390592d9eda828e568b8d611f92467d046169cff38bf590194a79886eaa2",
-      "sha256": "2723c208de05b7552f74eefe61dba25b0e82d00b678e670618a3f57552109d73"
     }
   ]
 }
