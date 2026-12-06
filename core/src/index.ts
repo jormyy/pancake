@@ -21,6 +21,7 @@ export {
     buildSeasonWeekRows,
     etDateKey,
     normalizedScheduleTimestamp,
+    playoffFit,
     seasonEndYearFromScheduleLabel,
     seasonYearForGameDate,
 } from './season/schedule'
@@ -85,6 +86,13 @@ export type {
     DynastyTradeTeamResult,
     DynastyValueRange,
 } from './dynasty/decisionEngine'
+
+export {
+    compareTradeTotals,
+    curveTradeValue,
+    scoreTradeSides,
+    TRADE_FORMULA_VERSION,
+} from './dynasty/tradeScoring'
 
 export {
     LEAGUE_STATUSES,

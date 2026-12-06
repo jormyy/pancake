@@ -260,4 +260,4 @@ export function buildCommissionerSettingsChange(
     }
 }
 
-export { playoffFit } from '@/core/src/season/schedule'
+export { playoffFit } from '@pancake/core'
