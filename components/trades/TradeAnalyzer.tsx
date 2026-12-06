@@ -1,4 +1,4 @@
-import { TRADE_FORMULA_VERSION } from '@/core/src/dynasty/tradeScoring'
+import { TRADE_FORMULA_VERSION } from '@pancake/core'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'

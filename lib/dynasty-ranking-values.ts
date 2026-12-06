@@ -1,4 +1,4 @@
-import { calculateFantasyPoints } from '@/core/src/scoring/formula'
+import { calculateFantasyPoints } from '@pancake/core'
 import type { ScoringSettings, StatLine } from '@/core/src/scoring/types'
 import {
     DYNASTY_STRATEGIES,
