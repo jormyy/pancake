@@ -214,9 +214,29 @@ function publish(key: string): void {
     for (const listener of listeners.get(key) ?? []) listener()
 }
 
+function extractSavedAt(raw: string): number {
+    const idx = raw.lastIndexOf('"savedAt":')
+    if (idx === -1) return 0
+    const start = idx + 10
+    let end = start
+    while (end < raw.length) {
+        const c = raw.charCodeAt(end)
+        if (c < 48 || c > 57) break
+        end++
+    }
+    return end > start ? Number(raw.slice(start, end)) : 0
+}
+
 export function saveScreenView<T>(scope: ScreenScope, value: T, version: string, replace = false): void {
-    restore()
+    const local = storage()
     const key = screenCacheKey(scope)
+    if (!entries.has(key) && local) {
+        if (local.getItem(key) !== null) restoreSingleKey(local, key)
+        else if (scope.screen === 'home') {
+            const legacyKey = rawScopeKey(scope, false)
+            if (legacyKey !== key && local.getItem(legacyKey) !== null) restoreSingleKey(local, legacyKey)
+        }
+    }
     const previous = entries.get(key)
     forecastReads.delete(key); scoreReads.delete(key)
     const partial = !replace && scope.screen === 'players' && typeof scope.params?.limit === 'number' && !scope.params.offset && previous
@@ -231,26 +251,59 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     if (serializedBytes > maxBytes) return
     const currentKey = screenCacheKey(resolvedScope)
     const previousScopeKey = previous ? (scopeKeyByLookup.get(key) ?? screenCacheKey(previous.scope)) : undefined
-    if (previousScopeKey && previousScopeKey !== currentKey) { try { storage()?.removeItem(previousScopeKey) } catch {} }
+    if (previousScopeKey && previousScopeKey !== currentKey) { try { local?.removeItem(previousScopeKey) } catch {} }
     setEntry(key, currentKey, entry, serializedBytes, serialized)
-    if (entries.size > maxEntries || totalBytes > maxBytes) {
-        for (const [oldKey] of [...entries].sort((a, b) => a[1].savedAt - b[1].savedAt)) {
-            if (entries.size <= maxEntries && totalBytes <= maxBytes) break
-            const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
-            deleteEntry(oldKey)
-            try { storage()?.removeItem(oldScopeKey) } catch {}
-        }
-    }
     try {
-        const local = storage()
         local?.setItem(currentKey, serialized)
         if (local && scope.screen === 'home') for (const item of [scope, resolvedScope, previous?.scope]) {
             if (!item) continue
             const legacyKey = rawScopeKey(item, false)
             if (legacyKey !== currentKey) local.removeItem(legacyKey)
         }
-        if (local) { restoredStorage = local; restoredStorageLength = local.length }
     } catch {}
+    if (fullyRestored || !local) {
+        if (entries.size > maxEntries || totalBytes > maxBytes) {
+            for (const [oldKey] of [...entries].sort((a, b) => a[1].savedAt - b[1].savedAt)) {
+                if (entries.size <= maxEntries && totalBytes <= maxBytes) break
+                const oldScopeKey = scopeKeyByLookup.get(oldKey) ?? screenCacheKey(entries.get(oldKey)!.scope)
+                deleteEntry(oldKey)
+                try { local?.removeItem(oldScopeKey) } catch {}
+            }
+        }
+    } else {
+        const keys = savedKeys()
+        let diskBytes = 0
+        for (let i = 0; i < keys.length; i++) {
+            const raw = local.getItem(keys[i])
+            if (raw) diskBytes += raw.length
+        }
+        if (keys.length > maxEntries || diskBytes > maxBytes) {
+            const items: { k: string; savedAt: number; bytes: number }[] = []
+            let totalDiskBytes = 0
+            for (let i = 0; i < keys.length; i++) {
+                const k = keys[i]
+                const raw = local.getItem(k)
+                if (!raw) continue
+                const bytes = byteLength(raw)
+                totalDiskBytes += bytes
+                items.push({ k, savedAt: extractSavedAt(raw), bytes })
+            }
+            if (items.length > maxEntries || totalDiskBytes > maxBytes) {
+                items.sort((a, b) => a.savedAt - b.savedAt)
+                let count = items.length
+                for (let i = 0; i < items.length; i++) {
+                    if (count <= maxEntries && totalDiskBytes <= maxBytes) break
+                    const victim = items[i]
+                    const lookup = lookupByScopeKey.get(victim.k)
+                    if (lookup) deleteEntry(lookup)
+                    try { local.removeItem(victim.k) } catch {}
+                    count--
+                    totalDiskBytes -= victim.bytes
+                }
+            }
+        }
+    }
+    if (local) { restoredStorage = local; restoredStorageLength = local.length }
     publish(key)
     for (const listener of contextListeners) listener()
 }
@@ -359,17 +412,54 @@ function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
 }
 
 export function invalidateScreenViews(leagueId?: string, matches?: (entry: ScreenEnvelope<unknown>) => boolean): void {
-    restore()
     const local = storage()
+    if (matches) {
+        restore()
+        for (const [key, entry] of entries) {
+            if (leagueId && entry.scope.leagueId !== leagueId) continue
+            if (!matches(entry)) continue
+            forecastReads.delete(key); scoreReads.delete(key)
+            const wasDirty = entry.dirty
+            entry.dirty = true
+            revisions.set(key, (revisions.get(key) ?? 0) + 1)
+            if (!wasDirty) persistEntryDirty(local, key, entry)
+            publish(key)
+        }
+        return
+    }
     for (const [key, entry] of entries) {
         if (leagueId && entry.scope.leagueId !== leagueId) continue
-        if (matches && !matches(entry)) continue
         forecastReads.delete(key); scoreReads.delete(key)
         const wasDirty = entry.dirty
         entry.dirty = true
         revisions.set(key, (revisions.get(key) ?? 0) + 1)
         if (!wasDirty) persistEntryDirty(local, key, entry)
         publish(key)
+    }
+    if (!fullyRestored && local) {
+        const leagueToken = leagueId ? `"leagueId":${JSON.stringify(leagueId)}` : null
+        for (let i = 0; i < local.length; i++) {
+            const k = local.key(i)
+            if (!k || !k.startsWith(prefix)) continue
+            if (lookupByScopeKey.has(k)) continue
+            if (leagueToken && !k.includes(leagueToken)) continue
+            try {
+                const raw = local.getItem(k)
+                if (!raw) continue
+                if (raw.endsWith(',"dirty":false}')) {
+                    local.setItem(k, raw.slice(0, -6) + 'true}')
+                } else if (!raw.endsWith(',"dirty":true}')) {
+                    const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
+                    if (parsed && parsed.schema === 1 && !parsed.dirty) {
+                        parsed.dirty = true
+                        local.setItem(k, JSON.stringify(parsed))
+                    }
+                }
+            } catch {}
+            forecastReads.delete(k); scoreReads.delete(k)
+            revisions.set(k, (revisions.get(k) ?? 0) + 1)
+            publish(k)
+        }
     }
 }
 

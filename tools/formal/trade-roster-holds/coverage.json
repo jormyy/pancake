@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20261231200000_perf_sub10ms_rpc_views.sql",
+    "through": "20261231210000_perf_cold_rpc_views.sql",
     "sha256": "158f068a96b37f6b3b3fcc11508f3e65c6b1528af9e045763513b6f7865d3340"
   }
 }
