@@ -315,7 +315,7 @@ function PlayerSide({
                 ) : null}
             </View>
         )
-        block = <View style={[styles.playerContent, { justifyContent: align }]}>
+        block = <View style={[styles.playerContent, compact && styles.playerContentCompact, { justifyContent: align }]}>
             {mirror([<LineupAvatar key="avatar" player={player} />, text])}
         </View>
     }
@@ -578,6 +578,7 @@ const styles = StyleSheet.create({
     sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
+    playerContentCompact: { gap: spacing.xxs },
     playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
 
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
