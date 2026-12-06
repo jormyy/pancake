@@ -151,7 +151,7 @@ it('keeps the non-compact game line at the caption size', async () => {
 
 it('lays out compact rows with the shared compact tokens', async () => {
     expect(componentTokens.matchupRow).toMatchObject({
-        compactSlotWidth: 32,
+        compactSlotWidth: 30,
         compactScoreWidth: 32,
         compactGap: 0,
         compactGameLogo: 12,
@@ -165,7 +165,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 0 })
     expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 0, paddingRight: 8 })
     const chip = screen.root.findAllByType('View' as React.ElementType).find(node => String(node.props.accessibilityLabel).startsWith('PG slot'))
-    expect(flatStyle(chip!.props.style)).toMatchObject({ width: 32, height: 44 })
+    expect(flatStyle(chip!.props.style)).toMatchObject({ width: 30, height: 44 })
     const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
     expect(scores.every(node => flatStyle(node.props.style).width === 44 && flatStyle(node.props.style).marginHorizontal === undefined)).toBe(true)
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)

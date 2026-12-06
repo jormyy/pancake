@@ -307,11 +307,11 @@ function PlayerSide({
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
                                     <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={gameTextStyle} />
                                     {gameParts.suffix ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
+                                        <Text style={[gameTextStyle, styles.gameSuffix, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
                                             {gameParts.suffix}
                                         </Text>
                                     ) : gameParts.clockUnavailable ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
+                                        <Text style={[gameTextStyle, styles.gameSuffix, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
                                             Time N/A
                                         </Text>
                                     ) : null}
@@ -601,7 +601,6 @@ const styles = StyleSheet.create({
 
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
-    gameSuffixCompact: { marginLeft: spacing.xxs },
     gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
