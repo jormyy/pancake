@@ -25,8 +25,8 @@ it.each([['Gary Trent Jr.', 'G. Trent', '1629018'], ['Jaren Jackson III', 'J. Ja
         }))
     })
     expect(screen.root.findAllByType('Avatar' as React.ElementType)).toHaveLength(1)
-    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-player-avatar' }).props.style)).toMatchObject({ width: 28, height: 28 })
-    expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(26)
+    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-player-avatar' }).props.style)).toMatchObject({ width: 34, height: 34 })
+    expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(32)
     expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
     expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === expected)).toBe(true)
 })
@@ -57,6 +57,8 @@ it.each([true, false])('reserves two fixed lines for game and no-game players at
     const bodies = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Open '))
     expect(bodies).toHaveLength(2)
     expect(bodies.map(node => flatStyle(node.props.style).height)).toEqual([56, 56])
+    expect(screen.root.findAllByProps({ testID: 'matchup-player-avatar' }).every(node => flatStyle(node.props.style).width === 34)).toBe(true)
+    expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === 32)).toBe(true)
     const textColumns = bodies.map(node => node.findByProps({ testID: 'matchup-player-text' }))
     expect(textColumns.map(column => column.children.length)).toEqual([2, 2])
     expect(textColumns.map(column => (column.children as ReactTestInstance[]).map(line => flatStyle(line.props.style).height))).toEqual([[16, 16], [16, 16]])
@@ -152,6 +154,8 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactSlotWidth: 32,
         compactScoreWidth: 32,
         compactGap: 0,
+        compactGameLogo: 12,
+        compactGameLineGap: 0,
         compactPaddingHorizontal: 8,
     })
     await act(async () => { screen = create(React.createElement(MatchupRow, rowProps())) })
@@ -170,6 +174,9 @@ it('lays out compact rows with the shared compact tokens', async () => {
     const nameRows = screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => flatStyle(name.parent!.props.style))
     expect(nameRows[0]).toMatchObject({ paddingRight: 2 })
     expect(nameRows[1]).toMatchObject({ paddingLeft: 2 })
+    const gameLines = screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => flatStyle(line.props.style))
+    expect(gameLines.every(line => line.gap === 0)).toBe(true)
+    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 12)).toBe(true)
 })
 
 it('keeps compact live accents flush to the outer edge and the slot chip', async () => {

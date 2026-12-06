@@ -78,12 +78,13 @@ function matchupLine(parts: ReturnType<typeof matchupParts>): string {
 }
 
 const GAME_LOGO_SIZE = 14
+const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
 
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
 
-function LineupAvatar({ player, compact = false }: { player: LineupPlayer; compact?: boolean }) {
-    const frame = compact ? controlSize.avatar.sm : AVATAR_FRAME
+function LineupAvatar({ player }: { player: LineupPlayer }) {
+    const frame = AVATAR_FRAME
     const size = frame - 2
     return (
         <View style={styles.avatarSlot}>
@@ -287,7 +288,7 @@ function PlayerSide({
                 {displayName}
             </Text>
         )
-        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
+        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
         const text = (
             <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
                 <View style={[styles.nameRow, compact && styles.nameRowCompact, compact && (left ? styles.nameRowCompactLeft : styles.nameRowCompactRight), styles.nameRowBesideAvatar, { justifyContent: align }]}>
@@ -302,15 +303,15 @@ function PlayerSide({
                             ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
 
                             gameParts ? (
-                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, { justifyContent: align }]}>
+                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={GAME_LOGO_SIZE} textStyle={gameTextStyle} />
+                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={gameTextStyle} />
                                     {gameParts.suffix ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
+                                        <Text style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
                                             {gameParts.suffix}
                                         </Text>
                                     ) : gameParts.clockUnavailable ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
+                                        <Text style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
                                             Time N/A
                                         </Text>
                                     ) : null}
@@ -324,7 +325,7 @@ function PlayerSide({
             </View>
         )
         block = <View style={[styles.playerContent, compact && styles.playerContentCompact, { justifyContent: align }]}>
-            {mirror([<LineupAvatar key="avatar" player={player} compact={compact} />, text])}
+            {mirror([<LineupAvatar key="avatar" player={player} />, text])}
         </View>
     }
 
@@ -596,9 +597,11 @@ const styles = StyleSheet.create({
     nameRowCompactRight: { paddingLeft: spacing.xxs },
     gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+    gameLineCompact: { gap: componentTokens.matchupRow.compactGameLineGap },
 
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
+    gameSuffixCompact: { marginLeft: spacing.xxs },
     gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
