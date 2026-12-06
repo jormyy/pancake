@@ -107,7 +107,7 @@ describe('expanded surface matrix', () => {
         bodyTextLength: 40,
         horizontalOverflowPx: 0,
         apiCacheEntries: Array<string>(),
-        cacheNames: ['pancake-release-shell'],
+        cacheNames: ['pancake-release-public-v1-shell'],
         navigation: { responseEndMs: 5 },
       }))
     const evidence = {
@@ -117,6 +117,11 @@ describe('expanded surface matrix', () => {
     }
 
     expect(routeEvidenceFailures(evidence)).toEqual([])
+    const legacyEvidence = structuredClone(evidence)
+    legacyEvidence.online[0].cacheNames = ['pancake-release-shell']
+    expect(routeEvidenceFailures(legacyEvidence)).toContain(
+      `online.${REQUIRED_FULL_SWEEP_LABELS[0]} has no versioned shell cache`,
+    )
     evidence.offline.pop()
     expect(routeEvidenceFailures(evidence)).toContain(
       `offline is missing ${REQUIRED_FULL_SWEEP_LABELS.at(-1)}`,
@@ -131,7 +136,7 @@ describe('expanded surface matrix', () => {
     const proof = {
       testVersion: 'pancake-next',
       oldCachesDeleted: true,
-      newShellCache: 'pancake-next-shell',
+      newShellCache: 'pancake-next-public-v1-shell',
       workerWaitingAfterUpdate: false,
       controllerChanged: true,
       pageNavigationType: 'reload',
@@ -140,6 +145,9 @@ describe('expanded surface matrix', () => {
     }
 
     expect(workerUpdateFailures(proof)).toEqual([])
+    expect(workerUpdateFailures({ ...proof, newShellCache: 'pancake-next-shell' })).toContain(
+      'new shell cache is missing',
+    )
     expect(workerUpdateFailures({ ...proof, controllerChanged: false })).toContain(
       'controller did not change',
     )
