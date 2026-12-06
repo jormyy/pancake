@@ -921,66 +921,6 @@ export type Database = {
         }
         Relationships: []
       }
-      edge_invocations_y2026m11: {
-        Row: {
-          dispatch_claimed_at: string | null
-          dispatch_job_key: string | null
-          dispatch_period_key: string | null
-          error_message: string | null
-          function_name: string
-          id: number
-          invocation_key: string | null
-          queued_at: string
-          reconciled_at: string | null
-          request_id: number | null
-          status_code: number | null
-          sync_run_id: string | null
-          work_item_id: number | null
-          work_lease_token: string | null
-          worker_finished_at: string | null
-          worker_started_at: string | null
-          worker_status: string | null
-        }
-        Insert: {
-          dispatch_claimed_at?: string | null
-          dispatch_job_key?: string | null
-          dispatch_period_key?: string | null
-          error_message?: string | null
-          function_name: string
-          id?: never
-          invocation_key?: string | null
-          queued_at?: string
-          reconciled_at?: string | null
-          request_id?: number | null
-          status_code?: number | null
-          sync_run_id?: string | null
-          work_item_id?: number | null
-          work_lease_token?: string | null
-          worker_finished_at?: string | null
-          worker_started_at?: string | null
-          worker_status?: string | null
-        }
-        Update: {
-          dispatch_claimed_at?: string | null
-          dispatch_job_key?: string | null
-          dispatch_period_key?: string | null
-          error_message?: string | null
-          function_name?: string
-          id?: never
-          invocation_key?: string | null
-          queued_at?: string
-          reconciled_at?: string | null
-          request_id?: number | null
-          status_code?: number | null
-          sync_run_id?: string | null
-          work_item_id?: number | null
-          work_lease_token?: string | null
-          worker_finished_at?: string | null
-          worker_started_at?: string | null
-          worker_status?: string | null
-        }
-        Relationships: []
-      }
       edge_invocations_y2026m12: {
         Row: {
           dispatch_claimed_at: string | null
@@ -1042,6 +982,66 @@ export type Database = {
         Relationships: []
       }
       edge_invocations_y2027m01: {
+        Row: {
+          dispatch_claimed_at: string | null
+          dispatch_job_key: string | null
+          dispatch_period_key: string | null
+          error_message: string | null
+          function_name: string
+          id: number
+          invocation_key: string | null
+          queued_at: string
+          reconciled_at: string | null
+          request_id: number | null
+          status_code: number | null
+          sync_run_id: string | null
+          work_item_id: number | null
+          work_lease_token: string | null
+          worker_finished_at: string | null
+          worker_started_at: string | null
+          worker_status: string | null
+        }
+        Insert: {
+          dispatch_claimed_at?: string | null
+          dispatch_job_key?: string | null
+          dispatch_period_key?: string | null
+          error_message?: string | null
+          function_name: string
+          id?: never
+          invocation_key?: string | null
+          queued_at?: string
+          reconciled_at?: string | null
+          request_id?: number | null
+          status_code?: number | null
+          sync_run_id?: string | null
+          work_item_id?: number | null
+          work_lease_token?: string | null
+          worker_finished_at?: string | null
+          worker_started_at?: string | null
+          worker_status?: string | null
+        }
+        Update: {
+          dispatch_claimed_at?: string | null
+          dispatch_job_key?: string | null
+          dispatch_period_key?: string | null
+          error_message?: string | null
+          function_name?: string
+          id?: never
+          invocation_key?: string | null
+          queued_at?: string
+          reconciled_at?: string | null
+          request_id?: number | null
+          status_code?: number | null
+          sync_run_id?: string | null
+          work_item_id?: number | null
+          work_lease_token?: string | null
+          worker_finished_at?: string | null
+          worker_started_at?: string | null
+          worker_status?: string | null
+        }
+        Relationships: []
+      }
+      edge_invocations_y2027m02: {
         Row: {
           dispatch_claimed_at: string | null
           dispatch_job_key: string | null
@@ -1685,36 +1685,6 @@ export type Database = {
         }
         Relationships: []
       }
-      league_events_y2026m11: {
-        Row: {
-          created_at: string
-          detail: Json
-          id: number
-          kind: string
-          league_id: string | null
-          member_id: string | null
-          summary: string
-        }
-        Insert: {
-          created_at?: string
-          detail?: Json
-          id?: never
-          kind: string
-          league_id?: string | null
-          member_id?: string | null
-          summary: string
-        }
-        Update: {
-          created_at?: string
-          detail?: Json
-          id?: never
-          kind?: string
-          league_id?: string | null
-          member_id?: string | null
-          summary?: string
-        }
-        Relationships: []
-      }
       league_events_y2026m12: {
         Row: {
           created_at: string
@@ -1746,6 +1716,36 @@ export type Database = {
         Relationships: []
       }
       league_events_y2027m01: {
+        Row: {
+          created_at: string
+          detail: Json
+          id: number
+          kind: string
+          league_id: string | null
+          member_id: string | null
+          summary: string
+        }
+        Insert: {
+          created_at?: string
+          detail?: Json
+          id?: never
+          kind: string
+          league_id?: string | null
+          member_id?: string | null
+          summary: string
+        }
+        Update: {
+          created_at?: string
+          detail?: Json
+          id?: never
+          kind?: string
+          league_id?: string | null
+          member_id?: string | null
+          summary?: string
+        }
+        Relationships: []
+      }
+      league_events_y2027m02: {
         Row: {
           created_at: string
           detail: Json
@@ -3261,54 +3261,6 @@ export type Database = {
         }
         Relationships: []
       }
-      perf_beacons_y2026m11: {
-        Row: {
-          app_version: string
-          bytes_complete: boolean
-          cold: boolean
-          connection_type: string
-          device_class: string
-          id: number
-          member_id: string
-          received_at: string
-          request_count: number
-          sample_n: number
-          screen: string
-          transfer_bytes: number
-          useful_ms: number
-        }
-        Insert: {
-          app_version: string
-          bytes_complete: boolean
-          cold: boolean
-          connection_type: string
-          device_class: string
-          id?: never
-          member_id: string
-          received_at?: string
-          request_count: number
-          sample_n: number
-          screen: string
-          transfer_bytes: number
-          useful_ms: number
-        }
-        Update: {
-          app_version?: string
-          bytes_complete?: boolean
-          cold?: boolean
-          connection_type?: string
-          device_class?: string
-          id?: never
-          member_id?: string
-          received_at?: string
-          request_count?: number
-          sample_n?: number
-          screen?: string
-          transfer_bytes?: number
-          useful_ms?: number
-        }
-        Relationships: []
-      }
       perf_beacons_y2026m12: {
         Row: {
           app_version: string
@@ -3358,6 +3310,54 @@ export type Database = {
         Relationships: []
       }
       perf_beacons_y2027m01: {
+        Row: {
+          app_version: string
+          bytes_complete: boolean
+          cold: boolean
+          connection_type: string
+          device_class: string
+          id: number
+          member_id: string
+          received_at: string
+          request_count: number
+          sample_n: number
+          screen: string
+          transfer_bytes: number
+          useful_ms: number
+        }
+        Insert: {
+          app_version: string
+          bytes_complete: boolean
+          cold: boolean
+          connection_type: string
+          device_class: string
+          id?: never
+          member_id: string
+          received_at?: string
+          request_count: number
+          sample_n: number
+          screen: string
+          transfer_bytes: number
+          useful_ms: number
+        }
+        Update: {
+          app_version?: string
+          bytes_complete?: boolean
+          cold?: boolean
+          connection_type?: string
+          device_class?: string
+          id?: never
+          member_id?: string
+          received_at?: string
+          request_count?: number
+          sample_n?: number
+          screen?: string
+          transfer_bytes?: number
+          useful_ms?: number
+        }
+        Relationships: []
+      }
+      perf_beacons_y2027m02: {
         Row: {
           app_version: string
           bytes_complete: boolean

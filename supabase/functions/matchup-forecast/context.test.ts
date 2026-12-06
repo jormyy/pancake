@@ -8,17 +8,32 @@ const packed=()=>({wireVersion:1,matchupId:'matchup',observedAt:'2026-11-01T12:0
 Deno.test('forecast workers prepare each missing date before reading cached inputs', async () => {
   const nativeFetch = globalThis.fetch
   const calls: { name: string; args: Record<string, string> }[] = []
+  const completed: string[] = []
+  let completedBeforeContext: string[] | undefined
   globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
     const name = url.pathname.split('/').at(-1)!
     const args = JSON.parse(String((init as { body?: unknown } | undefined)?.body))
     calls.push({ name, args })
-    return Promise.resolve(Response.json(name === 'prepare_matchup_forecast_inputs' ? args.p_game_date ? [] : ['2026-11-02', '2026-11-03'] : packed()))
+    if (name === 'prepare_matchup_forecast_inputs' && args.p_game_date) {
+      return new Promise<Response>(resolve => setTimeout(resolve, args.p_game_date === '2026-11-02' ? 25 : 0)).then(() => {
+        completed.push(args.p_game_date)
+        return Response.json([])
+      })
+    }
+    if (name === 'prepare_matchup_forecast_inputs') return Promise.resolve(Response.json(['2026-11-02', '2026-11-03']))
+    completedBeforeContext = [...completed]
+    return Promise.resolve(Response.json(packed()))
   }
   try {
     equal((await loadForecastContext('matchup')).matchupId, 'matchup')
-    deepStrictEqual(calls.map(call => call.name), ['prepare_matchup_forecast_inputs', 'prepare_matchup_forecast_inputs', 'prepare_matchup_forecast_inputs', 'get_compact_matchup_forecast_context'])
-    deepStrictEqual(calls.slice(1, 3).map(call => call.args.p_game_date), ['2026-11-02', '2026-11-03'])
+    equal(calls[0].name, 'prepare_matchup_forecast_inputs')
+    equal(calls[0].args.p_game_date, undefined)
+    equal(calls.at(-1)!.name, 'get_compact_matchup_forecast_context')
+    for (const date of ['2026-11-02', '2026-11-03']) {
+      equal(calls.filter(call => call.name === 'prepare_matchup_forecast_inputs' && call.args.p_game_date === date).length, 1)
+    }
+    deepStrictEqual(completedBeforeContext, ['2026-11-03', '2026-11-02'])
   } finally { globalThis.fetch = nativeFetch }
 })
 

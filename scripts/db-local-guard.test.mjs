@@ -13,7 +13,7 @@ test('local database guard accepts loopback PostgreSQL targets', () => {
     'postgres://postgres@localhost:5432/postgres',
     'postgresql://postgres@[::1]:5432/postgres',
     'postgresql://postgres@127.0.0.1:5432/postgres?host=127.0.0.1&HOSTADDR=LOCALHOST',
-  ]) assert.ok(assertLocalDatabaseUrl(value, 'SUPABASE_DB_URL', undefined).hostname)
+  ]) assert.ok(assertLocalDatabaseUrl(value, 'SUPABASE_DB_URL', '').hostname)
 })
 
 test('local database guard rejects hosted, lookalike, wrong-protocol, and wrong-port targets', () => {
@@ -57,10 +57,16 @@ test('unset targets pass and a remote alias is refused', () => {
 })
 
 test('the guard command accepts variable names, passes when unset, and refuses a remote alias', () => {
-  const bare = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['SUPABASE_DB_URL', 'DB_URL'].includes(key)))
+  const bare = Object.fromEntries(Object.entries(process.env).filter(([key]) => !['SUPABASE_DB_URL', 'DB_URL', 'PANCAKE_TEST_DB_PORT'].includes(key)))
   const unset = spawnSync(process.execPath, ['scripts/db-local-guard.mjs'], { env: bare, encoding: 'utf8' })
   assert.equal(unset.status, 0)
   assert.match(unset.stdout, /No local database target set/)
+  const mismatchedPort = spawnSync(process.execPath, ['scripts/db-local-guard.mjs'], {
+    env: { ...bare, SUPABASE_DB_URL: 'postgresql://postgres:postgres@127.0.0.1:54322/postgres', PANCAKE_TEST_DB_PORT: '54323' },
+    encoding: 'utf8',
+  })
+  assert.equal(mismatchedPort.status, 1)
+  assert.match(mismatchedPort.stderr, /SUPABASE_DB_URL must target port 54323/)
   const alias = spawnSync(process.execPath, ['scripts/db-local-guard.mjs'], {
     env: { ...bare, DB_URL: 'postgresql://postgres:postgres@db.example.com:5432/postgres' },
     encoding: 'utf8',
