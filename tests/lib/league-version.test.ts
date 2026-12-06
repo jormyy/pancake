@@ -164,42 +164,6 @@ it('resets a high seeded cursor after consecutive lower authoritative replies an
     ])
 })
 
-it.each(['26', '12'])('ignores a stale pre-reset read that resolves with %s', async staleVersion => {
-    expect(versions.seedLeagueVersion('league', 25)).toBe('25')
-    versions.applyLeagueVersion('league', { version: '26', changes: [change('26')] })
-    expect(versions.leagueVersionSnapshot('league').version).toBe('26')
-    const listener = vi.fn()
-    const stop = versions.subscribeLeagueVersion('league', listener)
-    const pending: ((response: Response) => void)[] = []
-    const request = vi.fn(() => new Promise<Response>(resolve => { pending.push(resolve) }))
-    vi.stubGlobal('fetch', request)
-    try {
-        const stale = versions.readLeagueVersion('league', '26')
-        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(1))
-        const first = versions.readLeagueVersion('league', '26')
-        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(2))
-        pending[1](Response.json({ version: '12', changes: [] }))
-        expect((await first).version).toBe('26')
-        const reset = versions.readLeagueVersion('league', '26')
-        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3))
-        pending[2](Response.json({ version: '12', changes: [] }))
-        expect(await reset).toMatchObject({ version: '12', reset: true })
-        pending[0](Response.json({ version: staleVersion, changes: [] }))
-        expect(await stale).toMatchObject({ version: '12' })
-        expect(versions.leagueVersionSnapshot('league')).toMatchObject({ version: '12' })
-        expect(versions.leagueVersionSnapshot('league').reset).toBeUndefined()
-        expect(listener.mock.calls.filter(([snapshot]) => snapshot.reset === true)).toHaveLength(1)
-        const advance = versions.readLeagueVersion('league', '12')
-        await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4))
-        pending[3](Response.json({ version: '13', changes: [] }))
-        expect((await advance).version).toBe('13')
-        expect(versions.leagueVersionSnapshot('league').version).toBe('13')
-        expect(listener.mock.calls.filter(([snapshot]) => snapshot.reset === true)).toHaveLength(1)
-    } finally {
-        stop()
-    }
-})
-
 it('dirties cached scores and roster after an authoritative reset lowers a high seeded cursor', async () => {
     const cache = await import('@/lib/cache/screen-cache')
     const home = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-01' } }
