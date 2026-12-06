@@ -491,8 +491,30 @@ function persistEntryDirty(local: Storage | null, lookup: string, entry: ScreenE
 function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
     restore()
     const local = storage()
+    const reset = snapshot.reset === true
     for (const [key, entry] of entries) {
-        if (entry.scope.leagueId !== leagueId || compareLeagueVersions(snapshot.version, entry.version) <= 0) continue
+        if (entry.scope.leagueId !== leagueId) continue
+        if (reset) {
+            const aboveVersion = compareLeagueVersions(entry.version, snapshot.version) > 0
+            if (!entry.dirty || aboveVersion) {
+                if (aboveVersion) entry.version = snapshot.version
+                forecastReads.delete(key); scoreReads.delete(key)
+                entry.dirty = true
+                revisions.set(key, (revisions.get(key) ?? 0) + 1)
+                serializedEntries.delete(key)
+                if (local) {
+                    const scopeKey = scopeKeyByLookup.get(key) ?? screenCacheKey(entry.scope)
+                    try {
+                        const serialized = JSON.stringify(entry)
+                        serializedEntries.set(key, serialized)
+                        local.setItem(scopeKey, serialized)
+                    } catch {}
+                }
+                publish(key)
+            }
+            continue
+        }
+        if (compareLeagueVersions(snapshot.version, entry.version) <= 0) continue
         if (screenAffected(entry.scope, snapshot, entry.version, entry.value)) {
             const changes = snapshot.changes.filter(change => compareLeagueVersions(change.version, entry.version) > 0)
             const onlyForecast = entry.scope.screen === 'home' && changes.length > 0
