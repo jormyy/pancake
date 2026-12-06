@@ -303,6 +303,14 @@ async function runBounded(jobs, concurrency) {
 // supabase/functions/live-poll/espn.ts
 var ESPN = sourceEnvironment("ESPN_LIVE_BASE_URL") ?? "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 var teamCode = (code) => ({ GS: "GSW", NY: "NYK", NO: "NOP", SA: "SAS", UTAH: "UTA", WSH: "WAS" })[code] ?? code;
+function firstText(...values) {
+  for (const value of values) {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text)
+      return text;
+  }
+  return null;
+}
 async function get(path, timeoutMs = 2500) {
   const response = await workFetch(`${ESPN}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
   if (!response.ok)
@@ -397,7 +405,7 @@ function espnGame(id, competition) {
     gameStatus: 2,
     period: status.period,
     gameClock: `PT${clock[1] ?? "0"}M${clock[2].padStart(2, "0")}${clock[3] ? "." + clock[3] : ""}S`,
-    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : status.type.detail ?? `${status.displayClock} Q${status.period}`,
+    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) }
   };
@@ -438,7 +446,7 @@ function parseEspnSummary(summary, event) {
     const team = teamCode(side.team.abbreviation);
     if (![game.homeTeam.teamTricode, game.awayTeam.teamTricode].includes(team))
       throw new Error(`ESPN ${event.id}: unexpected box side`);
-    const groups = side.statistics.filter((group2) => group2.names.includes("PTS"));
+    const groups = side.statistics.filter((group) => group.names.includes("PTS"));
     if (groups.length !== 1)
       throw new Error(`ESPN ${event.id}: ambiguous statistics`);
     const group = groups[0];
@@ -569,6 +577,31 @@ function liveLineStats(row) {
 
 // server/live/snapshot.ts
 var etDate = (value) => new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+function firstText2(...values) {
+  for (const value of values) {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text)
+      return text;
+  }
+  return null;
+}
+function clockSeconds(clock) {
+  const match = /^PT(?:(\d+)M)?([\d.]+)S$/.exec(clock ?? "");
+  if (!match)
+    return null;
+  const seconds = Number(match[1] ?? 0) * 60 + Number(match[2]);
+  return Number.isFinite(seconds) ? seconds : null;
+}
+function reuseWindow(game) {
+  if (game.status === "Final")
+    return Infinity;
+  if (game.completionPending)
+    return 300000;
+  if (firstText2(game.statusText) === "Halftime")
+    return 60000;
+  const remaining = clockSeconds(game.clock);
+  return remaining !== null && remaining <= 10 ? 0 : 60000;
+}
 function boardDate(game, now) {
   const extra = game;
   if (extra.gameEt && Number.isFinite(Date.parse(extra.gameEt)))
@@ -648,7 +681,7 @@ function compactBox(box, board, event, observedAt, ids) {
     ...box.gameStatus !== 3 && event?.status.type.state === "post" ? { completionPending: true } : {},
     period: box.period,
     clock: box.gameClock,
-    statusText: box.gameStatusText ?? event?.status.type.detail,
+    statusText: firstText2(box.gameStatusText, board?.gameStatusText, event?.status.type.detail) ?? undefined,
     home: sides[0],
     away: sides[1],
     ...onCourt.length ? { onCourt } : {}
@@ -670,8 +703,8 @@ function scoreboardState(board, event) {
   const reference = board ?? espn;
   return {
     key: JSON.stringify([
-      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score, board.gameStatusText ?? null],
-      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score), event.status.type.shortDetail ?? event.status.type.description ?? null, event.status.type.detail ?? null]
+      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score, firstText2(board.gameStatusText)],
+      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score), firstText2(event.status.type.shortDetail, event.status.type.description), firstText2(event.status.type.detail)]
     ]),
     home: reference?.homeTeam.score,
     away: reference?.awayTeam.score
@@ -725,7 +758,7 @@ function createSnapshotSource(now = Date.now) {
         state = undefined;
       }
       const kept = unchanged.get(id);
-      if (state && kept?.key === state.key && now() - kept.at < (kept.game.status === "Final" ? Infinity : kept.game.completionPending ? 300000 : 60000)) {
+      if (state && kept?.key === state.key && now() - kept.at < reuseWindow(kept.game)) {
         games.push(kept.game);
         return;
       }

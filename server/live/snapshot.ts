@@ -10,6 +10,29 @@ import { liveLineStats } from '../../core/src/live/codec.ts'
 
 const etDate = (value: number | string) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'America/New_York' })
 
+function firstText(...values: unknown[]): string | null {
+  for (const value of values) {
+    const text = typeof value === 'string' ? value.trim() : ''
+    if (text) return text
+  }
+  return null
+}
+
+function clockSeconds(clock: string | null | undefined): number | null {
+  const match = /^PT(?:(\d+)M)?([\d.]+)S$/.exec(clock ?? '')
+  if (!match) return null
+  const seconds = Number(match[1] ?? 0) * 60 + Number(match[2])
+  return Number.isFinite(seconds) ? seconds : null
+}
+
+function reuseWindow(game: PublicLiveGame): number {
+  if (game.status === 'Final') return Infinity
+  if (game.completionPending) return 300000
+  if (firstText(game.statusText) === 'Halftime') return 60000
+  const remaining = clockSeconds(game.clock)
+  return remaining !== null && remaining <= 10 ? 0 : 60000
+}
+
 function boardDate(game: NBAGame, now: number) {
   const extra = game as NBAGame & { gameEt?: string; gameCode?: string }
   if (extra.gameEt && Number.isFinite(Date.parse(extra.gameEt))) return etDate(extra.gameEt)
@@ -51,7 +74,8 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
   return { id: board?.gameId ?? `espn:${event!.id}`, nbaId: board?.gameId ?? null, espnId: event?.id ?? null,
     source: ids ? 'espn' : 'nba', status: box.gameStatus === 3 ? 'Final' : 'InProgress', updatedAt,
     ...(box.gameStatus !== 3 && event?.status.type.state === 'post' ? {completionPending:true} : {}),
-    period: box.period, clock: box.gameClock, statusText: box.gameStatusText ?? event?.status.type.detail,
+    period: box.period, clock: box.gameClock,
+    statusText: firstText(box.gameStatusText, board?.gameStatusText, event?.status.type.detail) ?? undefined,
     home: sides[0], away: sides[1], ...(onCourt.length ? { onCourt } : {}) }
 }
 
@@ -68,8 +92,8 @@ function nbaIsCurrent(box: NBABoxScore, event: EspnEvent | undefined, observedAt
 function scoreboardState(board: NBAGame | undefined, event: EspnEvent | undefined) {
   const espn = event && ['in','post'].includes(event.status.type.state) ? espnGame(event.id,{...event.competitions[0],status:event.status}) : undefined
   const reference = board ?? espn
-  return { key: JSON.stringify([board && [board.gameStatus,board.period,board.gameClock,board.homeTeam.score,board.awayTeam.score,board.gameStatusText ?? null],
-    event && [event.status.type.state,event.status.period,event.status.displayClock,event.competitions[0].competitors.map(side => side.score),event.status.type.shortDetail ?? event.status.type.description ?? null,event.status.type.detail ?? null]]),
+  return { key: JSON.stringify([board && [board.gameStatus,board.period,board.gameClock,board.homeTeam.score,board.awayTeam.score,firstText(board.gameStatusText)],
+    event && [event.status.type.state,event.status.period,event.status.displayClock,event.competitions[0].competitors.map(side => side.score),firstText(event.status.type.shortDetail,event.status.type.description),firstText(event.status.type.detail)]]),
     home: reference?.homeTeam.score, away: reference?.awayTeam.score }
 }
 
@@ -104,7 +128,7 @@ export function createSnapshotSource(now: () => number = Date.now) {
       let state: ReturnType<typeof scoreboardState> | undefined
       try { state = scoreboardState(board,event) } catch { state = undefined }
       const kept = unchanged.get(id)
-      if (state && kept?.key === state.key && now()-kept.at < (kept.game.status === 'Final' ? Infinity : kept.game.completionPending ? 300000 : 60000)) { games.push(kept.game); return }
+      if (state && kept?.key === state.key && now()-kept.at < reuseWindow(kept.game)) { games.push(kept.game); return }
       const remember = (game: PublicLiveGame) => {
         if (state && game.home.score === state.home && game.away.score === state.away) unchanged.set(id,{ key: state.key, game, at: now() })
         else unchanged.delete(id)
