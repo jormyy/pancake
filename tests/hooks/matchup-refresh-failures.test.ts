@@ -44,3 +44,26 @@ it('shows retry for an uncached offline day and clears it after reconnect', asyn
     expect(h.latest.myLineup?.bench[0].playerId).toBe('2026-10-29')
     expect(h.latest.lineupError).toBe(false)
 })
+it('retries the server-clamped day for the current selection', async () => {
+    boundary.read.mockImplementation(async scope => homePayload(String(scope.params.date) === '2026-10-27' ? '2026-10-26' : String(scope.params.date)))
+    await h.render()
+    expect(h.latest.selectedDate).toBe('2026-10-26')
+    boundary.read.mockClear()
+    let loaded = false
+    await act(async () => { loaded = await h.latest.loadLineups(h.latest.matchup!, h.latest.selectedDate) })
+    expect(loaded).toBe(true)
+    expect(boundary.read).toHaveBeenCalledOnce()
+    expect(boundary.read.mock.calls[0][0].params.date).toBe('2026-10-27')
+})
+it('rejects a stale retry for a previous day after switching days', async () => {
+    await h.render()
+    const stale = h.latest.loadLineups
+    const matchup = h.latest.matchup!
+    await act(async () => { await h.latest.setSelectedDate('2026-10-28') })
+    await h.render()
+    boundary.read.mockClear()
+    let loaded = true
+    await act(async () => { loaded = await stale(matchup, '2026-10-27') })
+    expect(loaded).toBe(false)
+    expect(boundary.read).not.toHaveBeenCalled()
+})

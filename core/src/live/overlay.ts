@@ -18,6 +18,7 @@ export type PublicLiveGame = {
     completionPending?: boolean
     period?: number
     clock?: string
+    statusText?: string
     home: { team: string; score: number; players: LiveLine[] }
     away: { team: string; score: number; players: LiveLine[] }
     onCourt?: string[]

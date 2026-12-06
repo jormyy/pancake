@@ -543,6 +543,10 @@ export const componentTokens = {
         minHeight: table.rowHeight,
         paddingVertical: spacing.sm,
         gap: spacing.md,
+        compactSlotWidth: unit(8),
+        compactScoreWidth: unit(6),
+        compactGap: spacing.xs,
+        compactPaddingHorizontal: spacing.sm,
     },
     pageHeader: {
         standard: { minHeight: layout.pageHeaderHeight, paddingVertical: spacing.xs, title: textStyles.pageTitle },

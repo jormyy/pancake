@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ owner: 'account', generation: 0, version: '1',
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:59621/functions/v1/api' }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => mocks.owner, sessionGeneration: () => mocks.generation, onSessionCachesCleared: (callback: () => void) => mocks.clears.push(callback) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: mocks.owner }, access_token: 'local-test' } } }) } } }))
-vi.mock('@/lib/league-version', () => ({ compareLeagueVersions: (a: string, b: string) => BigInt(a) > BigInt(b) ? 1 : BigInt(a) < BigInt(b) ? -1 : 0, leagueVersionSnapshot: () => ({ version: mocks.version, changes: mocks.changes }), readLeagueVersion: async () => { mocks.check(); return { version: mocks.version, changes: mocks.changes } }, subscribeLeagueVersion: (_league: string, listener: (snapshot: { version: string; changes: { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[] }) => void) => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener) } }))
+vi.mock('@/lib/league-version', () => ({ compareLeagueVersions: (a: string, b: string) => BigInt(a) > BigInt(b) ? 1 : BigInt(a) < BigInt(b) ? -1 : 0, leagueVersionSnapshot: () => ({ version: mocks.version, changes: mocks.changes }), seedLeagueVersion: (_league: string, version: string) => version, readLeagueVersion: async () => { mocks.check(); return { version: mocks.version, changes: mocks.changes } }, subscribeLeagueVersion: (_league: string, listener: (snapshot: { version: string; changes: { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[] }) => void) => { mocks.listeners.add(listener); return () => mocks.listeners.delete(listener) } }))
 const scope: ScreenScope = { accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen: 'roster', params: { date: '2026-10-27' } }
 function bump(topic: string) {
     mocks.version = String(Number(mocks.version) + 1)
@@ -40,6 +40,16 @@ describe('versioned screen cache', () => {
             expect(mocks.fetch).toHaveBeenCalledOnce()
             expect(cachedScreenView(selected)?.dirty).toBe(false)
         } finally { stop() }
+    })
+    it('dirties older cached screens when a newer view advances the shared version', async () => {
+        const roster: ScreenScope = { ...scope, screen: 'roster' }
+        saveScreenView(roster, { rows: ['v10'] }, '10')
+        mocks.version = '15'
+        const home: ScreenScope = { ...scope, screen: 'home', params: { date: '2026-11-02' } }
+        mocks.fetch.mockResolvedValue(Response.json({ ok: true, view: { context: { version: '15' }, matchup: { id: 'mine' } } }))
+        await readScreenView(home, { checkVersion: false })
+        expect(cachedScreenView(roster)?.dirty).toBe(true)
+        expect(cachedScreenView(roster)?.version).toBe('10')
     })
     it('rejects a queued offline read after its account is cleared', async () => {
         saveScreenView(scope, { rows: ['saved'] }, '1')

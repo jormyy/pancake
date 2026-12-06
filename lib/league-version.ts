@@ -28,6 +28,14 @@ export function leagueVersionSnapshot(leagueId: string): LeagueVersionSnapshot {
     return snapshots.get(leagueId) ?? empty
 }
 
+export function seedLeagueVersion(leagueId: string, value: unknown): string {
+    const version = normalizeLeagueVersion(value)
+    const current = leagueVersionSnapshot(leagueId)
+    if (compareLeagueVersions(version, current.version) <= 0) return current.version
+    snapshots.set(leagueId, { version, changes: [] })
+    return version
+}
+
 export function applyLeagueVersion(leagueId: string, value: unknown): LeagueVersionSnapshot {
     if (!value || typeof value !== 'object' || !('version' in value) || !('changes' in value)) throw new Error('Invalid league version response')
     const version = normalizeLeagueVersion(value.version)

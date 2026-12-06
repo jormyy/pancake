@@ -43,8 +43,64 @@ describe('public live route', () => {
   it('skips the large ESPN summary when a current NBA box agrees with its scoreboard', async () => {
     const result = await sourceSelection(structuredClone(event))
     expect(result.body.games[0].source).toBe('nba')
+    expect(result.body.games[0].statusText).toBe('Q1')
     expect(result.calls.some(path=>path.endsWith('/summary'))).toBe(false)
     expect(result.calls).toHaveLength(3)
+  })
+
+  it('publishes the feed status text so halftime is never rebuilt as a quarter countdown', async () => {
+    const half = { ...box, gameStatusText: 'Halftime', period: 2, gameClock: 'PT00M00.00S' }
+    const halftime = structuredClone(event)
+    halftime.status = { period: 2, displayClock: '0:00', type: { state: 'in' } }
+    halftime.competitions[0].status = halftime.status
+    const result = await sourceSelection(halftime, now, half)
+    expect(result.body.games[0].statusText).toBe('Halftime')
+  })
+
+  it('republishes a status-text-only change instead of reusing the unchanged snapshot', async () => {
+    let clock = now
+    let statusText = 'End of 2nd Qtr'
+    const halftime = structuredClone(event)
+    halftime.status = { period: 2, displayClock: '0:00', type: { state: 'in' } }
+    halftime.competitions[0].status = halftime.status
+    const paused = { ...box, period: 2, gameClock: 'PT00M00.00S' }
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'site.api.espn.com') return Response.json(url.pathname.endsWith('scoreboard') ? { events: [halftime] } : summary(halftime))
+      const game = { ...paused, gameStatusText: statusText }
+      return Response.json(url.pathname.includes('scoreboard')
+        ? { meta: { time: new Date(clock).toISOString() }, scoreboard: { games: [game] } }
+        : { meta: { time: new Date(clock).toISOString() }, game })
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const read = async () => (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect((await read()).games[0].statusText).toBe('End of 2nd Qtr')
+    statusText = 'Halftime'
+    clock += 21000
+    expect((await read()).games[0].statusText).toBe('Halftime')
+  })
+
+  it('republishes an ESPN detail-only status change when the NBA box is unavailable', async () => {
+    let clock = now
+    let detail = 'End of 2nd Qtr'
+    const source = () => {
+      const game = structuredClone(event)
+      game.status = { period: 2, displayClock: '0:00', type: { state: 'in', detail } } as typeof event.status
+      game.competitions[0].status = game.status
+      return game
+    }
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      if (url.hostname === 'cdn.nba.com') return Response.json({}, { status: 503 })
+      const current = source()
+      return Response.json(url.pathname.endsWith('scoreboard') ? { events: [current] } : summary(current))
+    })
+    const handler = createLiveHandler({ now: () => clock })
+    const read = async () => (await handler(new Request(`http://local/api/live/${date}`))).json()
+    expect((await read()).games[0].statusText).toBe('End of 2nd Qtr')
+    detail = 'Halftime'
+    clock += 21000
+    expect((await read()).games[0].statusText).toBe('Halftime')
   })
 
   it('reads ESPN when the NBA source is old or the scoreboard is ahead', async () => {

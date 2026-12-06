@@ -51,7 +51,8 @@ function compactBox(box: NBABoxScore, board: NBAGame | undefined, event: EspnEve
   return { id: board?.gameId ?? `espn:${event!.id}`, nbaId: board?.gameId ?? null, espnId: event?.id ?? null,
     source: ids ? 'espn' : 'nba', status: box.gameStatus === 3 ? 'Final' : 'InProgress', updatedAt,
     ...(box.gameStatus !== 3 && event?.status.type.state === 'post' ? {completionPending:true} : {}),
-    period: box.period, clock: box.gameClock, home: sides[0], away: sides[1], ...(onCourt.length ? { onCourt } : {}) }
+    period: box.period, clock: box.gameClock, statusText: box.gameStatusText ?? event?.status.type.detail,
+    home: sides[0], away: sides[1], ...(onCourt.length ? { onCourt } : {}) }
 }
 
 function nbaIsCurrent(box: NBABoxScore, event: EspnEvent | undefined, observedAt: number): boolean {
@@ -67,8 +68,8 @@ function nbaIsCurrent(box: NBABoxScore, event: EspnEvent | undefined, observedAt
 function scoreboardState(board: NBAGame | undefined, event: EspnEvent | undefined) {
   const espn = event && ['in','post'].includes(event.status.type.state) ? espnGame(event.id,{...event.competitions[0],status:event.status}) : undefined
   const reference = board ?? espn
-  return { key: JSON.stringify([board && [board.gameStatus,board.period,board.gameClock,board.homeTeam.score,board.awayTeam.score],
-    event && [event.status.type.state,event.status.period,event.status.displayClock,event.competitions[0].competitors.map(side => side.score)]]),
+  return { key: JSON.stringify([board && [board.gameStatus,board.period,board.gameClock,board.homeTeam.score,board.awayTeam.score,board.gameStatusText ?? null],
+    event && [event.status.type.state,event.status.period,event.status.displayClock,event.competitions[0].competitors.map(side => side.score),event.status.type.shortDetail ?? event.status.type.description ?? null,event.status.type.detail ?? null]]),
     home: reference?.homeTeam.score, away: reference?.awayTeam.score }
 }
 

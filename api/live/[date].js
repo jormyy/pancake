@@ -520,18 +520,39 @@ function parseEspnSummary(summary, event) {
 }
 
 // core/src/live/codec.ts
+function isDigits(s) {
+  if (typeof s !== "string" || s.length === 0)
+    return false;
+  for (let i = 0;i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57)
+      return false;
+  }
+  return true;
+}
+function isValidLiveLine(row) {
+  if (row.length !== 15 || !isDigits(row[0]))
+    return false;
+  for (let i = 1;i < 15; i++) {
+    const v = row[i];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 2147483647)
+      return false;
+  }
+  const dnp = row[14];
+  return dnp === 0 || dnp === 1;
+}
 function liveLineStats(row) {
-  if (row.length !== 15 || !/^\d+$/.test(row[0]) || row.slice(1).some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 2147483647))
+  if (!isValidLiveLine(row))
     return null;
-  if (![0, 1].includes(row[14]))
-    return null;
-  const doubles = [row[1], row[2], row[3], row[4], row[5]].filter((value) => value >= 10).length;
+  const dnp = row[14];
+  const pts = row[1], reb = row[2], ast = row[3], stl = row[4], blk = row[5];
+  const doubles = (pts >= 10 ? 1 : 0) + (reb >= 10 ? 1 : 0) + (ast >= 10 ? 1 : 0) + (stl >= 10 ? 1 : 0) + (blk >= 10 ? 1 : 0);
   return {
-    points: row[1],
-    rebounds: row[2],
-    assists: row[3],
-    steals: row[4],
-    blocks: row[5],
+    points: pts,
+    rebounds: reb,
+    assists: ast,
+    steals: stl,
+    blocks: blk,
     turnovers: row[6],
     threePointersMade: row[7],
     fieldGoalsMade: row[8],
@@ -540,7 +561,7 @@ function liveLineStats(row) {
     freeThrowsAttempted: row[11],
     fouls: row[12],
     minutesPlayed: row[13],
-    didNotPlay: row[14] === 1,
+    didNotPlay: dnp === 1,
     doubleDouble: doubles >= 2,
     tripleDouble: doubles >= 3
   };
@@ -627,6 +648,7 @@ function compactBox(box, board, event, observedAt, ids) {
     ...box.gameStatus !== 3 && event?.status.type.state === "post" ? { completionPending: true } : {},
     period: box.period,
     clock: box.gameClock,
+    statusText: box.gameStatusText ?? event?.status.type.detail,
     home: sides[0],
     away: sides[1],
     ...onCourt.length ? { onCourt } : {}
@@ -648,8 +670,8 @@ function scoreboardState(board, event) {
   const reference = board ?? espn;
   return {
     key: JSON.stringify([
-      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score],
-      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score)]
+      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score, board.gameStatusText ?? null],
+      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score), event.status.type.shortDetail ?? event.status.type.description ?? null, event.status.type.detail ?? null]
     ]),
     home: reference?.homeTeam.score,
     away: reference?.awayTeam.score

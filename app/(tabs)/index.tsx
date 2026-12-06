@@ -27,7 +27,6 @@ import { NoLeagueState } from '@/components/NoLeagueState'
 import { statLineupWidth } from '@/components/MatchupRow'
 import { ScoreBreakdownSheet } from '@/components/ScoreBreakdownSheet'
 import { MatchupPlayerSheet } from '@/components/player/MatchupPlayerSheet'
-import { useDayProjections } from '@/hooks/use-day-projections'
 import { lineupStatColumns } from '@/lib/score-breakdown'
 import { useMatchupData } from '@/hooks/use-matchup-data'
 import { getGameDisplayState, readHomeGameDisplay, resolveHomeSurface, saveHomeGameDisplay } from '@/lib/home-surface'
@@ -77,14 +76,10 @@ export default function HomeScreen() {
     const pageRef = useRef<ScrollView>(null)
     const pageScroll = useScrollRestoration(JSON.stringify([user?.id, league?.id, current?.id, selectedDate]), pageRef)
 
-    const handleDaySelect = useCallback(
-        async (date: string) => {
-            if (!matchupRef.current) return
-            setSelectedDate(date)
-            await loadLineups(matchupRef.current, date)
-        },
-        [matchupRef, setSelectedDate, loadLineups],
-    )
+    const handleDaySelect = useCallback((date: string) => {
+        if (!matchupRef.current) return
+        setSelectedDate(date)
+    }, [matchupRef, setSelectedDate])
 
     const todayPlayingTeams = useMemo(
         () => new Set(weekDays.find((d) => d.date === selectedDate)?.playingTeams ?? []),
@@ -108,8 +103,6 @@ export default function HomeScreen() {
 
     const [detailsRow, setDetailsRow] = useState<DetailsRow | null>(null)
     const [previewPlayer, setPreviewPlayer] = useState<LineupPlayer | null>(null)
-    const projectionLineups = useMemo(() => [myLineup, oppLineup], [myLineup, oppLineup])
-    const dayProjections = useDayProjections(league?.id, selectedDate, projectionLineups, scoringSettings)
     const openMatchup = (id: string | null) => {
         if (id && id !== matchup?.id) router.push({ pathname: '/(modals)/matchup', params: { matchupId: id, date: selectedDate } })
     }
@@ -127,7 +120,7 @@ export default function HomeScreen() {
 
             {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
 
-            {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void handleDaySelect(selectedDate) }} /> : null}
+            {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void loadLineups(matchup, selectedDate) }} /> : null}
             <DeferredContent ready={homeSurface !== 'loading' && (homeSurface !== 'matchup' || lineupError || Boolean(myLineup && oppLineup && gamesReady))} busy={refreshingHome || lineupLoading}>
             {matchup ? (
                 <View style={[styles.playSurface, { paddingHorizontal: padX }]}>
@@ -153,7 +146,6 @@ export default function HomeScreen() {
                             statColumns={showStatColumns ? statColumns : null}
                             onOpenDetails={setDetailsRow}
                             onOpenPlayer={setPreviewPlayer}
-                            projections={dayProjections}
                             capacity={{
                                 bench: myLineup.benchSlots ?? 0,
                                 ir: limits?.irSlots ?? 0,

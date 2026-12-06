@@ -16,16 +16,32 @@ import { MotionPressable, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
 import { LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
+import { gameClockLabel, gamePeriodLabel } from '@/lib/game-clock'
+
+export { gamePeriodLabel }
 
 const SLOT_W = componentTokens.matchupRow.slotWidth
 const FPTS_W = componentTokens.matchupRow.pointsWidth
 const STAT_COL_W = componentTokens.matchupRow.statWidth
 const STAT_COL_WIDE_W = componentTokens.matchupRow.wideStatWidth
 const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
-const COMPACT_SCORE_W = componentTokens.matchupRow.statWidth
+const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
 const STABLE_PLACEHOLDER = '—'
 
-export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string }
+export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string; statusLabel?: string | null }
+
+export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | undefined): boolean {
+    return a === b || Boolean(a && b && a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
+        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel)
+}
+
+export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
+    return a === b || Boolean(a && b && a.points === b.points && a.rebounds === b.rebounds && a.assists === b.assists
+        && a.steals === b.steals && a.blocks === b.blocks && a.turnovers === b.turnovers && a.threeMade === b.threeMade
+        && a.fgMade === b.fgMade && a.fgAttempted === b.fgAttempted && a.ftMade === b.ftMade && a.ftAttempted === b.ftAttempted
+        && a.fouls === b.fouls && a.doubleDouble === b.doubleDouble && a.tripleDouble === b.tripleDouble
+        && a.minutesPlayed === b.minutesPlayed && a.didNotPlay === b.didNotPlay)
+}
 
 function statColumnsWidth(columns: StatColumn[]): number {
     return columns.reduce((total, column) => total + (column.wide ? STAT_COL_WIDE_W : STAT_COL_W), 0)
@@ -43,24 +59,14 @@ function emptySlotLabel(slotType: string): string {
     return 'No starter'
 }
 
-export function gamePeriodLabel(statusText: string | null | undefined): string | null {
-    const text = statusText?.trim() ?? ''
-    if (/^half/i.test(text)) return 'Half'
-    const quarter = /\bQ([1-4])\b/i.exec(text) ?? /\b([1-4])(?:st|nd|rd|th)\s+(?:qtr|quarter)\b/i.exec(text)
-    if (quarter) return `Q${quarter[1]}`
-    const overtime = /\b(\d+)?OT(\d+)?\b/i.exec(text) ?? /\b(\d+)(?:st|nd|rd|th)\s+(?:overtime)\b/i.exec(text)
-    if (overtime) {
-        const count = Number(overtime[1] ?? overtime[2] ?? 1)
-        return count > 1 ? `${count}OT` : 'OT'
-    }
-    return null
-}
-
 function matchupParts(team: string | null | undefined, matchup: MatchupGame | undefined, timezone?: string) {
     if (!team || !matchup) return null
-    const time = matchup.gameTime ? formatLeagueClock(matchup.gameTime, matchup.timezone ?? timezone) : null
-    const period = matchup.status === 'InProgress' ? gamePeriodLabel(matchup.statusText) : null
-    const suffix = matchup.status === 'Final' ? 'Final' : period ?? (time && time !== 'unknown' ? time : null)
+    let suffix = matchup.statusLabel
+    if (suffix === undefined) {
+        const time = matchup.gameTime ? formatLeagueClock(matchup.gameTime, matchup.timezone ?? timezone) : null
+        suffix = gameClockLabel({ status: matchup.status, statusText: matchup.statusText })
+            ?? (matchup.status === 'InProgress' ? null : time && time !== 'unknown' ? time : null)
+    }
     return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix }
 }
 
@@ -241,7 +247,6 @@ function PlayerSide({
     const nameRef = useFittedText(displayName)
     const gameParts = player ? matchupParts(player.nbaTeam, matchup, timezone) : null
     const detail = matchupLine(gameParts)
-    const detailRef = useFittedText(gameParts?.suffix ?? '', true, 1)
     const left = side === 'left'
     const align = left ? 'flex-start' : 'flex-end'
     const mirror = (items: ReactNode[]) => (left ? items : [...items].reverse())
@@ -297,7 +302,7 @@ function PlayerSide({
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
                                     <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={GAME_LOGO_SIZE} textStyle={gameTextStyle} />
                                     {gameParts.suffix ? (
-                                        <Text ref={detailRef} adjustsFontSizeToFit style={[gameTextStyle, styles.gameSuffix]} numberOfLines={1} ellipsizeMode="clip">
+                                        <Text style={[gameTextStyle, styles.gameSuffix]} numberOfLines={1} ellipsizeMode="tail">
                                             {gameParts.suffix}
                                         </Text>
                                     ) : null}
@@ -405,7 +410,7 @@ function MatchupRowImpl({
                     dense && styles.matchupRowDense,
                 ]}
             >
-            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft]}>
+            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft, compact && myActive && styles.sideActiveLeftCompact]}>
                 <PlayerSide
                     side="left"
                     player={myPlayer}
@@ -442,7 +447,7 @@ function MatchupRowImpl({
                 </Text>
             </View>
 
-            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight]}>
+            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight, compact && oppActive && styles.sideActiveRightCompact]}>
                 <PlayerSide
                     side="right"
                     player={oppPlayer}
@@ -468,7 +473,30 @@ function MatchupRowImpl({
     )
 }
 
-export const MatchupRow = memo(MatchupRowImpl)
+export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps): boolean {
+    if (previous.myPlayer !== next.myPlayer || previous.oppPlayer !== next.oppPlayer) return false
+    if (previous.slotType !== next.slotType || previous.slotIndex !== next.slotIndex
+        || previous.isExtraOppRow !== next.isExtraOppRow || previous.compact !== next.compact
+        || previous.dense !== next.dense || previous.motionDelay !== next.motionDelay
+        || previous.timezone !== next.timezone) return false
+    if (previous.onOpenPlayer !== next.onOpenPlayer || previous.onOpenDetails !== next.onOpenDetails) return false
+    if (previous.scoringSettings !== next.scoringSettings || previous.statColumns !== next.statColumns) return false
+    const myTeam = previous.myPlayer?.nbaTeam ?? null, oppTeam = previous.oppPlayer?.nbaTeam ?? null
+    for (const team of [myTeam, oppTeam]) {
+        if (!team) continue
+        if (!sameMatchupGame(previous.teamMatchups.get(team), next.teamMatchups.get(team))) return false
+        if (previous.playingTeams.has(team) !== next.playingTeams.has(team)) return false
+        if (previous.liveTeams.has(team) !== next.liveTeams.has(team)) return false
+    }
+    const myId = previous.myPlayer?.playerId, oppId = previous.oppPlayer?.playerId
+    if (!sameLiveStatLine(myId ? previous.liveStats.get(myId) : undefined, myId ? next.liveStats.get(myId) : undefined)) return false
+    if (!sameLiveStatLine(oppId ? previous.liveStats.get(oppId) : undefined, oppId ? next.liveStats.get(oppId) : undefined)) return false
+    if (myId && previous.projections?.get(myId) !== next.projections?.get(myId)) return false
+    if (oppId && previous.projections?.get(oppId) !== next.projections?.get(oppId)) return false
+    return true
+}
+
+export const MatchupRow = memo(MatchupRowImpl, sameMatchupRow)
 
 const styles = StyleSheet.create({
     matchupRow: {
@@ -481,7 +509,7 @@ const styles = StyleSheet.create({
     },
     matchupRowCompact: {
         paddingVertical: spacing.none,
-        gap: spacing.md,
+        gap: componentTokens.matchupRow.compactGap,
     },
     matchupRowDense: {
         paddingVertical: spacing.xxs,
@@ -502,8 +530,22 @@ const styles = StyleSheet.create({
     starterActiveLeft: { paddingRight: spacing.md, marginRight: -spacing.md },
     sideActiveRight: { borderRightWidth: borderWidth.accent, borderRightColor: colors.primary, paddingRight: spacing.md - borderWidth.accent, paddingLeft: spacing.sm, marginLeft: -spacing.sm },
     starterActiveRight: { paddingLeft: spacing.md, marginLeft: -spacing.md },
-    rowSideLeftCompact: { paddingLeft: spacing.md, paddingRight: spacing.none },
-    rowSideRightCompact: { paddingLeft: spacing.none, paddingRight: spacing.md },
+    rowSideLeftCompact: { paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal, paddingRight: spacing.none },
+    rowSideRightCompact: { paddingLeft: spacing.none, paddingRight: componentTokens.matchupRow.compactPaddingHorizontal },
+    sideActiveLeftCompact: {
+        borderLeftWidth: borderWidth.accent,
+        borderLeftColor: colors.primary,
+        paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
+        paddingRight: componentTokens.matchupRow.compactGap,
+        marginRight: -componentTokens.matchupRow.compactGap,
+    },
+    sideActiveRightCompact: {
+        borderRightWidth: borderWidth.accent,
+        borderRightColor: colors.primary,
+        paddingRight: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
+        paddingLeft: componentTokens.matchupRow.compactGap,
+        marginLeft: -componentTokens.matchupRow.compactGap,
+    },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
     scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch, marginHorizontal: (COMPACT_SCORE_W - controlSize.minTouch) / 2, zIndex: 1 },
@@ -545,7 +587,7 @@ const styles = StyleSheet.create({
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
 
     gameFixed: { flexShrink: 0 },
-    gameSuffix: { flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
+    gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
@@ -563,7 +605,7 @@ const styles = StyleSheet.create({
         flexShrink: 0,
     },
     slotChipCenterCompact: {
-        width: controlSize.minTouch,
+        width: componentTokens.matchupRow.compactSlotWidth,
         height: controlSize.minTouch,
         borderRadius: radii.md,
     },

@@ -10,12 +10,45 @@ import type { MatchupContext } from '@/lib/scoring'
 import type { NBAGameRow, LiveStatLine } from '@/lib/games'
 import type { LeagueAnnouncement } from '@/lib/league-announcements'
 import type { MatchupForecastDisplay } from '@/types/matchup-forecast'
-import { resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
+import { formatLeagueClock, resolveLeagueTimezone, todayLeague } from '@/lib/timezone'
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePublicLiveSnapshot } from '@/hooks/use-public-live-snapshot'
 import { liveScoreView } from '@/lib/live-score-view'
+import { gameClockLabel } from '@/lib/game-clock'
 
 type HomePayload = HomeView & { forecast: MatchupForecastDisplay | null; announcements: LeagueAnnouncement[]; todaysGames: NBAGameRow[]; liveStats: Record<string, LiveStatLine>; startedTeams: string[]; teamMatchups: Record<string, { opponent: string; isHome: boolean }> }
+
+function sameLiveStatLine(a: LiveStatLine, b: LiveStatLine): boolean {
+    return a.points === b.points && a.rebounds === b.rebounds && a.assists === b.assists && a.steals === b.steals
+        && a.blocks === b.blocks && a.turnovers === b.turnovers && a.threeMade === b.threeMade && a.fgMade === b.fgMade
+        && a.fgAttempted === b.fgAttempted && a.ftMade === b.ftMade && a.ftAttempted === b.ftAttempted && a.fouls === b.fouls
+        && a.doubleDouble === b.doubleDouble && a.tripleDouble === b.tripleDouble && a.minutesPlayed === b.minutesPlayed
+        && a.didNotPlay === b.didNotPlay
+}
+
+function sameMatchupGame(a: MatchupGame, b: MatchupGame): boolean {
+    return a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
+        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone
+}
+
+function reuseValues<T>(previous: Map<string, T>, next: Map<string, T>, same: (a: T, b: T) => boolean): Map<string, T> {
+    if (previous.size !== next.size) return next
+    let stable = true
+    for (const [key, value] of next) {
+        const prior = previous.get(key)
+        if (prior === undefined) { stable = false; break }
+        if (prior === value) continue
+        if (same(prior, value)) next.set(key, prior)
+        else stable = false
+    }
+    return stable ? previous : next
+}
+
+function reuseSet(previous: Set<string>, next: Set<string>): Set<string> {
+    if (previous.size !== next.size) return next
+    for (const value of next) if (!previous.has(value)) return next
+    return previous
+}
 
 export function useMatchupData(current: { id: string; team_name?: string | null; role?: string } | null, user: { id: string } | null, league: Pick<LeagueInfo, 'id'> & Partial<LeagueInfo> | null, membershipValidated = true, membershipError: Error | null = null, refreshMemberships?: () => Promise<void>, matchupId?: string, initialDate?: string) {
     const focused = useIsFocused()
@@ -47,21 +80,47 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const refresh = useCallback(async () => { if (membershipError) await refreshMemberships?.(); await refreshView(true) }, [membershipError, refreshMemberships, refreshView])
     const latestSelection = useRef({ identity, date: requestedDate })
     latestSelection.current = { identity, date: requestedDate }
-    const loadMyLineup = useCallback(async (_matchup: MatchupContext, date: string) => { if (latestSelection.current.identity !== identity || latestSelection.current.date !== date) return false; return refreshView(true) }, [identity, refreshView])
+    const loadMyLineup = useCallback(async (_matchup: MatchupContext, date: string) => { if (latestSelection.current.identity !== identity || latestSelection.current.date !== requestedDate) return false; if (date !== requestedDate && date !== selectedDate) return false; return refreshView(true) }, [identity, requestedDate, selectedDate, refreshView])
     const loadLineups = loadMyLineup
     const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
     const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
+    const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
     const displayMatchups = useMemo(() => {
         const matchups = new Map<string, MatchupGame>(Object.entries(data?.teamMatchups ?? {}))
         for (const game of display?.todaysGames ?? data?.todaysGames ?? []) {
-            const info = { gameTime: gameTimes?.values.get(game.id), status: game.status, statusText: game.game_status_text, timezone: gameTimes?.timezone }
+            const gameTime = gameTimes?.values.get(game.id)
+            const timezone = gameTimes?.timezone
+            const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
+            const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
+            const statusLabel = reported ?? (tip && tip !== 'unknown' ? tip : null)
+            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
         }
-        return matchups
+        const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
+        matchupsRef.current = stable
+        return stable
     }, [data, display, gameTimes])
+    const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
+    const liveStatsMap = useMemo(() => {
+        const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)
+        statsRef.current = stable
+        return stable
+    }, [data, display])
+    const startedTeamsRef = useRef<Set<string>>(new Set())
+    const startedTeams = useMemo(() => {
+        const stable = reuseSet(startedTeamsRef.current, new Set(data?.startedTeams ?? []))
+        startedTeamsRef.current = stable
+        return stable
+    }, [data])
+    const onCourtRef = useRef<Set<string>>(new Set())
+    const onCourt = useMemo(() => {
+        const stable = reuseSet(onCourtRef.current, new Set(display?.onCourt ?? []))
+        onCourtRef.current = stable
+        return stable
+    }, [display])
     const delayed = live.active && display?.delayed === true
-    const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? [], liveStats: new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), startedTeams: new Set(data?.startedTeams ?? []), onCourt: new Set<string>(display?.onCourt ?? []), teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, view.offline, delayed])
+    const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? [], liveStats: liveStatsMap, startedTeams, onCourt, teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, liveStatsMap, startedTeams, onCourt, view.offline, delayed])
     const announcements = useMemo(() => ({ announcements: data?.announcements ?? [], loaded: view.loaded || Boolean(view.error), refreshing: view.refreshing, refresh }), [data, view.loaded, view.error, view.refreshing, refresh])
     const forecastState = useMemo(() => ({ forecast: data?.forecast ?? null, pending: view.loading, error: Boolean(view.error), stale: data?.forecast?.stale === true || view.offline || view.refreshing }), [data, view.loading, view.error, view.offline, view.refreshing])
     return { timezone: gameTimes?.timezone, emptyConfirmed: data?.matchup === null && !membershipError, matchup, leagueMatchups: display?.leagueMatchups ?? data?.leagueMatchups ?? [], weekDays: data?.weekDays ?? [], selectedDate, setSelectedDate, myLineup: data?.myLineup ?? null, oppLineup: data?.oppLineup ?? null, matchupLoading: !membershipError && view.loading, matchupRefreshing: view.refreshing, lineupLoading: view.loading, lineupError: Boolean(view.error), error: membershipError?.message ?? view.error?.message ?? null, refresh, loadMyLineup, loadLineups, refreshSilently, matchupRef, announcements, forecastState, liveSnapshot: gameSnapshot, liveDelayed: delayed }

@@ -64,7 +64,7 @@ it('does not accept malformed changes or changes above their response version', 
     expect(stream.leagueChangeReceiver('league', vi.fn())({ league_id: 'league', topic: 'version', details: [{ ...change('2'), version: 'bad' }] })).toBe(false)
 })
 
-it('validates saved Players through complete history after unrelated startup hints', async () => {
+it('validates saved Players from their cached cursor after unrelated startup hints', async () => {
     const cache = await import('@/lib/cache/screen-cache')
     const scope = { accountId: 'account', leagueId: 'league', screen: 'players' as const }
     const standings = (version: string) => ({ ...change(version), topic: 'score', scope: { tables: ['standings_current'] } })
@@ -77,7 +77,7 @@ it('validates saved Players through complete history after unrelated startup hin
     vi.stubGlobal('fetch', request)
     expect(await cache.readScreenView(scope)).toEqual({ players: ['saved'] })
     expect(request).toHaveBeenCalledOnce()
-    expect(request.mock.calls[0]).toEqual(expect.arrayContaining([expect.stringContaining('/version?league=league&since=0')]))
+    expect(request.mock.calls[0]).toEqual(expect.arrayContaining([expect.stringContaining('/version?league=league&since=5')]))
     expect(cache.cachedScreenView(scope)?.version).toBe('7')
     stop()
 })
@@ -134,6 +134,113 @@ it('keeps a persisted cursor when the server snapshot is older than since', asyn
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: '7', changes: [] })))
     expect((await versions.readLeagueVersion('league', '8')).version).toBe('8')
     expect(versions.leagueVersionSnapshot('league').changes[0].topic).toBe('catchup')
+})
+
+it('seeds a league cursor from a saved screen version and never lowers it', () => {
+    expect(versions.seedLeagueVersion('league', 7)).toBe('7')
+    expect(versions.leagueVersionSnapshot('league')).toEqual({ version: '7', changes: [] })
+    expect(versions.seedLeagueVersion('league', '3')).toBe('7')
+    expect(versions.leagueVersionSnapshot('league').version).toBe('7')
+    expect(() => versions.seedLeagueVersion('league', '01')).toThrow()
+})
+
+it('reuses the cached screen cursor instead of replaying full history', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const scope = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-01' } }
+    cache.saveScreenView(scope, { context: { version: '6' }, matchup: { id: 'mine' } }, '6')
+    const request = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/version?')
+        ? Response.json({ version: '6', changes: [] })
+        : Response.json({ ok: true, view: { context: { version: '6' }, matchup: { id: 'mine' } } }))
+    vi.stubGlobal('fetch', request)
+    await cache.readScreenView(scope)
+    expect(request.mock.calls.some(([input]) => String(input).includes('/version?league=league&since=6'))).toBe(true)
+    expect(request.mock.calls.some(([input]) => String(input).includes('since=0'))).toBe(false)
+})
+
+it('seeds the league cursor from a fresh home view and reuses it for the next date', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const date = (value: string) => ({ accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: value } })
+    const request = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        return url.includes('/version?') ? Response.json({ version: '7', changes: [] })
+            : Response.json({ ok: true, view: { context: { version: '7' }, matchup: { id: 'mine' }, selectedDate: '2026-11-01' } })
+    })
+    vi.stubGlobal('fetch', request)
+    await cache.readScreenView(date('2026-11-01'))
+    expect(versions.leagueVersionSnapshot('league').version).toBe('7')
+    request.mockClear()
+    await cache.readScreenView(date('2026-11-02'))
+    expect(request.mock.calls.some(([input]) => String(input).includes('/version?league=league&since=7'))).toBe(true)
+    expect(request.mock.calls.some(([input]) => String(input).includes('since=0'))).toBe(false)
+})
+
+it('keeps warm entries isolated across users, leagues and dates without cross-seeding', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const scope = (accountId: string, leagueId: string, date: string) => ({ accountId, leagueId, memberId: 'member', screen: 'home' as const, params: { date } })
+    const mine = scope('account', 'league', '2026-11-01')
+    const otherUser = scope('other', 'league', '2026-11-01')
+    const otherLeague = scope('account', 'league-b', '2026-11-01')
+    const otherDate = scope('account', 'league', '2026-11-02')
+    cache.saveScreenView(mine, { matchup: { id: 'mine' } }, '4')
+    cache.saveScreenView(otherUser, { matchup: { id: 'other-user' } }, '9')
+    cache.saveScreenView(otherLeague, { matchup: { id: 'other-league' } }, '11')
+    expect(cache.cachedScreenView(mine)?.value).toEqual({ matchup: { id: 'mine' } })
+    expect(cache.cachedScreenView(otherUser)?.value).toEqual({ matchup: { id: 'other-user' } })
+    expect(cache.cachedScreenView(otherLeague)?.value).toEqual({ matchup: { id: 'other-league' } })
+    expect(cache.cachedScreenView(otherDate)).toBeUndefined()
+    expect(versions.leagueVersionSnapshot('league')).toEqual({ version: '0', changes: [] })
+    expect(versions.leagueVersionSnapshot('league-b')).toEqual({ version: '0', changes: [] })
+})
+
+it('invalidates an older cached view when another view advances the league cursor', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const roster = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'roster' as const }
+    const home = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-02' } }
+    cache.saveScreenView(roster, { rows: ['v10'] }, '10')
+    const request = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/version?')
+        ? Response.json({ version: '15', changes: [] })
+        : Response.json({ ok: true, view: { context: { version: '15' }, matchup: { id: 'mine' } } }))
+    vi.stubGlobal('fetch', request)
+    await cache.readScreenView(home, { checkVersion: false })
+    expect(versions.leagueVersionSnapshot('league').version).toBe('15')
+    expect(cache.cachedScreenView(roster)?.dirty).toBe(true)
+    request.mockClear()
+    await cache.readScreenView(roster)
+    expect(request.mock.calls.some(([input]) => String(input).includes('/views/roster'))).toBe(true)
+})
+
+it('requests the warm cursor every cached view already holds', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const home = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-01' } }
+    const roster = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'roster' as const }
+    cache.saveScreenView(home, { context: { version: '128' }, matchup: { id: 'mine' } }, '128')
+    cache.saveScreenView(roster, { rows: [] }, '128')
+    const request = vi.fn(async (_input: RequestInfo | URL) => Response.json({ version: '128', changes: [] }))
+    vi.stubGlobal('fetch', request)
+    await cache.readScreenView(roster)
+    expect(request.mock.calls.some(([input]) => String(input).includes('/version?league=league&since=128'))).toBe(true)
+    expect(request.mock.calls.some(([input]) => String(input).includes('since=0'))).toBe(false)
+})
+
+it('never advances another user or league cursor from a warm read', async () => {
+    const cache = await import('@/lib/cache/screen-cache')
+    const mine = { accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'roster' as const }
+    const otherUser = { accountId: 'other', leagueId: 'league', memberId: 'other', screen: 'home' as const, params: { date: '2026-11-02' } }
+    const otherLeague = { accountId: 'account', leagueId: 'league-2', memberId: 'member', screen: 'home' as const, params: { date: '2026-11-02' } }
+    cache.saveScreenView(mine, { rows: ['v10'] }, '10')
+    const request = vi.fn(async (input: RequestInfo | URL) => String(input).includes('/version?')
+        ? Response.json({ version: '15', changes: [] })
+        : Response.json({ ok: true, view: { context: { version: '15' }, matchup: { id: 'mine' } } }))
+    vi.stubGlobal('fetch', request)
+    await cache.readScreenView(otherLeague, { checkVersion: false })
+    expect(versions.leagueVersionSnapshot('league-2').version).toBe('15')
+    expect(versions.leagueVersionSnapshot('league')).toEqual({ version: '0', changes: [] })
+    expect(cache.cachedScreenView(mine)?.dirty).toBe(false)
+    expect(cache.cachedScreenView(mine)?.version).toBe('10')
+    cache.saveScreenView(otherUser, { context: { version: '15' } }, '15')
+    expect(cache.cachedScreenView(otherUser)?.version).toBe('15')
+    expect(cache.cachedScreenView(mine)?.version).toBe('10')
+    expect(cache.cachedScreenView(mine)?.dirty).toBe(false)
 })
 
 it('broadens a missing range instead of treating the last event as a complete change list', () => {

@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => (
 vi.mock('@/lib/league-version', () => ({
     compareLeagueVersions: (a: string, b: string) => BigInt(a) > BigInt(b) ? 1 : BigInt(a) < BigInt(b) ? -1 : 0,
     leagueVersionSnapshot: () => ({ version: boundary.version, changes: boundary.changes }),
+    seedLeagueVersion: (_league: string, value: unknown) => String(value),
     readLeagueVersion: async () => { boundary.checks(); if (boundary.server) { boundary.version = boundary.server.version; boundary.changes = boundary.server.changes }; return { version: boundary.version, changes: boundary.changes } },
     subscribeLeagueVersion: (league: string, listener: (snapshot: { version: string; changes: { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[] }) => void) => {
         const listeners = boundary.listeners.get(league) ?? new Set()

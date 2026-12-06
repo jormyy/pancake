@@ -1,6 +1,7 @@
 import { gameAvailable, overlayLiveScores, readLiveSnapshot, type LiveSnapshot, type SavedLiveMatchup, type ScoringSettings } from '@pancake/core'
 import type { HomeView } from '@/lib/cache/view-types'
 import type { NBAGameRow, LiveStatLine } from '@/lib/games'
+import { gameClockLabel } from '@/lib/game-clock'
 
 type LiveHome = HomeView & { todaysGames: NBAGameRow[]; liveStats: Record<string, LiveStatLine>; liveBasis?: SavedLiveMatchup[] }
 
@@ -10,9 +11,17 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
     const current: LiveSnapshot | null = sources.length ? { version: 1, date: saved.selectedDate,
         mode: sources.some(source => source.mode === 'database') ? 'database' : 'public',
         capturedAt: Math.min(...sources.map(source => source.capturedAt)), games: sources.flatMap(source => source.games.map(game => ({ ...game, gameDate: source.date }))) } : null
+    const games = [...(saved.liveGames ?? []), ...(saved.todaysGames ?? [])]
+    const byNbaId = new Map<string, (typeof games)[number]>()
+    const unavailable = new Set<string>()
+    for (const game of games) {
+        if (!game.nba_game_id) continue
+        if (!byNbaId.has(game.nba_game_id)) byNbaId.set(game.nba_game_id, game)
+        if (!gameAvailable(game)) unavailable.add(game.nba_game_id)
+    }
     const basis = (saved.liveBasis ?? []).map(matchup => ({ ...matchup, players: matchup.players.filter(player =>
-        ![...(saved.liveGames ?? []), ...(saved.todaysGames ?? [])].some(game => game.nba_game_id === player.gameId && !gameAvailable(game))).map(player => {
-        const game = (saved.liveGames ?? saved.todaysGames)?.find(game => game.nba_game_id === player.gameId)
+        !unavailable.has(player.gameId ?? '')).map(player => {
+        const game = player.gameId ? byNbaId.get(player.gameId) : undefined
         return { ...player, scheduledAt: game?.status === 'Scheduled' && game.game_time ? Date.parse(game.game_time) : undefined }
     }) }))
     const overlay = overlayLiveScores(basis, current, settings, now)
@@ -29,15 +38,15 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         ftMade: value.freeThrowsMade, ftAttempted: value.freeThrowsAttempted, fouls: value.fouls,
         doubleDouble: value.doubleDouble, tripleDouble: value.tripleDouble, minutesPlayed: value.minutesPlayed, didNotPlay: value.didNotPlay,
     }
+    const freshById = new Map<string, LiveSnapshot['games'][number]>()
+    for (const row of current?.games ?? []) if (row.nbaId) freshById.set(row.nbaId, row)
     const todaysGames = (saved.todaysGames ?? []).map(game => {
-        const fresh = current?.mode === 'public' && !displayed?.stale ? current.games.find(row => row.nbaId === game.nba_game_id
-            || row.nbaId == null && row.gameDate === (game.game_date ?? saved.selectedDate) && row.home.team === game.home_team && row.away.team === game.away_team) : null
-        if (!fresh || game.status === 'Final') return game
-        const clock = /^PT(?:(\d+)M)?(\d+(?:\.\d+)?)S$/.exec(fresh.clock ?? '')
-        const period = fresh.period ?? 1
-        const status = clock ? `${period > 4 ? `OT${period - 4}` : `Q${period}`} ${Number(clock[1] ?? 0)}:${String(Math.floor(Number(clock[2]))).padStart(2, '0')}` : game.game_status_text
+        const fresh = current?.mode === 'public' && !displayed?.stale ? freshById.get(game.nba_game_id ?? '') ?? current.games.find(row => row.nbaId == null
+            && row.gameDate === (game.game_date ?? saved.selectedDate) && row.home.team === game.home_team && row.away.team === game.away_team) : null
+        if (!fresh || game.status === 'Final' || fresh.status === 'Scheduled') return game
+        const statusText = gameClockLabel({ status: fresh.status, statusText: fresh.statusText, clock: fresh.clock, period: fresh.period })
         return { ...game, home_score: fresh.home.score, away_score: fresh.away.score, status: fresh.status,
-            game_status_text: fresh.status === 'Final' ? 'Final' : status }
+            game_status_text: statusText ?? game.game_status_text }
     })
     return { matchup, todaysGames, liveStats, onCourt: overlay.onCourt, delayed: overlay.stale,
         leagueMatchups: (saved.leagueMatchups ?? []).map(matchup => {

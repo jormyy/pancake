@@ -2,6 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
+import { componentTokens, typeScale } from '@/constants/tokens'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -63,24 +64,64 @@ it.each([true, false])('reserves two fixed lines for game and no-game players at
     expect(scores.every(node => flatStyle(node.props.style).justifyContent === 'center')).toBe(true)
 })
 
+it('uses the per-game status label shared by every player instead of recomputing it', async () => {
+    const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q4 1:00', statusLabel: 'Q1 8:42' }
+    const mirror = { opponent: 'TOR', isHome: true, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q4 1:00', statusLabel: 'Q1 8:42' }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), timezone: 'America/Los_Angeles',
+        teamMatchups: new Map([['TOR', game], ['OKC', mirror]]),
+    })) })
+    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC Q1 8:42', 'OKC vs TOR Q1 8:42'])
+})
+
+it('uses an empty per-game label when the game reports no clock while in progress', async () => {
+    const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: null, statusLabel: null }
+    const mirror = { opponent: 'TOR', isHome: true, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: null, statusLabel: null }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), timezone: 'America/Los_Angeles',
+        teamMatchups: new Map([['TOR', game], ['OKC', mirror]]),
+    })) })
+    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
+})
+
 it('separates matchup rows with the shared border tokens', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, rowProps())) })
     const { borderWidth, colors } = await import('@/constants/tokens')
     expect(screen.root.findAllByType('View' as React.ElementType).some(node => JSON.stringify(node.props.style).includes(`"borderBottomColor":"${colors.separator}"`) && JSON.stringify(node.props.style).includes(`"borderBottomWidth":${borderWidth.thin}`))).toBe(true)
 })
 
+it('skips a live update when only unrelated rows changed', async () => {
+    const { sameMatchupRow, sameMatchupGame, sameLiveStatLine } = await import('@/components/MatchupRow')
+    const props = rowProps()
+    const stats = { points: 12, rebounds: 2, assists: 3, steals: 0, blocks: 1, turnovers: 1, threeMade: 2, fgMade: 4,
+        fgAttempted: 8, ftMade: 2, ftAttempted: 2, fouls: 3, doubleDouble: false, tripleDouble: false, minutesPlayed: 24, didNotPlay: false }
+    const base = { ...props, liveStats: new Map([['Mine', stats]]),
+        teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, status: 'InProgress', statusText: 'Q1 8:42' }], ['OKC', { opponent: 'TOR', isHome: true, status: 'InProgress', statusText: 'Q1 8:42' }]]) }
+    const next = { ...base, liveStats: new Map([['Mine', { ...stats }]]),
+        teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, status: 'InProgress', statusText: 'Q1 8:42' }], ['OKC', { opponent: 'TOR', isHome: true, status: 'InProgress', statusText: 'Q1 8:42' }]]) }
+    expect(sameMatchupRow(base, next)).toBe(true)
+    expect(sameMatchupGame(base.teamMatchups.get('TOR'), next.teamMatchups.get('TOR'))).toBe(true)
+    expect(sameLiveStatLine(base.liveStats.get('Mine'), next.liveStats.get('Mine'))).toBe(true)
+    expect(sameMatchupRow(base, { ...next, teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, status: 'InProgress', statusText: 'Q1 7:10' }]]) })).toBe(false)
+    expect(sameMatchupRow(base, { ...next, liveStats: new Map([['Mine', { ...stats, points: 14 }]]) })).toBe(false)
+    expect(sameMatchupRow(base, { ...next, motionDelay: 18 })).toBe(false)
+})
+
 it.each([
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'Scheduled', null, ' 4:00 PM'],
     ['2026-10-28T23:00:42Z', 'America/New_York', 'Scheduled', null, ' 7:00 PM'],
+    ['2026-10-29T02:30:42Z', 'America/Los_Angeles', 'Scheduled', null, ' 7:30 PM'],
     ['2026-01-28T00:00:42Z', 'America/Los_Angeles', 'Scheduled', null, ' 4:00 PM'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'Final', 'Final', ' Final'],
     [null, 'America/Los_Angeles', 'Final', null, ' Final'],
     [null, 'America/Los_Angeles', 'Scheduled', null, ''],
     ['invalid', 'America/Los_Angeles', 'Scheduled', null, ''],
-    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q3 5:23', ' Q3'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q3 5:23', ' Q3 5:23'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q4 11:42', ' Q4 11:42'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Halftime', ' Half'],
-    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT1 2:00', ' OT'],
-    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT3 0:41', ' 3OT'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT1 2:00', ' OT 2:00'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', '2OT 2:15', ' 2OT 2:15'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT3 0:41', ' 3OT 0:41'],
 ])('shows the player team first, then tip time, live period or Final (%s, %s, %s, %s)', async (gameTime, timezone, status, statusText, suffix) => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), timezone,
         teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, gameTime, status, statusText }], ['OKC', { opponent: 'TOR', isHome: true, gameTime, status, statusText }]]),
@@ -90,10 +131,41 @@ it.each([
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual([`TOR @ OKC${suffix}`, `OKC vs TOR${suffix}`])
     expect(lines.every(line => line.findAllByType('Image' as React.ElementType).length === 1)).toBe(true)
     expect(lines.every(line => String(line.type) === 'View' && flatStyle(line.props.style).alignItems === 'center')).toBe(true)
-    const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.adjustsFontSizeToFit))
+    const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
-    expect(times.every(time => time.props.ellipsizeMode === 'clip' && flatStyle(time.props.style).textOverflow === 'clip' && time.props.children === suffix.trim())).toBe(true)
+    expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.ellipsizeMode === 'tail')).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.caption.fontSize && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums')).toBe(true)
     expect(texts.join(' ')).not.toMatch(/Age |Yr /)
+})
+
+it('lays out compact rows with the shared compact tokens', async () => {
+    expect(componentTokens.matchupRow).toMatchObject({
+        compactSlotWidth: 32,
+        compactScoreWidth: 24,
+        compactGap: 4,
+        compactPaddingHorizontal: 6,
+    })
+    await act(async () => { screen = create(React.createElement(MatchupRow, rowProps())) })
+    const row = screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance
+    expect(flatStyle(row.props.style)).toMatchObject({ gap: 4, paddingVertical: 0 })
+    const sides = (row.children as ReactTestInstance[]).filter(child => typeof child !== 'string')
+    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 6, paddingRight: 0 })
+    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 0, paddingRight: 6 })
+    const chip = screen.root.findAllByType('View' as React.ElementType).find(node => String(node.props.accessibilityLabel).startsWith('PG slot'))
+    expect(flatStyle(chip!.props.style)).toMatchObject({ width: 32, height: 44 })
+    const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
+    expect(scores.every(node => flatStyle(node.props.style).width === 44 && flatStyle(node.props.style).marginHorizontal === -10)).toBe(true)
+})
+
+it('keeps compact live accents flush to the outer edge and the slot chip', async () => {
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']) })) })
+    const views = screen.root.findAllByType('View' as React.ElementType).map(node => flatStyle(node.props.style))
+    const left = views.find(style => style.borderLeftWidth === 3 && style.paddingLeft === 3)
+    const right = views.find(style => style.borderRightWidth === 3 && style.paddingRight === 3)
+    expect(left).toMatchObject({ paddingLeft: 3, paddingRight: 4, marginRight: -4 })
+    expect(left?.marginLeft).toBeUndefined()
+    expect(right).toMatchObject({ paddingRight: 3, paddingLeft: 4, marginLeft: -4 })
+    expect(right?.marginRight).toBeUndefined()
 })
 
 it.each([

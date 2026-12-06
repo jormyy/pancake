@@ -7,7 +7,7 @@ import { sourceEnvironment } from '../_shared/sourceEnvironment.ts'
 const ESPN = sourceEnvironment('ESPN_LIVE_BASE_URL') ?? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba'
 const teamCode = (code: string) => ({ GS: 'GSW', NY: 'NYK', NO: 'NOP', SA: 'SAS', UTAH: 'UTA', WSH: 'WAS' })[code] ?? code
 
-type Status = { period: number; displayClock: string; type: { state: string; completed?: boolean; detail?: string } }
+type Status = { period: number; displayClock: string; type: { state: string; completed?: boolean; detail?: string; shortDetail?: string; description?: string } }
 type Competition = { date: string; status: Status; competitors: { homeAway: string; score: string; team: { abbreviation: string } }[] }
 export type EspnEvent = { id: string; date: string; season?: { type: number; year: number }; status: Status; competitions: Competition[] }
 export type EspnSummary = {

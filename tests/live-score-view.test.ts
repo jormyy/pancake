@@ -88,7 +88,28 @@ describe('home and other-team live scores', () => {
         const source = snapshot()
         source.games[0].period = 5
         source.games[0].clock = 'PT03M09.90S'
-        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('OT1 3:09')
+        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('OT 3:09')
+    })
+
+    it('keeps halftime and quarter clocks from the feed instead of a zero countdown', () => {
+        const half = snapshot()
+        half.games[0].period = 2
+        half.games[0].clock = 'PT00M00.00S'
+        half.games[0].statusText = 'Halftime'
+        expect(liveScoreView(home(), half, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Half')
+        const quarter = snapshot()
+        quarter.games[0].period = 1
+        quarter.games[0].clock = 'PT08M42.00S'
+        quarter.games[0].statusText = 'Q1 8:42'
+        expect(liveScoreView(home(), quarter, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Q1 8:42')
+    })
+
+    it('leaves a scheduled game on its tip time while its feed is empty', () => {
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'Scheduled', clock: undefined, period: undefined }
+        const saved = home()
+        saved.todaysGames[0] = { ...saved.todaysGames[0], status: 'Scheduled', game_status_text: '7:00 pm ET' }
+        expect(liveScoreView(saved, source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('7:00 pm ET')
     })
 
     it('accepts a partial saved screen before its game data arrives', () => {
