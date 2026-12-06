@@ -134,7 +134,7 @@ describe('public live route', () => {
     expect((await read(0)).games[0].statusText).toBe('End of 2nd Qtr')
     nba = {...paused,gameStatusText:'Halftime'}
     expect((await read(21000)).games[0].statusText).toBe('Halftime')
-    board = boardRow({...paused,period:4,gameClock:'PT00M00.00S',statusText:'Q4 0:00'})
+    board = boardRow({...paused,period:4,gameClock:'PT00M00.00S',gameStatusText:'Q4 0:00'})
     nba = {...paused,period:4,gameClock:'PT00M00.00S',gameStatusText:'End of 4th Qtr'}
     expect((await read(21000)).games[0].statusText).toBe('End of 4th Qtr')
     nba = {...nba,gameStatus:3,gameStatusText:'Final'}
@@ -184,11 +184,11 @@ describe('public live route', () => {
     expect((await run()).statusText).toBeUndefined()
     expect((await run({boxText:'   ',boardText:'Q2 0:00'})).statusText).toBe('Q2 0:00')
     const halftime = structuredClone(event)
-    halftime.status = {period:2,displayClock:'0:00',type:{state:'in',detail:'Halftime'}}
+    halftime.status = {period:2,displayClock:'0:00',type:{state:'in',detail:'Halftime'}} as typeof event.status
     halftime.competitions[0].status = halftime.status
     expect((await run({boxText:'',boardText:'   ',period:2,clock:'PT00M00.00S',events:[halftime]})).statusText).toBe('Halftime')
     const blankDetail = structuredClone(event)
-    blankDetail.status = {period:1,displayClock:'7:00',type:{state:'in',detail:'   '}}
+    blankDetail.status = {period:1,displayClock:'7:00',type:{state:'in',detail:'   '}} as typeof event.status
     blankDetail.competitions[0].status = blankDetail.status
     expect((await run({boxText:'',boardText:'',events:[blankDetail],nbaAvailable:false})).statusText).toBe('7:00 Q1')
   })
