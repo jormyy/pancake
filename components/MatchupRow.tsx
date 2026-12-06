@@ -291,7 +291,7 @@ function PlayerSide({
         const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
         const text = (
             <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
-                <View style={[styles.nameRow, compact && styles.nameRowCompact, compact && (left ? styles.nameRowCompactLeft : styles.nameRowCompactRight), styles.nameRowBesideAvatar, { justifyContent: align }]}>
+                <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
 
                     {left ? [badge, name, logo] : [name, logo, badge]}
                 </View>
@@ -324,14 +324,14 @@ function PlayerSide({
                 ) : null}
             </View>
         )
-        block = <View style={[styles.playerContent, compact && styles.playerContentCompact, { justifyContent: align }]}>
+        block = <View style={[styles.playerContent, { justifyContent: align }]}>
             {mirror([<LineupAvatar key="avatar" player={player} />, text])}
         </View>
     }
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
+        <MotionPressable key="score" style={[styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight)]} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
             accessibilityRole="button" accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
@@ -557,7 +557,9 @@ const styles = StyleSheet.create({
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch },
+    scoreTargetCompact: { alignSelf: 'center', justifyContent: 'center', alignItems: 'center', width: controlSize.minTouch, minHeight: controlSize.minTouch },
+    scoreTargetCompactLeft: { marginRight: -componentTokens.matchupRow.compactScoreInset, paddingRight: componentTokens.matchupRow.compactScoreInset },
+    scoreTargetCompactRight: { marginLeft: -componentTokens.matchupRow.compactScoreInset, paddingLeft: componentTokens.matchupRow.compactScoreInset },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },
@@ -587,14 +589,11 @@ const styles = StyleSheet.create({
     sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
-    playerContentCompact: { gap: spacing.xxs },
     playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
 
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: componentTokens.matchupRow.nameLineHeight, maxWidth: '100%' },
     nameRowCompact: { maxWidth: '100%', minWidth: 0, height: componentTokens.matchupRow.compactNameLineHeight, gap: spacing.xxs, flexShrink: 1 },
-    nameRowCompactLeft: { paddingRight: spacing.xxs },
-    nameRowCompactRight: { paddingLeft: spacing.xxs },
     gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
     gameLineCompact: { gap: componentTokens.matchupRow.compactGameLineGap },
