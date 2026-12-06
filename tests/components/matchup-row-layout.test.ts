@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
-import { componentTokens, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, typeScale } from '@/constants/tokens'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -143,14 +143,14 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactSlotWidth: 36,
         compactScoreWidth: 32,
         compactGap: 0,
-        compactPaddingHorizontal: 4,
+        compactPaddingHorizontal: 8,
     })
     await act(async () => { screen = create(React.createElement(MatchupRow, rowProps())) })
     const row = screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance
     expect(flatStyle(row.props.style)).toMatchObject({ gap: 0, paddingVertical: 0 })
     const sides = (row.children as ReactTestInstance[]).filter(child => typeof child !== 'string')
-    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 0 })
-    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 0, paddingRight: 4 })
+    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 0 })
+    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 0, paddingRight: 8 })
     const chip = screen.root.findAllByType('View' as React.ElementType).find(node => String(node.props.accessibilityLabel).startsWith('PG slot'))
     expect(flatStyle(chip!.props.style)).toMatchObject({ width: 36, height: 44 })
     const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
@@ -166,12 +166,40 @@ it('lays out compact rows with the shared compact tokens', async () => {
 it('keeps compact live accents flush to the outer edge and the slot chip', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']) })) })
     const views = screen.root.findAllByType('View' as React.ElementType).map(node => flatStyle(node.props.style))
-    const left = views.find(style => style.borderLeftWidth === 3 && style.paddingLeft === 1)
-    const right = views.find(style => style.borderRightWidth === 3 && style.paddingRight === 1)
-    expect(left).toMatchObject({ paddingLeft: 1, paddingRight: 0, marginRight: 0 })
+    const left = views.find(style => style.borderLeftWidth === 3 && style.paddingLeft === 5)
+    const right = views.find(style => style.borderRightWidth === 3 && style.paddingRight === 5)
+    expect(left).toMatchObject({ paddingLeft: 5, paddingRight: 0, marginRight: 0 })
     expect(left?.marginLeft).toBeUndefined()
-    expect(right).toMatchObject({ paddingRight: 1, paddingLeft: 0, marginLeft: 0 })
+    expect(right).toMatchObject({ paddingRight: 5, paddingLeft: 0, marginLeft: 0 })
     expect(right?.marginRight).toBeUndefined()
+})
+
+it('marks a last-known period during an outage', async () => {
+    const game = { opponent: 'OKC', isHome: false, status: 'InProgress', statusText: 'Q1 8:42', statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q1' }
+    const mirror = { ...game, opponent: 'TOR', isHome: true }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), teamMatchups: new Map([['TOR', game], ['OKC', mirror]]) })) })
+    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, last known Q1, live time unavailable', 'OKC vs TOR, last known Q1, live time unavailable'])
+    expect(lines.map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Last Q1'], ['vs', 'Last Q1']])
+    const suffix = lines[0].findAllByType('Text' as React.ElementType).at(-1)!
+    expect(flatStyle(suffix.props.style)).toMatchObject({ color: colors.textSecondary, fontWeight: '600' })
+})
+
+it('names a last-known halftime in full on the accessible label', async () => {
+    const game = { opponent: 'OKC', isHome: false, status: 'InProgress', statusText: 'Halftime', statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Half' }
+    const mirror = { ...game, opponent: 'TOR', isHome: true }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), teamMatchups: new Map([['TOR', game], ['OKC', mirror]]) })) })
+    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, last known Halftime, live time unavailable', 'OKC vs TOR, last known Halftime, live time unavailable'])
+    expect(lines.map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Last Half'], ['vs', 'Last Half']])
+})
+
+it('detects a last-known period change on otherwise identical games', async () => {
+    const { sameMatchupGame } = await import('@/components/MatchupRow')
+    const game = { opponent: 'OKC', isHome: true, status: 'InProgress', statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q1' }
+    expect(sameMatchupGame(game, { ...game })).toBe(true)
+    expect(sameMatchupGame(game, { ...game, lastKnownPeriod: 'Q2' })).toBe(false)
+    expect(sameMatchupGame(game, { ...game, lastKnownPeriod: null })).toBe(false)
 })
 
 it.each([

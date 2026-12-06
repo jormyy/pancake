@@ -211,3 +211,132 @@ it('keeps verified partial-feed periods and settled statuses intact', async () =
     expect(matchups.get('UTA')?.clockUnavailable).not.toBe(true)
     await act(async () => screen.unmount())
 })
+
+const gameRow = (statusText: string | null, status = 'InProgress') => ({ id: 'a', home_team: 'BOS', away_team: 'NYK', status, game_status_text: statusText })
+const gamePayload = (statusText: string | null, extra: Record<string, unknown> = {}) => gamesPayload({ todaysGames: [gameRow(statusText)], ...extra })
+
+async function mountLive(payload: unknown, startOnline = true) {
+    boundary.online = startOnline
+    boundary.read.mockResolvedValue(payload)
+    let latest: ReturnType<typeof useMatchupData> | null = null
+    let leagueId = 'league'
+    const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: leagueId }); return null }
+    let screen!: ReturnType<typeof create>
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    const settle = async () => { await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) }) }
+    return {
+        get latest() { return latest! },
+        screen,
+        async offline() { boundary.online = false; await act(async () => { window.dispatchEvent(new Event('offline')) }) },
+        async online(next?: unknown) { if (next) boundary.read.mockResolvedValue(next); boundary.online = true; await act(async () => { window.dispatchEvent(new Event('online')) }); await settle() },
+        async refreshWith(next: unknown) { boundary.read.mockResolvedValue(next); await act(async () => { await latest!.refresh() }) },
+        async setLeague(id: string, next: unknown) { leagueId = id; boundary.read.mockResolvedValue(next); await act(async () => { screen.update(React.createElement(Probe)) }); await settle() },
+        async setDate(date: string) { await act(async () => { latest!.setSelectedDate(date) }); await settle() },
+    }
+}
+
+it('keeps a last-known period through an outage and restores the live clock on recovery', async () => {
+    const h = await mountLive(gamePayload('Q1 8:42'))
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
+    expect(bos()?.lastKnownPeriod).toBeUndefined()
+    await h.offline()
+    expect(h.latest.liveSnapshot.freshness).toBe('offline')
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q1' })
+    await h.online(gamePayload('Q1 7:15'))
+    await h.refreshWith(gamePayload('Q1 7:15'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 7:15' })
+    expect(bos()?.lastKnownPeriod).toBeUndefined()
+    await act(async () => h.screen.unmount())
+})
+
+it('advances a halftime last-known period to the latest verified quarter', async () => {
+    const h = await mountLive(gamePayload('Halftime'))
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Half' })
+    await h.offline()
+    expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Half' })
+    await h.online(gamePayload('Q3 11:20'))
+    await h.refreshWith(gamePayload('Q3 11:20'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q3 11:20' })
+    await h.offline()
+    expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Q3' })
+    await act(async () => h.screen.unmount())
+})
+
+it.each(['Q1 8:42', 'Halftime', null])('never infers a last-known period when the screen starts in an outage (%s)', async statusText => {
+    const first = await mountLive(gamePayload(statusText))
+    await act(async () => first.screen.unmount())
+    const h = await mountLive(gamePayload(statusText), false)
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await h.online(gamePayload('Q2 3:00'))
+    await h.refreshWith(gamePayload('Q2 3:00'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 3:00' })
+    await h.offline()
+    expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Q2' })
+    await act(async () => h.screen.unmount())
+})
+
+it('keeps final, scheduled, delayed, and postponed labels unchanged during an outage', async () => {
+    const h = await mountLive(gamesPayload())
+    await h.offline()
+    const matchups = h.latest.liveSnapshot.teamMatchups
+    for (const team of ['BOS', 'NYK']) expect(matchups.get(team)).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q1' })
+    for (const team of ['LAL', 'GSW']) expect(matchups.get(team)).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+    for (const team of ['MIA', 'CHI']) expect(matchups.get(team)).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Half' })
+    expect(matchups.get('DAL')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('HOU')).toMatchObject({ statusLabel: 'Final' })
+    expect(matchups.get('PHX')?.statusLabel).toMatch(/7:00/)
+    expect(matchups.get('SAC')?.statusLabel).toMatch(/7:00/)
+    expect(matchups.get('CLE')).toMatchObject({ statusLabel: 'Delayed' })
+    expect(matchups.get('DET')).toMatchObject({ statusLabel: 'Delayed' })
+    expect(matchups.get('UTA')).toMatchObject({ statusLabel: 'Postponed' })
+    expect(matchups.get('POR')).toMatchObject({ statusLabel: 'Postponed' })
+    for (const team of ['DAL', 'HOU', 'PHX', 'SAC', 'CLE', 'DET', 'UTA', 'POR']) {
+        expect(matchups.get(team)?.clockUnavailable).not.toBe(true)
+        expect(matchups.get(team)?.lastKnownPeriod).toBeUndefined()
+    }
+    await act(async () => h.screen.unmount())
+})
+
+it('clears verified periods when the selected date changes', async () => {
+    const payloadFor = (date: string) => ({ ...gamesPayload({ selectedDate: date }), todaysGames: [gameRow(date === '2026-10-27' ? 'Q1 8:42' : 'Q2 3:00')] })
+    boundary.read.mockImplementation(async scope => payloadFor(String(scope.params.date)))
+    let latest: ReturnType<typeof useMatchupData> | null = null
+    const Probe = () => { latest = useMatchupData({ id: 'member' }, { id: 'account' }, { id: 'league' }, true, null, undefined, undefined, '2026-10-27'); return null }
+    let screen!: ReturnType<typeof create>
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    const bos = () => latest!.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
+    await act(async () => { latest!.setSelectedDate('2026-10-28') })
+    await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) })
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 3:00' })
+    await act(async () => { latest!.setSelectedDate('2026-10-27') })
+    await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) })
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
+    boundary.online = false
+    await act(async () => { window.dispatchEvent(new Event('offline')) })
+    expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Q1' })
+    await act(async () => { latest!.setSelectedDate('2026-10-28') })
+    await act(async () => { await new Promise<void>(resolve => setImmediate(resolve)) })
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => screen.unmount())
+})
+
+it('clears verified periods when the league changes', async () => {
+    const forLeague = (leagueId: string) => gamesPayload({ todaysGames: [gameRow(leagueId === 'league' ? 'Q1 8:42' : 'Q2 3:00')] })
+    boundary.read.mockImplementation(async scope => forLeague(scope.leagueId ?? 'league'))
+    const h = await mountLive(forLeague('league'))
+    const bos = () => h.latest.liveSnapshot.teamMatchups.get('BOS')
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
+    await h.setLeague('other', forLeague('other'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q2 3:00' })
+    await h.setLeague('league', forLeague('league'))
+    expect(bos()).toMatchObject({ statusLabel: 'Q1 8:42' })
+    await h.offline()
+    expect(bos()).toMatchObject({ statusLabel: null, lastKnownPeriod: 'Q1' })
+    await h.setLeague('other', forLeague('other'))
+    expect(bos()).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
+    await act(async () => h.screen.unmount())
+})

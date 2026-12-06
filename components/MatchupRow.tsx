@@ -61,12 +61,19 @@ function matchupParts(team: string | null | undefined, matchup: MatchupGame | un
             ?? (matchup.status === 'InProgress' ? null : time && time !== 'unknown' ? time : null)
     }
     const clockUnavailable = Boolean(matchup.clockUnavailable ?? (matchup.statusLabel === undefined && matchup.status === 'InProgress' && !suffix))
-    return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix, clockUnavailable }
+    const lastKnownPeriod = clockUnavailable ? matchup.lastKnownPeriod ?? null : null
+    if (clockUnavailable) suffix = lastKnownPeriod ? `Last ${lastKnownPeriod}` : null
+    return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix, clockUnavailable, lastKnownPeriod }
 }
 
 function matchupLine(parts: ReturnType<typeof matchupParts>): string {
     if (!parts) return ''
-    if (parts.clockUnavailable) return `${parts.team} ${parts.joiner} ${parts.opponent}, game time unavailable`
+    if (parts.clockUnavailable) {
+        const base = `${parts.team} ${parts.joiner} ${parts.opponent}`
+        return parts.lastKnownPeriod
+            ? `${base}, last known ${parts.lastKnownPeriod === 'Half' ? 'Halftime' : parts.lastKnownPeriod}, live time unavailable`
+            : `${base}, game time unavailable`
+    }
     return [parts.team, parts.joiner, parts.opponent, parts.suffix].filter(Boolean).join(' ')
 }
 
@@ -299,7 +306,7 @@ function PlayerSide({
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
                                     <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={GAME_LOGO_SIZE} textStyle={gameTextStyle} />
                                     {gameParts.suffix ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix]} numberOfLines={1} ellipsizeMode="tail">
+                                        <Text style={[gameTextStyle, styles.gameSuffix, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
                                             {gameParts.suffix}
                                         </Text>
                                     ) : gameParts.clockUnavailable ? (
@@ -592,7 +599,7 @@ const styles = StyleSheet.create({
 
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
-    gameSuffixUnavailable: { color: colors.textMuted, fontWeight: fontWeight.medium },
+    gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },

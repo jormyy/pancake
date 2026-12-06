@@ -14,7 +14,7 @@ import { formatLeagueClock, resolveLeagueTimezone, todayLeague } from '@/lib/tim
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePublicLiveSnapshot } from '@/hooks/use-public-live-snapshot'
 import { liveScoreView } from '@/lib/live-score-view'
-import { gameClockLabel } from '@/lib/game-clock'
+import { gameClockLabel, gamePeriodLabel } from '@/lib/game-clock'
 
 type HomePayload = HomeView & { forecast: MatchupForecastDisplay | null; announcements: LeagueAnnouncement[]; todaysGames: NBAGameRow[]; liveStats: Record<string, LiveStatLine>; startedTeams: string[]; teamMatchups: Record<string, { opponent: string; isHome: boolean }> }
 
@@ -82,24 +82,33 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const delayed = live.active && display?.delayed === true
     const liveFeedStale = view.offline || delayed
     const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
+    const verifiedPeriodsRef = useRef<{ key: string; periods: Map<string, string> }>({ key: '', periods: new Map() })
     const displayMatchups = useMemo(() => {
+        const periodKey = `${identity}|${selectedDate}`
+        if (verifiedPeriodsRef.current.key !== periodKey) verifiedPeriodsRef.current = { key: periodKey, periods: new Map() }
+        const verifiedPeriods = verifiedPeriodsRef.current.periods
         const matchups = new Map<string, MatchupGame>(Object.entries(data?.teamMatchups ?? {}))
         for (const game of display?.todaysGames ?? data?.todaysGames ?? []) {
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
+            if (!liveFeedStale) {
+                const period = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' ? gamePeriodLabel(game.game_status_text) : null
+                if (period) verifiedPeriods.set(game.id, period)
+                else verifiedPeriods.delete(game.id)
+            }
             const clockUnavailable = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' && (liveFeedStale || !reported)
             const liveLabel = clockUnavailable ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
             const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
-            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, ...(clockUnavailable ? { clockUnavailable: true } : {}) }
+            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, ...(clockUnavailable ? { clockUnavailable: true, lastKnownPeriod: verifiedPeriods.get(game.id) ?? null } : {}) }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
         }
         const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
         matchupsRef.current = stable
         return stable
-    }, [data, display, gameTimes, liveFeedStale])
+    }, [data, display, gameTimes, liveFeedStale, identity, selectedDate])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
         const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)
