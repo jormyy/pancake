@@ -3968,8 +3968,8 @@
       "name": "view_home_scores_fast_path",
       "version": "20261231220000",
       "statementCount": 4,
-      "statementsSha256": "619336e5858f963974ca9fe0b6d083787721b3167ba45a0bb928bdbe069f8da4",
-      "sha256": "fcb27de210dcd00473f02c528ac3db36cfa00d5d834aa06dcae93579b09641d8"
+      "statementsSha256": "d30c390592d9eda828e568b8d611f92467d046169cff38bf590194a79886eaa2",
+      "sha256": "2723c208de05b7552f74eefe61dba25b0e82d00b678e670618a3f57552109d73"
     }
   ]
 }

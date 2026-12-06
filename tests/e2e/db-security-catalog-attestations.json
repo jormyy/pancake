@@ -2918,7 +2918,7 @@
     },
     {
       "filename": "20261231220000_view_home_scores_fast_path.sql",
-      "sha256": "fcb27de210dcd00473f02c528ac3db36cfa00d5d834aa06dcae93579b09641d8"
+      "sha256": "2723c208de05b7552f74eefe61dba25b0e82d00b678e670618a3f57552109d73"
     }
   ],
   "preMigration": {

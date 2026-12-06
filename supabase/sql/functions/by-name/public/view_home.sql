@@ -6,8 +6,8 @@ CREATE OR REPLACE FUNCTION public.view_home(p_league_id uuid, p_member_id uuid, 
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE context jsonb; matchup public.matchups%ROWTYPE; opponent uuid; subject uuid; selected date;
   requested_week integer := (p_params->>'weekNumber')::integer;
-  is_compact boolean := (p_params->>'compact' = 'true');
-  is_scores boolean := (p_params->>'section' = 'scores');
+  is_compact boolean := COALESCE(p_params->>'compact' = 'true', false);
+  is_scores boolean := COALESCE(p_params->>'section' = 'scores', false);
   v_season_id uuid; v_season_year integer; v_week_number integer; v_is_current boolean;
   mine jsonb; theirs jsonb; records jsonb; matchup_data jsonb; league_matchups jsonb; announcements jsonb;
   league_today date; league_week integer; basis jsonb; forecast_data jsonb; forecast_stale jsonb;
