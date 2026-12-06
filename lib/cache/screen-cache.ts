@@ -230,16 +230,33 @@ function extractSavedAt(raw: string): number {
 }
 
 function extractVersion(raw: string): string | undefined {
-    const idx = raw.lastIndexOf('"version":"')
-    if (idx !== -1) {
-        const start = idx + 11
-        let end = start
-        while (end < raw.length) {
-            const c = raw.charCodeAt(end)
+    const savedAtField = ',"savedAt":'
+    const versionField = ',"version":"'
+    let savedAtEnd = -1
+    if (raw.endsWith(',"dirty":false}')) savedAtEnd = raw.length - 15
+    else if (raw.endsWith(',"dirty":true}')) savedAtEnd = raw.length - 14
+    if (savedAtEnd !== -1) {
+        let savedAtStart = savedAtEnd
+        while (savedAtStart > 0) {
+            const c = raw.charCodeAt(savedAtStart - 1)
             if (c < 48 || c > 57) break
-            end++
+            savedAtStart--
         }
-        if (end > start) return raw.slice(start, end)
+        if (savedAtStart < savedAtEnd && savedAtStart >= savedAtField.length + 1
+            && raw.slice(savedAtStart - savedAtField.length, savedAtStart) === savedAtField
+            && raw.charCodeAt(savedAtStart - savedAtField.length - 1) === 34) {
+            const digitsEnd = savedAtStart - savedAtField.length - 1
+            let digitsStart = digitsEnd
+            while (digitsStart > 0) {
+                const c = raw.charCodeAt(digitsStart - 1)
+                if (c < 48 || c > 57) break
+                digitsStart--
+            }
+            if (digitsStart < digitsEnd && digitsStart >= versionField.length
+                && raw.slice(digitsStart - versionField.length, digitsStart) === versionField) {
+                return raw.slice(digitsStart, digitsEnd)
+            }
+        }
     }
     try {
         const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
