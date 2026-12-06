@@ -9,6 +9,7 @@ const listeners = new Map<string, Set<(snapshot: LeagueVersionSnapshot) => void>
 const stops = new Map<string, () => void>()
 const tracking = new Map<string, { seeded: string | null; lower: string | null }>()
 const authoritative = new Map<string, string>()
+const resetEpochs = new Map<string, number>()
 const empty: LeagueVersionSnapshot = { version: '0', changes: [] }
 let versionGeneration = sessionGeneration()
 
@@ -33,6 +34,7 @@ function commit(leagueId: string, snapshot: LeagueVersionSnapshot): LeagueVersio
 }
 
 function resetLeagueVersion(leagueId: string, version: string): LeagueVersionSnapshot {
+    resetEpochs.set(leagueId, (resetEpochs.get(leagueId) ?? 0) + 1)
     return commit(leagueId, {
         version,
         changes: [{ version, topic: 'catchup', scope: {}, created_at: new Date().toISOString() }],
@@ -106,6 +108,7 @@ export async function readLeagueVersion(leagueId: string, since = leagueVersionS
     const generation = sessionGeneration()
     const floor = normalizeLeagueVersion(since)
     const startAuthoritative = authoritative.get(leagueId) ?? '0'
+    const startResetEpoch = resetEpochs.get(leagueId) ?? 0
     const { supabase } = await import('@/lib/supabase')
     const { data: { session } } = await supabase.auth.getSession()
     if (!session || generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
@@ -117,6 +120,7 @@ export async function readLeagueVersion(leagueId: string, since = leagueVersionS
     const data: unknown = await response.json()
     if (generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
     if (!response.ok) throw new Error('Could not read the league version')
+    if ((resetEpochs.get(leagueId) ?? 0) !== startResetEpoch) return leagueVersionSnapshot(leagueId)
     if (!data || typeof data !== 'object' || !('version' in data)) return applyLeagueVersion(leagueId, data)
     const version = normalizeLeagueVersion((data as { version: unknown }).version)
     const current = leagueVersionSnapshot(leagueId)
@@ -182,4 +186,5 @@ onSessionCachesCleared(() => {
     snapshots.clear()
     tracking.clear()
     authoritative.clear()
+    resetEpochs.clear()
 })

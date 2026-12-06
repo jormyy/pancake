@@ -200,3 +200,21 @@ it('detects a clock availability change on otherwise identical games', () => {
     expect(sameMatchupGame({ ...game, clockUnavailable: true }, { ...game, clockUnavailable: true })).toBe(true)
     expect(sameMatchupGame({ ...game, clockUnavailable: true }, { ...game, clockUnavailable: false })).toBe(false)
 })
+
+const matchupProps = (matchup: Record<string, unknown>) => {
+    const props = rowProps()
+    return { ...props, myPlayer: rowPlayer('Mine', 'TOR'), oppPlayer: null,
+        teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, ...matchup }]]) }
+}
+
+it.each([
+    ['a live game without a clock', { status: 'InProgress', statusLabel: null }, 'TOR @ OKC, game time unavailable'],
+    ['a live game explicitly missing a clock', { status: 'InProgress', statusLabel: null, clockUnavailable: false }, 'TOR @ OKC, game time unavailable'],
+    ['a scheduled tip time', { status: 'Scheduled', statusLabel: null, gameTime: '2026-10-28T23:00:00Z', timezone: 'America/New_York' }, 'TOR @ OKC 7:00 PM'],
+    ['a stale live status text', { status: 'InProgress', statusLabel: null, statusText: 'Q1', clockUnavailable: true }, 'TOR @ OKC, game time unavailable'],
+    ['a scheduled game without a tip time', { status: 'Scheduled', statusLabel: null, gameTime: null }, 'TOR @ OKC'],
+    ['a final game', { status: 'Final', statusLabel: null }, 'TOR @ OKC Final'],
+])('derives the game line for %s', async (_label, matchup, expected) => {
+    await act(async () => { screen = create(React.createElement(MatchupRow, matchupProps(matchup) as unknown as React.ComponentProps<typeof MatchupRow>)) })
+    expect(screen.root.findByProps({ testID: 'matchup-game-line' }).props.accessibilityLabel).toBe(expected)
+})

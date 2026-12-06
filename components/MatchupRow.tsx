@@ -54,13 +54,14 @@ function emptySlotLabel(slotType: string): string {
 
 function matchupParts(team: string | null | undefined, matchup: MatchupGame | undefined, timezone?: string) {
     if (!team || !matchup) return null
-    let suffix = matchup.statusLabel
-    if (suffix === undefined) {
+    if (matchup.clockUnavailable === true) return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix: null, clockUnavailable: true }
+    let suffix = matchup.statusLabel ?? null
+    if (matchup.statusLabel == null) {
         const time = matchup.gameTime ? formatLeagueClock(matchup.gameTime, matchup.timezone ?? timezone) : null
         suffix = gameClockLabel({ status: matchup.status, statusText: matchup.statusText })
             ?? (matchup.status === 'InProgress' ? null : time && time !== 'unknown' ? time : null)
     }
-    const clockUnavailable = Boolean(matchup.clockUnavailable ?? (matchup.statusLabel === undefined && matchup.status === 'InProgress' && !suffix))
+    const clockUnavailable = matchup.status === 'InProgress' && !suffix
     return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix, clockUnavailable }
 }
 

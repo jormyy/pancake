@@ -437,6 +437,104 @@ describe('public live route', () => {
     const large = createLiveHandler({ now: () => now, source: async () => ({ version: 1,mode:'public',date,capturedAt:now,games:[],padding:'x'.repeat(1000000) }) })
     expect((await large(new Request(`http://local/api/live/${date}`))).status).toBe(503)
   })
+
+  type HalftimeFeedOptions = { nbaTime?: number; espn?: 'halftime' | 'ahead' | 'none'; fail?: string; extra?: ReturnType<typeof liveBox> }
+
+  function halftimeFeed(options: HalftimeFeedOptions = {}) {
+    const { nbaTime = now, espn = 'halftime', fail, extra } = options
+    const half = liveBox('0022600401','BOS','NYK',{period:2,clock:'',statusText:'Halftime'})
+    const games = extra ? [half, extra] : [half]
+    const boards = games.map(boardRow)
+    const calls: string[] = []
+    const espnSource = (state: 'halftime' | 'ahead') => {
+      const source = structuredClone(event)
+      source.status = { period: state === 'ahead' ? 3 : 2, displayClock: state === 'ahead' ? '11:52' : '0:00',
+        type: { state: 'in', detail: state === 'ahead' ? 'Q3 11:52' : 'Halftime' } } as typeof event.status
+      source.competitions[0].status = source.status
+      return source
+    }
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(input instanceof Request ? input.url : input)
+      calls.push(url.pathname)
+      if (url.hostname === 'site.api.espn.com') {
+        if (espn === 'none') return Response.json({ events: [] })
+        const source = espnSource(espn)
+        return Response.json(url.pathname.endsWith('scoreboard') ? { events: [source] } : summary(source))
+      }
+      const meta = { time: new Date(nbaTime).toISOString() }
+      if (url.pathname.includes('scoreboard')) return Response.json({ meta, scoreboard: { games: boards } })
+      const game = games.find(item => url.pathname.endsWith(`boxscore_${item.gameId}.json`))
+      if (!game || game.gameId === fail) return Response.json({}, { status: 503 })
+      return Response.json({ meta, game })
+    })
+    return { half, summaries: () => calls.filter(path => path.endsWith('/summary')).length }
+  }
+
+  it('serves a halftime game with a blank NBA clock instead of failing the route', async () => {
+    const feed = halftimeFeed()
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games).toHaveLength(1)
+    expect(body.games[0]).toMatchObject({ nbaId: feed.half.gameId, source: 'nba', status: 'InProgress', statusText: 'Halftime' })
+    expect(body.unavailable).toBeUndefined()
+    expect(feed.summaries()).toBe(0)
+  })
+
+  it('falls back to the ESPN summary when a blank-clock halftime game is behind', async () => {
+    const feed = halftimeFeed({ nbaTime: now - 20000, espn: 'ahead' })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games[0]).toMatchObject({ source: 'espn', status: 'InProgress', statusText: 'Q3 11:52' })
+    expect(feed.summaries()).toBe(1)
+  })
+
+  it('retains a blank-clock halftime game alongside a healthy game without marking the slate unavailable', async () => {
+    const extra = liveBox('0022600402','LAL','GSW',{period:2,clock:'PT05M30S',statusText:'Q2'})
+    halftimeFeed({ extra })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games.map((game: { statusText: string }) => game.statusText).sort()).toEqual(['Halftime','Q2'])
+    expect(body.unavailable).toBeUndefined()
+  })
+
+  it('retains a valid halftime game when another game fails both providers', async () => {
+    const failing = liveBox('0022600402','LAL','GSW',{period:2,clock:'PT05M30S',statusText:'Q2'})
+    const feed = halftimeFeed({ extra: failing, fail: failing.gameId })
+    const response = await createLiveHandler({ now: () => now })(new Request(`http://local/api/live/${date}`))
+    expect(response.status).toBe(200)
+    const body = await response.json()
+    expect(body.games.map((game: { nbaId: string }) => game.nbaId)).toEqual([feed.half.gameId])
+    expect(body.unavailable).toEqual([failing.gameId])
+  })
+
+  it('keeps the bundled route in parity for a fresh blank-clock halftime game', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      halftimeFeed()
+      const body = await readBundled(bundledLiveHandler())
+      expect(body.games).toHaveLength(1)
+      expect(body.games[0].statusText).toBe('Halftime')
+      expect(body.unavailable).toBeUndefined()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
+
+  it('keeps the bundled route in parity when a blank-clock halftime game is behind', async () => {
+    const nowSpy = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    try {
+      halftimeFeed({ nbaTime: now - 20000, espn: 'ahead' })
+      const body = await readBundled(bundledLiveHandler())
+      expect(body.games).toHaveLength(1)
+      expect(body.games[0].statusText).toBe('Q3 11:52')
+      expect(body.unavailable).toBeUndefined()
+    } finally {
+      nowSpy.mockRestore()
+    }
+  })
 })
 
 it('preserves ESPN completion as a hint without certifying an NBA final', async () => {
