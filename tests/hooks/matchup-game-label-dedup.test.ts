@@ -505,3 +505,32 @@ it('keeps verified public live clocks when the saved context is stale', async ()
     expect(team('GSW')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: null })
     await act(async () => h.screen.unmount())
 })
+
+it('drops a clock that stopped appearing in fresh polls while a sibling stays verified', async () => {
+    const observedAt = Date.now()
+    const gameA = { ...liveGame('0021', 'BOS', 'NYK', 'Q2 4:15', [], observedAt), observedAt }
+    const gameB = liveGame('0022', 'LAL', 'GSW', 'Q3 8:30', [['11', 20, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 25, 0]], observedAt)
+    liveSource.snapshot = liveSnapshot([gameA, gameB])
+    const payload = livePayload([
+        liveRow('a', '0021', 'BOS', 'NYK', 'InProgress', ''),
+        liveRow('b', '0022', 'LAL', 'GSW', 'InProgress', ''),
+    ])
+    const h = await mountLive(payload)
+    const team = (name: string) => h.latest.liveSnapshot.teamMatchups.get(name)
+    expect(team('BOS')).toMatchObject({ statusLabel: 'Q2 4:15' })
+    expect(team('LAL')).toMatchObject({ statusLabel: 'Q3 8:30' })
+
+    liveSource.snapshot = liveSnapshot([{ ...gameA, observedAt: observedAt - 130000 }, gameB])
+    await h.refreshWith(payload)
+    expect(team('BOS')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+    expect(team('NYK')).toMatchObject({ statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q2' })
+    expect(team('LAL')).toMatchObject({ statusLabel: 'Q3 8:30' })
+    expect(team('LAL')?.clockUnavailable).not.toBe(true)
+    expect(h.latest.matchup?.myPoints).toBe(100)
+    expect(h.latest.liveSnapshot.todaysGames.find(game => game.nba_game_id === '0021')?.home_score).toBe(20)
+
+    liveSource.snapshot = liveSnapshot([{ ...gameA, observedAt: Date.now() }, gameB])
+    await h.refreshWith(payload)
+    expect(team('BOS')).toMatchObject({ statusLabel: 'Q2 4:15' })
+    await act(async () => h.screen.unmount())
+})

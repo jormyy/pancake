@@ -44,6 +44,7 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
         if (game.nbaId !== null && typeof game.nbaId !== 'string') continue
         if (game.espnId !== null && typeof game.espnId !== 'string') continue
         if (game.completionPending !== undefined && typeof game.completionPending !== 'boolean') continue
+        if (game.observedAt !== undefined && !Number.isFinite(game.observedAt)) continue
         const src = game.source
         if (src !== undefined && src !== 'nba' && src !== 'espn') continue
         if (!Number.isFinite(game.updatedAt)) continue
@@ -119,8 +120,13 @@ export function createLivePoller(options: {
                     for (const game of snapshot.games) {
                         const key = `${game.home.team}:${game.away.team}`
                         const previous = accepted.get(key)
+                        const observedAt = game.observedAt ?? snapshot.capturedAt
                         if (!previous || game.updatedAt >= previous.updatedAt
-                            && (previous.status !== 'Final' || game.status === 'Final')) accepted.set(key,game)
+                            && (previous.status !== 'Final' || game.status === 'Final')) accepted.set(key, {
+                                ...game,
+                                observedAt: previous && game.updatedAt === previous.updatedAt && previous.observedAt !== undefined
+                                    ? Math.max(previous.observedAt, observedAt) : observedAt,
+                            })
                     }
                     snapshot.games = [...accepted.values()]
                 }

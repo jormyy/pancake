@@ -16,10 +16,14 @@ export function keepNewestGames(previous: LiveSnapshot | null | undefined, next:
     if (!next) return previous ?? null
     if (!previous || previous.mode !== 'public' || next.mode !== 'public' || previous.date !== next.date) return next
     const key = (game: LiveSnapshot['games'][number]) => `${game.away.team}@${game.home.team}`
-    const games = new Map(previous.games.map(game => [key(game), game]))
+    const games = new Map(previous.games.map(game => [key(game), { ...game, observedAt: game.observedAt ?? previous.capturedAt }]))
     for (const game of next.games) {
         const kept = games.get(key(game))
-        if (!kept || kept.updatedAt <= game.updatedAt) games.set(key(game), game)
+        const nextObservedAt = game.observedAt ?? next.capturedAt
+        if (!kept || kept.updatedAt <= game.updatedAt && (kept.status !== 'Final' || game.status === 'Final')) {
+            games.set(key(game), { ...game, observedAt: kept && kept.updatedAt === game.updatedAt && kept.observedAt !== undefined
+                ? Math.max(kept.observedAt, nextObservedAt) : nextObservedAt })
+        }
     }
     return { ...next, capturedAt: Math.max(previous.capturedAt, next.capturedAt), games: [...games.values()] }
 }

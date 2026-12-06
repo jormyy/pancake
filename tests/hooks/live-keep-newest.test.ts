@@ -20,4 +20,32 @@ describe('keepNewestGames', () => {
         expect(keepNewestGames(first, null)).toBe(first)
         expect(keepNewestGames(undefined, null)).toBeNull()
     })
+
+    it('carries a dropped game forward with its last observation time', () => {
+        const first = snap(100, [{ ...game('espn:1', 'OKC', 'CLE', 90, 61), observedAt: 40 }])
+        const second = snap(130, [game('espn:2', 'ATL', 'IND', 90, 54)])
+        const merged = keepNewestGames(first, second)!
+        expect(merged.capturedAt).toBe(130)
+        expect(merged.games.find(row => row.id === 'espn:1')).toMatchObject({ observedAt: 40, home: { score: 61 } })
+        expect(merged.games.find(row => row.id === 'espn:2')).toMatchObject({ observedAt: 130 })
+    })
+
+    it('anchors carried games to the previous envelope when they have no observation time', () => {
+        const first = snap(100, [game('espn:1', 'OKC', 'CLE', 90, 61)])
+        expect(keepNewestGames(first, snap(160, []))!.games[0].observedAt).toBe(100)
+    })
+
+    it('refreshes only games actually re-observed in the next poll', () => {
+        const first = snap(100, [{ ...game('espn:1', 'OKC', 'CLE', 90, 61), observedAt: 60 }])
+        const same = snap(170, [{ ...game('espn:1', 'OKC', 'CLE', 90, 61), observedAt: 170 }])
+        expect(keepNewestGames(first, same)!.games[0].observedAt).toBe(170)
+        const older = snap(200, [game('espn:1', 'OKC', 'CLE', 80, 55)])
+        expect(keepNewestGames(same, older)!.games[0]).toMatchObject({ observedAt: 170, home: { score: 61 } })
+    })
+
+    it('does not let a non-final row replace a final one', () => {
+        const first = snap(100, [{ ...game('espn:1', 'OKC', 'CLE', 90, 61), status: 'Final' as const, observedAt: 95 }])
+        const worse = snap(200, [{ ...game('espn:1', 'OKC', 'CLE', 120, 50), status: 'InProgress' as const }])
+        expect(keepNewestGames(first, worse)!.games[0]).toMatchObject({ status: 'Final', home: { score: 61 }, observedAt: 95 })
+    })
 })

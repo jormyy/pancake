@@ -10,7 +10,7 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         : [readLiveSnapshot(snapshot, saved.selectedDate, now)].filter((source): source is LiveSnapshot => source !== null)
     const current: LiveSnapshot | null = sources.length ? { version: 1, date: saved.selectedDate,
         mode: sources.some(source => source.mode === 'database') ? 'database' : 'public',
-        capturedAt: Math.min(...sources.map(source => source.capturedAt)), games: sources.flatMap(source => source.games.map(game => ({ ...game, gameDate: source.date }))) } : null
+        capturedAt: Math.min(...sources.map(source => source.capturedAt)), games: sources.flatMap(source => source.games.map(game => ({ ...game, gameDate: source.date, observedAt: game.observedAt ?? source.capturedAt }))) } : null
     const games = [...(saved.liveGames ?? []), ...(saved.todaysGames ?? [])]
     const byNbaId = new Map<string, (typeof games)[number]>()
     const unavailable = new Set<string>()
@@ -46,7 +46,9 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
             && row.gameDate === (game.game_date ?? saved.selectedDate) && row.home.team === game.home_team && row.away.team === game.away_team) : undefined
         if (!fresh || game.status === 'Final' || fresh.status === 'Scheduled') return game
         if (!Number.isFinite(fresh.updatedAt) || fresh.updatedAt > now + 5000) return game
-        verifiedClocks.add(game.id)
+        const observedAt = fresh.observedAt ?? current!.capturedAt
+        const clockFresh = Number.isFinite(observedAt) && observedAt <= now + 5000 && now - observedAt <= 120000
+        if (clockFresh || fresh.status === 'Final') verifiedClocks.add(game.id)
         const statusText = gameClockLabel({ status: fresh.status, statusText: fresh.statusText, clock: fresh.clock, period: fresh.period })
         return { ...game, home_score: fresh.home.score, away_score: fresh.away.score, status: fresh.status,
             game_status_text: statusText ?? (fresh.status === 'InProgress' ? null : game.game_status_text) }

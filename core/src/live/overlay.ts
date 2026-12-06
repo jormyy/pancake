@@ -15,6 +15,7 @@ export type PublicLiveGame = {
     source?: 'nba' | 'espn'
     status: 'Scheduled' | 'InProgress' | 'Final'
     updatedAt: number
+    observedAt?: number
     completionPending?: boolean
     period?: number
     clock?: string

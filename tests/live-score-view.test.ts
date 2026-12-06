@@ -227,3 +227,29 @@ it('verifies only games matched by a valid fresh public snapshot', () => {
     source.games[0] = { ...source.games[0], status: 'InProgress', updatedAt: now + 5001 }
     expect([...liveScoreView(saved, source, { points: 1 }, now).verifiedClocks]).toEqual([])
 })
+
+it('expires a clock whose last observation aged out but keeps scores and stats', () => {
+    const saved = home()
+    saved.todaysGames[0] = { ...saved.todaysGames[0], game_status_text: 'Q2 4:15' }
+    const source = snapshot()
+    source.games[0].observedAt = now - 120001
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect(view.verifiedClocks.has('g')).toBe(false)
+    expect(view.todaysGames[0]).toMatchObject({ home_score: 14, away_score: 9 })
+    expect(view.matchup?.myPoints).toBe(104)
+    expect(view.liveStats.player.points).toBe(14)
+})
+
+it('keeps freshly re-observed and final clocks verified', () => {
+    const source = snapshot()
+    source.games[0].observedAt = now - 5000
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
+    source.games[0] = { ...source.games[0], status: 'Final', observedAt: now - 300000 }
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
+})
+
+it('falls back to the envelope capture time when a game has no observation time', () => {
+    const source = snapshot()
+    source.games[0].observedAt = undefined
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
+})
