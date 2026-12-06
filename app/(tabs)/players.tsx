@@ -9,7 +9,6 @@ import {
     Text,
     TextInput,
     Pressable,
-    ScrollView,
     StyleSheet,
     useWindowDimensions,
 } from 'react-native'
@@ -400,41 +399,6 @@ function PlayerSearchSection({
                         </Pressable>
                     ) : null}
                 </View>
-                <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={localStyles.quickFilterScroll}
-                    contentContainerStyle={localStyles.quickFilterRow}
-                >
-                    {(['all', 'PG', 'SG', 'SF', 'PF', 'C'] as const).map((pos) => {
-                        const active = search.position.value === pos
-                        return (
-                            <Pressable
-                                key={pos}
-                                onPress={() => search.position.setValue(pos)}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected: active }}
-                                style={[localStyles.quickChip, active && localStyles.quickChipActive]}
-                            >
-                                <Text style={[localStyles.quickChipText, active && localStyles.quickChipTextActive]}>
-                                    {pos === 'all' ? 'All Pos' : pos}
-                                </Text>
-                            </Pressable>
-                        )
-                    })}
-                    {!isSavedMode ? (
-                        <Pressable
-                            onPress={() => search.availabilityFilter.setValue(search.availabilityFilter.value === 'free_agents' ? 'all' : 'free_agents')}
-                            accessibilityRole="button"
-                            accessibilityState={{ selected: search.availabilityFilter.value === 'free_agents' }}
-                            style={[localStyles.quickChip, search.availabilityFilter.value === 'free_agents' && localStyles.quickChipActive]}
-                        >
-                            <Text style={[localStyles.quickChipText, search.availabilityFilter.value === 'free_agents' && localStyles.quickChipTextActive]}>
-                                Free agents
-                            </Text>
-                        </Pressable>
-                    ) : null}
-                </ScrollView>
                 {savedPlayers.error && (!hasNoSavedPlayers || !isSavedMode) ? (
                     <Text accessibilityRole="alert" style={localStyles.saveError}>{savedPlayers.error}</Text>
                 ) : null}
@@ -645,36 +609,6 @@ const localStyles = StyleSheet.create({
         alignItems: 'center',
         flexWrap: 'wrap',
         gap: spacing.sm,
-    },
-    quickFilterScroll: { flexGrow: 0, flexShrink: 0 },
-    quickFilterRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        paddingTop: spacing.xs,
-    },
-    quickChip: {
-        minHeight: controlSize.button.sm.height,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.full,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    quickChipActive: {
-        borderColor: colors.primary,
-        backgroundColor: colors.primaryLight,
-    },
-    quickChipText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-    },
-    quickChipTextActive: {
-        color: colors.primaryDark,
-        fontWeight: fontWeight.bold,
     },
     filterButton: {
         flexShrink: 0,

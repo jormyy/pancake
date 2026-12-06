@@ -5,9 +5,9 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { ScreenStatusOverlay, ScreenStatusProvider } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { View, Text, Pressable, ScrollView, StyleSheet } from 'react-native'
-import { colors, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
-import { ErrorBanner, LoadingState, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
+import { View, Text, StyleSheet } from 'react-native'
+import { colors, spacing, typeScale } from '@/constants/tokens'
+import { ErrorBanner, LoadingState, Page, PageHeader, SegmentedControl } from '@/components/ui'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { StandingsTable } from '@/components/league/LeagueStandings'
 import { LeagueMoreCard } from '@/components/league/LeagueMoreCard'
@@ -35,14 +35,6 @@ const PRIMARY_TABS: readonly { value: LeagueSection; label: string }[] = [
     { value: 'bracket', label: 'Playoffs' },
 ]
 
-const SECONDARY_SECTIONS: readonly { value: LeagueSection; label: string }[] = [
-    { value: 'history', label: 'Activity' },
-    { value: 'picks', label: 'Picks' },
-    { value: 'seasons', label: 'History' },
-    { value: 'draft', label: 'Draft' },
-    { value: 'settings', label: 'Settings' },
-]
-
 function isPrimarySection(tab: LeagueSection) {
     return PRIMARY_TABS.some((option) => option.value === tab)
 }
@@ -57,7 +49,6 @@ function LeagueScreen() {
         if (leagueId && memberId) prefetchLeagueViews(leagueId, memberId)
     }, [leagueId, memberId])
     const primary = isPrimarySection(screen.tab)
-    const { padX } = usePageMetrics()
     const activePanelId = `league-panel-${screen.tab}`
     const activeTabId = `league-tab-${screen.tab}`
     const activeTabLabel = LEAGUE_TAB_LABELS[screen.tab]
@@ -207,30 +198,6 @@ function LeagueScreen() {
                     />
                 ) : undefined}
             />
-            {primary ? (
-                <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={styles.quickNavScroll}
-                    contentContainerStyle={[styles.quickNav, { paddingHorizontal: padX }]}
-                >
-                    {SECONDARY_SECTIONS.map((item) => (
-                        <Pressable
-                            key={item.value}
-                            onPress={() => screen.handleTabChange(item.value)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Open ${item.label}`}
-                            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                                styles.quickNavChip,
-                                hovered && styles.quickNavChipHovered,
-                                pressed && styles.quickNavChipPressed,
-                            ]}
-                        >
-                            <Text style={styles.quickNavChipText}>{item.label}</Text>
-                        </Pressable>
-                    ))}
-                </ScrollView>
-            ) : null}
             <View
                 nativeID={activePanelId}
                 style={styles.panel}
@@ -264,34 +231,6 @@ const styles = StyleSheet.create({
     freshness: { ...typeScale.small, color: colors.textSecondary, padding: spacing.md },
     panel: { flex: 1, minHeight: 0 },
     tabs: { flexWrap: 'nowrap' },
-    quickNavScroll: { flexGrow: 0, flexShrink: 0 },
-    quickNav: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        paddingTop: spacing.xs,
-        paddingBottom: spacing.md,
-    },
-    quickNavChip: {
-        minHeight: controlSize.button.sm.height,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.full,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    quickNavChipHovered: {
-        borderColor: colors.primaryBorder,
-        backgroundColor: colors.primaryLight,
-    },
-    quickNavChipPressed: { opacity: 0.85 },
-    quickNavChipText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-    },
 })
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
