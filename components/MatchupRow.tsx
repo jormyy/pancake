@@ -272,7 +272,7 @@ function PlayerSide({
         const injury = player.injuryStatus ?? null
 
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
-        const gameTextStyle = [styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
+        const gameTextStyle = [styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
         const badge = <InjuryBadge key="injury" status={injury} />
         const name = (
             <Text
@@ -602,6 +602,7 @@ const styles = StyleSheet.create({
     gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
+    sideMetaCompact: { ...typeScale.micro },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
     detailTextStats: { color: colors.textMuted },
     lockedBadge: { ...typeScale.micro, fontWeight: fontWeight.bold, color: colors.successLive },

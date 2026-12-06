@@ -543,7 +543,7 @@ export const componentTokens = {
         minHeight: table.rowHeight,
         paddingVertical: spacing.sm,
         gap: spacing.md,
-        compactSlotWidth: unit(9),
+        compactSlotWidth: unit(8),
         compactScoreWidth: unit(8),
         compactGap: spacing.none,
         compactPaddingHorizontal: spacing.md,
