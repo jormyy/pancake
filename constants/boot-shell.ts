@@ -95,15 +95,6 @@ ${themeVariablesCss()}
 .pbs-username{color:${brand.onStrong};font-size:${typeScale.small.fontSize}px;line-height:${typeScale.small.lineHeight}px;font-weight:700;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .pbs-usermeta{color:${brand.onSubtle};font-size:${typeScale.caption.fontSize}px;line-height:${typeScale.caption.lineHeight}px;}
-#pancake-boot-home{padding:${spacing.lg}px;color:${palette.espresso};}
-#pancake-boot-home[hidden]{display:none;}
-.pbs-home-card{background:${palette.white};border:1px solid ${brand.borderSubtle};border-radius:${radii.lg}px;padding:${spacing.lg}px;}
-.pbs-home-week{color:${palette.latte};font-size:${fontSize.xs}px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;}
-.pbs-home-row{display:flex;justify-content:space-between;align-items:baseline;gap:${spacing.md}px;margin-top:${spacing.sm}px;}
-.pbs-home-team{color:${palette.espresso};font-weight:700;font-size:${fontSize.md}px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
-.pbs-home-score{color:${palette.espresso};font-weight:700;font-size:${fontSize.md}px;font-variant-numeric:tabular-nums;}
-.pbs-home-skel{height:10px;border-radius:4px;background:rgba(31,36,33,0.10);margin-top:10px;}
-.pbs-home-skel.short{width:60%;}
 .pbs-content{position:absolute;left:${SIDEBAR_WIDTH}px;right:0;top:0;bottom:0;
   background-color:var(--pancake-bg-screen);}
 .pbs-topbar,.pbs-bottomnav{display:none;}
@@ -200,7 +191,7 @@ export const BOOT_SHELL_HTML = `
       ${CHEVRON_ICON}</div>
     <div class="pbs-menu" aria-hidden="true">${MENU_ICON}</div>
   </div>
-  <div class="pbs-content"><div id="pancake-boot-home" hidden></div></div>
+  <div class="pbs-content"></div>
   <nav class="pbs-bottomnav" aria-label="Primary">${NAV.map(bottomItem).join('')}</nav>
 </div>
 `.trim()

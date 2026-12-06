@@ -12,113 +12,6 @@ import { AUTH_SCAFFOLD_CSS } from '@/components/auth/authScaffoldCss'
 import { AuthDocumentForm } from '@/components/auth/AuthDocumentForm'
 
 const cssFont = (family: string) => family.replaceAll("'", '"')
-const BOOT_HOME_SCRIPT = process.env.NODE_ENV === 'production' ? `
-(function () {
-  try {
-    var path = location.pathname;
-    var home = path === '/' || path === '/index.html';
-    var roster = path === '/roster' || path === '/roster.html';
-    var playersRoute = path === '/players' || path === '/players.html';
-    var tradesRoute = path === '/trades' || path === '/trades.html';
-    var playerRoute = path.indexOf('/player/') === 0;
-    var playerId = playerRoute ? decodeURIComponent(path.slice(8).split('/')[0]) : null;
-    if (!home && !roster && !playersRoute && !tradesRoute && !playerRoute) return;
-    var store = window.localStorage;
-    var root = document.getElementById('pancake-boot-home');
-    if (!store || !root) return;
-    var authKey = null;
-    for (var i = 0; i < store.length; i++) { var name = store.key(i) || ''; if (/^sb-.*-auth-token$/.test(name)) { authKey = name; break; } }
-    if (!authKey) return;
-    var auth = JSON.parse(store.getItem(authKey) || 'null') || {};
-    var uid = auth.user && auth.user.id;
-    if (!uid) return;
-    var read = function (key) { try { return JSON.parse(store.getItem(key) || 'null'); } catch (error) { return null; } };
-    var selected = read('pancake:selected-league:v1:' + uid);
-    var memberId = selected && selected.value;
-    var screen = home ? 'home' : roster ? 'roster' : playersRoute ? 'players' : tradesRoute ? 'trades' : 'player';
-    var best = null;
-    for (var j = 0; j < store.length; j++) {
-      var key = store.key(j) || '';
-      if (key.indexOf('pancake:screen-view:v1:') !== 0) continue;
-      var entry = read(key);
-      if (!entry || entry.schema !== 1 || !entry.scope || entry.scope.screen !== screen || entry.scope.accountId !== uid) continue;
-      if (memberId && entry.scope.memberId !== memberId) continue;
-      if (!entry.value) continue;
-      if (home && !(entry.value.matchup && entry.value.matchup.myTeamName)) continue;
-      if (roster && !(entry.value.roster && entry.value.roster.length)) continue;
-      if (playersRoute && !(entry.value.players && entry.value.players.length)) continue;
-      if (tradesRoute && !Array.isArray(entry.value.trades)) continue;
-      if (playerRoute && (!entry.value.player || !entry.value.player.display_name || !entry.scope.params || entry.scope.params.playerId !== playerId)) continue;
-      if (Date.now() - Number(entry.savedAt || 0) > 604800000) continue;
-      if (!best || Number(entry.savedAt) > Number(best.savedAt)) best = entry;
-    }
-    if (!best) {
-      var labels = home ? 'Home' : roster ? 'Roster' : playersRoute ? 'Players' : tradesRoute ? 'Trades' : 'Player';
-      var shell = document.createElement('div'); shell.className = 'pbs-home-card';
-      var skeletonHeading = document.createElement('div'); skeletonHeading.className = 'pbs-home-week';
-      skeletonHeading.textContent = labels;
-      shell.appendChild(skeletonHeading);
-      for (var p = 0; p < 3; p++) {
-        var bar = document.createElement('div'); bar.className = 'pbs-home-skel' + (p === 2 ? ' short' : '');
-        shell.appendChild(bar);
-      }
-      root.appendChild(shell);
-      root.hidden = false;
-      return;
-    }
-    var card = document.createElement('div'); card.className = 'pbs-home-card';
-    var heading = document.createElement('div'); heading.className = 'pbs-home-week';
-    var line = function (label, detail) {
-      var row = document.createElement('div'); row.className = 'pbs-home-row';
-      var teamName = document.createElement('div'); teamName.className = 'pbs-home-team'; teamName.textContent = String(label || '');
-      var total = document.createElement('div'); total.className = 'pbs-home-score'; total.textContent = String(detail || '');
-      row.appendChild(teamName); row.appendChild(total);
-      return row;
-    };
-    if (home) {
-      var matchup = best.value.matchup;
-      var score = function (value) { return typeof value === 'number' && isFinite(value) ? String(Math.round(value)) : '\\u2014'; };
-      heading.textContent = matchup.weekNumber ? 'Week ' + matchup.weekNumber : 'Matchup';
-      card.appendChild(heading);
-      card.appendChild(line(matchup.myTeamName, score(matchup.myPoints)));
-      card.appendChild(line(matchup.opponentTeamName, score(matchup.opponentPoints)));
-    } else if (playerRoute) {
-      var detail = best.value.player;
-      heading.textContent = [detail.nba_team, detail.position].filter(Boolean).join(' \u00b7 ') || 'Player';
-      card.appendChild(heading);
-      card.appendChild(line(detail.display_name, typeof best.value.avgFantasyPoints === 'number' ? Math.round(best.value.avgFantasyPoints) + ' FP' : ''));
-    } else if (tradesRoute) {
-      var trades = best.value.trades || [];
-      var pending = Number(best.value.pendingIncomingCount || 0);
-      heading.textContent = 'Trades \u00b7 ' + (pending ? pending + ' pending' : trades.length + ' recent');
-      card.appendChild(heading);
-      for (var w = 0; w < Math.min(trades.length, 6); w++) {
-        var trade = trades[w];
-        card.appendChild(line(String(trade.proposerTeamName || '') + ' \u21c4 ' + String(trade.recipientTeamName || ''), String(trade.status || '')));
-      }
-    } else if (playersRoute) {
-      var list = best.value.players;
-      heading.textContent = 'Players \u00b7 ' + list.length + ' available';
-      card.appendChild(heading);
-      for (var q = 0; q < Math.min(list.length, 6); q++) {
-        var entryRow = list[q];
-        card.appendChild(line(entryRow.display_name, [entryRow.nba_team, entryRow.position].filter(Boolean).join(' \u00b7 ')));
-      }
-    } else {
-      var active = best.value.roster.filter(function (item) { return item && item.players && !item.is_on_ir && !item.is_on_taxi; });
-      heading.textContent = 'Roster \\u00b7 ' + active.length + ' active';
-      card.appendChild(heading);
-      for (var k = 0; k < Math.min(active.length, 6); k++) {
-        var player = active[k].players;
-        var detail = [player.nba_team, player.position].filter(Boolean).join(' \\u00b7 ');
-        card.appendChild(line(player.display_name, detail));
-      }
-    }
-    root.appendChild(card);
-    root.setAttribute('data-cached', '1');
-    root.hidden = false;
-  } catch (error) {}
-})();` : ''
 
 const SW_REGISTER = process.env.NODE_ENV === 'production' ? `
 if (window.isSecureContext) {
@@ -392,7 +285,6 @@ export default function Root({ children }: PropsWithChildren) {
                 </noscript>
                 <div dangerouslySetInnerHTML={{ __html: BOOT_SHELL_HTML }} />
                 <script dangerouslySetInnerHTML={{ __html: BOOT_SHELL_SCRIPT }} />
-                <script dangerouslySetInnerHTML={{ __html: BOOT_HOME_SCRIPT }} />
                 <AuthDocumentForm pathname={pathname} />
                 {children}
             </body>
