@@ -363,6 +363,11 @@ const verifyWorkerUpdate = async (session) => {
     }
   } finally {
     await writeFile(RELEASE_WORKER_PATH, originalSource)
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      const readyState = await browserJson(session, 'JSON.stringify(document.readyState)').catch(() => null)
+      if (readyState === 'complete') break
+      await browser(session, ['wait', '500'])
+    }
     await browserJson(session, `(async () => {
       const registration = await navigator.serviceWorker.ready;
       await registration.update();
@@ -375,6 +380,13 @@ const verifyWorkerUpdate = async (session) => {
         restoredOriginalWorker = true
         break
       }
+      await browserJson(session, `(async () => {
+        const registration = await navigator.serviceWorker.ready;
+        if (registration.waiting) {
+          registration.waiting.postMessage({ type: 'PANCAKE_ACTIVATE_WHEN_SAFE' });
+        }
+        return JSON.stringify({ activationRequested: Boolean(registration.waiting) });
+      })()`).catch(() => ({ activationRequested: false }))
     }
   }
   proof.restoredOriginalWorker = restoredOriginalWorker
