@@ -46,7 +46,7 @@ export function liveScoreView(saved: LiveHome, snapshot: LiveSnapshot | readonly
         if (!fresh || game.status === 'Final' || fresh.status === 'Scheduled') return game
         const statusText = gameClockLabel({ status: fresh.status, statusText: fresh.statusText, clock: fresh.clock, period: fresh.period })
         return { ...game, home_score: fresh.home.score, away_score: fresh.away.score, status: fresh.status,
-            game_status_text: statusText ?? game.game_status_text }
+            game_status_text: statusText ?? (fresh.status === 'InProgress' ? null : game.game_status_text) }
     })
     return { matchup, todaysGames, liveStats, onCourt: overlay.onCourt, delayed: overlay.stale,
         leagueMatchups: (saved.leagueMatchups ?? []).map(matchup => {

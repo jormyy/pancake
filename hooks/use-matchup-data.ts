@@ -1,5 +1,5 @@
 import { useMatchupGameTimes } from '@/hooks/use-matchup-game-times'
-import type { MatchupGame } from '@/components/MatchupRow'
+import { sameMatchupGame, type MatchupGame } from '@/components/MatchupRow'
 import type { LeagueInfo } from '@/types/app'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useIsFocused } from '@react-navigation/native'
@@ -24,11 +24,6 @@ function sameLiveStatLine(a: LiveStatLine, b: LiveStatLine): boolean {
         && a.fgAttempted === b.fgAttempted && a.ftMade === b.ftMade && a.ftAttempted === b.ftAttempted && a.fouls === b.fouls
         && a.doubleDouble === b.doubleDouble && a.tripleDouble === b.tripleDouble && a.minutesPlayed === b.minutesPlayed
         && a.didNotPlay === b.didNotPlay
-}
-
-function sameMatchupGame(a: MatchupGame, b: MatchupGame): boolean {
-    return a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
-        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel
 }
 
 function reuseValues<T>(previous: Map<string, T>, next: Map<string, T>, same: (a: T, b: T) => boolean): Map<string, T> {
@@ -93,10 +88,11 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
-            const liveLabel = liveFeedStale && game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' ? null : reported
+            const clockUnavailable = game.status === 'InProgress' && reported !== 'Delayed' && reported !== 'Postponed' && (liveFeedStale || !reported)
+            const liveLabel = clockUnavailable ? null : reported
             const tip = !reported && game.status !== 'InProgress' && gameTime ? formatLeagueClock(gameTime, timezone) : null
             const statusLabel = liveLabel ?? (tip && tip !== 'unknown' ? tip : null)
-            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel }
+            const info = { gameTime, status: game.status, statusText: game.game_status_text, timezone, statusLabel, clockUnavailable }
             matchups.set(game.home_team, { opponent: game.away_team, isHome: true, ...info })
             matchups.set(game.away_team, { opponent: game.home_team, isHome: false, ...info })
         }

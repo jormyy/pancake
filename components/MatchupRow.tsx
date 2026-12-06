@@ -28,11 +28,12 @@ const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
 const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
 const STABLE_PLACEHOLDER = '—'
 
-export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string; statusLabel?: string | null }
+export type MatchupGame = { opponent: string; isHome: boolean; gameTime?: string | null; status?: string; statusText?: string | null; timezone?: string; statusLabel?: string | null; clockUnavailable?: boolean }
 
 export function sameMatchupGame(a: MatchupGame | undefined, b: MatchupGame | undefined): boolean {
     return a === b || Boolean(a && b && a.opponent === b.opponent && a.isHome === b.isHome && a.gameTime === b.gameTime
-        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel)
+        && a.status === b.status && a.statusText === b.statusText && a.timezone === b.timezone && a.statusLabel === b.statusLabel
+        && Boolean(a.clockUnavailable) === Boolean(b.clockUnavailable))
 }
 
 export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
@@ -67,11 +68,14 @@ function matchupParts(team: string | null | undefined, matchup: MatchupGame | un
         suffix = gameClockLabel({ status: matchup.status, statusText: matchup.statusText })
             ?? (matchup.status === 'InProgress' ? null : time && time !== 'unknown' ? time : null)
     }
-    return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix }
+    const clockUnavailable = Boolean(matchup.clockUnavailable ?? (matchup.status === 'InProgress' && !suffix))
+    return { team, opponent: matchup.opponent, joiner: matchup.isHome ? 'vs' : '@', suffix, clockUnavailable }
 }
 
 function matchupLine(parts: ReturnType<typeof matchupParts>): string {
-    return parts ? [parts.team, parts.joiner, parts.opponent, parts.suffix].filter(Boolean).join(' ') : ''
+    if (!parts) return ''
+    if (parts.clockUnavailable) return `${parts.team} ${parts.joiner} ${parts.opponent}, game time unavailable`
+    return [parts.team, parts.joiner, parts.opponent, parts.suffix].filter(Boolean).join(' ')
 }
 
 const GAME_LOGO_SIZE = 14
@@ -304,6 +308,10 @@ function PlayerSide({
                                     {gameParts.suffix ? (
                                         <Text style={[gameTextStyle, styles.gameSuffix]} numberOfLines={1} ellipsizeMode="tail">
                                             {gameParts.suffix}
+                                        </Text>
+                                    ) : gameParts.clockUnavailable ? (
+                                        <Text style={[gameTextStyle, styles.gameSuffix, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
+                                            Time N/A
                                         </Text>
                                     ) : null}
                                 </View>
@@ -588,6 +596,7 @@ const styles = StyleSheet.create({
 
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
+    gameSuffixUnavailable: { color: colors.textMuted, fontWeight: fontWeight.medium },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },
     detailText: { flex: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },

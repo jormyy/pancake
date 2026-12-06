@@ -18,6 +18,6 @@ it('paints opponent and tip time in the first populated view without a follow-up
     await act(async () => { screen = create(React.createElement(Probe)) })
     expect(boundary.read).toHaveBeenCalledTimes(1)
     expect(frames.length).toBeGreaterThan(0)
-    expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify({ opponent: 'CLE', isHome: false, gameTime: '2026-10-28T23:00:00Z', status: 'Scheduled', timezone: 'America/New_York', statusLabel: '7:00 PM' }))).toBe(true)
+    expect(frames.every(frame => JSON.stringify(frame) === JSON.stringify({ opponent: 'CLE', isHome: false, gameTime: '2026-10-28T23:00:00Z', status: 'Scheduled', timezone: 'America/New_York', statusLabel: '7:00 PM', clockUnavailable: false }))).toBe(true)
     await act(async () => screen.unmount())
 })

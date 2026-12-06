@@ -112,6 +112,20 @@ describe('home and other-team live scores', () => {
         expect(liveScoreView(saved, source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('7:00 pm ET')
     })
 
+    it('preserves a verified period from a partial in-progress feed', () => {
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'InProgress', period: 2, clock: undefined, statusText: undefined }
+        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Q2')
+    })
+
+    it('clears stale status text when an in-progress feed has no period or clock', () => {
+        const saved = home()
+        saved.todaysGames[0] = { ...saved.todaysGames[0], game_status_text: 'Q3 4:00' }
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'InProgress', period: undefined, clock: undefined, statusText: undefined }
+        expect(liveScoreView(saved, source, { points: 1 }, now).todaysGames[0].game_status_text).toBeNull()
+    })
+
     it('accepts a partial saved screen before its game data arrives', () => {
         const partial = { ...home(), todaysGames: undefined, leagueMatchups: undefined } as unknown as ReturnType<typeof home>
         expect(liveScoreView(partial, null, {}, now).todaysGames).toEqual([])
