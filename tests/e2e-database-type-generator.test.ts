@@ -6,21 +6,114 @@ import path from 'node:path'
 import { test } from 'vitest'
 import ts from 'typescript'
 
+const generator = path.resolve('scripts/generate-database-types.mjs')
+
+const enums = ['league_status', 'league_member_role', 'draft_type', 'draft_status', 'nomination_status', 'roster_slot_type', 'nba_position', 'waiver_claim_status', 'trade_status', 'trade_side', 'veto_type', 'matchup_type']
+
+const baseTables: Record<string, string> = Object.fromEntries(['profiles', 'leagues', 'league_members', 'league_seasons', 'players', 'roster_players', 'weekly_lineups', 'player_game_stats', 'matchups', 'drafts', 'draft_picks'].map(name => [name, name === 'roster_players' ? '{ Row: { id: string; player_id: string } }' : '{ Row: unknown }']))
+
+const partitionParents = ['edge_invocations', 'league_events', 'perf_beacons']
+
+const rpcFunctions = `set_lineup_player_pin: { Args: { p_pin?: string } }; activate_roster_player_with_lineup_atomic: { Args: {
+  p_free_action?: string; p_free_roster_player_id?: string; p_slot_type?: string
+} }; get_live_checkpoint_work: { Returns: { checkpoint_at: string; checked_at: string; game_time: string }[] }`
+
+const schema = (tables: Record<string, string>, graphqlTables = `{
+      [_ in never]: never
+    }`) => `export type Database = {
+  graphql_public: {
+    Tables: ${graphqlTables}
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      graphql: {
+        Args: {
+          extensions?: Json
+          operationName?: string
+          query?: string
+          variables?: Json
+        }
+        Returns: Json
+      }
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+  public: {
+    Enums: { ${enums.map(name => `${name}: string`).join('; ')} }
+    Tables: { ${Object.entries(tables).map(([name, type]) => `${name}: ${type}`).join('; ')} }
+    Functions: { ${rpcFunctions} }
+  }
+}`
+
+const partitionedSchema = (months: string[], overrides: Record<string, string> = {}, graphqlTables?: string) => schema({
+  ...baseTables,
+  ...Object.fromEntries(partitionParents.map(parent => [parent, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.map(parent => [`${parent}_default`, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.flatMap(parent => months.map(month => [`${parent}_${month}`, '{ Row: { id: number } }']))),
+  ...overrides,
+}, graphqlTables)
+
+const perFamilySchema = (months: Record<string, string[]>) => schema({
+  ...baseTables,
+  ...Object.fromEntries(partitionParents.map(parent => [parent, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.map(parent => [`${parent}_default`, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.flatMap(parent => months[parent].map(month => [`${parent}_${month}`, '{ Row: { id: number } }']))),
+})
+
+const generate = (directory: string, args: string[] = []) => execFileSync(process.execPath, [generator, ...args], {
+  cwd: directory,
+  env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}` },
+})
+
+const withGenerator = async (run: (directory: string) => Promise<void>) => {
+  const directory = await mkdtemp(path.join(tmpdir(), 'pancake-type-generator-'))
+  try {
+    await mkdir(path.join(directory, 'types'))
+    await run(directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+const provide = (directory: string, generated: string) =>
+  writeFile(path.join(directory, 'supabase'), `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(generated)})\n`, { mode: 0o700 })
+
+const record = async (directory: string, generated: string) => {
+  await provide(directory, generated)
+  generate(directory)
+}
+
+const assertCheckPasses = (directory: string) => {
+  assert.doesNotThrow(() => generate(directory, ['--check']))
+}
+
+const assertCheckFails = (directory: string) => {
+  let status: number | undefined
+  try {
+    generate(directory, ['--check'])
+  } catch (error) {
+    status = (error as { status?: number }).status
+  }
+  assert.equal(status, 1, 'expected --check to fail')
+}
+
 test('database type generation compiles after retired enums leave the schema', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'pancake-type-generator-'))
   try {
     await mkdir(path.join(directory, 'types'))
-    const enums = ['league_status', 'league_member_role', 'draft_type', 'draft_status', 'nomination_status', 'roster_slot_type', 'nba_position', 'waiver_claim_status', 'trade_status', 'trade_side', 'veto_type', 'matchup_type']
-    const tables = ['profiles', 'leagues', 'league_members', 'league_seasons', 'players', 'roster_players', 'weekly_lineups', 'player_game_stats', 'matchups', 'drafts', 'draft_picks']
     const generated = `export type Database = { public: {
       Enums: { ${enums.map(name => `${name}: string`).join('; ')} }
-      Tables: { ${tables.map(name => name === 'roster_players' ? `${name}: { Row: { id: string; player_id: string } }` : `${name}: { Row: unknown }`).join('; ')} }
-      Functions: { set_lineup_player_pin: { Args: { p_pin?: string } }; activate_roster_player_with_lineup_atomic: { Args: {
-        p_free_action?: string; p_free_roster_player_id?: string; p_slot_type?: string
-      } }; get_live_checkpoint_work: { Returns: { checkpoint_at: string; checked_at: string; game_time: string }[] } }
+      Tables: { ${Object.entries(baseTables).map(([name, type]) => `${name}: ${type}`).join('; ')} }
+      Functions: { ${rpcFunctions} }
     } }`
-    await writeFile(path.join(directory, 'supabase'), `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(generated)})\n`, { mode: 0o700 })
-    execFileSync(process.execPath, [path.resolve('scripts/generate-database-types.mjs')], {
+    await provide(directory, generated)
+    execFileSync(process.execPath, [generator], {
       cwd: directory, env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}` },
     })
     const output = await readFile(path.join(directory, 'types/database.ts'), 'utf8')
@@ -34,4 +127,138 @@ test('database type generation compiles after retired enums leave the schema', a
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('check accepts unchanged schemas across month boundaries', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m12', 'y2027m01', 'y2027m02']))
+    assertCheckPasses(directory)
+    await provide(directory, partitionedSchema(['y2027m01', 'y2027m02', 'y2027m03']))
+    assertCheckPasses(directory)
+  })
+})
+
+test('check fails when a distant month replaces the last expected month', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m06']))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when only one partition family shifts by a month', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    const families = Object.fromEntries(partitionParents.map(parent => [parent, months]))
+    await record(directory, perFamilySchema(families))
+    await provide(directory, perFamilySchema({ ...families, edge_invocations: ['y2026m12', 'y2027m01', 'y2027m02'] }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a dated ordinary table beside its plain stem is renamed', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    await record(directory, partitionedSchema(months, { profiles_y2026m11: '{ Row: { id: string } }' }))
+    await provide(directory, partitionedSchema(months, { profiles_y2026m12: '{ Row: { id: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a dated table in another schema is renamed', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    const graphqlTables = (month: string) => `{ edge_invocations: { Row: { id: number } }; edge_invocations_${month}: { Row: { id: number } } }`
+    await record(directory, partitionedSchema(months, {}, graphqlTables('y2026m11')))
+    await provide(directory, partitionedSchema(months, {}, graphqlTables('y2026m12')))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a regular table field changes', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { profiles: '{ Row: { id: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a partitioned parent table field changes', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { edge_invocations: '{ Row: { id: number; extra: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a default partition field changes', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { edge_invocations_default: '{ Row: { id: number; extra: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a single monthly partition field changes', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { edge_invocations_y2026m12: '{ Row: { id: number; extra: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a single monthly partition diverges after a month boundary', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema(['y2026m12', 'y2027m01', 'y2027m02'], { league_events_y2027m01: '{ Row: { id: number; extra: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when every monthly partition field changes', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    await provide(directory, partitionedSchema(months, Object.fromEntries(months.map(month => [`edge_invocations_${month}`, '{ Row: { id: number; extra: string } }']))))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when monthly partitions disappear for a partitioned table', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
+    await provide(directory, partitionedSchema([]))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when monthly partitions are added for a new partitioned table', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    const parent = { audit_log: '{ Row: { id: number } }' }
+    await record(directory, partitionedSchema(months, parent))
+    await provide(directory, partitionedSchema(months, {
+      ...parent,
+      ...Object.fromEntries(months.map(month => [`audit_log_${month}`, '{ Row: { id: number } }'])),
+    }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check does not treat tables without a parent as monthly partitions', async () => {
+  await withGenerator(async directory => {
+    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { snapshot_y2026m11: '{ Row: { id: number } }' }))
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], { snapshot_y2026m12: '{ Row: { id: number } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check does not treat invalid months as monthly partitions', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    await record(directory, partitionedSchema(months, { edge_invocations_y2026m00: '{ Row: { id: number } }' }))
+    await provide(directory, partitionedSchema(months, { edge_invocations_y2026m13: '{ Row: { id: number } }' }))
+    assertCheckFails(directory)
+  })
 })
