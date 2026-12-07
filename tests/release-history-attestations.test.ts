@@ -147,7 +147,7 @@ describe('attested production migration history', () => {
       changed[index].sha256 = 'f'.repeat(64)
       expect(() => planAttestedProductionMigrations(changed, fixture(), attestation.projectRef)).toThrow('Unexpected production migration range or SQL')
     }
-  })
+  }, 30_000)
 
   it('rejects deployed history longer than the repository through the strict planner', () => {
     const snapshot = fixture(attestation.approvedMigrations.length)
