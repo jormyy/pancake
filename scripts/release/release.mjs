@@ -66,11 +66,14 @@ export async function release(options, dependencies = {}) {
   const saved = options.rollback ? await readJson(stateFile) : null
   const config = saved ? saved.config : await readJson(path.resolve(root, options.configFile ?? 'evidence/release-inputs.json'))
   validateConfig(config, dryRun)
-  for (const key of ['stackRoot', 'replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'pullRequestReceipt']) {
+  for (const key of ['stackRoot', 'replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'pullRequestReceipt', 'previousEdgeMetadata']) {
     if (config[key]) config[key] = path.resolve(root, config[key])
   }
+  if (config.previousEdgeDownloads) {
+    for (const [slug, directory] of Object.entries(config.previousEdgeDownloads)) config.previousEdgeDownloads[slug] = path.resolve(root, directory)
+  }
   const inputHashes = saved ? saved.inputHashes : {}
-  for (const key of ['replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'pullRequestReceipt']) {
+  for (const key of ['replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'pullRequestReceipt', 'previousEdgeMetadata']) {
     if (!saved && config[key]) inputHashes[key] = sha256(await readFile(config[key]))
   }
   const identity = { candidate: options.candidate, dryRun, root, config, inputHashes }

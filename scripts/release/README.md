@@ -9,6 +9,8 @@ The production Supabase project is `ceeytbfmwsnzalxlkalc`.
 ## Inputs
 
 `scripts/release/steps/runtime.mjs` validates inputs and accepts `frontendUrl`, `edgeUrl`, `expectedMain`, `stackRoot`, `replayReceipt`, `checksReceipt`, `pullRequestReceipt`, `releaseNotes`, and `recoverySql`, plus `projectRef`, `pr`, `expectedBundleDigest`, and `waitSeconds` for live releases.
+A dry run may instead supply `previousEdgeMetadata` (a captured `supabase functions list -o json` array) and `previousEdgeDownloads` (a map from function slug to a read-only download directory); live releases reject both fields.
+It may also supply `edgeDeployUrl`, a strictly `http://127.0.0.1[:port]` local deployment target that serves the function list and downloads and accepts installs; live releases reject it.
 
 The checkout must be clean, the candidate must equal HEAD and include the local origin/main reference, and a live release needs a branch other than main.
 Paths resolve from the candidate checkout; check-log paths resolve from the checks receipt's folder.
@@ -35,6 +37,7 @@ Use a private mini stack with project ID `pt4bafablerelease` and ports 59400 thr
 6. Run `node scripts/release/release.mjs --dry-run --candidate <full-sha>`.
 
 The rehearsal runs every stage against local targets and never applies migrations.
+When the local health marker is unstamped, the rehearsal needs the two fixture fields above; the runner identifies and archives each function from the supplied downloads without writing release markers.
 No Supabase deploy, gh command, Vercel call, or remote Git query runs.
 The receipt marks simulated steps and does not prove hosted behavior.
 The dry-run `pullRequestReceipt` stands in for GitHub and holds `headRefOid` (the full candidate SHA), `baseRefOid` (the full origin/main SHA), `baseRefName` `"main"`, and `state` `"OPEN"`.
@@ -45,6 +48,9 @@ When you change the service worker or draft recovery, verify update paths with `
 Use HTTPS targets, add `projectRef` and `pr`, and omit local-only inputs.
 Link the checkout to the Supabase project first, use a reviewed PR with the exact candidate head and main base, and keep the previous deployed Edge commit in local Git history.
 Its trusted source must reproduce the live health digest exactly; a mismatch blocks the release.
+If health reports the unstamped placeholders, the runner reads the deployed function list and downloads each planned function, then finds the newest commit under `expectedMain` whose tree matches every downloaded file byte-for-byte.
+It archives that commit unstamped at `previous-edge/functions/<slug>`, verifies every downloaded file hash, and refuses a function that no commit reproduces or a download missing its `index.ts`.
+A planned function absent from the deployed list stays deployed on rollback.
 
 ```sh
 npm run release -- --candidate <full-sha> --config evidence/live-release-inputs.json
@@ -64,7 +70,9 @@ npm run release -- --rollback --candidate <full-sha>
 ```
 
 Rollback reads its inputs from state, verifies the backup, redeploys the saved previous Edge source, and prints the saved recovery SQL path without executing it or reversing database migrations.
+Unstamped backups redeploy each function from its own verified commit tree and record `restoredFunctions`; a live rollback then requires an unstamped healthy marker and an active deployed function.
 New functions that the previous release lacks stay deployed and appear in the receipt.
+Verification runs before any deploy: changed, missing, or wrong-version backup files and metadata refuse the rollback with no function deployed.
 Roll back the frontend yourself; a rolled-back state cannot resume promotion.
 `--dry-run --rollback` checks the saved artifact without a deploy.
 
