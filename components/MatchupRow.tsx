@@ -306,8 +306,8 @@ function PlayerSide({
                 {showDetail ? (
                     <View style={[styles.detailRow, { justifyContent: align }]}>
                         {mirror([
-                            isLive && !sittingOut ? <LiveTag key="live" /> : null,
-                            ...specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />),
+                            isLive && !sittingOut && !compact ? <LiveTag key="live" /> : null,
+                            ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
                             gameParts ? (
                                 <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
                                     <Text testID="matchup-game-joiner" style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>

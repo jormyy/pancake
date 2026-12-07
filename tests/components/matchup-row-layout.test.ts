@@ -81,6 +81,28 @@ it.each([true, false])('reserves two fixed lines for game and no-game players at
     expect(scores.every(node => flatStyle(node.props.style).justifyContent === 'center')).toBe(true)
 })
 
+it.each([true, false])('renders live and position tags only on desktop rows at compact=%s', async compact => {
+    const stats = { points: 12, rebounds: 2, assists: 3, steals: 0, blocks: 1, turnovers: 1, threeMade: 2, fgMade: 4,
+        fgAttempted: 8, ftMade: 2, ftAttempted: 2, fouls: 3, doubleDouble: false, tripleDouble: false, minutesPlayed: 24, didNotPlay: false }
+    await act(async () => {
+        screen = create(React.createElement(MatchupRow, {
+            ...rowProps(), compact,
+            playingTeams: new Set(['TOR', 'OKC']),
+            liveTeams: new Set(['TOR', 'OKC']),
+            liveStats: new Map([['Mine', stats], ['Theirs', stats]]),
+        }))
+    })
+    const liveTags = screen.root.findAllByProps({ accessibilityLabel: 'Live' })
+    const posTags = screen.root.findAllByType('PosTag' as React.ElementType)
+    if (compact) {
+        expect(liveTags).toHaveLength(0)
+        expect(posTags).toHaveLength(0)
+    } else {
+        expect(liveTags.length).toBeGreaterThan(0)
+        expect(posTags.length).toBeGreaterThan(0)
+    }
+})
+
 it('uses the per-game status label shared by every player instead of recomputing it', async () => {
     const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q4 1:00', statusLabel: 'Q1 8:42' }
     const mirror = { opponent: 'TOR', isHome: true, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q4 1:00', statusLabel: 'Q1 8:42' }
