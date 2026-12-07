@@ -59,8 +59,8 @@ it('keeps injuries beside names and games visible without no-game team text', as
     expect(screen.root.findAllByProps({ testID: 'injury-tag' }).map(tag => [tag.props.children, tag.props.accessibilityLabel])).toEqual([['DTD', 'Day-To-Day'], ['OUT', 'Out']])
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
-    expect(lines.map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['TOR', 'OKC'], ['OKC', 'TOR']])
-    expect(screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([[], []])
+    expect(lines.map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['OKC'], ['TOR']])
+    expect(screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['TOR'], ['OKC']])
     for (const badge of screen.root.findAllByType('InjuryBadge' as React.ElementType)) {
         expect(badge.parent!.findAllByType('Text' as React.ElementType).some(node => ['Mine', 'Theirs'].includes(node.props.children))).toBe(true)
     }
@@ -168,7 +168,7 @@ it.each([true, false])('marks both sides when an in-progress game time is unavai
     const lines = () => screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines().map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
     expect(lines().map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Time N/A'], ['vs', 'Time N/A']])
-    expect(lines().map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual(compact ? [['TOR', 'OKC'], ['OKC', 'TOR']] : [['OKC'], ['TOR']])
+    expect(lines().map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['OKC'], ['TOR']])
     const detailRow = Object.assign({}, ...[lines()[0].parent!.props.style].flat(Infinity).filter(Boolean))
     expect(detailRow.height).toBe(componentTokens.matchupRow.gameLineHeight)
     expect(['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('Text' as React.ElementType).props.children)).toEqual(['0', '0'])

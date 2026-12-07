@@ -89,8 +89,8 @@ const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
 
-function LineupAvatar({ player }: { player: LineupPlayer }) {
-    const frame = AVATAR_FRAME
+function LineupAvatar({ player, compact = false }: { player: LineupPlayer; compact?: boolean }) {
+    const frame = compact ? componentTokens.matchupRow.compactAvatar + 2 : AVATAR_FRAME
     const size = frame - 2
     return (
         <View style={styles.avatarSlot}>
@@ -295,64 +295,29 @@ function PlayerSide({
                 {displayName}
             </Text>
         )
-        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
-        if (compact) {
-            const compactNameRow = (
-                <View key="name" style={[styles.nameRow, styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
-                    {left ? [badge, name] : [name, badge]}
+        const logoSize = compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE
+        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={logoSize} textStyle={styles.sideMeta} /> : null
+        const showDetail = Boolean(detail) || hasGame || !compact
+        const text = (
+            <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
+                <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
+                    {left ? [badge, name, logo] : [name, logo, badge]}
                 </View>
-            )
-            const compactGameLine = gameParts ? (
-                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, styles.gameLineCompact, { justifyContent: align }]}>
-                    <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam!} size={COMPACT_GAME_LOGO_SIZE} textStyle={[gameTextStyle, styles.gameFixed]} />
-                    <Text testID="matchup-game-joiner" style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={COMPACT_GAME_LOGO_SIZE} textStyle={[gameTextStyle, styles.gameFixed]} />
-                    {clockText ? (
-                        <Text
-                            testID="matchup-game-clock"
-                            style={[gameTextStyle, styles.gameSuffix, styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
-                            numberOfLines={1}
-                            ellipsizeMode="clip"
-                        >
-                            {clockText}
-                        </Text>
-                    ) : null}
-                </View>
-            ) : (
-                <View key="detail" style={[styles.gameLine, styles.gameLineCompact, { justifyContent: align }]}>
-                    {player.nbaTeam
-                        ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={COMPACT_GAME_LOGO_SIZE} textStyle={[gameTextStyle, styles.gameFixed]} />
-                        : <Text style={[gameTextStyle, styles.gameFixed]}>{'\u00a0'}</Text>}
-                </View>
-            )
-            block = (
-                <View testID="matchup-player-text" style={[styles.playerContent, styles.playerContentCompact]}>
-                    <View style={[styles.compactTopRow, { justifyContent: align }]}>
-                        {mirror([<LineupAvatar key="avatar" player={player} />, compactNameRow])}
-                    </View>
-                    <View style={[styles.detailRow, { justifyContent: align }]}>{compactGameLine}</View>
-                </View>
-            )
-        } else {
-            const text = (
-                <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
-                    <View style={[styles.nameRow, styles.nameRowBesideAvatar, { justifyContent: align }]}>
-                        {left ? [badge, name, logo] : [name, logo, badge]}
-                    </View>
+                {showDetail ? (
                     <View style={[styles.detailRow, { justifyContent: align }]}>
                         {mirror([
                             isLive && !sittingOut ? <LiveTag key="live" /> : null,
                             ...specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />),
                             gameParts ? (
-                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, { justifyContent: align }]}>
+                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
                                     <Text testID="matchup-game-joiner" style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={GAME_LOGO_SIZE} textStyle={[gameTextStyle, styles.gameFixed]} />
+                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={logoSize} textStyle={[gameTextStyle, styles.gameFixed]} />
                                     {clockText ? (
                                         <Text
                                             testID="matchup-game-clock"
-                                            style={[gameTextStyle, styles.gameSuffix, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
+                                            style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
                                             numberOfLines={1}
-                                            ellipsizeMode="tail"
+                                            ellipsizeMode={compact ? 'clip' : 'tail'}
                                         >
                                             {clockText}
                                         </Text>
@@ -363,12 +328,14 @@ function PlayerSide({
                             ),
                         ])}
                     </View>
-                </View>
-            )
-            block = <View style={[styles.playerContent, { justifyContent: align }]}>
-                {mirror([<LineupAvatar key="avatar" player={player} />, text])}
+                ) : null}
             </View>
-        }
+        )
+        block = (
+            <View style={[styles.playerContent, { justifyContent: align, gap: compact ? componentTokens.matchupRow.compactAvatarGap : spacing.xs }]}>
+                {mirror([<LineupAvatar key="avatar" player={player} compact={compact} />, text])}
+            </View>
+        )
     }
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
@@ -635,8 +602,6 @@ const styles = StyleSheet.create({
     sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
-    playerContentCompact: { flexDirection: 'column', justifyContent: 'center', alignItems: 'stretch', gap: spacing.xs },
-    compactTopRow: { height: AVATAR_FRAME, flexDirection: 'row', alignItems: 'center', gap: componentTokens.matchupRow.compactAvatarGap },
     playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
 
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
