@@ -393,7 +393,6 @@ async function writeFrozenDeployLock(slug, deployRoot, sourceRoot, fileHashes) {
       nodes.set(key, { entry, dependencies: [] })
       queue.push([name, entry])
     }
-    return key
   }
   const specifiers = { ...(lock.specifiers ?? {}) }
   for (const { specifier, name, version } of missing) {
@@ -403,12 +402,9 @@ async function writeFrozenDeployLock(slug, deployRoot, sourceRoot, fileHashes) {
     specifiers[specifier] = version
     enqueue(name, entry)
   }
-  const expanded = new Set()
   while (queue.length) {
     const [name, entry] = queue.shift()
     const key = `${name}@${entry.version}`
-    if (expanded.has(key)) continue
-    expanded.add(key)
     const node = nodes.get(key)
     for (const dependency of Object.keys(node.entry.dependencies ?? {})) {
       const child = [`node_modules/${name}/node_modules/${dependency}`, `node_modules/${dependency}`]
