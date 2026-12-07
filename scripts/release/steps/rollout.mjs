@@ -14,6 +14,7 @@ or (status_code is null and reconciled_at is not null))`
 
 const frontendMarker = ctx => new URL('/release-provenance.json', ctx.config.frontendUrl)
 const edgeMarker = ctx => new URL(`${ctx.config.edgeUrl.replace(/\/$/, '')}/health`)
+const edgeDeployEndpoint = (ctx, suffix) => new URL(`${ctx.config.edgeDeployUrl.replace(/\/$/, '')}${suffix}`)
 const localFile = (ctx, name) => path.join(ctx.directory, name)
 const resultOf = (ctx, name) => ctx.state.completed[name]
 
@@ -81,10 +82,36 @@ async function walkTree(root, prefix) {
 }
 
 async function functionList(ctx) {
+  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+    const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, '/functions'))
+    requireValue(response.ok, `Local function list returned HTTP ${response.status}`)
+    const value = await response.json()
+    requireValue(Array.isArray(value), 'Unexpected function list output')
+    return value
+  }
   const { stdout } = await ctx.run('supabase', ['functions', 'list', '--project-ref', ctx.config.projectRef, '-o', 'json'], ctx.root)
   const value = JSON.parse(stdout)
   requireValue(Array.isArray(value), 'Unexpected function list output')
   return value
+}
+
+async function downloadUnstampedFunction(ctx, slug, target) {
+  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+    const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/download`))
+    requireValue(response.ok, `Local function download returned HTTP ${response.status}`)
+    const value = await response.json()
+    const files = value?.files
+    requireValue(files && typeof files === 'object' && !Array.isArray(files), 'Local function download is invalid')
+    for (const [relative, base64] of Object.entries(files)) {
+      requireValue(!path.isAbsolute(relative) && relative.startsWith('supabase/functions/') && !relative.split('/').includes('..'), 'Local function download path is invalid')
+      requireValue(typeof base64 === 'string', 'Local function download content is invalid')
+      const file = path.join(target, relative)
+      await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+      await writeFile(file, Buffer.from(base64, 'base64'))
+    }
+    return
+  }
+  await ctx.run('supabase', ['functions', 'download', slug, '--project-ref', ctx.config.projectRef], target)
 }
 
 async function downloadedFiles(downloadRoot, slug) {
@@ -123,7 +150,7 @@ async function captureUnstamped(ctx, functions, observed) {
   const staging = localFile(ctx, 'previous-edge-downloads')
   const downloads = {}
   let metadata
-  if (ctx.dryRun) {
+  if (ctx.dryRun && !ctx.config.edgeDeployUrl) {
     requireValue(typeof ctx.config.previousEdgeMetadata === 'string' && ctx.config.previousEdgeDownloads && typeof ctx.config.previousEdgeDownloads === 'object',
       'Unstamped Edge backup requires previousEdgeMetadata and previousEdgeDownloads in dry-run mode')
     metadata = await readJson(ctx.config.previousEdgeMetadata)
@@ -134,12 +161,13 @@ async function captureUnstamped(ctx, functions, observed) {
       if (!metadata.some(row => row?.slug === name)) continue
       const target = path.join(staging, name)
       await mkdir(target, { recursive: true, mode: 0o700 })
-      await ctx.run('supabase', ['functions', 'download', name, '--project-ref', ctx.config.projectRef], target)
+      await downloadUnstampedFunction(ctx, name, target)
       downloads[name] = target
     }
   }
   requireValue(Array.isArray(metadata), 'Function list metadata must be an array')
   const planned = functions.filter(name => metadata.some(row => row?.slug === name))
+  requireValue(planned.includes('api'), 'Deployed function list is missing api')
   const revisions = (await git(ctx, ['rev-list', ctx.config.expectedMain, '--', 'supabase/functions'])).split('\n').filter(Boolean)
   const commits = [ctx.config.expectedMain, ...revisions.filter(sha => sha !== ctx.config.expectedMain)]
   const edge = { stamped: false, marker: observed, functions: {} }
@@ -244,14 +272,24 @@ export async function verifyBackup(ctx) {
   if (backup.edge?.stamped === false) await verifyUnstampedBackup(ctx, backup)
 }
 
-async function deploy(ctx, root, functions) {
+async function installFunctions(ctx, targets) {
   if (ctx.dryRun) {
-    for (const name of functions) {
-      await nonempty(path.join(root, `supabase/functions/${name}/index.ts`))
-      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${name}/index.ts`)], root)
+    for (const { slug, root } of targets) {
+      await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
+      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${slug}/index.ts`)], root)
     }
-  } else {
-    for (const name of functions) await ctx.run('supabase', ['functions', 'deploy', name, '--project-ref', ctx.config.projectRef, '--use-api'], root)
+  }
+  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+    for (const { slug, root } of targets) {
+      const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/deploy`), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ slug, root }),
+      })
+      requireValue(response.ok, `Local function deploy returned HTTP ${response.status}`)
+    }
+  } else if (!ctx.dryRun) {
+    for (const { slug, root } of targets) await ctx.run('supabase', ['functions', 'deploy', slug, '--project-ref', ctx.config.projectRef, '--use-api'], root)
   }
 }
 
@@ -261,7 +299,7 @@ export async function edgeDeploy(ctx) {
   const root = localFile(ctx, 'candidate-edge')
   await archive(ctx, ctx.candidate, root)
   const identity = await stamp(ctx, root, ctx.candidate)
-  await deploy(ctx, root, resultOf(ctx, 'backup').functions)
+  await installFunctions(ctx, resultOf(ctx, 'backup').functions.map(slug => ({ slug, root })))
   await marker(ctx, edgeMarker(ctx), 'Edge', ctx.candidate, identity.edgeArtifactDigest)
   return identity
 }
@@ -362,7 +400,7 @@ export async function restamp(ctx) {
   await archive(ctx, ctx.candidate, root)
   const identity = await stamp(ctx, root, resultOf(ctx, 'merge').squashSha)
   requireValue(identity.edgeArtifactDigest === resultOf(ctx, 'edge-deploy').edgeArtifactDigest, 'Restamping changes the Edge artifact digest')
-  await deploy(ctx, root, resultOf(ctx, 'backup').functions)
+  await installFunctions(ctx, resultOf(ctx, 'backup').functions.map(slug => ({ slug, root })))
   await marker(ctx, edgeMarker(ctx), 'Edge', identity.commitSha, identity.edgeArtifactDigest)
   return { ...identity, simulated: ctx.dryRun }
 }
@@ -386,26 +424,29 @@ export async function rollback(ctx) {
   if (backup.edge?.stamped === false) {
     for (const slug of backup.previousFunctions) {
       const record = backup.edge.functions[slug]
-      await deploy(ctx, localFile(ctx, record.root), [slug])
       restoredFunctions.push({ slug, version: record.version, ezbrSha256: record.ezbrSha256, matchedCommit: record.matchedCommit, root: record.root, fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount })
     }
-    if (!ctx.dryRun) {
+    await installFunctions(ctx, restoredFunctions.map(({ slug, root }) => ({ slug, root: localFile(ctx, root) })))
+  } else {
+    for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
+    await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: localFile(ctx, 'previous-edge') })))
+  }
+  if (!ctx.dryRun || ctx.config.edgeDeployUrl) {
+    if (backup.edge?.stamped === false) {
       const identity = await marker(ctx, edgeMarker(ctx), 'Edge', undefined, undefined, { allowUnstamped: true })
       requireValue(unstampedEdgeIdentity(identity), 'Edge identity is not unstamped after rollback')
       const metadata = await functionList(ctx)
       for (const restored of restoredFunctions) {
-        requireValue(metadata.some(row => row.slug === restored.slug && row.status === 'ACTIVE'), `Restored function is not active: ${restored.slug}`)
+        requireValue(metadata.some(row => row?.slug === restored.slug && row.status === 'ACTIVE'), `Restored function is not active: ${restored.slug}`)
       }
+    } else {
+      await marker(ctx, edgeMarker(ctx), 'Edge', backup.edge.commitSha, backup.edge.edgeArtifactDigest)
     }
-  } else {
-    await deploy(ctx, localFile(ctx, 'previous-edge'), backup.previousFunctions)
-    if (!ctx.dryRun) await marker(ctx, edgeMarker(ctx), 'Edge', backup.edge.commitSha, backup.edge.edgeArtifactDigest)
-    for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
   }
   return {
     previousEdge: backup.edge, previousFunctions: backup.previousFunctions, restoredFunctions,
     retainedNewFunctions: backup.functions.filter(name => !backup.previousFunctions.includes(name)),
-    recoverySql: localFile(ctx, 'recovery.sql'), simulated: ctx.dryRun,
+    recoverySql: localFile(ctx, 'recovery.sql'), simulated: ctx.dryRun && !ctx.config.edgeDeployUrl,
   }
 }
 

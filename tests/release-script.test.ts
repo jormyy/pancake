@@ -6,7 +6,7 @@ import { parseArgs, release, runSteps, STEP_ORDER } from '../scripts/release/rel
 import { changedFunctions, configuredFunctions } from '../scripts/release/steps/changed-functions.mjs'
 import { validateReplay } from '../scripts/release/steps/preflight.mjs'
 import { checkedFetch, cliEnvironment, command, guardedCommand, marker, sha256, validateConfig } from '../scripts/release/steps/runtime.mjs'
-import { backup, databasePlan, databasePush, merge, rollback, smoke, validatePullRequest, verifyProgress } from '../scripts/release/steps/rollout.mjs'
+import { backup, databasePlan, databasePush, edgeDeploy, merge, rollback, smoke, validatePullRequest, verifyProgress } from '../scripts/release/steps/rollout.mjs'
 
 const candidate = 'a'.repeat(40)
 const main = 'b'.repeat(40)
@@ -593,6 +593,139 @@ it('refuses a stamped digest mismatch before deploying any function', async () =
   const { ctx } = await stampedEdgeFixture('e'.repeat(64))
   await expect(backup(ctx)).rejects.toThrow('Previous Edge source does not reproduce the deployed artifact')
   expect(ctx.run.mock.calls.some(([bin, args]) => bin === 'deno' || (bin === 'supabase' && args[0] === 'functions'))).toBe(false)
+})
+
+const deployTargetUrl = 'http://127.0.0.1:59422'
+const encodedFiles = (files: Record<string, string>) => Object.fromEntries(Object.entries(files).map(([file, content]) => [file, Buffer.from(content).toString('base64')]))
+
+async function deployTargetFixture() {
+  const { root, oldSha, edgeMain } = await edgeRepository()
+  await writeRelative(root, 'scripts/stamp-edge-release-provenance.mjs', "export const stampEdgeReleaseProvenance = async ({ commitSha }) => ({ commitSha, edgeArtifactDigest: 'f'.repeat(64) })\n")
+  const candidateSha = await commitAll(root, 'stamp')
+  const work = await temporary()
+  await writeFile(path.join(work, 'recovery.sql'), 'select 1;')
+  const apiFiles = {
+    'supabase/functions/api/index.ts': apiSource('v2'),
+    'supabase/functions/_shared/common.ts': sharedSource('v2'),
+    'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+  }
+  const pollFiles = {
+    'supabase/functions/live-poll/index.ts': pollSource('v1'),
+    'supabase/functions/_shared/common.ts': sharedSource('v1'),
+    'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+  }
+  const requests: { method: string; path: string; body?: string }[] = []
+  const installed = new Map<string, string>()
+  const health = () => [...installed.values()].length > 0 && [...installed.values()].every(value => value.includes('/candidate-edge'))
+    ? { ok: true, commitSha: candidateSha, edgeArtifactDigest: 'f'.repeat(64) }
+    : { ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }
+  const fetch = vi.fn(async (url: URL, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET'
+    requests.push({ method, path: url.pathname, body: typeof init.body === 'string' ? init.body : undefined })
+    if (url.pathname === '/release-provenance.json') return new Response(JSON.stringify({ commitSha: candidateSha, bundleDigest: 'c'.repeat(64) }))
+    if (url.pathname === '/functions/v1/api/health') return new Response(JSON.stringify(health()))
+    if (url.pathname === '/functions') return new Response(JSON.stringify(previousMetadata))
+    const download = url.pathname.match(/^\/functions\/([^/]+)\/download$/)
+    if (download && method === 'GET') {
+      const slug = decodeURIComponent(download[1])
+      return new Response(JSON.stringify({ files: encodedFiles(slug === 'api' ? apiFiles : slug === 'live-poll' ? pollFiles : {}) }))
+    }
+    const install = url.pathname.match(/^\/functions\/([^/]+)\/deploy$/)
+    if (install && method === 'POST') {
+      const body = JSON.parse(String(init.body))
+      installed.set(decodeURIComponent(install[1]), body.root)
+      return new Response(JSON.stringify({ ok: true }))
+    }
+    return new Response('not found', { status: 404 })
+  })
+  const run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'query') return { stdout: '[]', stderr: '' }
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'dump') {
+      await writeFile(args[args.indexOf('--file') + 1], 'mock dump')
+      return { stdout: '', stderr: '' }
+    }
+    if (bin === 'deno') return { stdout: '', stderr: '' }
+    if (bin === 'supabase') return { stdout: '', stderr: '' }
+    return command(bin, args, cwd)
+  })
+  const ctx = {
+    root, directory: work, databaseRoot: work, dryRun: true, candidate: candidateSha, fetch, run,
+    config: {
+      frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
+      edgeDeployUrl: deployTargetUrl, expectedMain: edgeMain, recoverySql: path.join(work, 'recovery.sql'),
+    },
+    state: { completed: {} as Record<string, any> },
+  }
+  return { root, work, oldSha, edgeMain, candidateSha, requests, ctx }
+}
+
+it('captures, installs the candidate, and rolls back both functions through a local deployment target', async () => {
+  const { work, oldSha, edgeMain, candidateSha, requests, ctx } = await deployTargetFixture()
+  const captured = await backup(ctx)
+  ctx.state.completed.backup = captured
+  expect(captured.previousFunctions).toEqual(['api', 'live-poll'])
+  expect(captured.edge.functions.api.matchedCommit).toBe(edgeMain)
+  expect(captured.edge.functions['live-poll'].matchedCommit).toBe(oldSha)
+
+  const identity = await edgeDeploy(ctx)
+  expect(identity).toMatchObject({ commitSha: candidateSha, edgeArtifactDigest: 'f'.repeat(64) })
+  expect(requests.filter(request => request.path.endsWith('/deploy')).map(request => JSON.parse(request.body!))).toEqual([
+    { slug: 'api', root: path.join(work, 'candidate-edge') },
+    { slug: 'live-poll', root: path.join(work, 'candidate-edge') },
+  ])
+
+  requests.length = 0
+  const rolled = await rollback(ctx)
+  expect(requests.filter(request => request.path.endsWith('/deploy')).map(request => JSON.parse(request.body!))).toEqual([
+    { slug: 'api', root: path.join(work, 'previous-edge/functions/api') },
+    { slug: 'live-poll', root: path.join(work, 'previous-edge/functions/live-poll') },
+  ])
+  expect(requests.some(request => request.path === '/functions/v1/api/health')).toBe(true)
+  expect(requests.some(request => request.path === '/functions' && request.method === 'GET')).toBe(true)
+  expect(rolled.restoredFunctions).toEqual([
+    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, root: 'previous-edge/functions/api' }),
+    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, root: 'previous-edge/functions/live-poll' }),
+  ])
+  expect(rolled.simulated).toBe(false)
+})
+
+it('checks every function before installing any through a local deployment target', async () => {
+  const { requests, ctx } = await deployTargetFixture()
+  ctx.state.completed.backup = await backup(ctx)
+  ctx.run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'deno' && args[args.length - 1].includes('live-poll')) throw new Error('deno check failed')
+    if (bin === 'deno') return { stdout: '', stderr: '' }
+    return command(bin, args, cwd)
+  })
+  await expect(edgeDeploy(ctx)).rejects.toThrow('deno check failed')
+  expect(requests.filter(request => request.path.endsWith('/deploy'))).toEqual([])
+})
+
+it('accepts edgeDeployUrl only as a loopback dry-run target', () => {
+  const dry = { ...config(), edgeDeployUrl: deployTargetUrl }
+  expect(() => validateConfig(dry, true)).not.toThrow()
+  for (const target of ['http://localhost:59422', 'https://127.0.0.1:59422', 'http://127.0.0.1:59422?x=1', 'http://user@127.0.0.1:59422', 'http://127.0.0.1:59422#x']) {
+    expect(() => validateConfig({ ...dry, edgeDeployUrl: target }, true)).toThrow('edgeDeployUrl')
+  }
+  const live = { ...config(), frontendUrl: 'https://app.example', edgeUrl: 'https://project.supabase.co/functions/v1/api', projectRef: 'a'.repeat(20), pr: 1, edgeDeployUrl: deployTargetUrl }
+  expect(() => validateConfig(live, false)).toThrow('edgeDeployUrl is only available in dry-run mode')
+})
+
+it.each([
+  ['a wrong previous version', async (ctx: any) => { ctx.state.completed.backup.edge.functions['live-poll'].version = 999 }],
+  ['a missing archived file', async (ctx: any) => { await rm(path.join(ctx.root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts')) }],
+  ['a changed archived file', async (ctx: any) => { await writeFile(path.join(ctx.root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts'), 'tampered') }],
+])('refuses %s through a local deployment target before any install', async (_name, corrupt) => {
+  const { ctx } = await preparedMixedBackup()
+  Object.assign(ctx.config, { edgeDeployUrl: deployTargetUrl })
+  const requests: string[] = []
+  ctx.fetch = vi.fn(async (url: URL, init: RequestInit = {}) => {
+    requests.push(`${init.method ?? 'GET'} ${url.pathname}`)
+    return new Response(JSON.stringify({ ok: true }))
+  })
+  await corrupt(ctx)
+  await expect(rollback(ctx)).rejects.toThrow()
+  expect(requests.filter(request => request.startsWith('POST ') && request.endsWith('/deploy'))).toEqual([])
 })
 
 it('accepts only a complete unstamped Edge marker when unstamped capture is allowed', async () => {

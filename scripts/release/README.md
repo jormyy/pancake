@@ -10,6 +10,7 @@ The production Supabase project is `ceeytbfmwsnzalxlkalc`.
 
 `scripts/release/steps/runtime.mjs` validates inputs and accepts `frontendUrl`, `edgeUrl`, `expectedMain`, `stackRoot`, `replayReceipt`, `checksReceipt`, `pullRequestReceipt`, `releaseNotes`, and `recoverySql`, plus `projectRef`, `pr`, `expectedBundleDigest`, and `waitSeconds` for live releases.
 A dry run may instead supply `previousEdgeMetadata` (a captured `supabase functions list -o json` array) and `previousEdgeDownloads` (a map from function slug to a read-only download directory); live releases reject both fields.
+It may also supply `edgeDeployUrl`, a strictly `http://127.0.0.1[:port]` local deployment target that serves the function list and downloads and accepts installs; live releases reject it.
 
 The checkout must be clean, the candidate must equal HEAD and include the local origin/main reference, and a live release needs a branch other than main.
 Paths resolve from the candidate checkout; check-log paths resolve from the checks receipt's folder.

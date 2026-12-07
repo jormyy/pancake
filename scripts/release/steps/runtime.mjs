@@ -48,7 +48,7 @@ export function guardedCommand(dryRun, execute = command) {
 }
 
 export function validateConfig(config, dryRun) {
-  const allowed = new Set(['frontendUrl', 'edgeUrl', 'expectedMain', 'replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'stackRoot', 'pullRequestReceipt', 'projectRef', 'pr', 'expectedBundleDigest', 'waitSeconds', 'previousEdgeMetadata', 'previousEdgeDownloads'])
+  const allowed = new Set(['frontendUrl', 'edgeUrl', 'expectedMain', 'replayReceipt', 'checksReceipt', 'recoverySql', 'releaseNotes', 'stackRoot', 'pullRequestReceipt', 'projectRef', 'pr', 'expectedBundleDigest', 'waitSeconds', 'previousEdgeMetadata', 'previousEdgeDownloads', 'edgeDeployUrl'])
   requireValue(Object.keys(config).every(key => allowed.has(key)), 'Unknown release configuration field')
   if (config.expectedBundleDigest !== undefined) requireValue(digest(config.expectedBundleDigest), 'expectedBundleDigest must be a SHA-256 digest')
   if (config.waitSeconds !== undefined) requireValue(Number.isInteger(config.waitSeconds) && config.waitSeconds > 0 && config.waitSeconds <= 3600, 'waitSeconds must be between 1 and 3600')
@@ -66,6 +66,12 @@ export function validateConfig(config, dryRun) {
     requireValue(typeof config.stackRoot === 'string' && !!config.stackRoot, 'Dry runs require an isolated stackRoot')
     requireValue(typeof config.pullRequestReceipt === 'string', 'Dry runs require a pullRequestReceipt')
     if (config.previousEdgeMetadata !== undefined) requireValue(typeof config.previousEdgeMetadata === 'string' && config.previousEdgeMetadata.length > 0, 'previousEdgeMetadata must be a file path')
+    if (config.edgeDeployUrl !== undefined) {
+      requireValue(typeof config.edgeDeployUrl === 'string' && config.edgeDeployUrl.length > 0, 'edgeDeployUrl must be a URL')
+      const url = new URL(config.edgeDeployUrl)
+      requireValue(url.protocol === 'http:' && url.hostname === '127.0.0.1' && !url.username && !url.password && !url.search && !url.hash,
+        'edgeDeployUrl must use http://127.0.0.1 without credentials or query parameters')
+    }
     if (config.previousEdgeDownloads !== undefined) {
       const downloads = config.previousEdgeDownloads
       requireValue(downloads && typeof downloads === 'object' && !Array.isArray(downloads), 'previousEdgeDownloads must map function slugs to directories')
@@ -76,14 +82,15 @@ export function validateConfig(config, dryRun) {
   } else {
     requireValue(/^[a-z]{20}$/.test(config.projectRef), 'projectRef must name the linked Supabase project')
     requireValue(Number.isSafeInteger(config.pr) && config.pr > 0, 'pr must name an existing pull request')
+    requireValue(config.edgeDeployUrl === undefined, 'edgeDeployUrl is only available in dry-run mode')
     requireValue(config.previousEdgeMetadata === undefined && config.previousEdgeDownloads === undefined, 'previousEdge fixtures are only available in dry-run mode')
   }
 }
 
-export async function checkedFetch(ctx, url) {
+export async function checkedFetch(ctx, url, init = {}) {
   const target = new URL(url)
   if (ctx.dryRun) requireValue(target.protocol === 'http:' && target.hostname === '127.0.0.1', 'Dry-run network requests must stay on loopback')
-  const response = await ctx.fetch(target, { redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) })
+  const response = await ctx.fetch(target, { ...init, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) })
   return response
 }
 
