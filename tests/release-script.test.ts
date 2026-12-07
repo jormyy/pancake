@@ -131,10 +131,18 @@ async function databaseFixture() {
   const root = await temporary()
   await mkdir(path.join(root, 'supabase/migrations'), { recursive: true })
   await writeFile(path.join(root, 'supabase/migrations', migration), 'select 1;')
+  const backupEdge = { commitSha: candidate, edgeArtifactDigest: 'd'.repeat(64) }
+  await writeFile(path.join(root, 'edge-before.json'), JSON.stringify(backupEdge))
+  await mkdir(path.join(root, 'previous-edge/supabase'), { recursive: true })
+  await writeFile(path.join(root, 'previous-edge/supabase/config.toml'), '[functions.api]\nverify_jwt = false\n')
+  const backupFiles = {
+    'edge-before.json': sha256(await readFile(path.join(root, 'edge-before.json'))),
+    'previous-edge/supabase/config.toml': sha256(await readFile(path.join(root, 'previous-edge/supabase/config.toml'))),
+  }
   const run = vi.fn(async (bin: string, args: string[]) => ({ stdout: bin === 'git' ? (args[0] === 'rev-parse' ? (args[1] === 'HEAD' ? candidate : main) : args[0] === 'merge-base' ? main : '') : args[1] === 'query' ? '[]' : '', stderr: args[1] === 'push' ? `Would push these migrations:\n • ${migration}\n` : '' }))
   return {
     root, directory: root, databaseRoot: root, dryRun: true, candidate, config: config(), run,
-    state: { completed: { backup: { files: {} }, 'db-dry-run': { pending: [migration], versions: [migration.split('_')[0]] } } },
+    state: { completed: { backup: { edge: backupEdge, previousFunctions: [], files: backupFiles }, 'db-dry-run': { pending: [migration], versions: [migration.split('_')[0]] } } },
   }
 }
 it('runs a real local DB dry-run twice and never applies migrations in dry-run mode', async () => {
@@ -369,12 +377,12 @@ async function commitAll(root: string, message: string) {
   return (await command('git', ['rev-parse', 'HEAD'], root)).stdout.trim()
 }
 
-async function edgeRepository() {
+async function edgeRepository(configToml = edgeConfig) {
   const root = await temporary()
   await command('git', ['init', '-q', '-b', 'main'], root)
   await command('git', ['config', 'user.email', 'release@example.com'], root)
   await command('git', ['config', 'user.name', 'Release Test'], root)
-  await writeRelative(root, 'supabase/config.toml', edgeConfig)
+  await writeRelative(root, 'supabase/config.toml', configToml)
   await writeRelative(root, 'deno.lock', '{"version":"5","specifiers":{}}\n')
   await writeRelative(root, 'supabase/functions/_shared/releaseMetadata.ts', edgePlaceholder)
   await writeRelative(root, 'supabase/functions/_shared/common.ts', sharedSource('v1'))
@@ -421,8 +429,8 @@ function edgeRun() {
   })
 }
 
-async function mixedEdgeFixture() {
-  const { root, oldSha, edgeMain } = await edgeRepository()
+async function mixedEdgeFixture(configToml = edgeConfig) {
+  const { root, oldSha, edgeMain } = await edgeRepository(configToml)
   const apiDownload = await downloadFixture(root, 'api', {
     'supabase/functions/api/index.ts': apiSource('v2'),
     'supabase/functions/_shared/common.ts': sharedSource('v2'),
@@ -452,8 +460,8 @@ async function mixedEdgeFixture() {
   return { root, oldSha, edgeMain, ctx }
 }
 
-async function preparedMixedBackup() {
-  const fixture = await mixedEdgeFixture()
+async function preparedMixedBackup(configToml = edgeConfig) {
+  const fixture = await mixedEdgeFixture(configToml)
   const result = await backup(fixture.ctx)
   fixture.ctx.state.completed.backup = result
   return { ...fixture, result }
@@ -775,6 +783,63 @@ it('refuses a stamped digest mismatch before deploying any function', async () =
   const { ctx } = await stampedEdgeFixture('e'.repeat(64))
   await expect(backup(ctx)).rejects.toThrow('Previous Edge source does not reproduce the deployed artifact')
   expect(ctx.run.mock.calls.some(([bin, args]) => bin === 'deno' || (bin === 'supabase' && args[0] === 'functions'))).toBe(false)
+})
+
+it('refuses an unstamped backup whose saved mode marker is missing before any install', async () => {
+  const { ctx } = await preparedMixedBackup()
+  delete ctx.state.completed.backup.edge.stamped
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  const live = { ...ctx, dryRun: false, run }
+  await expect(rollback(live)).rejects.toThrow('Edge backup record changed')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a backup whose stored mode marker conflicts with its unstamped layout', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  const file = path.join(root, 'edge-before.json')
+  const edge = JSON.parse(await readFile(file, 'utf8'))
+  delete edge.stamped
+  await writeFile(file, JSON.stringify(edge))
+  ctx.state.completed.backup.edge = edge
+  ctx.state.completed.backup.files['edge-before.json'] = sha256(await readFile(file))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  const live = { ...ctx, dryRun: false, run }
+  await expect(rollback(live)).rejects.toThrow('Edge backup record is not unstamped')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a stamped backup whose archive layout omits a function entrypoint', async () => {
+  const { ctx } = await stampedEdgeFixture('d'.repeat(64))
+  ctx.state.completed.backup = await backup(ctx)
+  delete ctx.state.completed.backup.files['previous-edge/supabase/functions/api/index.ts']
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  const live = { ...ctx, dryRun: false, run }
+  await expect(rollback(live)).rejects.toThrow('Edge backup layout is invalid: api')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a capture whose download omits the function entrypoint', async () => {
+  const { root, ctx } = await mixedEdgeFixture()
+  await rm(path.join(root, 'downloads/api/supabase/functions/api/index.ts'))
+  await expect(backup(ctx)).rejects.toThrow('Previous Edge download omits api/index.ts')
+})
+
+it('reconciles a captured false verify_jwt over an archived true configuration', async () => {
+  const { root, ctx } = await preparedMixedBackup('[functions.api]\nverify_jwt = true\n[functions.live-poll]\nverify_jwt = true\n')
+  ctx.run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  await rollback(ctx)
+  expect(await readFile(path.join(root, 'previous-edge/deploy/api/supabase/config.toml'), 'utf8')).toContain('[functions.api]\nverify_jwt = false')
+  expect(await readFile(path.join(root, 'previous-edge/deploy/live-poll/supabase/config.toml'), 'utf8')).toContain('[functions.live-poll]\nverify_jwt = true')
+})
+
+it('refuses rollback when the restored function verify_jwt differs from the capture', async () => {
+  const { ctx } = await deployTargetFixture()
+  ctx.state.completed.backup = await backup(ctx)
+  const base = ctx.fetch
+  ctx.fetch = vi.fn(async (url: URL, init: RequestInit = {}) => url.pathname === '/functions'
+    ? new Response(JSON.stringify(previousMetadata.map(row => row.slug === 'api' ? { ...row, verify_jwt: true } : row)))
+    : base(url, init))
+  await expect(rollback(ctx)).rejects.toThrow('Restored function verify_jwt differs: api')
 })
 
 const deployTargetUrl = 'http://127.0.0.1:59422'

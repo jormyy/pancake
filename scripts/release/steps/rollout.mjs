@@ -302,7 +302,26 @@ export async function verifyBackup(ctx) {
   const backup = resultOf(ctx, 'backup')
   requireValue(backup, 'Edge backup is missing')
   await verifyFiles(ctx.directory, backup.files)
-  if (backup.edge?.stamped === false) await verifyUnstampedBackup(ctx, backup)
+  requireValue(Object.hasOwn(backup.files ?? {}, 'edge-before.json'), 'Edge backup record is missing')
+  const edge = await readJson(localFile(ctx, 'edge-before.json'))
+  requireValue(canonical(backup.edge) === canonical(edge), 'Edge backup record changed')
+  const hasUnstampedLayout = Object.hasOwn(backup.files, 'functions-list-metadata.json')
+    || Object.keys(backup.files).some(file => file.startsWith('previous-edge/functions/'))
+  const hasUnstampedEdge = edge?.stamped === false || edge?.functions !== undefined || edge?.marker !== undefined
+  if (hasUnstampedEdge || hasUnstampedLayout) {
+    await verifyUnstampedBackup(ctx, backup)
+    return
+  }
+  requireValue(edge && typeof edge === 'object' && !Array.isArray(edge), 'Edge backup mode is invalid')
+  requireValue(edge.stamped === undefined || edge.stamped === true, 'Edge backup mode is invalid')
+  requireValue(fullSha(edge.commitSha) && digest(edge.edgeArtifactDigest), 'Edge backup identity is invalid')
+  requireValue(Array.isArray(backup.previousFunctions)
+    && new Set(backup.previousFunctions).size === backup.previousFunctions.length, 'Edge backup previousFunctions are invalid')
+  requireValue(Object.hasOwn(backup.files, 'previous-edge/supabase/config.toml'), 'Edge backup layout is invalid')
+  for (const slug of backup.previousFunctions) {
+    requireValue(typeof slug === 'string' && Object.hasOwn(backup.files, `previous-edge/supabase/functions/${slug}/index.ts`),
+      `Edge backup layout is invalid: ${slug}`)
+  }
 }
 
 function reconcileVerifyJwt(config, slug, verifyJwt) {
