@@ -296,7 +296,7 @@ function PlayerSide({
         const injury = player.injuryStatus ?? null
 
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
-        const gameTextStyle = [styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, compact && styles.compactGameText]
+        const gameJoinerStyle = [styles.sideMeta, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
         const badge = <InjuryBadge key="injury" status={injury} />
         const name = (
             <Text
@@ -326,12 +326,12 @@ function PlayerSide({
                             ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
                             gameParts ? (
                                 <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
-                                    <Text testID="matchup-game-joiner" style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={logoSize} textStyle={[gameTextStyle, styles.gameFixed]} />
+                                    <Text testID="matchup-game-joiner" style={[gameJoinerStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
+                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={logoSize} textStyle={[gameJoinerStyle, styles.gameFixed]} />
                                     {clockText ? (
                                         <Text
                                             testID="matchup-game-clock"
-                                            style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable, compact && styles.compactGameText]}
+                                            style={[styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable, compact && styles.compactGameText]}
                                             numberOfLines={1}
                                             ellipsizeMode={compact ? 'clip' : 'tail'}
                                         >

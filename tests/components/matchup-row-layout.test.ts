@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
-import { colors, componentTokens, controlSize, fontFamily, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontFamily, fontSize, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -403,6 +403,40 @@ it('keeps the compact joiner and the full clock visible on both sides', async ()
         ['flex-start', '@', '2OT 5:00'],
         ['flex-end', 'vs', '2OT 5:00'],
     ])
+})
+
+it('keeps the compact home/away marker at its original weight and the clock at the phone size', async () => {
+    const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q1 8:42', statusLabel: 'Q1 8:42' }
+    const mirror = { ...game, opponent: 'TOR', isHome: true }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), teamMatchups: new Map([['TOR', game], ['OKC', mirror]]) })) })
+    const joiners = screen.root.findAllByProps({ testID: 'matchup-game-joiner' })
+    expect(joiners.map(node => node.props.children)).toEqual(['@', 'vs'])
+    expect(joiners.every(node => {
+        const style = flatStyle(node.props.style)
+        return style.fontSize === fontSize.xs && style.lineHeight === typeScale.caption.lineHeight && style.fontWeight === fontWeight.semibold && style.fontFamily === undefined
+    })).toBe(true)
+    const clocks = screen.root.findAllByProps({ testID: 'matchup-game-clock' })
+    expect(clocks.map(node => node.props.children)).toEqual(['Q1 8:42', 'Q1 8:42'])
+    expect(clocks.every(node => {
+        const style = flatStyle(node.props.style)
+        return style.fontSize === typeScale.micro.fontSize && style.lineHeight === typeScale.micro.lineHeight && style.fontFamily === fontFamily.displayMedium && style.fontWeight === fontWeight.regular
+    })).toBe(true)
+})
+
+it('keeps the compact marker weight and clock size while the game is live', async () => {
+    const game = { opponent: 'OKC', isHome: false, gameTime: '2026-10-28T23:00:42Z', status: 'InProgress', statusText: 'Q1 8:42', statusLabel: 'Q1 8:42' }
+    const mirror = { ...game, opponent: 'TOR', isHome: true }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']), teamMatchups: new Map([['TOR', game], ['OKC', mirror]]) })) })
+    const joiners = screen.root.findAllByProps({ testID: 'matchup-game-joiner' })
+    expect(joiners.every(node => {
+        const style = flatStyle(node.props.style)
+        return style.fontSize === fontSize.xs && style.fontWeight === fontWeight.semibold && style.color === colors.primaryDark
+    })).toBe(true)
+    const clocks = screen.root.findAllByProps({ testID: 'matchup-game-clock' })
+    expect(clocks.every(node => {
+        const style = flatStyle(node.props.style)
+        return style.fontSize === typeScale.micro.fontSize && style.fontFamily === fontFamily.displayMedium && style.fontWeight === fontWeight.regular && style.color === colors.primaryDark
+    })).toBe(true)
 })
 
 it('shows the own team logo beside the name when the player has no game today', async () => {
