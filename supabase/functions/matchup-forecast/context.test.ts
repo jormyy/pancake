@@ -1,25 +1,73 @@
-import { deepStrictEqual, equal, rejects } from 'node:assert/strict'
+import { deepStrictEqual, equal, rejects, throws } from 'node:assert/strict'
 
 Deno.env.set('SUPABASE_URL', 'http://127.0.0.1:56221')
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'synthetic-unit-test')
 const { loadForecastContext } = await import('./context.ts')
 const packed=()=>({wireVersion:1,matchupId:'matchup',observedAt:'2026-11-01T12:00:00Z',today:'2026-11-01',weekEnd:'2026-11-07',isFinalized:false,teams:[],roster:[],games:[],history:[],projections:[],lineups:[],templates:[],seasonAverages:[],automaticMembers:[],previous:null})
 
+type RpcCall = { name: string; args: Record<string, string | undefined> }
+
+const forecastDates = ['2026-11-02', '2026-11-03']
+
+const prepareSequence = (dates: string[]): RpcCall[] => [
+  { name: 'prepare_matchup_forecast_inputs', args: { p_matchup_id: 'matchup' } },
+  ...dates.map(date => ({ name: 'prepare_matchup_forecast_inputs', args: { p_matchup_id: 'matchup', p_game_date: date } })),
+  { name: 'get_compact_matchup_forecast_context', args: { p_matchup_id: 'matchup' } },
+]
+
+const assertPrepareSequence = (calls: RpcCall[], expectedDates: string[]) => {
+  const names = calls.map(call => call.name)
+  equal(names.at(-1), 'get_compact_matchup_forecast_context')
+  equal(names.filter(name => name === 'get_compact_matchup_forecast_context').length, 1)
+  const prepares = calls.slice(0, -1)
+  prepares.forEach(call => equal(call.name, 'prepare_matchup_forecast_inputs'))
+  const [initial, ...dated] = prepares
+  equal(initial.args.p_matchup_id, 'matchup')
+  equal(Object.hasOwn(initial.args, 'p_game_date'), false)
+  dated.forEach(call => equal(call.args.p_matchup_id, 'matchup'))
+  const dates = dated.map(call => call.args.p_game_date)
+  equal(dates.every(date => typeof date === 'string'), true)
+  deepStrictEqual([...dates].sort(), [...expectedDates].sort())
+}
+
 Deno.test('forecast workers prepare each missing date before reading cached inputs', async () => {
   const nativeFetch = globalThis.fetch
-  const calls: { name: string; args: Record<string, string> }[] = []
+  const calls: RpcCall[] = []
   globalThis.fetch = (input, init) => {
     const url = new URL(input instanceof Request ? input.url : input)
     const name = url.pathname.split('/').at(-1)!
-    const args = JSON.parse(String((init as { body?: unknown } | undefined)?.body))
+    const args = JSON.parse(String((init as { body?: unknown } | undefined)?.body)) as RpcCall['args']
     calls.push({ name, args })
-    return Promise.resolve(Response.json(name === 'prepare_matchup_forecast_inputs' ? args.p_game_date ? [] : ['2026-11-02', '2026-11-03'] : packed()))
+    return Promise.resolve(Response.json(name === 'prepare_matchup_forecast_inputs' ? args.p_game_date ? [] : forecastDates : packed()))
   }
   try {
     equal((await loadForecastContext('matchup')).matchupId, 'matchup')
-    deepStrictEqual(calls.map(call => call.name), ['prepare_matchup_forecast_inputs', 'prepare_matchup_forecast_inputs', 'prepare_matchup_forecast_inputs', 'get_compact_matchup_forecast_context'])
-    deepStrictEqual(calls.slice(1, 3).map(call => call.args.p_game_date), ['2026-11-02', '2026-11-03'])
+    assertPrepareSequence(calls, forecastDates)
   } finally { globalThis.fetch = nativeFetch }
+})
+
+Deno.test('forecast preparation accepts any per-date completion order', () => {
+  assertPrepareSequence(prepareSequence(['2026-11-03', '2026-11-02']), forecastDates)
+})
+
+Deno.test('forecast preparation rejects a missing date', () => {
+  throws(() => assertPrepareSequence(prepareSequence(['2026-11-02']), forecastDates))
+})
+
+Deno.test('forecast preparation rejects an extra date', () => {
+  throws(() => assertPrepareSequence(prepareSequence(['2026-11-02', '2026-11-03', '2026-11-04']), forecastDates))
+})
+
+Deno.test('forecast preparation rejects a wrong date', () => {
+  throws(() => assertPrepareSequence(prepareSequence(['2026-11-02', '2026-11-04']), forecastDates))
+})
+
+Deno.test('forecast preparation rejects a duplicate replacing another date', () => {
+  throws(() => assertPrepareSequence(prepareSequence(['2026-11-02', '2026-11-02']), forecastDates))
+})
+
+Deno.test('forecast preparation rejects an extra duplicate date', () => {
+  throws(() => assertPrepareSequence(prepareSequence(['2026-11-02', '2026-11-03', '2026-11-03']), forecastDates))
 })
 
 Deno.test('forecast workers prepare all dates in one call with the batched backend', async () => {
