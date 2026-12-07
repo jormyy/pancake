@@ -15,7 +15,7 @@ import type { StatColumn } from '@/lib/score-breakdown'
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
-import { fitCompactPlayerName, LOGO_CHARS, matchupName, playerSurnameKey } from '@/components/player/matchup-name'
+import { fitCompactPlayerName, LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
 import { gameClockLabel, gamePeriodLabel, sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
 import { compactPlayerTextWidth, MATCHUP_AVATAR_FRAME } from '@/lib/matchup-row-layout'
 
@@ -233,7 +233,6 @@ function PlayerSide({
     timezone,
     compact,
     compactTextWidth,
-    duplicateSurnames,
     dense,
     statColumns,
     onOpenPlayer,
@@ -253,7 +252,6 @@ function PlayerSide({
     timezone?: string
     compact: boolean
     compactTextWidth?: number
-    duplicateSurnames?: Set<string>
     dense: boolean
     statColumns: StatColumn[] | null
     onOpenPlayer?: () => void
@@ -270,9 +268,7 @@ function PlayerSide({
             const logoInset = player.nbaTeam ? COMPACT_GAME_LOGO_SIZE + spacing.xxs : 0
             const injuryInset = player.injuryStatus && !injuryTagKind(player.injuryStatus) ? INJURY_BADGE_WIDTH : 0
             const availableWidth = Math.max(0, (compactTextWidth ?? compactPlayerTextWidth(FALLBACK_COMPACT_VIEWPORT)) - logoInset - injuryInset)
-            displayName = fitCompactPlayerName(player.displayName, availableWidth, {
-                keepInitial: duplicateSurnames?.has(playerSurnameKey(player.displayName)) ?? false,
-            })
+            displayName = fitCompactPlayerName(player.displayName, availableWidth)
         }
     }
     const nameRef = useFittedText(displayName, !compact)
@@ -392,7 +388,6 @@ type MatchupRowProps = {
     isExtraOppRow?: boolean
     compact?: boolean
     compactTextWidth?: number
-    duplicateSurnames?: Set<string>
     dense?: boolean
     motionDelay?: number
     statColumns?: StatColumn[] | null
@@ -415,7 +410,6 @@ function MatchupRowImpl({
     isExtraOppRow = false,
     compact = false,
     compactTextWidth,
-    duplicateSurnames,
     dense = false,
     motionDelay = 0,
     statColumns = null,
@@ -467,7 +461,6 @@ function MatchupRowImpl({
                     timezone={timezone}
                     compact={compact}
                     compactTextWidth={compactTextWidth}
-                    duplicateSurnames={duplicateSurnames}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -510,7 +503,6 @@ function MatchupRowImpl({
                     timezone={timezone}
                     compact={compact}
                     compactTextWidth={compactTextWidth}
-                    duplicateSurnames={duplicateSurnames}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -528,7 +520,6 @@ export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps)
     if (previous.slotType !== next.slotType || previous.slotIndex !== next.slotIndex
         || previous.isExtraOppRow !== next.isExtraOppRow || previous.compact !== next.compact
         || previous.compactTextWidth !== next.compactTextWidth
-        || previous.duplicateSurnames !== next.duplicateSurnames
         || previous.dense !== next.dense || previous.motionDelay !== next.motionDelay
         || previous.timezone !== next.timezone) return false
     if (previous.onOpenPlayer !== next.onOpenPlayer || previous.onOpenDetails !== next.onOpenDetails) return false

@@ -1,8 +1,6 @@
 export {
     compactPlayerName as matchupName,
     LOGO_CHARS,
-    duplicateSurnameKeys,
-    estimateCompactNameWidth,
     fitCompactPlayerName,
-    playerSurnameKey,
+    measureCompactNameWidth,
 } from '@/lib/compact-player-name'

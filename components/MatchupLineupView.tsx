@@ -7,7 +7,6 @@ import type { LiveStatLine } from '@/lib/games'
 import type { StatColumn } from '@/lib/score-breakdown'
 import { formatPoints } from '@/lib/format'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { duplicateSurnameKeys } from '@/components/player/matchup-name'
 import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
 
@@ -66,16 +65,6 @@ export function MatchupLineupView({
 }) {
     const { width } = useWindowDimensions()
     const compactTextWidth = compact ? compactPlayerTextWidth(width) : undefined
-    const duplicateSurnames = useMemo(
-        () => duplicateSurnameKeys([myLineup, oppLineup]
-            .flatMap((lineup) => [
-                ...lineup.starters.map((slot) => slot.player?.displayName ?? null),
-                ...lineup.bench.map((player) => player.displayName),
-                ...lineup.ir.map((player) => player.displayName),
-                ...lineup.taxi.map((player) => player.displayName),
-            ])),
-        [myLineup, oppLineup],
-    )
     const noStarters = !myLineup.starters.some((slot) => slot.player) && !oppLineup.starters.some((slot) => slot.player)
     const maxBench = Math.max(myLineup.bench.length, oppLineup.bench.length, capacity.bench)
     const maxIR = Math.max(myLineup.ir.length, oppLineup.ir.length, capacity.ir)
@@ -184,7 +173,6 @@ export function MatchupLineupView({
                                         isExtraOppRow={row.isExtraOppRow}
                                         compact={compact}
                                         compactTextWidth={compactTextWidth}
-                                        duplicateSurnames={duplicateSurnames}
                                         dense={dense}
                                         motionDelay={i * 18}
                                         statColumns={statColumns}

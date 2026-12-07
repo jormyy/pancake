@@ -1,11 +1,9 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
-    duplicateSurnameKeys,
-    estimateCompactNameWidth,
     fitCompactPlayerName,
     LOGO_CHARS,
     matchupName,
-    playerSurnameKey,
+    measureCompactNameWidth,
 } from '@/components/player/matchup-name'
 
 it.each([
@@ -37,61 +35,71 @@ it.each([
 })
 
 it.each([
-    ['LeBron James', 'james'],
-    ['Gary Trent Jr.', 'trent'],
-    ['Robert Williams III', 'williams'],
-    ['Shai Gilgeous-Alexander', 'gilgeousalexander'],
-    ['Kristaps Porziņģis', 'porzingis'],
-    ['Jonas Valančiūnas', 'valanciunas'],
-    ['Jalen Williams 1', 'williams1'],
-    ['Jalen Williams 2', 'williams2'],
-])('extracts the surname key for %s as %s', (name, expected) => {
-    expect(playerSurnameKey(name)).toBe(expected)
-})
-
-it('reports only surnames that appear more than once', () => {
-    expect([...duplicateSurnameKeys(['LeBron James', 'Michael James', 'Stephen Curry', 'Gary Trent Jr.'])]).toEqual(['james'])
-    expect([...duplicateSurnameKeys([])]).toEqual([])
-    expect([...duplicateSurnameKeys(['Jalen Williams 1', 'Jalen Williams 2'])]).toEqual([])
-})
-
-it('drops a redundant initial before cutting a unique surname', () => {
-    expect(fitCompactPlayerName('Victor Wembanyama', 79.5)).toBe('Wembanyama')
-    expect(fitCompactPlayerName('Victor Wembanyama', 79.5, { keepInitial: true })).toBe('V. Wembany…')
-})
-
-it('keeps the initial when a surname collides', () => {
-    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 73)).toBe('Gilgeous…')
-    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 73, { keepInitial: true })).toBe('S. Gilgeous…')
-    expect(fitCompactPlayerName('Nickeil Alexander-Walker', 73, { keepInitial: true })).toBe('N. Alexand…')
+    ['Austin Reaves', 'A. Reaves'], ['Victor Wembanyama', 'V. Wembanyama'], ['Nene', 'Nene'],
+    ['Gary Trent Jr.', 'G. Trent'], ['Robert Williams III', 'R. Williams'],
+])('keeps the first initial on %s at a wide width', (name, expected) => {
+    expect(fitCompactPlayerName(name, 200)).toBe(expected)
 })
 
 it.each([
-    ['Shai Gilgeous-Alexander', 67, 'Gilgeous…'],
-    ['Nickeil Alexander-Walker', 67, 'Alexander…'],
-    ['Kentavious Caldwell-Pope', 67, 'Caldwell…'],
-])('breaks %s at the hyphen before cutting the word', (name, width, expected) => {
+    ['Shai Gilgeous-Alexander', 'S. Gilgeous…'],
+    ['Nickeil Alexander-Walker', 'N. Alexande…'],
+])('breaks %s at the hyphen while keeping the initial', (name, expected) => {
+    expect(fitCompactPlayerName(name, 80)).toBe(expected)
+})
+
+it.each([
+    ['Evan Player004', 70, 'E. Play…004'],
+    ['Jalen Williams 1', 40, 'J. W…1'],
+    ['Jalen Williams 2', 40, 'J. W…2'],
+    ['Numeric Player001', 55, 'N. P…001'],
+])('preserves the numeric tail on %s at %spx as %s', (name, width, expected) => {
     expect(fitCompactPlayerName(name, width)).toBe(expected)
 })
 
-it.each([
-    [40, 'Pl…001'],
-    [43.5, 'Pl…001'],
-])('preserves a numeric suffix when cutting the surname at %spx', (width, expected) => {
-    expect(fitCompactPlayerName('Numeric Player001', width)).toBe(expected)
+it('never shortens names that already fit exact browser measurements', () => {
+    const measured: Record<string, number> = {
+        'E. Player001': 64.03,
+        'E. Player022': 64.93,
+        'T. Haliburton': 66.71,
+        'K. Porzingis': 61.48,
+    }
+    const measure = (text: string) => measured[text] ?? 999
+    expect(fitCompactPlayerName('Evan Player001', 65.5, measure)).toBe('E. Player001')
+    expect(fitCompactPlayerName('Evan Player022', 65.5, measure)).toBe('E. Player022')
+    expect(fitCompactPlayerName('Tyler Haliburton', 73, measure)).toBe('T. Haliburton')
+    expect(fitCompactPlayerName('Kristaps Porzingis', 65.5, measure)).toBe('K. Porzingis')
 })
 
-it('preserves numbered surnames without hardcoding fixtures', () => {
-    expect(fitCompactPlayerName('Jalen Williams 1', 40)).toBe('Willi…1')
-    expect(fitCompactPlayerName('Jalen Williams 1', 40, { keepInitial: true })).toBe('J. W…1')
-    expect(fitCompactPlayerName('Jalen Williams 2', 40, { keepInitial: true })).toBe('J…2')
+it('applies a 0.15px fitting tolerance', () => {
+    const measure = (text: string) => Array.from(text).length
+    expect(fitCompactPlayerName('Evan Player001', 12.15, measure)).toBe('E. Player001')
+    expect(fitCompactPlayerName('Evan Player001', 12.14, measure)).toBe('E. Play…001')
+})
+
+it('uses exact text measurement from a cached canvas context on web', () => {
+    const measureText = vi.fn((text: string) => ({ width: text.length * 2 }))
+    const context = { font: '', measureText }
+    const getContext = vi.fn(() => context)
+    vi.stubGlobal('document', { createElement: vi.fn(() => ({ getContext })) })
+    expect(measureCompactNameWidth('Nene')).toBe(8)
+    expect(measureCompactNameWidth('LeBron James')).toBe(24)
+    expect(getContext).toHaveBeenCalledTimes(1)
+    expect(context.font).toBe('700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif')
+    vi.unstubAllGlobals()
+})
+
+it('falls back to a simple character width outside the DOM', () => {
+    expect(measureCompactNameWidth('Nene')).toBe(24.8)
+    expect(measureCompactNameWidth('E. Player001')).toBe(74.4)
 })
 
 it.each([40, 55, 67, 79.5, 87])('fits every returned name within %spx', width => {
     for (const name of ['Shai Gilgeous-Alexander', 'Giannis Antetokounmpo', 'Victor Wembanyama', 'Numeric Player001', 'Jalen Williams 1', 'Fred VanVleet', 'Nene']) {
         const fitted = fitCompactPlayerName(name, width)
-        expect(estimateCompactNameWidth(fitted)).toBeLessThanOrEqual(width)
+        expect(measureCompactNameWidth(fitted)).toBeLessThanOrEqual(width - 0.15)
         expect(Array.from(fitted).length).toBeGreaterThan(0)
+        if (name.includes(' ')) expect(fitted.startsWith(name[0])).toBe(true)
     }
 })
 

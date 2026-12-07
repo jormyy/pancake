@@ -22,8 +22,8 @@ afterEach(async () => {
 it.each([
     ['Gary Trent Jr.', 'G. Trent', '1629018'],
     ['Jaren Jackson III', 'J. Jackson', 'IOS67'],
-    ['Shai Gilgeous-Alexander', 'Gilgeous…', null],
-    ['Giannis Antetokounmpo', 'Antetokoun…', null],
+    ['Shai Gilgeous-Alexander', 'S. Gilgeous…', null],
+    ['Giannis Antetokounmpo', 'G. Antetoko…', null],
     ['Kristaps Porzingis', 'K. Porzingis', null],
 ])('keeps %s identifiable on a phone', async (displayName, expected, nbaId) => {
     await act(async () => {
@@ -148,7 +148,6 @@ it('skips a live update when only unrelated rows changed', async () => {
     expect(sameMatchupRow(base, { ...next, liveStats: new Map([['Mine', { ...stats, points: 14 }]]) })).toBe(false)
     expect(sameMatchupRow(base, { ...next, motionDelay: 18 })).toBe(false)
     expect(sameMatchupRow(base, { ...next, compactTextWidth: 79.5 })).toBe(false)
-    expect(sameMatchupRow(base, { ...next, duplicateSurnames: new Set(['james']) })).toBe(false)
 })
 
 it.each([

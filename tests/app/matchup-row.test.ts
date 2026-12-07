@@ -2,7 +2,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow, sameMatchupGame } from '@/components/MatchupRow'
-import { duplicateSurnameKeys } from '@/components/player/matchup-name'
 import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 import type { LiveStatLine } from '@/lib/games'
 import { componentTokens } from '@/constants/tokens'
@@ -45,15 +44,15 @@ it.each([375, 390])('keeps 34px portraits at a %spx viewport', async viewport =>
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === 32)).toBe(true)
 })
 
-it('drops a unique initial but keeps it for colliding surnames', async () => {
+it('keeps the first initial for every multi-part name', async () => {
     const myPlayer = { ...rowPlayer('Mine', 'TOR'), displayName: 'Fred VanVleet', nbaTeam: null, injuryStatus: null }
     const oppPlayer = { ...rowPlayer('Theirs', 'OKC'), displayName: 'Davis VanVleet', nbaTeam: null, injuryStatus: null }
-    const props = { ...rowProps(), myPlayer, oppPlayer, compactTextWidth: 55, duplicateSurnames: duplicateSurnameKeys([myPlayer.displayName, oppPlayer.displayName]) }
+    const props = { ...rowProps(), myPlayer, oppPlayer, compactTextWidth: 55 }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     const names = () => screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(node => node.props.children)
     expect(names()).toEqual(['F. VanV…', 'D. VanV…'])
-    await act(async () => screen.update(React.createElement(MatchupRow, { ...props, duplicateSurnames: new Set<string>() })))
-    expect(names()).toEqual(['VanVleet', 'VanVleet'])
+    await act(async () => screen.update(React.createElement(MatchupRow, { ...props, compactTextWidth: 200 })))
+    expect(names()).toEqual(['F. VanVleet', 'D. VanVleet'])
 })
 
 it('reserves the team logo and inline injury badge in the compact name width', async () => {
@@ -61,9 +60,9 @@ it('reserves the team logo and inline injury badge in the compact name width', a
     const player = { ...rowPlayer('Mine', 'TOR'), displayName: 'Victor Wembanyama', injuryStatus: 'Questionable' }
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...base, myPlayer: player })) })
     const name = () => screen.root.findByProps({ testID: 'matchup-player-name' }).props.children
-    expect(name()).toBe('Wemb…')
+    expect(name()).toBe('V. We…')
     await act(async () => screen.update(React.createElement(MatchupRow, { ...base, myPlayer: { ...player, nbaTeam: null, injuryStatus: null } })))
-    expect(name()).toBe('Wembanyama')
+    expect(name()).toBe('V. Wembanya…')
 })
 
 it('opens profiles and scores while positions stay plain labels', async () => {

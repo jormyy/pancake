@@ -2,18 +2,15 @@ const MAX_CHARS = 14
 
 export const LOGO_CHARS = 2
 
-const COMPACT_NAME_FONT_SIZE = 10
-const SAFETY_MARGIN_PX = 2
 const SUFFIX_PATTERN = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i
 const NUMERIC_SUFFIX_PATTERN = /^(.*?)(\d{1,4})$/
 const TRAILING_SEPARATORS = /[\s.-]+$/
 const ELLIPSIS = '…'
+const FIT_TOLERANCE_PX = 0.15
+const FALLBACK_GLYPH_WIDTH_PX = 6.2
+const COMPACT_NAME_FONT = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 
-const NARROW_GLYPHS = new Set(['.', ',', "'", '\u2019', 'i', 'l', 'I', 'j'])
-const TIGHT_GLYPHS = new Set(['f', 't', 'r', '-', '\u2013', '1'])
-const DIGIT_PATTERN = /[0-9]/
-
-type FitOptions = { keepInitial?: boolean }
+let measureContext: CanvasRenderingContext2D | null | undefined
 
 function nameParts(name: string): string[] {
     const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -25,92 +22,82 @@ function nameParts(name: string): string[] {
     return parts
 }
 
-function surnameKey(value: string): string {
-    return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '')
-}
-
-export function playerSurnameKey(name: string): string {
-    const parts = nameParts(name)
-    return surnameKey(parts[parts.length - 1] ?? '')
-}
-
-export function duplicateSurnameKeys(names: readonly (string | null | undefined)[]): Set<string> {
-    const seen = new Set<string>()
-    const duplicates = new Set<string>()
-    for (const name of names) {
-        if (!name) continue
-        const key = playerSurnameKey(name)
-        if (!key) continue
-        if (seen.has(key)) duplicates.add(key)
-        else seen.add(key)
+export function measureCompactNameWidth(text: string): number {
+    if (typeof document !== 'undefined') {
+        if (measureContext === undefined) {
+            measureContext = document.createElement('canvas').getContext('2d')
+            if (measureContext) measureContext.font = COMPACT_NAME_FONT
+        }
+        if (measureContext) return measureContext.measureText(text).width
     }
-    return duplicates
+    return Array.from(text).length * FALLBACK_GLYPH_WIDTH_PX
 }
 
-function glyphWidth(char: string, fontSize: number): number {
-    if (char === ' ') return fontSize * 0.28
-    if (NARROW_GLYPHS.has(char)) return fontSize * 0.34
-    if (TIGHT_GLYPHS.has(char)) return fontSize * 0.44
-    if (char === 'm' || char === 'w') return fontSize * 0.92
-    if (char === 'M' || char === 'W') return fontSize * 1
-    if (char === ELLIPSIS) return fontSize * 0.98
-    if (DIGIT_PATTERN.test(char)) return fontSize * 0.65
-    if (char === char.toUpperCase()) return fontSize * 0.74
-    return fontSize * 0.62
+function fits(text: string, maxWidthPx: number, measureWidth: (text: string) => number): boolean {
+    return measureWidth(text) <= maxWidthPx - FIT_TOLERANCE_PX
 }
 
-export function estimateCompactNameWidth(text: string, fontSize = COMPACT_NAME_FONT_SIZE): number {
-    return Array.from(text).reduce((total, char) => total + glyphWidth(char, fontSize), 0) + SAFETY_MARGIN_PX
-}
-
-function fits(text: string, maxWidthPx: number): boolean {
-    return estimateCompactNameWidth(text) <= maxWidthPx
-}
-
-function cutToWidth(text: string, maxWidthPx: number, suffix = ''): string {
+function cutToWidth(
+    text: string,
+    maxWidthPx: number,
+    measureWidth: (text: string) => number,
+    suffix = '',
+    prefix = '',
+): string {
     const chars = Array.from(text)
     let low = 0
     let high = chars.length
     while (low < high) {
         const mid = Math.ceil((low + high) / 2)
         const head = chars.slice(0, mid).join('').replace(TRAILING_SEPARATORS, '')
-        if (head && fits(`${head}${ELLIPSIS}${suffix}`, maxWidthPx)) low = mid
+        if (head && fits(`${prefix}${head}${ELLIPSIS}${suffix}`, maxWidthPx, measureWidth)) low = mid
         else high = mid - 1
     }
     const head = chars.slice(0, low).join('').replace(TRAILING_SEPARATORS, '')
-    if (head) return `${head}${ELLIPSIS}${suffix}`
-    return suffix && fits(`${ELLIPSIS}${suffix}`, maxWidthPx) ? `${ELLIPSIS}${suffix}` : ''
+    if (head) return `${prefix}${head}${ELLIPSIS}${suffix}`
+    if (suffix) {
+        const tail = `${prefix.replace(/\s+$/, '')}${ELLIPSIS}${suffix}`
+        if (fits(tail, maxWidthPx, measureWidth)) return tail
+    }
+    const lead = prefix.replace(/\s+$/, '')
+    return lead && fits(lead, maxWidthPx, measureWidth) ? lead : ''
 }
 
-function truncate(text: string, maxWidthPx: number): string {
+function truncate(text: string, maxWidthPx: number, measureWidth: (text: string) => number, prefix = ''): string {
     const numeric = text.match(NUMERIC_SUFFIX_PATTERN)
-    if (numeric && numeric[1].trim()) return cutToWidth(numeric[1], maxWidthPx, numeric[2])
-    return cutToWidth(text, maxWidthPx)
+    if (numeric && numeric[1].trim()) return cutToWidth(numeric[1], maxWidthPx, measureWidth, numeric[2], prefix)
+    return cutToWidth(text, maxWidthPx, measureWidth, '', prefix)
 }
 
-function fitSurname(surname: string, maxWidthPx: number): string {
-    if (fits(surname, maxWidthPx)) return surname
+function fitSurname(surname: string, maxWidthPx: number, measureWidth: (text: string) => number): string {
+    if (fits(surname, maxWidthPx, measureWidth)) return surname
     const lead = surname.split('-')[0]
     if (lead && lead !== surname) {
         const hyphenated = `${lead}${ELLIPSIS}`
-        if (fits(hyphenated, maxWidthPx)) return hyphenated
+        if (fits(hyphenated, maxWidthPx, measureWidth)) return hyphenated
     }
-    return truncate(surname, maxWidthPx)
+    return truncate(surname, maxWidthPx, measureWidth)
 }
 
-export function fitCompactPlayerName(name: string, maxWidthPx: number, options: FitOptions = {}): string {
+export function fitCompactPlayerName(
+    name: string,
+    maxWidthPx: number,
+    measureWidth: (text: string) => number = measureCompactNameWidth,
+): string {
     if (!name || !Number.isFinite(maxWidthPx) || maxWidthPx <= 0) return ''
     const parts = nameParts(name)
     if (parts.length === 0) return ''
     const surname = parts[parts.length - 1]
-    if (parts.length === 1) return fitSurname(surname, maxWidthPx)
+    if (parts.length === 1) return fitSurname(surname, maxWidthPx, measureWidth)
     const initial = `${Array.from(parts[0])[0]}.`
     const full = `${initial} ${surname}`
-    if (fits(full, maxWidthPx)) return full
-    if (!options.keepInitial) return fitSurname(surname, maxWidthPx)
+    if (fits(full, maxWidthPx, measureWidth)) return full
     const lead = surname.split('-')[0]
-    if (lead && lead !== surname && fits(`${initial} ${lead}${ELLIPSIS}`, maxWidthPx)) return `${initial} ${lead}${ELLIPSIS}`
-    return truncate(full, maxWidthPx)
+    if (lead && lead !== surname) {
+        const hyphenated = `${initial} ${lead}${ELLIPSIS}`
+        if (fits(hyphenated, maxWidthPx, measureWidth)) return hyphenated
+    }
+    return truncate(surname, maxWidthPx, measureWidth, `${initial} `)
 }
 
 export function compactPlayerName(name: string, reservedChars = 0): string {
