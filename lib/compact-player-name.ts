@@ -6,6 +6,7 @@ const SUFFIX_PATTERN = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i
 const NUMERIC_SUFFIX_PATTERN = /^(.*?)(\d{1,4})$/
 const TRAILING_SEPARATORS = /[\s.-]+$/
 const ELLIPSIS = '…'
+const ELLIPSIS_CANVAS_DELTA_PX = 0.5
 const FALLBACK_GLYPH_WIDTH_PX = 6.2
 const COMPACT_NAME_FONT = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 
@@ -27,7 +28,7 @@ export function measureCompactNameWidth(text: string): number {
             measureContext = document.createElement('canvas').getContext('2d')
             if (measureContext) measureContext.font = COMPACT_NAME_FONT
         }
-        if (measureContext) return measureContext.measureText(text).width
+        if (measureContext) return measureContext.measureText(text).width + (text.includes(ELLIPSIS) ? ELLIPSIS_CANVAS_DELTA_PX : 0)
     }
     return Array.from(text).length * FALLBACK_GLYPH_WIDTH_PX
 }

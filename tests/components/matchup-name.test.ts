@@ -93,6 +93,17 @@ it('uses exact text measurement from a cached canvas context on web', () => {
     vi.unstubAllGlobals()
 })
 
+it('accounts for the WebKit ellipsis delta on canvas without changing exact names', async () => {
+    const measureText = vi.fn((text: string) => ({ width: text.length * 2 }))
+    vi.stubGlobal('document', { createElement: vi.fn(() => ({ getContext: () => ({ font: '', measureText }) })) })
+    vi.resetModules()
+    const { fitCompactPlayerName, measureCompactNameWidth } = await import('@/lib/compact-player-name')
+    expect(measureCompactNameWidth('E. Player027')).toBe(24)
+    expect(measureCompactNameWidth('E. Pla…027')).toBe(20.5)
+    expect(fitCompactPlayerName('Evan Player027', 20.4)).toBe('E. Pl…027')
+    vi.unstubAllGlobals()
+})
+
 it('falls back to a simple character width outside the DOM', () => {
     expect(measureCompactNameWidth('Nene')).toBe(24.8)
     expect(measureCompactNameWidth('E. Player001')).toBe(74.4)
