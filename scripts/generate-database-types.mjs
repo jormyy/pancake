@@ -140,8 +140,55 @@ const generated = execFileSync('supabase', ['gen', 'types', 'typescript',
 ], { encoding: 'utf8' })
 const contents = applyComputedRowFields(applyRpcArgumentOverrides(generated)).trimEnd() + `\n\n${aliases.trim()}\n`
 
+const monthlyPartition = /^(.+)_y(\d{4})m(0[1-9]|1[0-2])$/
+const rollingPartitionParents = new Set(['edge_invocations', 'league_events', 'perf_beacons'])
+
+const publicTablesLiteral = (sourceFile) => {
+  for (const statement of sourceFile.statements) {
+    if (!ts.isTypeAliasDeclaration(statement) || statement.name.text !== 'Database' || !ts.isTypeLiteralNode(statement.type)) continue
+    for (const member of statement.type.members) {
+      if (!ts.isPropertySignature(member) || !member.type || !ts.isTypeLiteralNode(member.type)) continue
+      if (member.name?.getText(sourceFile).replaceAll(/["']/g, '') !== 'public') continue
+      for (const table of member.type.members) {
+        if (!ts.isPropertySignature(table) || !table.type || !ts.isTypeLiteralNode(table.type)) continue
+        if (table.name?.getText(sourceFile).replaceAll(/["']/g, '') === 'Tables') return table.type
+      }
+    }
+  }
+  return undefined
+}
+
+const canonicalizeMonthlyPartitions = (source) => {
+  const sourceFile = ts.createSourceFile(target, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  const tables = publicTablesLiteral(sourceFile)
+  if (!tables) return source
+  const entries = tables.members
+    .filter(ts.isPropertySignature)
+    .map((member) => ({
+      name: member.name?.getText(sourceFile).replaceAll(/["']/g, '') ?? '',
+      member,
+    }))
+  const names = new Set(entries.map(({ name }) => name))
+  const partitions = entries.flatMap(({ name, member }) => {
+    const match = monthlyPartition.exec(name)
+    if (!match || !rollingPartitionParents.has(match[1]) || !names.has(match[1])) return []
+    return [{ parent: match[1], member, month: Number(match[2]) * 12 + Number(match[3]) }]
+  })
+  if (partitions.length === 0) return source
+  const origin = Math.min(...partitions.map(({ month }) => month))
+  return partitions
+    .map(({ parent, member, month }) => ({
+      start: member.name.getStart(sourceFile),
+      end: member.name.getEnd(),
+      text: `${parent}__monthly_partition_${month - origin}`,
+    }))
+    .sort((left, right) => right.start - left.start)
+    .reduce((text, replacement) =>
+      text.slice(0, replacement.start) + replacement.text + text.slice(replacement.end), source)
+}
+
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== contents) {
+  if (canonicalizeMonthlyPartitions(readFileSync(target, 'utf8')) !== canonicalizeMonthlyPartitions(contents)) {
     console.error(`${target} is stale; run npm run generate:database-types`)
     process.exitCode = 1
   }
