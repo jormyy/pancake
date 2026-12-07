@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -397,6 +397,17 @@ async function downloadFixture(root: string, slug: string, files: Record<string,
   return directory
 }
 
+async function listRelative(root: string, prefix = ''): Promise<string[]> {
+  const entries = await readdir(path.join(root, prefix), { withFileTypes: true })
+  const files: string[] = []
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name
+    if (entry.isDirectory()) files.push(...await listRelative(root, relative))
+    else files.push(relative)
+  }
+  return files.sort()
+}
+
 function edgeRun() {
   return vi.fn(async (bin: string, args: string[], cwd: string) => {
     if (bin === 'supabase' && args[0] === 'db' && args[1] === 'query') return { stdout: '[]', stderr: '' }
@@ -494,12 +505,16 @@ it('deploys each unstamped function from its own verified root in live rollback'
   const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef: 'a'.repeat(20) }, run: liveRun }
   const result = await rollback(live)
   expect(deploys).toEqual([
-    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/functions/api')],
-    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/functions/live-poll')],
+    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/deploy/api')],
+    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/deploy/live-poll')],
   ])
+  for (const slug of ['api', 'live-poll']) {
+    const record = ctx.state.completed.backup.edge.functions[slug]
+    expect(await listRelative(path.join(root, 'previous-edge/deploy', slug))).toEqual(['supabase/config.toml', ...Object.keys(record.downloadedFiles)].sort())
+  }
   expect(result.restoredFunctions).toEqual([
-    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain }),
-    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha }),
+    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, deployRoot: 'previous-edge/deploy/api' }),
+    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, deployRoot: 'previous-edge/deploy/live-poll' }),
   ])
 })
 
@@ -677,8 +692,8 @@ it('captures, installs the candidate, and rolls back both functions through a lo
   requests.length = 0
   const rolled = await rollback(ctx)
   expect(requests.filter(request => request.path.endsWith('/deploy')).map(request => JSON.parse(request.body!))).toEqual([
-    { slug: 'api', root: path.join(work, 'previous-edge/functions/api'), files: ['supabase/functions/_shared/common.ts', 'supabase/functions/_shared/releaseMetadata.ts', 'supabase/functions/api/index.ts'] },
-    { slug: 'live-poll', root: path.join(work, 'previous-edge/functions/live-poll'), files: ['supabase/functions/_shared/common.ts', 'supabase/functions/_shared/releaseMetadata.ts', 'supabase/functions/live-poll/index.ts'] },
+    { slug: 'api', root: path.join(work, 'previous-edge/deploy/api') },
+    { slug: 'live-poll', root: path.join(work, 'previous-edge/deploy/live-poll') },
   ])
   expect(requests.some(request => request.path === '/functions/v1/api/health')).toBe(true)
   expect(requests.some(request => request.path === '/functions' && request.method === 'GET')).toBe(true)

@@ -290,19 +290,38 @@ export async function verifyBackup(ctx) {
   if (backup.edge?.stamped === false) await verifyUnstampedBackup(ctx, backup)
 }
 
+async function prepareUnstampedDeployRoot(ctx, record) {
+  const deployRoot = localFile(ctx, path.posix.join('previous-edge/deploy', record.slug))
+  const sourceRoot = localFile(ctx, record.root)
+  await rm(deployRoot, { recursive: true, force: true })
+  await mkdir(path.join(deployRoot, 'supabase'), { recursive: true, mode: 0o700 })
+  const config = await readFile(path.join(sourceRoot, 'supabase/config.toml'))
+  requireValue(sha256(config) === record.fileHashes['supabase/config.toml'], `Edge source config changed: ${record.slug}`)
+  await writeFile(path.join(deployRoot, 'supabase/config.toml'), config)
+  for (const [file, expectedHash] of Object.entries(record.downloadedFiles).sort(([a], [b]) => a.localeCompare(b))) {
+    requireValue(!path.isAbsolute(file) && file.startsWith('supabase/functions/') && !file.split('/').includes('..'), `Edge deploy path is invalid: ${file}`)
+    const bytes = await readFile(path.join(sourceRoot, file))
+    requireValue(sha256(bytes) === expectedHash, `Edge deploy file changed: ${file}`)
+    const target = path.join(deployRoot, file)
+    await mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
+    await writeFile(target, bytes)
+  }
+  return deployRoot
+}
+
 async function installFunctions(ctx, targets) {
   if (ctx.dryRun) {
-    for (const { slug, root } of targets) {
+    for (const { slug, root, checkRoot = root } of targets) {
       await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
-      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${slug}/index.ts`)], root)
+      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(checkRoot, `supabase/functions/${slug}/index.ts`)], checkRoot)
     }
   }
   if (ctx.dryRun && ctx.config.edgeDeployUrl) {
-    for (const { slug, root, files } of targets) {
+    for (const { slug, root } of targets) {
       const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/deploy`), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(files ? { slug, root, files } : { slug, root }),
+        body: JSON.stringify({ slug, root }),
       })
       requireValue(response.ok, `Local function deploy returned HTTP ${response.status}`)
     }
@@ -440,11 +459,17 @@ export async function rollback(ctx) {
   const backup = resultOf(ctx, 'backup')
   const restoredFunctions = []
   if (backup.edge?.stamped === false) {
+    const targets = []
     for (const slug of backup.previousFunctions) {
       const record = backup.edge.functions[slug]
-      restoredFunctions.push({ slug, version: record.version, ezbrSha256: record.ezbrSha256, matchedCommit: record.matchedCommit, root: record.root, fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount })
+      const deployRoot = await prepareUnstampedDeployRoot(ctx, record)
+      restoredFunctions.push({
+        slug, version: record.version, ezbrSha256: record.ezbrSha256, matchedCommit: record.matchedCommit,
+        root: record.root, deployRoot: path.posix.join('previous-edge/deploy', slug), fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount,
+      })
+      targets.push({ slug, root: deployRoot, checkRoot: localFile(ctx, record.root) })
     }
-    await installFunctions(ctx, restoredFunctions.map(({ slug, root }) => ({ slug, root: localFile(ctx, root), files: Object.keys(backup.edge.functions[slug].downloadedFiles).sort() })))
+    await installFunctions(ctx, targets)
   } else {
     for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
     await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: localFile(ctx, 'previous-edge') })))
