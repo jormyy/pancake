@@ -56,14 +56,14 @@ it('reports only surnames that appear more than once', () => {
 })
 
 it('drops a redundant initial before cutting a unique surname', () => {
-    expect(fitCompactPlayerName('Victor Wembanyama', 69)).toBe('Wembanyama')
-    expect(fitCompactPlayerName('Victor Wembanyama', 69, { keepInitial: true })).toBe('V. Wemban…')
+    expect(fitCompactPlayerName('Victor Wembanyama', 79.5)).toBe('Wembanyama')
+    expect(fitCompactPlayerName('Victor Wembanyama', 79.5, { keepInitial: true })).toBe('V. Wembany…')
 })
 
 it('keeps the initial when a surname collides', () => {
-    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 67)).toBe('Gilgeous…')
-    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 67, { keepInitial: true })).toBe('S. Gilgeous…')
-    expect(fitCompactPlayerName('Nickeil Alexander-Walker', 67, { keepInitial: true })).toBe('N. Alexand…')
+    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 73)).toBe('Gilgeous…')
+    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 73, { keepInitial: true })).toBe('S. Gilgeous…')
+    expect(fitCompactPlayerName('Nickeil Alexander-Walker', 73, { keepInitial: true })).toBe('N. Alexand…')
 })
 
 it.each([
@@ -83,8 +83,8 @@ it.each([
 
 it('preserves numbered surnames without hardcoding fixtures', () => {
     expect(fitCompactPlayerName('Jalen Williams 1', 40)).toBe('Willi…1')
-    expect(fitCompactPlayerName('Jalen Williams 1', 40, { keepInitial: true })).toBe('J. Wi…1')
-    expect(fitCompactPlayerName('Jalen Williams 2', 40, { keepInitial: true })).toBe('J. Wi…2')
+    expect(fitCompactPlayerName('Jalen Williams 1', 40, { keepInitial: true })).toBe('J. W…1')
+    expect(fitCompactPlayerName('Jalen Williams 2', 40, { keepInitial: true })).toBe('J…2')
 })
 
 it.each([40, 55, 67, 79.5, 87])('fits every returned name within %spx', width => {

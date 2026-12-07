@@ -9,8 +9,8 @@ const NUMERIC_SUFFIX_PATTERN = /^(.*?)(\d{1,4})$/
 const TRAILING_SEPARATORS = /[\s.-]+$/
 const ELLIPSIS = '…'
 
-const NARROW_GLYPHS = new Set(['i', 'l', 'I', 'j', 't', 'f', 'r', 'J'])
-const WIDE_GLYPHS = new Set(['m', 'w', 'M', 'W', '@', '%'])
+const NARROW_GLYPHS = new Set(['.', ',', "'", '\u2019', 'i', 'l', 'I', 'j'])
+const TIGHT_GLYPHS = new Set(['f', 't', 'r', '-', '\u2013', '1'])
 const DIGIT_PATTERN = /[0-9]/
 
 type FitOptions = { keepInitial?: boolean }
@@ -49,15 +49,14 @@ export function duplicateSurnameKeys(names: readonly (string | null | undefined)
 
 function glyphWidth(char: string, fontSize: number): number {
     if (char === ' ') return fontSize * 0.28
-    if (char === '.' || char === ',') return fontSize * 0.3
-    if (char === '-' || char === '\u2013') return fontSize * 0.38
-    if (char === ELLIPSIS) return fontSize * 0.9
-    if (char === "'" || char === '\u2019') return fontSize * 0.24
-    if (DIGIT_PATTERN.test(char)) return fontSize * 0.6
-    if (WIDE_GLYPHS.has(char)) return fontSize * 0.88
-    if (NARROW_GLYPHS.has(char)) return fontSize * 0.3
-    if (char === char.toUpperCase()) return fontSize * 0.72
-    return fontSize * 0.56
+    if (NARROW_GLYPHS.has(char)) return fontSize * 0.34
+    if (TIGHT_GLYPHS.has(char)) return fontSize * 0.44
+    if (char === 'm' || char === 'w') return fontSize * 0.92
+    if (char === 'M' || char === 'W') return fontSize * 1
+    if (char === ELLIPSIS) return fontSize * 0.98
+    if (DIGIT_PATTERN.test(char)) return fontSize * 0.65
+    if (char === char.toUpperCase()) return fontSize * 0.74
+    return fontSize * 0.62
 }
 
 export function estimateCompactNameWidth(text: string, fontSize = COMPACT_NAME_FONT_SIZE): number {

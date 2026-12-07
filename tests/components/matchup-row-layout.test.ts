@@ -23,7 +23,7 @@ it.each([
     ['Gary Trent Jr.', 'G. Trent', '1629018'],
     ['Jaren Jackson III', 'J. Jackson', 'IOS67'],
     ['Shai Gilgeous-Alexander', 'Gilgeous…', null],
-    ['Giannis Antetokounmpo', 'Antetokounmpo', null],
+    ['Giannis Antetokounmpo', 'Antetokoun…', null],
     ['Kristaps Porzingis', 'K. Porzingis', null],
 ])('keeps %s identifiable on a phone', async (displayName, expected, nbaId) => {
     await act(async () => {

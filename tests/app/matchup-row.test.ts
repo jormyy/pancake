@@ -51,7 +51,7 @@ it('drops a unique initial but keeps it for colliding surnames', async () => {
     const props = { ...rowProps(), myPlayer, oppPlayer, compactTextWidth: 55, duplicateSurnames: duplicateSurnameKeys([myPlayer.displayName, oppPlayer.displayName]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     const names = () => screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(node => node.props.children)
-    expect(names()).toEqual(['F. VanVl…', 'D. VanVl…'])
+    expect(names()).toEqual(['F. VanV…', 'D. VanV…'])
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, duplicateSurnames: new Set<string>() })))
     expect(names()).toEqual(['VanVleet', 'VanVleet'])
 })
