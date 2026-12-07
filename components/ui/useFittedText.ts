@@ -14,16 +14,8 @@ export function useFittedText(label: string, enabled = true, inset = 0) {
             if (disposed || !Number.isFinite(base)) return
             node.style.fontSize = original
             const available = Math.max(0, node.clientWidth - inset)
-            if (available <= 0) return
-            let current = base
-            for (let pass = 0; pass < 4 && node.scrollWidth > node.clientWidth; pass += 1) {
-                const next = pass === 0
-                    ? current * available / node.scrollWidth
-                    : Math.floor(current * available / node.scrollWidth * 10) / 10
-                if (!Number.isFinite(next) || next >= current) break
-                current = next
-                node.style.fontSize = `${current}px`
-            }
+            const required = node.scrollWidth
+            if (available > 0 && required > available) node.style.fontSize = `${base * available / required}px`
         }
         fit()
         const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
