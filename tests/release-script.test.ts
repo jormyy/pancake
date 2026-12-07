@@ -375,6 +375,7 @@ async function edgeRepository() {
   await command('git', ['config', 'user.email', 'release@example.com'], root)
   await command('git', ['config', 'user.name', 'Release Test'], root)
   await writeRelative(root, 'supabase/config.toml', edgeConfig)
+  await writeRelative(root, 'deno.lock', '{"version":"5","specifiers":{}}\n')
   await writeRelative(root, 'supabase/functions/_shared/releaseMetadata.ts', edgePlaceholder)
   await writeRelative(root, 'supabase/functions/_shared/common.ts', sharedSource('v1'))
   await writeRelative(root, 'supabase/functions/api/index.ts', apiSource('v1'))
@@ -477,10 +478,10 @@ it('captures an unstamped mixed-commit Edge pair with byte-verified archives', a
 
 it('restores each unstamped function from its own archived tree in dry-run mode', async () => {
   const { root, oldSha, edgeMain, ctx } = await preparedMixedBackup()
-  const deno: [string, string][] = []
+  const deno: [string, string[]][] = []
   ctx.run = vi.fn(async (bin: string, args: string[], cwd: string) => {
     expect(bin).toBe('deno')
-    deno.push([cwd, args[args.length - 1]])
+    deno.push([cwd, args])
     return { stdout: '', stderr: '' }
   })
   const result = await rollback(ctx)
@@ -489,8 +490,8 @@ it('restores each unstamped function from its own archived tree in dry-run mode'
     expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, root: 'previous-edge/functions/live-poll' }),
   ])
   expect(deno).toEqual([
-    [path.join(root, 'previous-edge/functions/api'), path.join(root, 'previous-edge/functions/api/supabase/functions/api/index.ts')],
-    [path.join(root, 'previous-edge/functions/live-poll'), path.join(root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts')],
+    [path.join(root, 'previous-edge/deploy/api'), ['bundle', '--frozen', '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/api.bundle.js'), path.join(root, 'previous-edge/deploy/api/supabase/functions/api/index.ts')]],
+    [path.join(root, 'previous-edge/deploy/live-poll'), ['bundle', '--frozen', '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/live-poll.bundle.js'), path.join(root, 'previous-edge/deploy/live-poll/supabase/functions/live-poll/index.ts')]],
   ])
 })
 
@@ -510,11 +511,12 @@ it('deploys each unstamped function from its own verified root in live rollback'
   ])
   for (const slug of ['api', 'live-poll']) {
     const record = ctx.state.completed.backup.edge.functions[slug]
-    expect(await listRelative(path.join(root, 'previous-edge/deploy', slug))).toEqual(['supabase/config.toml', ...Object.keys(record.downloadedFiles)].sort())
+    expect(await listRelative(path.join(root, 'previous-edge/deploy', slug))).toEqual(['deno.lock', 'supabase/config.toml', ...Object.keys(record.downloadedFiles)].sort())
   }
+  expect(await readFile(path.join(root, 'previous-edge/deploy/live-poll/supabase/config.toml'), 'utf8')).toContain('[functions.live-poll]\nverify_jwt = true')
   expect(result.restoredFunctions).toEqual([
-    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, deployRoot: 'previous-edge/deploy/api' }),
-    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, deployRoot: 'previous-edge/deploy/live-poll' }),
+    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, deployRoot: 'previous-edge/deploy/api', verifyJwt: false }),
+    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, deployRoot: 'previous-edge/deploy/live-poll', verifyJwt: true }),
   ])
 })
 
@@ -748,6 +750,72 @@ it('checks every function before installing any through a local deployment targe
   expect(requests.filter(request => request.path.endsWith('/deploy'))).toEqual([])
 })
 
+it('clears stale downloads from a failed capture before retrying and rolling back', async () => {
+  const { work, edgeMain, requests, ctx } = await deployTargetFixture()
+  await writeRelative(path.join(work, 'previous-edge-downloads/api'), 'supabase/functions/api/legacy.ts', 'export const legacy = true\n')
+  const captured = await backup(ctx)
+  ctx.state.completed.backup = captured
+  expect(captured.edge.functions.api.matchedCommit).toBe(edgeMain)
+  expect(Object.keys(captured.edge.functions.api.downloadedFiles)).not.toContain('supabase/functions/api/legacy.ts')
+  await rollback(ctx)
+  const deployed = await listRelative(path.join(work, 'previous-edge/deploy/api'))
+  expect(deployed).toEqual(['deno.lock', 'supabase/config.toml', ...Object.keys(captured.edge.functions.api.downloadedFiles)].sort())
+  expect(deployed).not.toContain('supabase/functions/api/legacy.ts')
+  expect(requests.filter(request => request.path.endsWith('/deploy')).length).toBe(2)
+})
+
+it('refuses a duplicate deployed service entry during capture', async () => {
+  const { ctx } = await deployTargetFixture()
+  const base = ctx.fetch
+  ctx.fetch = vi.fn(async (url: URL, init: RequestInit = {}) => url.pathname === '/functions'
+    ? new Response(JSON.stringify([...previousMetadata, previousMetadata[0]]))
+    : base(url, init))
+  await expect(backup(ctx)).rejects.toThrow('Deployed function list is invalid: api')
+})
+
+it('refuses a duplicate saved deployment entry before deploying either function', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  const file = path.join(root, 'functions-list-metadata.json')
+  const metadata = JSON.parse(await readFile(file, 'utf8'))
+  metadata.push({ ...previousMetadata[1] })
+  await writeFile(file, JSON.stringify(metadata))
+  ctx.state.completed.backup.files['functions-list-metadata.json'] = sha256(await readFile(file))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Deployed function list is invalid: live-poll')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a tampered captured verify_jwt before deploying either function', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  const file = path.join(root, 'functions-list-metadata.json')
+  const metadata = JSON.parse(await readFile(file, 'utf8'))
+  metadata[1].verify_jwt = false
+  await writeFile(file, JSON.stringify(metadata))
+  ctx.state.completed.backup.files['functions-list-metadata.json'] = sha256(await readFile(file))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Edge backup verify_jwt differs: live-poll')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses rollback when the prepared function cannot be bundled', async () => {
+  const { requests, ctx } = await deployTargetFixture()
+  ctx.state.completed.backup = await backup(ctx)
+  const calls: string[][] = []
+  ctx.run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin !== 'deno') return command(bin, args, cwd)
+    calls.push(args)
+    if (args[0] === 'bundle' && args[args.length - 1].includes('live-poll')) throw new Error('deno bundle failed: module not found')
+    return { stdout: '', stderr: '' }
+  })
+  await expect(rollback(ctx)).rejects.toThrow('deno bundle failed: module not found')
+  expect(calls.map(args => args[0])).toEqual(['bundle', 'bundle'])
+  expect(calls[0][calls[0].length - 1]).toContain('previous-edge/deploy/api')
+  expect(calls[1][calls[1].length - 1]).toContain('previous-edge/deploy/live-poll')
+  expect(requests.filter(request => request.path.endsWith('/deploy'))).toEqual([])
+})
+
 it('accepts edgeDeployUrl only as a loopback dry-run target', () => {
   const dry = { ...config(), edgeDeployUrl: deployTargetUrl }
   expect(() => validateConfig(dry, true)).not.toThrow()
@@ -807,4 +875,11 @@ it('allows read-only rev-list and ls-tree through the dry-run command guard', as
   await guardedCommand(true, execute)('git', ['rev-list', main, '--', 'supabase/functions'], '/fixture')
   await guardedCommand(true, execute)('git', ['ls-tree', '-r', main, '--', 'supabase/functions'], '/fixture')
   expect(execute).toHaveBeenCalledTimes(2)
+})
+
+it('allows deno bundle through the dry-run command guard and blocks deno run', async () => {
+  const execute = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  await guardedCommand(true, execute)('deno', ['bundle', '--no-lock', '--node-modules-dir=none', '--output', '/tmp/bundle.js', 'index.ts'], '/fixture')
+  expect(execute).toHaveBeenCalledTimes(1)
+  await expect(guardedCommand(true, execute)('deno', ['run', 'index.ts'], '/fixture')).rejects.toThrow('Command is forbidden in dry-run mode')
 })

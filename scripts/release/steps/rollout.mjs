@@ -143,7 +143,14 @@ function deployedRecord(row, slug) {
   requireValue(row && row.slug === slug && row.status === 'ACTIVE', `Deployed function is not active: ${slug}`)
   requireValue(Number.isInteger(row.version) && row.version > 0, `Deployed function version is invalid: ${slug}`)
   requireValue(digest(row.ezbr_sha256), `Deployed function digest is invalid: ${slug}`)
+  requireValue(row.verify_jwt === undefined || typeof row.verify_jwt === 'boolean', `Deployed function verify_jwt is invalid: ${slug}`)
   return row
+}
+
+function uniqueRow(list, slug) {
+  const matches = list.filter(item => item?.slug === slug)
+  requireValue(matches.length === 1, `Deployed function list is invalid: ${slug}`)
+  return matches[0]
 }
 
 async function captureUnstamped(ctx, functions, observed) {
@@ -158,9 +165,12 @@ async function captureUnstamped(ctx, functions, observed) {
     for (const [slug, directory] of Object.entries(ctx.config.previousEdgeDownloads)) downloads[slug] = directory
   } else {
     metadata = await functionList(ctx)
+    await rm(staging, { recursive: true, force: true })
     for (const name of functions) {
       if (!metadata.some(row => row?.slug === name)) continue
+      uniqueRow(metadata, name)
       const target = path.join(staging, name)
+      await rm(target, { recursive: true, force: true })
       await mkdir(target, { recursive: true, mode: 0o700 })
       await downloadUnstampedFunction(ctx, name, target)
       downloads[name] = target
@@ -172,17 +182,18 @@ async function captureUnstamped(ctx, functions, observed) {
   if (listed) {
     const after = await functionList(ctx)
     for (const slug of planned) {
-      const before = deployedRecord(metadata.find(item => item?.slug === slug), slug)
-      const row = deployedRecord(after.find(item => item?.slug === slug), slug)
+      const before = deployedRecord(uniqueRow(metadata, slug), slug)
+      const row = deployedRecord(uniqueRow(after, slug), slug)
       requireValue(row.version === before.version && row.ezbr_sha256 === before.ezbr_sha256, `Deployed function changed during capture: ${slug}`)
     }
   }
+  await rm(localFile(ctx, 'previous-edge/functions'), { recursive: true, force: true })
   const revisions = (await git(ctx, ['rev-list', ctx.config.expectedMain, '--', 'supabase/functions'])).split('\n').filter(Boolean)
   const commits = [ctx.config.expectedMain, ...revisions.filter(sha => sha !== ctx.config.expectedMain)]
   const edge = { stamped: false, marker: observed, functions: {} }
   const files = {}
   for (const slug of planned) {
-    const row = deployedRecord(metadata.find(item => item?.slug === slug), slug)
+    const row = deployedRecord(uniqueRow(metadata, slug), slug)
     requireValue(typeof downloads[slug] === 'string' && downloads[slug].length > 0, `Missing previous Edge download: ${slug}`)
     const downloaded = await downloadedFiles(downloads[slug], slug)
     const matchedCommit = await matchCommit(ctx, commits, downloaded)
@@ -275,8 +286,10 @@ async function verifyUnstampedBackup(ctx, backup) {
     for (const [file, hash] of Object.entries(downloadedFiles)) {
       requireValue(record.fileHashes?.[file] === hash && backup.files[`${record.root}/${file}`] === hash, `Edge backup downloaded file differs: ${slug}/${file}`)
     }
-    const row = metadata.find(item => item?.slug === slug)
+    requireValue(record.verifyJwt === null || typeof record.verifyJwt === 'boolean', `Edge backup verify_jwt is invalid: ${slug}`)
+    const row = uniqueRow(metadata, slug)
     requireValue(row && row.version === record.version && row.ezbr_sha256 === record.ezbrSha256, `Edge backup metadata differs: ${slug}`)
+    requireValue((row.verify_jwt ?? null) === record.verifyJwt, `Edge backup verify_jwt differs: ${slug}`)
     for (const [file, hash] of Object.entries(record.fileHashes ?? {})) {
       requireValue(backup.files[`${record.root}/${file}`] === hash, `Edge backup file record differs: ${slug}/${file}`)
     }
@@ -290,6 +303,21 @@ export async function verifyBackup(ctx) {
   if (backup.edge?.stamped === false) await verifyUnstampedBackup(ctx, backup)
 }
 
+function reconcileVerifyJwt(config, slug, verifyJwt) {
+  const lines = config.split('\n')
+  const header = `[functions.${slug}]`
+  const value = String(verifyJwt)
+  const start = lines.findIndex(line => line.trim() === header)
+  if (start === -1) return `${config.replace(/\n$/, '')}\n\n${header}\nverify_jwt = ${value}\n`
+  let end = lines.findIndex((line, index) => index > start && /^\s*\[/.test(line))
+  if (end === -1) end = lines.length
+  const setting = lines.findIndex((line, index) => index > start && index < end && /^\s*verify_jwt\s*=/.test(line))
+  if (setting !== -1 && lines[setting].match(/^\s*verify_jwt\s*=\s*(true|false)\s*$/)?.[1] === value) return config
+  if (setting === -1) lines.splice(start + 1, 0, `verify_jwt = ${value}`)
+  else lines[setting] = `verify_jwt = ${value}`
+  return lines.join('\n')
+}
+
 async function prepareUnstampedDeployRoot(ctx, record) {
   const deployRoot = localFile(ctx, path.posix.join('previous-edge/deploy', record.slug))
   const sourceRoot = localFile(ctx, record.root)
@@ -297,7 +325,13 @@ async function prepareUnstampedDeployRoot(ctx, record) {
   await mkdir(path.join(deployRoot, 'supabase'), { recursive: true, mode: 0o700 })
   const config = await readFile(path.join(sourceRoot, 'supabase/config.toml'))
   requireValue(sha256(config) === record.fileHashes['supabase/config.toml'], `Edge source config changed: ${record.slug}`)
-  await writeFile(path.join(deployRoot, 'supabase/config.toml'), config)
+  const configBytes = typeof record.verifyJwt === 'boolean' ? Buffer.from(reconcileVerifyJwt(config.toString('utf8'), record.slug, record.verifyJwt)) : config
+  await writeFile(path.join(deployRoot, 'supabase/config.toml'), configBytes)
+  if (Object.hasOwn(record.fileHashes, 'deno.lock')) {
+    const lock = await readFile(path.join(sourceRoot, 'deno.lock'))
+    requireValue(sha256(lock) === record.fileHashes['deno.lock'], `Edge source lock changed: ${record.slug}`)
+    await writeFile(path.join(deployRoot, 'deno.lock'), lock)
+  }
   for (const [file, expectedHash] of Object.entries(record.downloadedFiles).sort(([a], [b]) => a.localeCompare(b))) {
     requireValue(!path.isAbsolute(file) && file.startsWith('supabase/functions/') && !file.split('/').includes('..'), `Edge deploy path is invalid: ${file}`)
     const bytes = await readFile(path.join(sourceRoot, file))
@@ -311,9 +345,16 @@ async function prepareUnstampedDeployRoot(ctx, record) {
 
 async function installFunctions(ctx, targets) {
   if (ctx.dryRun) {
-    for (const { slug, root, checkRoot = root } of targets) {
+    for (const { slug, root, checkRoot = root, bundle = false, hasLock = false } of targets) {
       await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
-      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(checkRoot, `supabase/functions/${slug}/index.ts`)], checkRoot)
+      if (bundle) {
+        const bundleOutput = localFile(ctx, path.posix.join('previous-edge/bundles', `${slug}.bundle.js`))
+        await rm(bundleOutput, { force: true })
+        await mkdir(path.dirname(bundleOutput), { recursive: true, mode: 0o700 })
+        await ctx.run('deno', ['bundle', ...(hasLock ? ['--frozen'] : ['--no-lock']), '--node-modules-dir=none', '--output', bundleOutput, path.join(root, `supabase/functions/${slug}/index.ts`)], root)
+      } else {
+        await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(checkRoot, `supabase/functions/${slug}/index.ts`)], checkRoot)
+      }
     }
   }
   if (ctx.dryRun && ctx.config.edgeDeployUrl) {
@@ -465,9 +506,10 @@ export async function rollback(ctx) {
       const deployRoot = await prepareUnstampedDeployRoot(ctx, record)
       restoredFunctions.push({
         slug, version: record.version, ezbrSha256: record.ezbrSha256, matchedCommit: record.matchedCommit,
-        root: record.root, deployRoot: path.posix.join('previous-edge/deploy', slug), fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount,
+        root: record.root, deployRoot: path.posix.join('previous-edge/deploy', slug), verifyJwt: record.verifyJwt,
+        fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount,
       })
-      targets.push({ slug, root: deployRoot, checkRoot: localFile(ctx, record.root) })
+      targets.push({ slug, root: deployRoot, bundle: true, hasLock: Object.hasOwn(record.fileHashes, 'deno.lock') })
     }
     await installFunctions(ctx, targets)
   } else {
@@ -480,7 +522,9 @@ export async function rollback(ctx) {
       requireValue(unstampedEdgeIdentity(identity), 'Edge identity is not unstamped after rollback')
       const metadata = await functionList(ctx)
       for (const restored of restoredFunctions) {
-        requireValue(metadata.some(row => row?.slug === restored.slug && row.status === 'ACTIVE'), `Restored function is not active: ${restored.slug}`)
+        const row = uniqueRow(metadata, restored.slug)
+        requireValue(row.status === 'ACTIVE', `Restored function is not active: ${restored.slug}`)
+        if (typeof restored.verifyJwt === 'boolean') requireValue(row.verify_jwt === restored.verifyJwt, `Restored function verify_jwt differs: ${restored.slug}`)
       }
     } else {
       await marker(ctx, edgeMarker(ctx), 'Edge', backup.edge.commitSha, backup.edge.edgeArtifactDigest)

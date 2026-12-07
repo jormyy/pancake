@@ -41,7 +41,7 @@ export function guardedCommand(dryRun, execute = command) {
       const localGit = bin === 'git' && ['rev-parse', 'branch', 'merge-base', 'status', 'diff', 'ls-files', 'archive', 'rev-list', 'ls-tree'].includes(args[0])
       const localDatabase = bin === 'supabase' && args[0] === 'db' && args.includes('--local') && !args.includes('--linked') && !args.includes('--db-url')
         && (['query', 'dump'].includes(args[1]) || (args[1] === 'push' && args.includes('--dry-run')))
-      requireValue(localGit || localDatabase || (bin === 'deno' && args[0] === 'check') || (bin === 'tar' && args[0] === '-xf'), 'Command is forbidden in dry-run mode')
+      requireValue(localGit || localDatabase || (bin === 'deno' && ['check', 'bundle'].includes(args[0])) || (bin === 'tar' && args[0] === '-xf'), 'Command is forbidden in dry-run mode')
     }
     return execute(bin, args, cwd)
   }
