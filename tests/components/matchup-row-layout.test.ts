@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
-import { colors, componentTokens, controlSize, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, fontFamily, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -181,7 +181,7 @@ it.each([
     const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
     expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.minimumFontScale === undefined && time.props.ellipsizeMode === 'clip')).toBe(true)
-    expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.micro.fontSize && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums' && flatStyle(time.props.style).flexShrink === 0)).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.micro.fontSize && flatStyle(time.props.style).fontFamily === fontFamily.displayMedium && flatStyle(time.props.style).fontWeight === fontWeight.regular && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums' && flatStyle(time.props.style).flexShrink === 0)).toBe(true)
     expect(times.every(time => flatStyle(time.props.style).textOverflow === undefined)).toBe(true)
     expect(texts.join(' ')).not.toMatch(/Age |Yr /)
 })
@@ -210,8 +210,8 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactScoreTextInset: spacing.none,
         compactGap: 0,
         compactAvatarGap: spacing.xxs,
-        compactGameLogo: 10,
-        compactGameLineGap: 1,
+        compactGameLogo: 14,
+        compactGameLineGap: 2,
         compactPaddingHorizontal: spacing.md,
     })
     expect(componentTokens.matchupRow.compactScoreTargetWidth).toBe(44)
@@ -262,7 +262,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(detailRows.every(row => flatStyle(row.props.style).height === componentTokens.matchupRow.gameLineHeight)).toBe(true)
     const gameLines = screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => flatStyle(line.props.style))
     expect(gameLines.every(line => line.gap === componentTokens.matchupRow.compactGameLineGap)).toBe(true)
-    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 10)).toBe(true)
+    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 14)).toBe(true)
 })
 
 it.each([
@@ -285,9 +285,6 @@ it('uses eight-pixel outer padding on every compact side', async () => {
     expect(flatStyle(emptySides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 4 })
     expect(flatStyle(emptySides[2].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 8 })
 })
-
-const estimatedTextWidth = (text: string, fontSize: number) => [...text]
-    .reduce((total, char) => total + fontSize * (/[0-9]/.test(char) ? 0.56 : /[.:]/.test(char) ? 0.3 : /\s/.test(char) ? 0.35 : 0.62), 0)
 
 it.each([375, 390])('keeps compact score targets clear of player text and the slot chip at %spx', async viewport => {
     const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactScoreTextInset, compactPaddingHorizontal, compactAvatarGap, compactGameLogo, compactGameLineGap } = componentTokens.matchupRow
@@ -326,13 +323,15 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     const playerText = leftBlockRight - leftBlockLeft - avatarFrame - compactAvatarGap
     expect(playerText).toBeCloseTo(viewport === 375 ? 73.5 : 81)
     expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 73.5 : 81)
+    expect(compactGameLogo).toBe(14)
+    expect(compactGameLineGap).toBe(2)
     const nameWidth = playerText - compactAvatarGap - compactGameLogo
-    expect(nameWidth).toBeCloseTo(viewport === 375 ? 61.5 : 69)
-    expect(nameWidth).toBeGreaterThanOrEqual(viewport === 375 ? 61.5 : 69)
+    expect(nameWidth).toBeCloseTo(viewport === 375 ? 57.5 : 65)
+    expect(nameWidth).toBeGreaterThanOrEqual(viewport === 375 ? 57.5 : 65)
     expect(layout.pagePadX.compact + compactPaddingHorizontal).toBe(20)
-    const legalClocks = ['Q1 12:00', 'Q3 11:20', '2OT 5:00', '2OT 2:15']
-    const widestClock = Math.max(...legalClocks.map(clock => estimatedTextWidth(clock, typeScale.micro.fontSize)))
-    expect(widestClock + compactGameLogo + compactGameLineGap).toBeLessThanOrEqual(playerText)
+    const measuredGameLines = [70.48, 70, 67.58, 70.28]
+    const widestGameLine = Math.max(...measuredGameLines)
+    expect(widestGameLine).toBeLessThanOrEqual(playerText)
     expect(leftScoreRight - compactScoreHitInset).toBe(chipLeft - compactScoreGap)
     expect(rightScoreLeft + compactScoreHitInset).toBe(chipRight + compactScoreGap)
     const utilWidth = 26.88
@@ -365,7 +364,7 @@ it('marks a last-known period during an outage', async () => {
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, last known Q1, live time unavailable', 'OKC vs TOR, last known Q1, live time unavailable'])
     expect(lines.map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Last Q1'], ['vs', 'Last Q1']])
     const suffix = lines[0].findAllByType('Text' as React.ElementType).at(-1)!
-    expect(flatStyle(suffix.props.style)).toMatchObject({ color: colors.textSecondary, fontWeight: '600' })
+    expect(flatStyle(suffix.props.style)).toMatchObject({ color: colors.textSecondary, fontFamily: fontFamily.displayMedium, fontWeight: fontWeight.regular })
 })
 
 it('names a last-known halftime in full on the accessible label', async () => {

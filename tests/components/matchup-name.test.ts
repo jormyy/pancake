@@ -98,7 +98,7 @@ it('falls back to a simple character width outside the DOM', () => {
     expect(measureCompactNameWidth('E. Player001')).toBe(74.4)
 })
 
-it.each([40, 55, 67, 73.5, 81])('fits every returned name within %spx', width => {
+it.each([40, 55, 57.5, 65, 67, 73.5, 81])('fits every returned name within %spx', width => {
     for (const name of ['Shai Gilgeous-Alexander', 'Giannis Antetokounmpo', 'Victor Wembanyama', 'Numeric Player001', 'Jalen Williams 1', 'Fred VanVleet', 'Nene']) {
         const fitted = fitCompactPlayerName(name, width)
         expect(measureCompactNameWidth(fitted)).toBeLessThanOrEqual(width)

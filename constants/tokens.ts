@@ -550,8 +550,8 @@ export const componentTokens = {
         compactScoreTextInset: spacing.none,
         compactGap: spacing.none,
         compactAvatarGap: spacing.xxs,
-        compactGameLogo: halfUnit(5),
-        compactGameLineGap: borderWidth.thin,
+        compactGameLogo: halfUnit(7),
+        compactGameLineGap: spacing.xxs,
         compactPaddingHorizontal: spacing.md,
     },
     pageHeader: {

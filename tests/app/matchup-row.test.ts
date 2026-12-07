@@ -60,7 +60,7 @@ it('reserves the team logo and inline injury badge in the compact name width', a
     const player = { ...rowPlayer('Mine', 'TOR'), displayName: 'Victor Wembanyama', injuryStatus: 'Questionable' }
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...base, myPlayer: player })) })
     const name = () => screen.root.findByProps({ testID: 'matchup-player-name' }).props.children
-    expect(name()).toBe('V. We…')
+    expect(name()).toBe('V. W…')
     await act(async () => screen.update(React.createElement(MatchupRow, { ...base, myPlayer: { ...player, nbaTeam: null, injuryStatus: null } })))
     expect(name()).toBe('V. Wembany…')
 })

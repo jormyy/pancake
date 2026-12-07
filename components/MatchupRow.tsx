@@ -5,7 +5,7 @@ import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
 import { slotColor } from '@/constants/positions'
-import { alpha, borderWidth, colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { alpha, borderWidth, colors, componentTokens, controlSize, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { PosTag } from '@/components/PosTag'
 import { TeamLogo } from '@/components/TeamLogo'
 import { InjuryTag, injuryTagKind } from '@/components/InjuryTag'
@@ -296,7 +296,7 @@ function PlayerSide({
         const injury = player.injuryStatus ?? null
 
         const sittingOut = !playedToday && injury?.toLowerCase() === 'out'
-        const gameTextStyle = [styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive]
+        const gameTextStyle = [styles.sideMeta, compact && styles.sideMetaCompact, matchup && styles.gameText, playedToday && !compact && styles.detailTextStats, isLive && styles.statLineLive, compact && styles.compactGameText]
         const badge = <InjuryBadge key="injury" status={injury} />
         const name = (
             <Text
@@ -331,7 +331,7 @@ function PlayerSide({
                                     {clockText ? (
                                         <Text
                                             testID="matchup-game-clock"
-                                            style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
+                                            style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable, compact && styles.compactGameText]}
                                             numberOfLines={1}
                                             ellipsizeMode={compact ? 'clip' : 'tail'}
                                         >
@@ -629,6 +629,7 @@ const styles = StyleSheet.create({
     nameRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, height: componentTokens.matchupRow.nameLineHeight, maxWidth: '100%' },
     nameRowCompact: { maxWidth: '100%', minWidth: 0, height: componentTokens.matchupRow.compactNameLineHeight, gap: spacing.xxs, flexShrink: 1 },
     gameText: { color: colors.textPrimary, fontWeight: fontWeight.semibold },
+    compactGameText: { fontFamily: fontFamily.displayMedium, fontWeight: fontWeight.regular },
     gameLine: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
     gameLineCompact: { gap: componentTokens.matchupRow.compactGameLineGap },
 
