@@ -776,7 +776,7 @@ it('captures, installs the candidate, and rolls back both functions through a lo
   expect(rolled.simulated).toBe(false)
 })
 
-it.each([['version'], ['ezbr_sha256']] as const)('refuses capture when a deployed function %s changes during download', async change => {
+it.each([['version'], ['ezbr_sha256'], ['verify_jwt']] as const)('refuses capture when a deployed function %s changes during download', async change => {
   const { ctx } = await deployTargetFixture()
   const base = ctx.fetch
   let calls = 0
@@ -784,7 +784,9 @@ it.each([['version'], ['ezbr_sha256']] as const)('refuses capture when a deploye
     if (url.pathname !== '/functions') return base(url, init)
     calls += 1
     const rows = calls === 1 ? previousMetadata : previousMetadata.map(row => row.slug === 'live-poll'
-      ? change === 'version' ? { ...row, version: row.version + 1 } : { ...row, ezbr_sha256: 'c'.repeat(64) }
+      ? change === 'version' ? { ...row, version: row.version + 1 }
+        : change === 'ezbr_sha256' ? { ...row, ezbr_sha256: 'c'.repeat(64) }
+          : { ...row, verify_jwt: !row.verify_jwt }
       : row)
     return new Response(JSON.stringify(rows))
   })

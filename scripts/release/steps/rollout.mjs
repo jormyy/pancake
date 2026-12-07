@@ -184,7 +184,7 @@ async function captureUnstamped(ctx, functions, observed) {
     for (const slug of planned) {
       const before = deployedRecord(uniqueRow(metadata, slug), slug)
       const row = deployedRecord(uniqueRow(after, slug), slug)
-      requireValue(row.version === before.version && row.ezbr_sha256 === before.ezbr_sha256, `Deployed function changed during capture: ${slug}`)
+      requireValue(row.version === before.version && row.ezbr_sha256 === before.ezbr_sha256 && (row.verify_jwt ?? null) === (before.verify_jwt ?? null), `Deployed function changed during capture: ${slug}`)
     }
   }
   await rm(localFile(ctx, 'previous-edge/functions'), { recursive: true, force: true })
