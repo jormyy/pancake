@@ -459,6 +459,88 @@ async function preparedMixedBackup() {
   return { ...fixture, result }
 }
 
+const supabasePackageLock = {
+  name: 'probe', version: '1.0.0', lockfileVersion: 3,
+  packages: {
+    '': { name: 'probe', version: '1.0.0' },
+    'node_modules/@supabase/supabase-js': {
+      version: '2.98.0', integrity: 'sha512-Ohc97CtInLwZyiSASz7tT9/Abm/vqnIbO9REp+PivVUII8UZsuI3bngRQnYgJdFoOIwvaEII1fX1qy8x0CyNiw==',
+      dependencies: {
+        '@supabase/auth-js': '2.98.0', '@supabase/functions-js': '2.98.0', '@supabase/postgrest-js': '2.98.0',
+        '@supabase/realtime-js': '2.98.0', '@supabase/storage-js': '2.98.0',
+      },
+    },
+    'node_modules/@supabase/auth-js': {
+      version: '2.98.0', integrity: 'sha512-GBH361T0peHU91AQNzOlIrjUZw9TZbB9YDRiyFgk/3Kvr3/Z1NWUZ2athWTfHhwNNi8IrW00foyFxQD9IO/Trg==',
+      dependencies: { tslib: '2.8.1' },
+    },
+    'node_modules/@supabase/functions-js': {
+      version: '2.98.0', integrity: 'sha512-N/xEyiNU5Org+d+PNCpv+TWniAXRzxIURxDYsS/m2I/sfAB/HcM9aM2Dmf5edj5oWb9GxID1OBaZ8NMmPXL+Lg==',
+      dependencies: { tslib: '2.8.1' },
+    },
+    'node_modules/@supabase/postgrest-js': {
+      version: '2.98.0', integrity: 'sha512-v6e9WeZuJijzUut8HyXu6gMqWFepIbaeaMIm1uKzei4yLg9bC9OtEW9O14LE/9ezqNbSAnSLO5GtOLFdm7Bpkg==',
+      dependencies: { tslib: '2.8.1' },
+    },
+    'node_modules/@supabase/realtime-js': {
+      version: '2.98.0', integrity: 'sha512-rOWt28uGyFipWOSd+n0WVMr9kUXiWaa7J4hvyLCIHjRFqWm1z9CaaKAoYyfYMC1Exn3WT8WePCgiVhlAtWC2yw==',
+      dependencies: { '@types/phoenix': '^1.6.6', '@types/ws': '^8.18.1', tslib: '2.8.1', ws: '^8.18.2' },
+    },
+    'node_modules/@supabase/storage-js': {
+      version: '2.98.0', integrity: 'sha512-tzr2mG+v7ILSAZSfZMSL9OPyIH4z1ikgQ8EcQTKfMRz4EwmlFt3UnJaGzSOxyvF5b+fc9So7qdSUWTqGgeLokQ==',
+      dependencies: { 'iceberg-js': '^0.8.1', tslib: '2.8.1' },
+    },
+    'node_modules/iceberg-js': { version: '0.8.1', integrity: 'sha512-1dhVQZXhcHje7798IVM+xoo/1ZdVfzOMIc8/rgVSijRK38EDqOJoGula9N/8ZI5RD8QTxNQtK/Gozpr+qUqRRA==' },
+    'node_modules/tslib': { version: '2.8.1', integrity: 'sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w==' },
+    'node_modules/ws': { version: '8.21.3', integrity: 'sha512-201TZ/kPWxoPr/OKWjquZR1SWKXcvxdH+e1xrx89b3YbmzLMFCLfnaG1HFIgWzJOEWZ7MvpK++odZufgYR50Rw==' },
+    'node_modules/@types/phoenix': { version: '1.6.7', integrity: 'sha512-oN9ive//QSBkf19rfDv45M7eZPi0eEXylht2OLEXicu5b4KoQ1OzXIw+xDSGWxSxe1JmepRR/ZH283vsu518/Q==' },
+    'node_modules/@types/ws': { version: '8.18.1', integrity: 'sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==', dependencies: { '@types/node': '*' } },
+    'node_modules/@types/node': { version: '24.13.3', integrity: 'sha512-Dh8vAsV36ig5wa9OX4pXvMc9D3Veibfw2wix0CUwYODLD8nkj9UsLjASr49nPg+2eKzxhBV+v7L8pXvT4e639Q==', dependencies: { 'undici-types': '~7.18.0' } },
+    'node_modules/undici-types': { version: '7.18.2', integrity: 'sha512-AsuCzffGHJybSaRrmr5eHr81mwJU3kjw6M+uprWvCXiNeN9SOGwQ3Jn8jb8m3Z6izVgknn1R0FTCEAP2QrLY/w==' },
+  },
+}
+const npmMetadata = [{ slug: 'api', name: 'api', status: 'ACTIVE', version: 111, updated_at: 1000, verify_jwt: false, ezbr_sha256: 'e'.repeat(64) }]
+const npmSource = (specifier: string, tag: string) => `import { createClient } from '${specifier}'\nexport const tag = '${tag}'\nexport const client = createClient\n`
+
+async function npmEdgeRepository(specifier: string) {
+  const root = await temporary()
+  await command('git', ['init', '-q', '-b', 'main'], root)
+  await command('git', ['config', 'user.email', 'release@example.com'], root)
+  await command('git', ['config', 'user.name', 'Release Test'], root)
+  await writeRelative(root, 'package.json', '{"name":"probe","version":"1.0.0"}\n')
+  await writeRelative(root, 'deno.lock', `{"version":"5","redirects":{},"remote":{},"workspace":{"packageJson":{"dependencies":["${specifier}"]}}}\n`)
+  await writeRelative(root, 'package-lock.json', JSON.stringify(supabasePackageLock, null, 2))
+  await writeRelative(root, 'supabase/config.toml', '[functions.api]\nverify_jwt = false\n')
+  await writeRelative(root, 'supabase/functions/api/index.ts', npmSource(specifier, 'v1'))
+  const oldSha = await commitAll(root, 'old')
+  await writeRelative(root, 'supabase/functions/api/index.ts', npmSource(specifier, 'v2'))
+  const edgeMain = await commitAll(root, 'main')
+  await command('git', ['update-ref', 'refs/remotes/origin/main', edgeMain], root)
+  await command('git', ['checkout', '-qb', 'candidate'], root)
+  return { root, oldSha, edgeMain }
+}
+
+async function npmEdgeFixture(specifier = 'npm:@supabase/supabase-js@2.98.0') {
+  const { root, oldSha, edgeMain } = await npmEdgeRepository(specifier)
+  const download = await downloadFixture(root, 'api', { 'supabase/functions/api/index.ts': npmSource(specifier, 'v1') })
+  const metadataFile = path.join(root, 'previous-functions.json')
+  await writeFile(metadataFile, JSON.stringify(npmMetadata))
+  await writeFile(path.join(root, 'recovery.sql'), 'select 1;')
+  const fetch = vi.fn(async (url: URL) => url.pathname.endsWith('/health')
+    ? new Response(JSON.stringify({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }))
+    : new Response(JSON.stringify({ commitSha: candidate, bundleDigest: 'c'.repeat(64) })))
+  const ctx = {
+    root, directory: root, databaseRoot: root, dryRun: true, candidate, fetch, run: edgeRun(),
+    config: {
+      frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
+      expectedMain: edgeMain, previousEdgeMetadata: metadataFile, previousEdgeDownloads: { api: download },
+      recoverySql: path.join(root, 'recovery.sql'),
+    },
+    state: { completed: {} as Record<string, any> },
+  }
+  return { root, oldSha, edgeMain, ctx }
+}
+
 it('captures an unstamped mixed-commit Edge pair with byte-verified archives', async () => {
   const { root, oldSha, edgeMain, result } = await preparedMixedBackup()
   expect(result.edge).toMatchObject({ stamped: false, marker: { commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest } })
@@ -490,8 +572,8 @@ it('restores each unstamped function from its own archived tree in dry-run mode'
     expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, root: 'previous-edge/functions/live-poll' }),
   ])
   expect(deno).toEqual([
-    [path.join(root, 'previous-edge/deploy/api'), ['bundle', '--frozen', '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/api.bundle.js'), path.join(root, 'previous-edge/deploy/api/supabase/functions/api/index.ts')]],
-    [path.join(root, 'previous-edge/deploy/live-poll'), ['bundle', '--frozen', '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/live-poll.bundle.js'), path.join(root, 'previous-edge/deploy/live-poll/supabase/functions/live-poll/index.ts')]],
+    [path.join(root, 'previous-edge/deploy/api'), ['bundle', '--no-config', '--frozen', `--lock=${path.join(root, 'previous-edge/deploy/api/deno.lock')}`, '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/api.bundle.js'), path.join(root, 'previous-edge/deploy/api/supabase/functions/api/index.ts')]],
+    [path.join(root, 'previous-edge/deploy/live-poll'), ['bundle', '--no-config', '--frozen', `--lock=${path.join(root, 'previous-edge/deploy/live-poll/deno.lock')}`, '--node-modules-dir=none', '--output', path.join(root, 'previous-edge/bundles/live-poll.bundle.js'), path.join(root, 'previous-edge/deploy/live-poll/supabase/functions/live-poll/index.ts')]],
   ])
 })
 
@@ -858,6 +940,15 @@ it('refuses a duplicate saved deployment entry before deploying either function'
   expect(run).not.toHaveBeenCalled()
 })
 
+it('refuses a repeated saved rollback membership before deploying either function', async () => {
+  const { ctx } = await preparedMixedBackup()
+  ctx.state.completed.backup.previousFunctions = ['api', 'api']
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Edge backup previousFunctions are invalid')
+  expect(run).not.toHaveBeenCalled()
+})
+
 it('refuses a tampered captured verify_jwt before deploying either function', async () => {
   const { root, ctx } = await preparedMixedBackup()
   const file = path.join(root, 'functions-list-metadata.json')
@@ -886,6 +977,33 @@ it('refuses rollback when the prepared function cannot be bundled', async () => 
   expect(calls[0][calls[0].length - 1]).toContain('previous-edge/deploy/api')
   expect(calls[1][calls[1].length - 1]).toContain('previous-edge/deploy/live-poll')
   expect(requests.filter(request => request.path.endsWith('/deploy'))).toEqual([])
+})
+
+it('bundles an unstamped function with a frozen lockfile derived from package-lock.json', async () => {
+  const { root, ctx } = await npmEdgeFixture()
+  ctx.state.completed.backup = await backup(ctx)
+  ctx.run = vi.fn(command)
+  const result = await rollback(ctx)
+  expect(result.restoredFunctions).toEqual([expect.objectContaining({ slug: 'api', matchedCommit: ctx.state.completed.backup.edge.functions.api.matchedCommit })])
+  expect((await stat(path.join(root, 'previous-edge/bundles/api.bundle.js'))).size).toBeGreaterThan(0)
+  expect(await listRelative(path.join(root, 'previous-edge/bundles'))).toContain('api.deno.lock')
+  expect(await listRelative(path.join(root, 'previous-edge/deploy/api'))).toEqual(['deno.lock', 'supabase/config.toml', 'supabase/functions/api/index.ts'])
+})
+
+it('refuses to bundle an unstamped function whose npm import is absent from the frozen lockfile', async () => {
+  const { root, ctx } = await npmEdgeFixture('npm:left-pad@1.3.0')
+  ctx.state.completed.backup = await backup(ctx)
+  ctx.run = vi.fn(command)
+  const deployed: string[] = []
+  const base = ctx.fetch
+  ctx.fetch = vi.fn(async (url: URL) => {
+    if (url.pathname.endsWith('/deploy')) deployed.push(url.pathname)
+    return base(url)
+  })
+  const target = { ...ctx, config: { ...ctx.config, edgeDeployUrl: 'http://127.0.0.1:59422' } }
+  await expect(rollback(target)).rejects.toThrow(/lockfile/i)
+  expect(deployed).toEqual([])
+  expect(await listRelative(path.join(root, 'previous-edge/bundles'))).not.toContain('api.bundle.js')
 })
 
 it('accepts edgeDeployUrl only as a loopback dry-run target', () => {
