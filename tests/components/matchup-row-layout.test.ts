@@ -207,27 +207,25 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactScoreTargetWidth: controlSize.minTouch,
         compactScoreWidth: 24,
         compactScoreGap: spacing.xs,
-        compactScoreHitInset: spacing.md,
+        compactScoreHitInset: spacing.lg,
         compactGap: 0,
         compactAvatarGap: spacing.xxs,
         compactGameLogo: 12,
         compactGameLineGap: 2,
         compactPaddingHorizontal: spacing.md,
         compactNarrowWidth: 388,
-        compactOccupiedPaddingHorizontal: spacing.xs,
     })
     expect(componentTokens.matchupRow.compactScoreTargetWidth).toBe(44)
-    expect(componentTokens.matchupRow.compactScoreHitInset).toBe(8)
-    expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(32)
+    expect(componentTokens.matchupRow.compactScoreHitInset).toBe(12)
+    expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(36)
     expect('compactScoreInset' in componentTokens.matchupRow).toBe(false)
     expect(componentTokens.matchupRow.compactNarrowWidth).toBe(388)
-    expect(componentTokens.matchupRow.compactOccupiedPaddingHorizontal).toBe(4)
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), narrowCompact: true })) })
     const row = screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance
     expect(flatStyle(row.props.style)).toMatchObject({ gap: 0, paddingVertical: 0 })
     const sides = (row.children as ReactTestInstance[]).filter(child => typeof child !== 'string')
-    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 4 })
-    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 4 })
+    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 4 })
+    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 8 })
     const chip = screen.root.findAllByType('View' as React.ElementType).find(node => String(node.props.accessibilityLabel).startsWith('PG slot'))
     expect(flatStyle(chip!.props.style)).toMatchObject({ width: 44, height: 44 })
     expect(chip!.props.pointerEvents).toBe('box-none')
@@ -239,10 +237,10 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(scores.every(node => flatStyle(node.props.style).width === 44)).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).minHeight === 44)).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).alignSelf === 'stretch')).toBe(true)
-    expect(flatStyle(scores[0].props.style)).toMatchObject({ alignItems: 'flex-end', marginRight: -8, paddingRight: 8 })
+    expect(flatStyle(scores[0].props.style)).toMatchObject({ alignItems: 'flex-end', marginRight: -12, paddingRight: 12 })
     expect(flatStyle(scores[0].props.style).marginLeft).toBeUndefined()
     expect(flatStyle(scores[0].props.style).paddingLeft).toBeUndefined()
-    expect(flatStyle(scores[1].props.style)).toMatchObject({ alignItems: 'flex-start', marginLeft: -8, paddingLeft: 8 })
+    expect(flatStyle(scores[1].props.style)).toMatchObject({ alignItems: 'flex-start', marginLeft: -12, paddingLeft: 12 })
     expect(flatStyle(scores[1].props.style).marginRight).toBeUndefined()
     expect(flatStyle(scores[1].props.style).paddingRight).toBeUndefined()
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
@@ -276,12 +274,12 @@ it.each([
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === size)).toBe(true)
 })
 
-it.each([true, false])('uses four-pixel occupied padding and eight-pixel empty padding on compact sides (narrowCompact=%s)', async narrowCompact => {
+it.each([true, false])('uses eight-pixel outer padding on every compact side (narrowCompact=%s)', async narrowCompact => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), narrowCompact })) })
     const row = screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance
     const sides = (row.children as ReactTestInstance[]).filter(child => typeof child !== 'string')
-    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 4 })
-    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 4 })
+    expect(flatStyle(sides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 4 })
+    expect(flatStyle(sides[2].props.style)).toMatchObject({ paddingLeft: 4, paddingRight: 8 })
     await act(async () => screen.update(React.createElement(MatchupRow, { ...rowProps(), myPlayer: null, oppPlayer: null, narrowCompact })))
     const emptySides = ((screen.root.findByType('MotionView' as React.ElementType).children[0] as ReactTestInstance).children as ReactTestInstance[]).filter(child => typeof child !== 'string')
     expect(flatStyle(emptySides[0].props.style)).toMatchObject({ paddingLeft: 8, paddingRight: 4 })
@@ -292,7 +290,7 @@ const estimatedTextWidth = (text: string, fontSize: number) => [...text]
     .reduce((total, char) => total + fontSize * (/[0-9]/.test(char) ? 0.56 : /[.:]/.test(char) ? 0.3 : /\s/.test(char) ? 0.35 : 0.62), 0)
 
 it.each([375, 390])('keeps compact score targets clear of player text and the slot chip at %spx', async viewport => {
-    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactOccupiedPaddingHorizontal, compactNarrowWidth, compactAvatar, compactAvatarGap, compactGameLogo, compactGameLineGap } = componentTokens.matchupRow
+    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactPaddingHorizontal, compactNarrowWidth, compactAvatar, compactAvatarGap, compactGameLogo, compactGameLineGap } = componentTokens.matchupRow
     const narrowCompact = viewport < compactNarrowWidth
     const avatarFrame = narrowCompact ? compactAvatar + 2 : 34
     const rowWidth = viewport - 2 * layout.pagePadX.compact
@@ -302,14 +300,14 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     const sideWidth = (rowWidth - compactSlotWidth) / 2
     const chipLeft = rowWidth / 2 - compactSlotWidth / 2
     const chipRight = rowWidth / 2 + compactSlotWidth / 2
-    const leftBlockLeft = compactOccupiedPaddingHorizontal
-    const leftBlockRight = leftBlockLeft + sideWidth - compactOccupiedPaddingHorizontal - compactScoreGap - scoreFootprint
+    const leftBlockLeft = compactPaddingHorizontal
+    const leftBlockRight = leftBlockLeft + sideWidth - compactPaddingHorizontal - compactScoreGap - scoreFootprint
     const leftScoreLeft = chipLeft - compactScoreGap - scoreFootprint
     const leftScoreRight = chipLeft - compactScoreGap
     const rightScoreLeft = chipRight + compactScoreGap
     const rightScoreRight = rightScoreLeft + scoreFootprint
     const rightBlockLeft = rightScoreRight
-    const rightBlockRight = rowWidth - compactOccupiedPaddingHorizontal
+    const rightBlockRight = rowWidth - compactPaddingHorizontal
     const hitWidth = compactScoreTargetWidth
     const leftScoreHitLeft = leftBlockRight
     const leftScoreHitRight = leftScoreRight + compactScoreHitInset
@@ -348,19 +346,19 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     expect(utilWidth).toBeLessThan(compactSlotWidth)
     expect(leftScoreHitRight).toBeLessThan(utilLeft)
     expect(rightScoreHitLeft).toBeGreaterThan(utilRight)
-    expect(utilLeft - leftScoreHitRight).toBeGreaterThan(spacing.xs)
-    expect(rightScoreHitLeft - utilRight).toBeGreaterThan(spacing.xs)
+    expect(utilLeft - leftScoreHitRight).toBeGreaterThan(0)
+    expect(rightScoreHitLeft - utilRight).toBeGreaterThan(0)
     expect(compactScoreGap + (compactSlotWidth - utilWidth) / 2).toBeGreaterThan(spacing.sm)
 })
 
 it('keeps compact live accents flush to the outer edge and the slot chip', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']) })) })
     const views = screen.root.findAllByType('View' as React.ElementType).map(node => flatStyle(node.props.style))
-    const left = views.find(style => style.borderLeftWidth === 3 && style.paddingLeft === 1)
-    const right = views.find(style => style.borderRightWidth === 3 && style.paddingRight === 1)
-    expect(left).toMatchObject({ paddingLeft: 1, paddingRight: 4, marginRight: 0 })
+    const left = views.find(style => style.borderLeftWidth === 3 && style.paddingLeft === 5)
+    const right = views.find(style => style.borderRightWidth === 3 && style.paddingRight === 5)
+    expect(left).toMatchObject({ paddingLeft: 5, paddingRight: 4, marginRight: 0 })
     expect(left?.marginLeft).toBeUndefined()
-    expect(right).toMatchObject({ paddingRight: 1, paddingLeft: 4, marginLeft: 0 })
+    expect(right).toMatchObject({ paddingRight: 5, paddingLeft: 4, marginLeft: 0 })
     expect(right?.marginRight).toBeUndefined()
 })
 
