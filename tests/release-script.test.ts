@@ -5,8 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { parseArgs, release, runSteps, STEP_ORDER } from '../scripts/release/release.mjs'
 import { changedFunctions, configuredFunctions } from '../scripts/release/steps/changed-functions.mjs'
 import { validateReplay } from '../scripts/release/steps/preflight.mjs'
-import { checkedFetch, cliEnvironment, guardedCommand, sha256, validateConfig } from '../scripts/release/steps/runtime.mjs'
-import { databasePlan, databasePush, merge, smoke, validatePullRequest, verifyProgress } from '../scripts/release/steps/rollout.mjs'
+import { checkedFetch, cliEnvironment, command, guardedCommand, marker, sha256, validateConfig } from '../scripts/release/steps/runtime.mjs'
+import { backup, databasePlan, databasePush, merge, rollback, smoke, validatePullRequest, verifyProgress } from '../scripts/release/steps/rollout.mjs'
 
 const candidate = 'a'.repeat(40)
 const main = 'b'.repeat(40)
@@ -344,4 +344,287 @@ it('refuses to resume promotion after Edge identity changes', async () => {
 
 it('refuses saved DB progress when migration history changes', async () => {
   await expect(verifyProgress({ dryRun: true, run: async () => ({ stdout: '[{"version":"unexpected"}]' }) }, 'db-push', { versions: [] })).rejects.toThrow('Database history changed')
+})
+
+const unstampedCommit = '__PANCAKE_RELEASE_COMMIT_SHA__'
+const unstampedDigest = '__PANCAKE_EDGE_ARTIFACT_DIGEST__'
+const edgePlaceholder = `export const RELEASE_COMMIT_SHA = '${unstampedCommit}'\nexport const EDGE_ARTIFACT_DIGEST = '${unstampedDigest}'\n`
+const edgeConfig = '[functions.api]\nverify_jwt = false\n[functions.live-poll]\nverify_jwt = false\n'
+const apiSource = (version: string) => `export const api = '${version}'\n`
+const pollSource = (version: string) => `export const poll = '${version}'\n`
+const sharedSource = (version: string) => `export const shared = '${version}'\n`
+const previousMetadata = [
+  { slug: 'api', name: 'api', status: 'ACTIVE', version: 110, updated_at: 1000, verify_jwt: false, ezbr_sha256: 'a'.repeat(64) },
+  { slug: 'live-poll', name: 'live-poll', status: 'ACTIVE', version: 86, updated_at: 900, verify_jwt: true, ezbr_sha256: 'b'.repeat(64) },
+]
+
+async function writeRelative(root: string, file: string, content: string) {
+  await mkdir(path.dirname(path.join(root, file)), { recursive: true })
+  await writeFile(path.join(root, file), content)
+}
+
+async function commitAll(root: string, message: string) {
+  await command('git', ['add', '-A'], root)
+  await command('git', ['commit', '-qm', message], root)
+  return (await command('git', ['rev-parse', 'HEAD'], root)).stdout.trim()
+}
+
+async function edgeRepository() {
+  const root = await temporary()
+  await command('git', ['init', '-q', '-b', 'main'], root)
+  await command('git', ['config', 'user.email', 'release@example.com'], root)
+  await command('git', ['config', 'user.name', 'Release Test'], root)
+  await writeRelative(root, 'supabase/config.toml', edgeConfig)
+  await writeRelative(root, 'supabase/functions/_shared/releaseMetadata.ts', edgePlaceholder)
+  await writeRelative(root, 'supabase/functions/_shared/common.ts', sharedSource('v1'))
+  await writeRelative(root, 'supabase/functions/api/index.ts', apiSource('v1'))
+  await writeRelative(root, 'supabase/functions/live-poll/index.ts', pollSource('v1'))
+  const oldSha = await commitAll(root, 'old')
+  await writeRelative(root, 'supabase/functions/_shared/common.ts', sharedSource('v2'))
+  await writeRelative(root, 'supabase/functions/api/index.ts', apiSource('v2'))
+  const edgeMain = await commitAll(root, 'main')
+  await command('git', ['update-ref', 'refs/remotes/origin/main', edgeMain], root)
+  await command('git', ['checkout', '-qb', 'candidate'], root)
+  await writeRelative(root, 'supabase/functions/api/index.ts', apiSource('v3'))
+  await writeRelative(root, 'supabase/functions/live-poll/index.ts', pollSource('v2'))
+  await commitAll(root, 'candidate')
+  return { root, oldSha, edgeMain }
+}
+
+async function downloadFixture(root: string, slug: string, files: Record<string, string>) {
+  const directory = path.join(root, 'downloads', slug)
+  for (const [file, content] of Object.entries(files)) await writeRelative(directory, file, content)
+  return directory
+}
+
+function edgeRun() {
+  return vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'query') return { stdout: '[]', stderr: '' }
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'dump') {
+      await writeFile(args[args.indexOf('--file') + 1], 'mock dump')
+      return { stdout: '', stderr: '' }
+    }
+    if (bin === 'supabase') return { stdout: '', stderr: '' }
+    return command(bin, args, cwd)
+  })
+}
+
+async function mixedEdgeFixture() {
+  const { root, oldSha, edgeMain } = await edgeRepository()
+  const apiDownload = await downloadFixture(root, 'api', {
+    'supabase/functions/api/index.ts': apiSource('v2'),
+    'supabase/functions/_shared/common.ts': sharedSource('v2'),
+    'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+  })
+  const pollDownload = await downloadFixture(root, 'live-poll', {
+    'supabase/functions/live-poll/index.ts': pollSource('v1'),
+    'supabase/functions/_shared/common.ts': sharedSource('v1'),
+    'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+  })
+  const metadataFile = path.join(root, 'previous-functions.json')
+  await writeFile(metadataFile, JSON.stringify(previousMetadata))
+  await writeFile(path.join(root, 'recovery.sql'), 'select 1;')
+  const fetch = vi.fn(async (url: URL) => url.pathname.endsWith('/health')
+    ? new Response(JSON.stringify({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }))
+    : new Response(JSON.stringify({ commitSha: candidate, bundleDigest: 'c'.repeat(64) })))
+  const ctx = {
+    root, directory: root, databaseRoot: root, dryRun: true, candidate, fetch, run: edgeRun(),
+    config: {
+      frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
+      expectedMain: edgeMain, previousEdgeMetadata: metadataFile,
+      previousEdgeDownloads: { api: apiDownload, 'live-poll': pollDownload },
+      recoverySql: path.join(root, 'recovery.sql'),
+    },
+    state: { completed: {} as Record<string, any> },
+  }
+  return { root, oldSha, edgeMain, ctx }
+}
+
+async function preparedMixedBackup() {
+  const fixture = await mixedEdgeFixture()
+  const result = await backup(fixture.ctx)
+  fixture.ctx.state.completed.backup = result
+  return { ...fixture, result }
+}
+
+it('captures an unstamped mixed-commit Edge pair with byte-verified archives', async () => {
+  const { root, oldSha, edgeMain, result } = await preparedMixedBackup()
+  expect(result.edge).toMatchObject({ stamped: false, marker: { commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest } })
+  expect(result.previousFunctions).toEqual(['api', 'live-poll'])
+  expect(result.edge.functions.api).toMatchObject({ version: 110, ezbrSha256: 'a'.repeat(64), matchedCommit: edgeMain, root: 'previous-edge/functions/api', downloadedFileCount: 3 })
+  expect(result.edge.functions['live-poll']).toMatchObject({ version: 86, ezbrSha256: 'b'.repeat(64), matchedCommit: oldSha, root: 'previous-edge/functions/live-poll', downloadedFileCount: 3 })
+  const files = result.files as Record<string, string>
+  for (const record of Object.values(result.edge.functions) as any[]) {
+    for (const [file, hash] of Object.entries(record.fileHashes)) expect(files[`${record.root}/${file}`]).toBe(hash)
+  }
+  expect(await readFile(path.join(root, 'previous-edge/functions/api/supabase/functions/_shared/releaseMetadata.ts'), 'utf8')).toBe(edgePlaceholder)
+  expect(JSON.parse(await readFile(path.join(root, 'edge-before.json'), 'utf8'))).toEqual(result.edge)
+  expect(JSON.parse(await readFile(path.join(root, 'functions-list-metadata.json'), 'utf8'))).toEqual(previousMetadata)
+  expect(files['edge-before.json']).toBe(sha256(await readFile(path.join(root, 'edge-before.json'))))
+  expect(files['functions-list-metadata.json']).toBe(sha256(await readFile(path.join(root, 'functions-list-metadata.json'))))
+})
+
+it('restores each unstamped function from its own archived tree in dry-run mode', async () => {
+  const { root, oldSha, edgeMain, ctx } = await preparedMixedBackup()
+  const deno: [string, string][] = []
+  ctx.run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    expect(bin).toBe('deno')
+    deno.push([cwd, args[args.length - 1]])
+    return { stdout: '', stderr: '' }
+  })
+  const result = await rollback(ctx)
+  expect(result.restoredFunctions).toEqual([
+    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, root: 'previous-edge/functions/api' }),
+    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, root: 'previous-edge/functions/live-poll' }),
+  ])
+  expect(deno).toEqual([
+    [path.join(root, 'previous-edge/functions/api'), path.join(root, 'previous-edge/functions/api/supabase/functions/api/index.ts')],
+    [path.join(root, 'previous-edge/functions/live-poll'), path.join(root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts')],
+  ])
+})
+
+it('deploys each unstamped function from its own verified root in live rollback', async () => {
+  const { root, oldSha, edgeMain, ctx } = await preparedMixedBackup()
+  const deploys: [string[], string][] = []
+  const liveRun = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase' && args[0] === 'functions' && args[1] === 'list') return { stdout: JSON.stringify(previousMetadata), stderr: '' }
+    deploys.push([args, cwd])
+    return { stdout: '', stderr: '' }
+  })
+  const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef: 'a'.repeat(20) }, run: liveRun }
+  const result = await rollback(live)
+  expect(deploys).toEqual([
+    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/functions/api')],
+    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/functions/live-poll')],
+  ])
+  expect(result.restoredFunctions).toEqual([
+    expect.objectContaining({ slug: 'api', matchedCommit: edgeMain }),
+    expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha }),
+  ])
+})
+
+it('refuses a wrong previous version in state before deploying either function', async () => {
+  const { ctx } = await preparedMixedBackup()
+  ctx.state.completed.backup.edge.functions['live-poll'].version = 999
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Edge backup record changed')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a corrupted previousFunctions list before deploying either function', async () => {
+  const { ctx } = await preparedMixedBackup()
+  ctx.state.completed.backup.previousFunctions = ['api']
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Edge backup previousFunctions are invalid')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a wrong previous version in captured metadata before deploying either function', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  const file = path.join(root, 'functions-list-metadata.json')
+  const metadata = JSON.parse(await readFile(file, 'utf8'))
+  metadata[1].version = 999
+  await writeFile(file, JSON.stringify(metadata))
+  ctx.state.completed.backup.files['functions-list-metadata.json'] = sha256(await readFile(file))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Edge backup metadata differs')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a missing archived function file before deploying either function', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  await rm(path.join(root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts'))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Backup missing')
+  expect(run).not.toHaveBeenCalled()
+})
+
+it('refuses a changed archived function file before deploying either function', async () => {
+  const { root, ctx } = await preparedMixedBackup()
+  await writeFile(path.join(root, 'previous-edge/functions/live-poll/supabase/functions/live-poll/index.ts'), 'tampered')
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow('Backup changed')
+  expect(run).not.toHaveBeenCalled()
+})
+
+async function stampedEdgeFixture(stampDigest: string) {
+  const { root, edgeMain } = await edgeRepository()
+  await writeRelative(root, 'scripts/stamp-edge-release-provenance.mjs', `import { readFile } from 'node:fs/promises'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+const directory = path.dirname(fileURLToPath(import.meta.url))
+export const stampEdgeReleaseProvenance = async ({ commitSha }) => ({
+  commitSha,
+  edgeArtifactDigest: JSON.parse(await readFile(path.join(directory, 'stamp-digest.json'), 'utf8')).digest,
+})
+`)
+  await writeFile(path.join(root, 'scripts/stamp-digest.json'), JSON.stringify({ digest: stampDigest }))
+  await writeFile(path.join(root, 'recovery.sql'), 'select 1;')
+  const fetch = vi.fn(async (url: URL) => url.pathname.endsWith('/health')
+    ? new Response(JSON.stringify({ ok: true, commitSha: edgeMain, edgeArtifactDigest: 'd'.repeat(64) }))
+    : new Response(JSON.stringify({ commitSha: candidate, bundleDigest: 'c'.repeat(64) })))
+  const ctx = {
+    root, directory: root, databaseRoot: root, dryRun: true, candidate, fetch, run: edgeRun(),
+    config: {
+      frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
+      expectedMain: edgeMain, recoverySql: path.join(root, 'recovery.sql'),
+    },
+    state: { completed: {} as Record<string, any> },
+  }
+  return { root, edgeMain, ctx }
+}
+
+it('keeps the strict stamped backup path and archives the deployed commit', async () => {
+  const { root, edgeMain, ctx } = await stampedEdgeFixture('d'.repeat(64))
+  const result = await backup(ctx)
+  expect(result.edge).toMatchObject({ commitSha: edgeMain, edgeArtifactDigest: 'd'.repeat(64) })
+  expect(result.edge.stamped).toBeUndefined()
+  expect(result.previousFunctions).toEqual(['api', 'live-poll'])
+  expect((result.files as Record<string, string>)['previous-edge/supabase/config.toml']).toBe(sha256(await readFile(path.join(root, 'previous-edge/supabase/config.toml'))))
+  expect(ctx.run.mock.calls.some(([bin, args]) => bin === 'deno' || (bin === 'supabase' && args[0] === 'functions'))).toBe(false)
+})
+
+it('refuses a stamped digest mismatch before deploying any function', async () => {
+  const { ctx } = await stampedEdgeFixture('e'.repeat(64))
+  await expect(backup(ctx)).rejects.toThrow('Previous Edge source does not reproduce the deployed artifact')
+  expect(ctx.run.mock.calls.some(([bin, args]) => bin === 'deno' || (bin === 'supabase' && args[0] === 'functions'))).toBe(false)
+})
+
+it('accepts only a complete unstamped Edge marker when unstamped capture is allowed', async () => {
+  const health = (body: unknown) => ({ dryRun: true, fetch: vi.fn(async () => new Response(JSON.stringify(body))) })
+  const value = await marker(health({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }), 'http://127.0.0.1:59421/functions/v1/api/health', 'Edge', undefined, undefined, { allowUnstamped: true })
+  expect(value).toMatchObject({ commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest })
+  await expect(marker(health({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }), 'http://127.0.0.1:59421/functions/v1/api/health', 'Edge')).rejects.toThrow('Invalid Edge identity')
+})
+
+it.each([
+  [{ ok: false, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }],
+  [{ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: 'd'.repeat(64) }],
+  [{ ok: true, commitSha: 'a'.repeat(40), edgeArtifactDigest: unstampedDigest }],
+  [{ ok: true, commitSha: 'HEAD', edgeArtifactDigest: 'd'.repeat(64) }],
+])('refuses a partial or malformed Edge marker: %j', async body => {
+  const ctx = { dryRun: true, fetch: vi.fn(async () => new Response(JSON.stringify(body))) }
+  await expect(marker(ctx, 'http://127.0.0.1:59421/functions/v1/api/health', 'Edge', undefined, undefined, { allowUnstamped: true })).rejects.toThrow('Invalid Edge identity')
+})
+
+it('accepts unstamped fixture inputs only in dry-run mode', () => {
+  const dry = { ...config(), previousEdgeMetadata: 'metadata.json', previousEdgeDownloads: { api: 'downloads/api' } }
+  expect(() => validateConfig(dry, true)).not.toThrow()
+  const live = { ...config(), frontendUrl: 'https://app.example', edgeUrl: 'https://project.supabase.co/functions/v1/api', projectRef: 'a'.repeat(20), pr: 1 }
+  expect(() => validateConfig(live, false)).not.toThrow()
+  expect(() => validateConfig({ ...live, previousEdgeMetadata: 'metadata.json' }, false)).toThrow('only available in dry-run mode')
+  expect(() => validateConfig({ ...live, previousEdgeDownloads: { api: 'downloads/api' } }, false)).toThrow('only available in dry-run mode')
+  expect(() => validateConfig({ ...dry, previousEdgeDownloads: ['downloads/api'] }, true)).toThrow('previousEdgeDownloads')
+})
+
+it('allows read-only rev-list and ls-tree through the dry-run command guard', async () => {
+  const execute = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  await guardedCommand(true, execute)('git', ['rev-list', main, '--', 'supabase/functions'], '/fixture')
+  await guardedCommand(true, execute)('git', ['ls-tree', '-r', main, '--', 'supabase/functions'], '/fixture')
+  expect(execute).toHaveBeenCalledTimes(2)
 })
