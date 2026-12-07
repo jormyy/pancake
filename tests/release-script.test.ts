@@ -502,7 +502,7 @@ const supabasePackageLock = {
 const npmMetadata = [{ slug: 'api', name: 'api', status: 'ACTIVE', version: 111, updated_at: 1000, verify_jwt: false, ezbr_sha256: 'e'.repeat(64) }]
 const npmSource = (specifier: string, tag: string) => `import { createClient } from '${specifier}'\nexport const tag = '${tag}'\nexport const client = createClient\n`
 
-async function npmEdgeRepository(specifier: string) {
+async function npmEdgeRepository(specifier: string, pollSpecifier: string | null = null) {
   const root = await temporary()
   await command('git', ['init', '-q', '-b', 'main'], root)
   await command('git', ['config', 'user.email', 'release@example.com'], root)
@@ -510,21 +510,31 @@ async function npmEdgeRepository(specifier: string) {
   await writeRelative(root, 'package.json', '{"name":"probe","version":"1.0.0"}\n')
   await writeRelative(root, 'deno.lock', `{"version":"5","redirects":{},"remote":{},"workspace":{"packageJson":{"dependencies":["${specifier}"]}}}\n`)
   await writeRelative(root, 'package-lock.json', JSON.stringify(supabasePackageLock, null, 2))
-  await writeRelative(root, 'supabase/config.toml', '[functions.api]\nverify_jwt = false\n')
+  await writeRelative(root, 'supabase/config.toml', pollSpecifier
+    ? '[functions.api]\nverify_jwt = false\n\n[functions.live-poll]\nverify_jwt = true\n'
+    : '[functions.api]\nverify_jwt = false\n')
   await writeRelative(root, 'supabase/functions/api/index.ts', npmSource(specifier, 'v1'))
+  if (pollSpecifier) await writeRelative(root, 'supabase/functions/live-poll/index.ts', npmSource(pollSpecifier, 'v1'))
   const oldSha = await commitAll(root, 'old')
   await writeRelative(root, 'supabase/functions/api/index.ts', npmSource(specifier, 'v2'))
+  if (pollSpecifier) await writeRelative(root, 'supabase/functions/live-poll/index.ts', npmSource(pollSpecifier, 'v2'))
   const edgeMain = await commitAll(root, 'main')
   await command('git', ['update-ref', 'refs/remotes/origin/main', edgeMain], root)
   await command('git', ['checkout', '-qb', 'candidate'], root)
+  await writeRelative(root, 'supabase/functions/api/index.ts', npmSource(specifier, 'v3'))
+  if (pollSpecifier) await writeRelative(root, 'supabase/functions/live-poll/index.ts', npmSource(pollSpecifier, 'v3'))
+  await commitAll(root, 'candidate')
   return { root, oldSha, edgeMain }
 }
 
-async function npmEdgeFixture(specifier = 'npm:@supabase/supabase-js@2.98.0') {
-  const { root, oldSha, edgeMain } = await npmEdgeRepository(specifier)
+const pollMetadata = { slug: 'live-poll', name: 'live-poll', status: 'ACTIVE', version: 87, updated_at: 900, verify_jwt: true, ezbr_sha256: 'f'.repeat(64) }
+
+async function npmEdgeFixture(specifier = 'npm:@supabase/supabase-js@2.98.0', pollSpecifier: string | null = null) {
+  const { root, oldSha, edgeMain } = await npmEdgeRepository(specifier, pollSpecifier)
   const download = await downloadFixture(root, 'api', { 'supabase/functions/api/index.ts': npmSource(specifier, 'v1') })
+  const pollDownload = pollSpecifier ? await downloadFixture(root, 'live-poll', { 'supabase/functions/live-poll/index.ts': npmSource(pollSpecifier, 'v1') }) : null
   const metadataFile = path.join(root, 'previous-functions.json')
-  await writeFile(metadataFile, JSON.stringify(npmMetadata))
+  await writeFile(metadataFile, JSON.stringify(pollSpecifier ? [...npmMetadata, pollMetadata] : npmMetadata))
   await writeFile(path.join(root, 'recovery.sql'), 'select 1;')
   const fetch = vi.fn(async (url: URL) => url.pathname.endsWith('/health')
     ? new Response(JSON.stringify({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }))
@@ -533,7 +543,8 @@ async function npmEdgeFixture(specifier = 'npm:@supabase/supabase-js@2.98.0') {
     root, directory: root, databaseRoot: root, dryRun: true, candidate, fetch, run: edgeRun(),
     config: {
       frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
-      expectedMain: edgeMain, previousEdgeMetadata: metadataFile, previousEdgeDownloads: { api: download },
+      expectedMain: edgeMain, previousEdgeMetadata: metadataFile,
+      previousEdgeDownloads: pollDownload ? { api: download, 'live-poll': pollDownload } : { api: download },
       recoverySql: path.join(root, 'recovery.sql'),
     },
     state: { completed: {} as Record<string, any> },
@@ -579,15 +590,17 @@ it('restores each unstamped function from its own archived tree in dry-run mode'
 
 it('deploys each unstamped function from its own verified root in live rollback', async () => {
   const { root, oldSha, edgeMain, ctx } = await preparedMixedBackup()
-  const deploys: [string[], string][] = []
+  const events: [string, string[], string][] = []
   const liveRun = vi.fn(async (bin: string, args: string[], cwd: string) => {
     if (bin === 'supabase' && args[0] === 'functions' && args[1] === 'list') return { stdout: JSON.stringify(previousMetadata), stderr: '' }
-    deploys.push([args, cwd])
+    events.push([bin, args, cwd])
     return { stdout: '', stderr: '' }
   })
   const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef: 'a'.repeat(20) }, run: liveRun }
   const result = await rollback(live)
-  expect(deploys).toEqual([
+  expect(events.map(([bin]) => bin)).toEqual(['deno', 'deno', 'supabase', 'supabase'])
+  expect(events.map(([, args]) => args[0])).toEqual(['bundle', 'bundle', 'functions', 'functions'])
+  expect(events.filter(([bin]) => bin === 'supabase').map(([, args, cwd]) => [args, cwd])).toEqual([
     [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/api')], path.join(root, 'previous-edge/deploy/api')],
     [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/live-poll')], path.join(root, 'previous-edge/deploy/live-poll')],
   ])
@@ -986,7 +999,10 @@ it('bundles an unstamped function with a frozen lockfile derived from package-lo
   const result = await rollback(ctx)
   expect(result.restoredFunctions).toEqual([expect.objectContaining({ slug: 'api', matchedCommit: ctx.state.completed.backup.edge.functions.api.matchedCommit })])
   expect((await stat(path.join(root, 'previous-edge/bundles/api.bundle.js'))).size).toBeGreaterThan(0)
-  expect(await listRelative(path.join(root, 'previous-edge/bundles'))).toContain('api.deno.lock')
+  expect(await listRelative(path.join(root, 'previous-edge/bundles'))).toEqual(['api.bundle.js'])
+  const lock = JSON.parse(await readFile(path.join(root, 'previous-edge/deploy/api/deno.lock'), 'utf8'))
+  expect(lock.specifiers['npm:@supabase/supabase-js@2.98.0']).toBe('2.98.0')
+  expect(Object.keys(lock.npm)).toContain('@supabase/supabase-js@2.98.0')
   expect(await listRelative(path.join(root, 'previous-edge/deploy/api'))).toEqual(['deno.lock', 'supabase/config.toml', 'supabase/functions/api/index.ts'])
 })
 
@@ -1004,6 +1020,23 @@ it('refuses to bundle an unstamped function whose npm import is absent from the 
   await expect(rollback(target)).rejects.toThrow(/lockfile/i)
   expect(deployed).toEqual([])
   expect(await listRelative(path.join(root, 'previous-edge/bundles'))).not.toContain('api.bundle.js')
+})
+
+it('refuses non-dry rollback before any deploy when a prepared function cannot be frozen-bundled', async () => {
+  const { ctx } = await npmEdgeFixture('npm:@supabase/supabase-js@2.98.0', 'npm:left-pad@1.3.0')
+  ctx.state.completed.backup = await backup(ctx)
+  const deployed: string[][] = []
+  const run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase') {
+      if (args[0] === 'functions' && args[1] === 'deploy') deployed.push(args)
+      return { stdout: args[0] === 'functions' && args[1] === 'list' ? JSON.stringify([...npmMetadata, pollMetadata]) : '', stderr: '' }
+    }
+    return command(bin, args, cwd)
+  })
+  const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef: 'a'.repeat(20) }, run }
+  await expect(rollback(live)).rejects.toThrow(/lockfile/i)
+  expect(deployed).toEqual([])
+  expect(await listRelative(path.join(ctx.root, 'previous-edge/bundles'))).toEqual(['api.bundle.js'])
 })
 
 it('accepts edgeDeployUrl only as a loopback dry-run target', () => {

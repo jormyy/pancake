@@ -329,11 +329,6 @@ async function prepareUnstampedDeployRoot(ctx, record) {
   requireValue(sha256(config) === record.fileHashes['supabase/config.toml'], `Edge source config changed: ${record.slug}`)
   const configBytes = typeof record.verifyJwt === 'boolean' ? Buffer.from(reconcileVerifyJwt(config.toString('utf8'), record.slug, record.verifyJwt)) : config
   await writeFile(path.join(deployRoot, 'supabase/config.toml'), configBytes)
-  if (Object.hasOwn(record.fileHashes, 'deno.lock')) {
-    const lock = await readFile(path.join(sourceRoot, 'deno.lock'))
-    requireValue(sha256(lock) === record.fileHashes['deno.lock'], `Edge source lock changed: ${record.slug}`)
-    await writeFile(path.join(deployRoot, 'deno.lock'), lock)
-  }
   for (const [file, expectedHash] of Object.entries(record.downloadedFiles).sort(([a], [b]) => a.localeCompare(b))) {
     requireValue(!path.isAbsolute(file) && file.startsWith('supabase/functions/') && !file.split('/').includes('..'), `Edge deploy path is invalid: ${file}`)
     const bytes = await readFile(path.join(sourceRoot, file))
@@ -342,50 +337,8 @@ async function prepareUnstampedDeployRoot(ctx, record) {
     await mkdir(path.dirname(target), { recursive: true, mode: 0o700 })
     await writeFile(target, bytes)
   }
+  if (Object.hasOwn(record.fileHashes, 'deno.lock')) await writeFrozenDeployLock(record.slug, deployRoot, sourceRoot, record.fileHashes)
   return deployRoot
-}
-
-const SEMVER_PARTS = /^v?(\d+)\.(\d+)\.(\d+)/
-
-function versionParts(value) {
-  const match = String(value).match(SEMVER_PARTS)
-  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null
-}
-
-function compareVersions(left, right) {
-  const a = versionParts(left)
-  const b = versionParts(right)
-  for (let index = 0; index < 3; index += 1) {
-    if (a[index] !== b[index]) return a[index] - b[index]
-  }
-  return 0
-}
-
-function satisfiesRange(version, range) {
-  const text = String(range).trim()
-  if (text === '*' || text === '' || text === 'latest') return Boolean(versionParts(version))
-  const target = text.replace(/^[>=^~]+/, '')
-  if (!versionParts(version) || !versionParts(target) || compareVersions(version, target) < 0) return false
-  if (text.startsWith('^')) {
-    const a = versionParts(version)
-    const b = versionParts(target)
-    return b[0] > 0 ? a[0] === b[0] : a[0] === 0 && a[1] === b[1]
-  }
-  if (text.startsWith('~')) {
-    const a = versionParts(version)
-    const b = versionParts(target)
-    return a[0] === b[0] && a[1] === b[1]
-  }
-  return text.startsWith('>=') || compareVersions(version, target) === 0
-}
-
-function packageLockEntry(packageLock, name, range, parent) {
-  const keys = parent ? [`node_modules/${parent}/node_modules/${name}`, `node_modules/${name}`] : [`node_modules/${name}`]
-  for (const key of keys) {
-    const entry = packageLock.packages?.[key]
-    if (entry && satisfiesRange(entry.version, range) && typeof entry.integrity === 'string' && entry.integrity) return entry
-  }
-  return null
 }
 
 async function npmImports(directory) {
@@ -400,65 +353,69 @@ async function npmImports(directory) {
   return [...imports].map(([specifier, pin]) => ({ specifier, ...pin }))
 }
 
-async function frozenLock(ctx, slug, root, sourceRoot, fileHashes) {
-  const local = path.join(root, 'deno.lock')
-  const lock = JSON.parse(await readFile(local, 'utf8'))
-  const missing = (await npmImports(path.join(root, 'supabase/functions')))
+async function writeFrozenDeployLock(slug, deployRoot, sourceRoot, fileHashes) {
+  const lockBytes = await readFile(path.join(sourceRoot, 'deno.lock'))
+  requireValue(sha256(lockBytes) === fileHashes['deno.lock'], `Edge source lock changed: ${slug}`)
+  const lock = JSON.parse(lockBytes.toString('utf8'))
+  const missing = (await npmImports(path.join(deployRoot, 'supabase/functions')))
     .filter(({ specifier, name, version }) => !lock.specifiers?.[specifier] && !(name && version && lock.specifiers?.[`npm:${name}@${version}`]))
-  if (missing.length === 0 || !Object.hasOwn(fileHashes, 'package-lock.json')) return local
-  const bytes = await readFile(path.join(sourceRoot, 'package-lock.json'))
-  requireValue(sha256(bytes) === fileHashes['package-lock.json'], `Edge source package lock changed: ${slug}`)
-  const packageLock = JSON.parse(bytes.toString('utf8'))
+  if (missing.length === 0 || !Object.hasOwn(fileHashes, 'package-lock.json')) {
+    await writeFile(path.join(deployRoot, 'deno.lock'), lockBytes)
+    return
+  }
+  const packageBytes = await readFile(path.join(sourceRoot, 'package-lock.json'))
+  requireValue(sha256(packageBytes) === fileHashes['package-lock.json'], `Edge source package lock changed: ${slug}`)
+  const packageLock = JSON.parse(packageBytes.toString('utf8'))
   const nodes = new Map()
-  const resolve = (name, range, parent) => {
-    const entry = packageLockEntry(packageLock, name, range, parent)
-    if (!entry) return null
+  const queue = []
+  const enqueue = (name, entry) => {
     const key = `${name}@${entry.version}`
-    if (!nodes.has(key)) nodes.set(key, { entry, edges: [] })
+    if (!nodes.has(key)) {
+      nodes.set(key, { entry, dependencies: [] })
+      queue.push([name, entry])
+    }
     return key
   }
   const specifiers = { ...(lock.specifiers ?? {}) }
-  const queue = []
   for (const { specifier, name, version } of missing) {
     if (!name || !version) continue
-    const key = resolve(name, version, null)
-    if (!key) continue
-    specifiers[specifier] = nodes.get(key).entry.version
-    queue.push([key, name])
+    const entry = packageLock.packages?.[`node_modules/${name}`]
+    if (!entry || entry.version !== version || typeof entry.integrity !== 'string' || !entry.integrity) continue
+    specifiers[specifier] = version
+    enqueue(name, entry)
   }
   const expanded = new Set()
   while (queue.length) {
-    const [key, name] = queue.shift()
+    const [name, entry] = queue.shift()
+    const key = `${name}@${entry.version}`
     if (expanded.has(key)) continue
     expanded.add(key)
     const node = nodes.get(key)
-    for (const [dependency, range] of Object.entries(node.entry.dependencies ?? {})) {
-      const child = resolve(dependency, range, name)
+    for (const dependency of Object.keys(node.entry.dependencies ?? {})) {
+      const child = [`node_modules/${name}/node_modules/${dependency}`, `node_modules/${dependency}`]
+        .map(candidate => packageLock.packages?.[candidate])
+        .find(candidate => candidate && typeof candidate.version === 'string' && candidate.version && typeof candidate.integrity === 'string' && candidate.integrity)
       if (!child) continue
-      node.edges.push(child)
-      queue.push([child, dependency])
+      node.dependencies.push(`${dependency}@${child.version}`)
+      enqueue(dependency, child)
     }
   }
   const npm = { ...(lock.npm ?? {}) }
-  for (const [key, node] of nodes) npm[key] = { integrity: node.entry.integrity, dependencies: node.edges }
-  const output = localFile(ctx, path.posix.join('previous-edge/bundles', `${slug}.deno.lock`))
-  await mkdir(path.dirname(output), { recursive: true, mode: 0o700 })
-  await writeFile(output, JSON.stringify({ ...lock, specifiers, npm }))
-  return output
+  for (const [key, node] of nodes) npm[key] = { integrity: node.entry.integrity, dependencies: node.dependencies }
+  await writeFile(path.join(deployRoot, 'deno.lock'), JSON.stringify({ ...lock, specifiers, npm }))
 }
 
 async function installFunctions(ctx, targets) {
-  if (ctx.dryRun) {
-    for (const { slug, root, bundle = false, lockPath = null } of targets) {
+  for (const { slug, root, bundle = false, hasLock = false } of targets) {
+    if (bundle) {
       await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
-      if (bundle) {
-        const bundleOutput = localFile(ctx, path.posix.join('previous-edge/bundles', `${slug}.bundle.js`))
-        await rm(bundleOutput, { force: true })
-        await mkdir(path.dirname(bundleOutput), { recursive: true, mode: 0o700 })
-        await ctx.run('deno', ['bundle', '--no-config', ...(lockPath ? ['--frozen', `--lock=${lockPath}`] : ['--no-lock']), '--node-modules-dir=none', '--output', bundleOutput, path.join(root, `supabase/functions/${slug}/index.ts`)], root)
-      } else {
-        await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${slug}/index.ts`)], root)
-      }
+      const bundleOutput = localFile(ctx, path.posix.join('previous-edge/bundles', `${slug}.bundle.js`))
+      await rm(bundleOutput, { force: true })
+      await mkdir(path.dirname(bundleOutput), { recursive: true, mode: 0o700 })
+      await ctx.run('deno', ['bundle', '--no-config', ...(hasLock ? ['--frozen', `--lock=${path.join(root, 'deno.lock')}`] : ['--no-lock']), '--node-modules-dir=none', '--output', bundleOutput, path.join(root, `supabase/functions/${slug}/index.ts`)], root)
+    } else if (ctx.dryRun) {
+      await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
+      await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${slug}/index.ts`)], root)
     }
   }
   if (localTarget(ctx)) {
@@ -615,10 +572,7 @@ export async function rollback(ctx) {
         root: record.root, deployRoot: path.posix.join('previous-edge/deploy', slug), verifyJwt: record.verifyJwt,
         fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount,
       })
-      const lockPath = Object.hasOwn(record.fileHashes, 'deno.lock')
-        ? await frozenLock(ctx, slug, deployRoot, localFile(ctx, record.root), record.fileHashes)
-        : null
-      targets.push({ slug, root: deployRoot, bundle: true, lockPath })
+      targets.push({ slug, root: deployRoot, bundle: true, hasLock: Object.hasOwn(record.fileHashes, 'deno.lock') })
     }
     await installFunctions(ctx, targets)
   } else {
