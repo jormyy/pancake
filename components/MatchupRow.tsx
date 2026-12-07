@@ -8,15 +8,16 @@ import { slotColor } from '@/constants/positions'
 import { alpha, borderWidth, colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { PosTag } from '@/components/PosTag'
 import { TeamLogo } from '@/components/TeamLogo'
-import { InjuryTag } from '@/components/InjuryTag'
+import { InjuryTag, injuryTagKind } from '@/components/InjuryTag'
 import { InjuryBadge } from '@/components/Badge'
 import { formatAvgPoints, formatPoints, playerHeadshotUrl } from '@/lib/format'
 import type { StatColumn } from '@/lib/score-breakdown'
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { Avatar } from '@/components/Avatar'
 import { formatLeagueClock } from '@/lib/timezone'
-import { LOGO_CHARS, matchupName } from '@/components/player/matchup-name'
+import { fitCompactPlayerName, LOGO_CHARS, matchupName, playerSurnameKey } from '@/components/player/matchup-name'
 import { gameClockLabel, gamePeriodLabel, sameMatchupGame, type MatchupGame } from '@/lib/game-clock'
+import { compactPlayerTextWidth, MATCHUP_AVATAR_FRAME } from '@/lib/matchup-row-layout'
 
 export { gamePeriodLabel, sameMatchupGame, type MatchupGame }
 
@@ -28,6 +29,7 @@ const NAME_MIN_W = componentTokens.matchupRow.nameMinWidth
 const COMPACT_SCORE_TARGET_W = componentTokens.matchupRow.compactScoreTargetWidth
 const COMPACT_SCORE_W = componentTokens.matchupRow.compactScoreWidth
 const COMPACT_SCORE_HIT_INSET = componentTokens.matchupRow.compactScoreHitInset
+const COMPACT_SCORE_TEXT_INSET = componentTokens.matchupRow.compactScoreTextInset
 const STABLE_PLACEHOLDER = '—'
 
 export function sameLiveStatLine(a: LiveStatLine | undefined, b: LiveStatLine | undefined): boolean {
@@ -87,10 +89,12 @@ const GAME_LOGO_SIZE = 14
 const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
 
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
-const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
+const AVATAR_FRAME = MATCHUP_AVATAR_FRAME
+const INJURY_BADGE_WIDTH = 22
+const FALLBACK_COMPACT_VIEWPORT = 375
 
-function LineupAvatar({ player, compact = false, narrowCompact = false }: { player: LineupPlayer; compact?: boolean; narrowCompact?: boolean }) {
-    const frame = compact && narrowCompact ? componentTokens.matchupRow.compactAvatar + 2 : AVATAR_FRAME
+function LineupAvatar({ player }: { player: LineupPlayer }) {
+    const frame = AVATAR_FRAME
     const size = frame - 2
     return (
         <View style={styles.avatarSlot}>
@@ -228,7 +232,8 @@ function PlayerSide({
     matchup,
     timezone,
     compact,
-    narrowCompact,
+    compactTextWidth,
+    duplicateSurnames,
     dense,
     statColumns,
     onOpenPlayer,
@@ -247,7 +252,8 @@ function PlayerSide({
     matchup?: MatchupGame
     timezone?: string
     compact: boolean
-    narrowCompact: boolean
+    compactTextWidth?: number
+    duplicateSurnames?: Set<string>
     dense: boolean
     statColumns: StatColumn[] | null
     onOpenPlayer?: () => void
@@ -256,7 +262,19 @@ function PlayerSide({
     projection?: number
 }) {
 
-    const displayName = player ? matchupName(player.displayName, player.nbaTeam ? LOGO_CHARS : 0) : ''
+    let displayName = ''
+    if (player) {
+        if (!compact) {
+            displayName = matchupName(player.displayName, player.nbaTeam ? LOGO_CHARS : 0)
+        } else {
+            const logoInset = player.nbaTeam ? COMPACT_GAME_LOGO_SIZE + spacing.xxs : 0
+            const injuryInset = player.injuryStatus && !injuryTagKind(player.injuryStatus) ? INJURY_BADGE_WIDTH : 0
+            const availableWidth = Math.max(0, (compactTextWidth ?? compactPlayerTextWidth(FALLBACK_COMPACT_VIEWPORT)) - logoInset - injuryInset)
+            displayName = fitCompactPlayerName(player.displayName, availableWidth, {
+                keepInitial: duplicateSurnames?.has(playerSurnameKey(player.displayName)) ?? false,
+            })
+        }
+    }
     const nameRef = useFittedText(displayName, !compact)
     const gameParts = player ? matchupParts(player.nbaTeam, matchup, timezone) : null
     const detail = matchupLine(gameParts)
@@ -292,7 +310,7 @@ function PlayerSide({
                 testID="matchup-player-name"
                 style={[styles.sideName, compact && styles.sideNameCompact, dense && styles.sideNameDense, !hasGame && styles.noGameName]}
                 numberOfLines={1}
-                ellipsizeMode={compact ? 'tail' : 'clip'}
+                ellipsizeMode="clip"
             >
                 {displayName}
             </Text>
@@ -335,7 +353,7 @@ function PlayerSide({
         )
         block = (
             <View style={[styles.playerContent, { justifyContent: align, gap: compact ? componentTokens.matchupRow.compactAvatarGap : spacing.xs }]}>
-                {mirror([<LineupAvatar key="avatar" player={player} compact={compact} narrowCompact={narrowCompact} />, text])}
+                {mirror([<LineupAvatar key="avatar" player={player} />, text])}
             </View>
         )
     }
@@ -373,7 +391,8 @@ type MatchupRowProps = {
     timezone?: string
     isExtraOppRow?: boolean
     compact?: boolean
-    narrowCompact?: boolean
+    compactTextWidth?: number
+    duplicateSurnames?: Set<string>
     dense?: boolean
     motionDelay?: number
     statColumns?: StatColumn[] | null
@@ -395,7 +414,8 @@ function MatchupRowImpl({
     timezone,
     isExtraOppRow = false,
     compact = false,
-    narrowCompact = false,
+    compactTextWidth,
+    duplicateSurnames,
     dense = false,
     motionDelay = 0,
     statColumns = null,
@@ -446,7 +466,8 @@ function MatchupRowImpl({
                     matchup={myPlayer?.nbaTeam ? teamMatchups.get(myPlayer.nbaTeam) : undefined}
                     timezone={timezone}
                     compact={compact}
-                    narrowCompact={narrowCompact}
+                    compactTextWidth={compactTextWidth}
+                    duplicateSurnames={duplicateSurnames}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -488,7 +509,8 @@ function MatchupRowImpl({
                     matchup={oppPlayer?.nbaTeam ? teamMatchups.get(oppPlayer.nbaTeam) : undefined}
                     timezone={timezone}
                     compact={compact}
-                    narrowCompact={narrowCompact}
+                    compactTextWidth={compactTextWidth}
+                    duplicateSurnames={duplicateSurnames}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -505,7 +527,8 @@ export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps)
     if (previous.myPlayer !== next.myPlayer || previous.oppPlayer !== next.oppPlayer) return false
     if (previous.slotType !== next.slotType || previous.slotIndex !== next.slotIndex
         || previous.isExtraOppRow !== next.isExtraOppRow || previous.compact !== next.compact
-        || previous.narrowCompact !== next.narrowCompact
+        || previous.compactTextWidth !== next.compactTextWidth
+        || previous.duplicateSurnames !== next.duplicateSurnames
         || previous.dense !== next.dense || previous.motionDelay !== next.motionDelay
         || previous.timezone !== next.timezone) return false
     if (previous.onOpenPlayer !== next.onOpenPlayer || previous.onOpenDetails !== next.onOpenDetails) return false
@@ -577,9 +600,9 @@ const styles = StyleSheet.create({
     },
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', width: COMPACT_SCORE_TARGET_W, minHeight: controlSize.minTouch },
-    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET },
-    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET },
+    scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', width: COMPACT_SCORE_TARGET_W, minHeight: controlSize.minTouch, zIndex: 1 },
+    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET, marginLeft: -COMPACT_SCORE_TEXT_INSET },
+    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET, marginRight: -COMPACT_SCORE_TEXT_INSET },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },

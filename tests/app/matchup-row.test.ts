@@ -2,6 +2,8 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow, sameMatchupGame } from '@/components/MatchupRow'
+import { duplicateSurnameKeys } from '@/components/player/matchup-name'
+import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 import type { LiveStatLine } from '@/lib/games'
 import { componentTokens } from '@/constants/tokens'
 
@@ -27,13 +29,41 @@ it.each(['1629018', 'IOS67', null])('retains valid headshots on wide rows: %s', 
 })
 
 it.each([
-    [true, 26, 24],
+    [true, 34, 32],
     [false, 34, 32],
-])('sizes compact portraits from the narrow viewport flag (narrowCompact=%s)', async (narrowCompact, frame, size) => {
-    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), narrowCompact })) })
+])('keeps full portraits for every row width (compact=%s)', async (compact, frame, size) => {
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), compact })) })
     const frames = screen.root.findAllByProps({ testID: 'matchup-player-avatar' })
     expect(frames.every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === frame)).toBe(true)
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === size)).toBe(true)
+})
+
+it.each([375, 390])('keeps 34px portraits at a %spx viewport', async viewport => {
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), compactTextWidth: compactPlayerTextWidth(viewport) })) })
+    expect(compactPlayerTextWidth(viewport)).toBeCloseTo(viewport === 375 ? 79.5 : 87)
+    expect(screen.root.findAllByProps({ testID: 'matchup-player-avatar' }).every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === 34)).toBe(true)
+    expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === 32)).toBe(true)
+})
+
+it('drops a unique initial but keeps it for colliding surnames', async () => {
+    const myPlayer = { ...rowPlayer('Mine', 'TOR'), displayName: 'Fred VanVleet', nbaTeam: null, injuryStatus: null }
+    const oppPlayer = { ...rowPlayer('Theirs', 'OKC'), displayName: 'Davis VanVleet', nbaTeam: null, injuryStatus: null }
+    const props = { ...rowProps(), myPlayer, oppPlayer, compactTextWidth: 55, duplicateSurnames: duplicateSurnameKeys([myPlayer.displayName, oppPlayer.displayName]) }
+    await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
+    const names = () => screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(node => node.props.children)
+    expect(names()).toEqual(['F. VanVl…', 'D. VanVl…'])
+    await act(async () => screen.update(React.createElement(MatchupRow, { ...props, duplicateSurnames: new Set<string>() })))
+    expect(names()).toEqual(['VanVleet', 'VanVleet'])
+})
+
+it('reserves the team logo and inline injury badge in the compact name width', async () => {
+    const base = { ...rowProps(), oppPlayer: null, compactTextWidth: 79.5 }
+    const player = { ...rowPlayer('Mine', 'TOR'), displayName: 'Victor Wembanyama', injuryStatus: 'Questionable' }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...base, myPlayer: player })) })
+    const name = () => screen.root.findByProps({ testID: 'matchup-player-name' }).props.children
+    expect(name()).toBe('Wemb…')
+    await act(async () => screen.update(React.createElement(MatchupRow, { ...base, myPlayer: { ...player, nbaTeam: null, injuryStatus: null } })))
+    expect(name()).toBe('Wembanyama')
 })
 
 it('opens profiles and scores while positions stay plain labels', async () => {
