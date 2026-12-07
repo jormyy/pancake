@@ -140,8 +140,62 @@ const generated = execFileSync('supabase', ['gen', 'types', 'typescript',
 ], { encoding: 'utf8' })
 const contents = applyComputedRowFields(applyRpcArgumentOverrides(generated)).trimEnd() + `\n\n${aliases.trim()}\n`
 
+const monthlyPartition = /^(.+)_y(\d{4})m(0[1-9]|1[0-2])$/
+
+/** @param {string} source */
+const canonicalizeMonthlyPartitions = (source) => {
+  const sourceFile = ts.createSourceFile(target, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+  /** @type {import('typescript').TypeLiteralNode[]} */
+  const tables = []
+  /** @param {import('typescript').Node} node */
+  const collectTables = (node) => {
+    if (ts.isPropertySignature(node) && node.type
+      && node.name?.getText(sourceFile).replaceAll(/["']/g, '') === 'Tables'
+      && ts.isTypeLiteralNode(node.type)) {
+      tables.push(node.type)
+    }
+    ts.forEachChild(node, collectTables)
+  }
+  collectTables(sourceFile)
+  /** @type {TextReplacement[]} */
+  const replacements = []
+  for (const literal of tables) {
+    const entries = literal.members
+      .filter(ts.isPropertySignature)
+      .map((member) => ({
+        name: member.name?.getText(sourceFile).replaceAll(/["']/g, '') ?? '',
+        member,
+      }))
+    const names = new Set(entries.map(({ name }) => name))
+    /** @type {Map<string, { month: number, member: import('typescript').PropertySignature }[]>} */
+    const partitions = new Map()
+    for (const { name, member } of entries) {
+      const match = monthlyPartition.exec(name)
+      if (!match || !names.has(match[1])) continue
+      const siblings = partitions.get(match[1]) ?? []
+      siblings.push({ month: Number(match[2]) * 12 + Number(match[3]), member })
+      partitions.set(match[1], siblings)
+    }
+    for (const [parent, siblings] of partitions) {
+      siblings
+        .sort((left, right) => left.month - right.month)
+        .forEach(({ member }, index) => {
+          replacements.push({
+            start: member.name.getStart(sourceFile),
+            end: member.name.getEnd(),
+            text: `${parent}__monthly_partition_${index}`,
+          })
+        })
+    }
+  }
+  return replacements
+    .sort((left, right) => right.start - left.start)
+    .reduce((text, replacement) =>
+      text.slice(0, replacement.start) + replacement.text + text.slice(replacement.end), source)
+}
+
 if (process.argv.includes('--check')) {
-  if (readFileSync(target, 'utf8') !== contents) {
+  if (canonicalizeMonthlyPartitions(readFileSync(target, 'utf8')) !== canonicalizeMonthlyPartitions(contents)) {
     console.error(`${target} is stale; run npm run generate:database-types`)
     process.exitCode = 1
   }
