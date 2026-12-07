@@ -1,5 +1,5 @@
 import { useFittedText } from '@/components/ui/useFittedText'
-import { memo, type ReactNode } from 'react'
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { View, Text, StyleSheet, Platform } from 'react-native'
 import { LineupPlayer } from '@/lib/lineup'
 import { LiveStatLine } from '@/lib/games'
@@ -85,9 +85,52 @@ function matchupLine(parts: ReturnType<typeof matchupParts>): string {
 
 const GAME_LOGO_SIZE = 14
 const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
+const COMPACT_GAME_LINE_GAP = componentTokens.matchupRow.compactGameLineGap
 
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
+
+function useCompactJoinerFit(enabled: boolean, clock: string) {
+    const lineRef = useRef<View>(null)
+    const joinerRef = useRef<Text>(null)
+    const hiddenRef = useRef(false)
+    const joinerWidthRef = useRef(0)
+    const [hidden, setHidden] = useState(false)
+    useLayoutEffect(() => {
+        if (!enabled || Platform.OS !== 'web' || typeof document === 'undefined') {
+            hiddenRef.current = false
+            joinerWidthRef.current = 0
+            setHidden(false)
+            return
+        }
+        const line = lineRef.current as unknown as HTMLElement | null
+        const joiner = joinerRef.current as unknown as HTMLElement | null
+        if (!line || !joiner || typeof line.getBoundingClientRect !== 'function') return
+        let disposed = false
+        const fit = () => {
+            if (disposed) return
+            const joinerWidth = joiner.getBoundingClientRect().width
+            if (joinerWidth > 0) joinerWidthRef.current = joinerWidth
+            let width = line.scrollWidth
+            if (hiddenRef.current) {
+                const others = Array.from(line.children as HTMLCollection).filter(child => child !== joiner)
+                width = others.reduce((total, child) => total + child.getBoundingClientRect().width, 0)
+                    + COMPACT_GAME_LINE_GAP * Math.max(0, others.length - 1)
+                    + joinerWidthRef.current + COMPACT_GAME_LINE_GAP
+            }
+            const next = width > line.clientWidth
+            if (next === hiddenRef.current) return
+            hiddenRef.current = next
+            setHidden(next)
+        }
+        fit()
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(fit)
+        observer?.observe(line)
+        void document.fonts?.ready.then(fit)
+        return () => { disposed = true; observer?.disconnect() }
+    }, [enabled, clock])
+    return { lineRef, joinerRef, hidden }
+}
 
 function LineupAvatar({ player }: { player: LineupPlayer }) {
     const frame = AVATAR_FRAME
@@ -255,11 +298,11 @@ function PlayerSide({
 }) {
 
     const displayName = player ? matchupName(player.displayName, player.nbaTeam ? LOGO_CHARS : 0) : ''
-    const nameRef = useFittedText(displayName)
+    const nameRef = useFittedText(displayName, !compact)
     const gameParts = player ? matchupParts(player.nbaTeam, matchup, timezone) : null
     const detail = matchupLine(gameParts)
     const clockText = gameParts?.suffix ?? (gameParts?.clockUnavailable ? 'Time N/A' : '')
-    const clockRef = useFittedText(clockText, compact)
+    const joinerFit = useCompactJoinerFit(compact && Boolean(gameParts) && Boolean(clockText), clockText)
     const left = side === 'left'
     const align = left ? 'flex-start' : 'flex-end'
     const mirror = (items: ReactNode[]) => (left ? items : [...items].reverse())
@@ -287,16 +330,16 @@ function PlayerSide({
             <Text
                 key="name"
                 ref={nameRef}
-                adjustsFontSizeToFit
+                adjustsFontSizeToFit={!compact}
                 testID="matchup-player-name"
                 style={[styles.sideName, compact && styles.sideNameCompact, dense && styles.sideNameDense, !hasGame && styles.noGameName]}
                 numberOfLines={1}
-                ellipsizeMode="clip"
+                ellipsizeMode={compact ? 'tail' : 'clip'}
             >
                 {displayName}
             </Text>
         )
-        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={styles.sideMeta} /> : null
+        const logo = player.nbaTeam ? <TeamLogo key={`logo-${player.nbaTeam}`} team={player.nbaTeam} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={[styles.sideMeta, compact && styles.gameFixed]} /> : null
         const text = (
             <View key="text" testID="matchup-player-text" style={[styles.playerText, { alignItems: align }]}>
                 <View style={[styles.nameRow, compact && styles.nameRowCompact, styles.nameRowBesideAvatar, { justifyContent: align }]}>
@@ -311,18 +354,15 @@ function PlayerSide({
                             ...(!compact ? specificPositions(player.eligiblePositions).map((pos) => <PosTag key={pos} position={pos} />) : []),
 
                             gameParts ? (
-                                <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
-                                    <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
-                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={gameTextStyle} />
+                                <View ref={joinerFit.lineRef} key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
+                                    <Text ref={joinerFit.joinerRef} testID="matchup-game-joiner" style={[gameTextStyle, styles.gameFixed, compact && joinerFit.hidden && styles.joinerHidden]} numberOfLines={1}>{gameParts.joiner}</Text>
+                                    <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={[gameTextStyle, compact && styles.gameFixed]} />
                                     {clockText ? (
                                         <Text
-                                            ref={clockRef}
                                             testID="matchup-game-clock"
                                             style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
                                             numberOfLines={1}
                                             ellipsizeMode={compact ? 'clip' : 'tail'}
-                                            adjustsFontSizeToFit={compact}
-                                            minimumFontScale={compact ? 0.6 : undefined}
                                         >
                                             {clockText}
                                         </Text>
@@ -601,7 +641,7 @@ const styles = StyleSheet.create({
     fptsLive: { color: colors.primaryDark },
     sideName: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary, flexShrink: 1 },
     emptySlotText: { ...typeScale.small, fontWeight: fontWeight.medium, color: colors.textPlaceholder },
-    sideNameCompact: { ...textStyles.rowTitle, ...typeScale.micro, fontWeight: fontWeight.bold, flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
+    sideNameCompact: { ...textStyles.rowTitle, ...typeScale.micro, fontWeight: fontWeight.bold, flexShrink: 1, minWidth: 0 },
     sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
@@ -616,8 +656,9 @@ const styles = StyleSheet.create({
     gameLineCompact: { gap: componentTokens.matchupRow.compactGameLineGap },
 
     gameFixed: { flexShrink: 0 },
+    joinerHidden: { ...(Platform.OS === 'web' ? { display: 'none' as const } : {}) },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
-    gameSuffixCompact: { flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
+    gameSuffixCompact: { flexShrink: 0 },
     gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },

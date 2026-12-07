@@ -14,7 +14,10 @@ vi.mock('@/lib/scoring', () => ({ computeLiveFantasyPoints: () => 0 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer
-afterEach(async () => { await act(async () => screen?.unmount()) })
+afterEach(async () => {
+    await act(async () => screen?.unmount())
+    vi.unstubAllGlobals()
+})
 
 it.each([
     ['Gary Trent Jr.', 'G. Trent', '1629018'],
@@ -52,7 +55,9 @@ it('mirrors headshots to the outer edges with scores beside the slot', async () 
     expect(nameRows).toEqual([['InjuryBadge', 'Text', expect.any(Function)], ['Text', expect.any(Function), 'InjuryBadge']])
     const names = screen.root.findAllByProps({ testID: 'matchup-player-name' })
     expect(names).toHaveLength(2)
-    expect(names.every(node => node.props.adjustsFontSizeToFit && node.props.numberOfLines === 1 && node.props.ellipsizeMode === 'clip')).toBe(true)
+    expect(names.every(node => node.props.adjustsFontSizeToFit === false && node.props.numberOfLines === 1 && node.props.ellipsizeMode === 'tail')).toBe(true)
+    expect(names.every(node => flatStyle(node.props.style).fontSize === typeScale.micro.fontSize)).toBe(true)
+    expect(names.every(node => flatStyle(node.props.style).textOverflow === undefined)).toBe(true)
     const detail = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(Number(flatStyle(names[0].props.style).fontWeight)).toBeGreaterThan(Number(flatStyle(detail[0].findAllByType('Text' as React.ElementType)[0].props.style).fontWeight))
 })
@@ -127,10 +132,14 @@ it.each([
     ['invalid', 'America/Los_Angeles', 'Scheduled', null, ''],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q3 5:23', ' Q3 5:23'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q4 11:42', ' Q4 11:42'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q1 12:00', ' Q1 12:00'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Q3 11:20', ' Q3 11:20'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'Halftime', ' Half'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT1 2:00', ' OT 2:00'],
+    ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', '2OT 5:00', ' 2OT 5:00'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', '2OT 2:15', ' 2OT 2:15'],
     ['2026-10-28T23:00:42Z', 'America/Los_Angeles', 'InProgress', 'OT3 0:41', ' 3OT 0:41'],
+    ['2026-10-28T19:00:00Z', 'America/Los_Angeles', 'Scheduled', null, ' 12:00 PM'],
 ])('shows the player team first, then tip time, live period or Final (%s, %s, %s, %s)', async (gameTime, timezone, status, statusText, suffix) => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), timezone,
         teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, gameTime, status, statusText }], ['OKC', { opponent: 'TOR', isHome: true, gameTime, status, statusText }]]),
@@ -142,9 +151,9 @@ it.each([
     expect(lines.every(line => String(line.type) === 'View' && flatStyle(line.props.style).alignItems === 'center')).toBe(true)
     const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
-    expect(times.every(time => time.props.adjustsFontSizeToFit === true && Number(time.props.minimumFontScale) <= 1 && time.props.ellipsizeMode === 'clip')).toBe(true)
-    expect(times.every(time => flatStyle(time.props.style).textOverflow === 'clip')).toBe(true)
-    expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.micro.fontSize && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums')).toBe(true)
+    expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.minimumFontScale === undefined && time.props.ellipsizeMode === 'clip')).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.micro.fontSize && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums' && flatStyle(time.props.style).flexShrink === 0)).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).textOverflow === undefined)).toBe(true)
     expect(texts.join(' ')).not.toMatch(/Age |Yr /)
 })
 
@@ -157,6 +166,9 @@ it('keeps the non-compact game line at the caption size', async () => {
     expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.caption.fontSize)).toBe(true)
     expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.ellipsizeMode === 'tail')).toBe(true)
     expect(times.every(time => flatStyle(time.props.style).textOverflow === undefined)).toBe(true)
+    const names = screen.root.findAllByProps({ testID: 'matchup-player-name' })
+    expect(names.every(name => name.props.adjustsFontSizeToFit === true && name.props.ellipsizeMode === 'clip')).toBe(true)
+    expect(names.every(name => flatStyle(name.props.style).fontSize === typeScale.small.fontSize)).toBe(true)
 })
 
 it('lays out compact rows with the shared compact tokens', async () => {
@@ -255,11 +267,9 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     const playerText = leftBlockRight - leftBlockLeft - avatarFrame - compactAvatarGap
     expect(playerText).toBeCloseTo(viewport === 375 ? 71.5 : 79)
     expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 71.5 : 79)
-    const availableClock = playerText - estimatedTextWidth('vs', typeScale.micro.fontSize) - compactGameLogo - 2 * compactGameLineGap
-    expect(availableClock).toBeGreaterThan(0)
-    const longestClock = estimatedTextWidth('2OT 11:20', typeScale.micro.fontSize)
-    if (viewport === 375) expect(longestClock).toBeGreaterThan(availableClock)
-    expect(longestClock * 0.6).toBeLessThanOrEqual(availableClock)
+    const legalClocks = ['Q1 12:00', 'Q3 11:20', '2OT 5:00', '2OT 2:15']
+    const widestClock = Math.max(...legalClocks.map(clock => estimatedTextWidth(clock, typeScale.micro.fontSize)))
+    expect(widestClock + compactGameLogo + compactGameLineGap).toBeLessThanOrEqual(playerText)
     const utilWidth = estimatedTextWidth('UTIL', typeScale.caption.fontSize)
     const utilLeft = chipLeft + (compactSlotWidth - utilWidth) / 2
     const utilRight = utilLeft + utilWidth
@@ -300,6 +310,46 @@ it('names a last-known halftime in full on the accessible label', async () => {
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, last known Halftime, live time unavailable', 'OKC vs TOR, last known Halftime, live time unavailable'])
     expect(lines.map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Last Half'], ['vs', 'Last Half']])
+})
+
+it('keeps an unavailable outage clock at the phone size without shrinking', async () => {
+    const game = { opponent: 'OKC', isHome: false, status: 'InProgress', statusLabel: null, clockUnavailable: true, lastKnownPeriod: null }
+    const mirror = { ...game, opponent: 'TOR', isHome: true }
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), teamMatchups: new Map([['TOR', game], ['OKC', mirror]]) })) })
+    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
+    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
+    const clocks = screen.root.findAllByProps({ testID: 'matchup-game-clock' })
+    expect(clocks.map(clock => clock.props.children)).toEqual(['Time N/A', 'Time N/A'])
+    expect(clocks.every(clock => !clock.props.adjustsFontSizeToFit && flatStyle(clock.props.style).fontSize === typeScale.micro.fontSize)).toBe(true)
+})
+
+it('hides the compact joiner before clipping the clock when the game line is tight', async () => {
+    let resized = () => {}
+    vi.stubGlobal('document', {})
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resized = callback }
+        observe() {}
+        disconnect() {}
+    })
+    const joinerNode = { scrollWidth: 13.5, getBoundingClientRect: () => ({ width: 13.5 }) }
+    const logoNode = { getBoundingClientRect: () => ({ width: 12 }) }
+    const clockNode = { getBoundingClientRect: () => ({ width: 48 }) }
+    const lineNode = { clientWidth: 71.5, scrollWidth: 75.5, children: [joinerNode, logoNode, clockNode], getBoundingClientRect: () => ({ width: lineNode.clientWidth }) }
+    const game = { opponent: 'OKC', isHome: true, status: 'InProgress', statusText: 'Q1 12:00' }
+    await act(async () => {
+        screen = create(React.createElement(MatchupRow, { ...rowProps(), oppPlayer: null, teamMatchups: new Map([['TOR', game]]) }), {
+            createNodeMock: element => element.props?.testID === 'matchup-game-line' ? lineNode : element.props?.testID === 'matchup-game-joiner' ? joinerNode : null,
+        })
+    })
+    const line = screen.root.findByProps({ testID: 'matchup-game-line' })
+    expect(line.props.accessibilityLabel).toBe('TOR vs OKC Q1 12:00')
+    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-game-joiner' }).props.style).display).toBe('none')
+    expect(screen.root.findByProps({ testID: 'matchup-game-clock' }).props.children).toBe('Q1 12:00')
+    expect(line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel)).toEqual(['OKC'])
+    lineNode.clientWidth = 79
+    lineNode.scrollWidth = 62
+    await act(async () => { resized() })
+    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-game-joiner' }).props.style).display).toBeUndefined()
 })
 
 it('detects a last-known period change on otherwise identical games', async () => {
