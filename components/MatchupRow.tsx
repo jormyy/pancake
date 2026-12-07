@@ -258,6 +258,8 @@ function PlayerSide({
     const nameRef = useFittedText(displayName)
     const gameParts = player ? matchupParts(player.nbaTeam, matchup, timezone) : null
     const detail = matchupLine(gameParts)
+    const clockText = gameParts?.suffix ?? (gameParts?.clockUnavailable ? 'Time N/A' : '')
+    const clockRef = useFittedText(clockText, compact)
     const left = side === 'left'
     const align = left ? 'flex-start' : 'flex-end'
     const mirror = (items: ReactNode[]) => (left ? items : [...items].reverse())
@@ -312,13 +314,17 @@ function PlayerSide({
                                 <View key="detail" testID="matchup-game-line" accessible accessibilityLabel={detail} style={[styles.gameLine, compact && styles.gameLineCompact, { justifyContent: align }]}>
                                     <Text style={[gameTextStyle, styles.gameFixed]} numberOfLines={1}>{gameParts.joiner}</Text>
                                     <TeamLogo key={`opponent-${gameParts.opponent}`} team={gameParts.opponent} size={compact ? COMPACT_GAME_LOGO_SIZE : GAME_LOGO_SIZE} textStyle={gameTextStyle} />
-                                    {gameParts.suffix ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, gameParts.clockUnavailable && styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
-                                            {gameParts.suffix}
-                                        </Text>
-                                    ) : gameParts.clockUnavailable ? (
-                                        <Text style={[gameTextStyle, styles.gameSuffix, styles.gameSuffixUnavailable]} numberOfLines={1} ellipsizeMode="tail">
-                                            Time N/A
+                                    {clockText ? (
+                                        <Text
+                                            ref={clockRef}
+                                            testID="matchup-game-clock"
+                                            style={[gameTextStyle, styles.gameSuffix, compact && styles.gameSuffixCompact, gameParts.clockUnavailable && styles.gameSuffixUnavailable]}
+                                            numberOfLines={1}
+                                            ellipsizeMode={compact ? 'clip' : 'tail'}
+                                            adjustsFontSizeToFit={compact}
+                                            minimumFontScale={compact ? 0.6 : undefined}
+                                        >
+                                            {clockText}
                                         </Text>
                                     ) : null}
                                 </View>
@@ -330,7 +336,7 @@ function PlayerSide({
                 ) : null}
             </View>
         )
-        block = <View style={[styles.playerContent, { justifyContent: align }]}>
+        block = <View style={[styles.playerContent, compact && styles.playerContentCompact, { justifyContent: align }]}>
             {mirror([<LineupAvatar key="avatar" player={player} />, text])}
         </View>
     }
@@ -599,6 +605,7 @@ const styles = StyleSheet.create({
     sideNameDense: { ...typeScale.caption },
     noGameName: { color: colors.textMuted },
     playerContent: { flex: 1, width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
+    playerContentCompact: { gap: componentTokens.matchupRow.compactAvatarGap },
     playerText: { flex: 1, minWidth: 0, justifyContent: 'center', gap: spacing.xxs },
 
     nameRowBesideAvatar: { height: NAME_LINE_HEIGHT },
@@ -610,6 +617,7 @@ const styles = StyleSheet.create({
 
     gameFixed: { flexShrink: 0 },
     gameSuffix: { flexShrink: 1, minWidth: 0, fontVariant: ['tabular-nums'] as const },
+    gameSuffixCompact: { flexShrink: 1, minWidth: 0, ...(Platform.OS === 'web' ? { textOverflow: 'clip' as const } : {}) },
     gameSuffixUnavailable: { color: colors.textSecondary, fontWeight: fontWeight.semibold },
     detailRow: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: spacing.xxs, height: componentTokens.matchupRow.gameLineHeight, maxWidth: '100%' },
     sideMeta: { ...textStyles.meta, ...typeScale.caption },

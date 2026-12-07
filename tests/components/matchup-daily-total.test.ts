@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupLineupView } from '@/components/MatchupLineupView'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { colors, radii } from '@/constants/tokens'
+import { colors, layout, radii } from '@/constants/tokens'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
 
@@ -102,13 +102,14 @@ it('hides lineup slot counts when viewing another team', async () => {
     expect(counts()).toEqual([])
 })
 
-it('makes phone lineup sections full bleed and square while keeping regular sections rounded', async () => {
+it('keeps phone lineup sections inset and rounded with the summary card', async () => {
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
     const compactSections = sectionStyles()
     expect(compactSections.length).toBeGreaterThan(0)
-    expect(compactSections.every(style => style.marginHorizontal === -12 && style.borderRadius === 0)).toBe(true)
+    expect(layout.pagePadX.compact).toBe(12)
+    expect(compactSections.every(style => style.marginHorizontal === undefined && style.borderRadius === radii.xl && style.borderCurve === 'continuous')).toBe(true)
     await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), compact: false })))
     const regularSections = sectionStyles()
     expect(regularSections.length).toBeGreaterThan(0)
-    expect(regularSections.every(style => style.borderRadius === radii.xl && style.marginHorizontal === undefined)).toBe(true)
+    expect(regularSections.every(style => style.borderRadius === radii.xl && style.marginHorizontal === undefined && style.borderCurve === 'continuous')).toBe(true)
 })

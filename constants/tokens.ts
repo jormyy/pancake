@@ -549,6 +549,7 @@ export const componentTokens = {
         compactScoreGap: spacing.xs,
         compactScoreHitInset: spacing.md,
         compactGap: spacing.none,
+        compactAvatarGap: spacing.xxs,
         compactGameLogo: unit(3),
         compactGameLineGap: spacing.xxs,
         compactPaddingHorizontal: spacing.sm,

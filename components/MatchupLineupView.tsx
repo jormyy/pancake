@@ -7,7 +7,7 @@ import type { LiveStatLine } from '@/lib/games'
 import type { StatColumn } from '@/lib/score-breakdown'
 import { formatPoints } from '@/lib/format'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { borderWidth, colors, fontWeight, layout, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
@@ -141,7 +141,7 @@ export function MatchupLineupView({
 
             <View style={styles.lineupRowsContent}>
                 {sections.map((section) => (
-                    <View key={section.key} style={[styles.lineupSection, compact && styles.lineupSectionCompact]}>
+                    <View key={section.key} style={styles.lineupSection}>
 
                         <SectionBand label={section.label}
                             variant="matchup"
@@ -207,10 +207,6 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
         overflow: 'hidden' as const,
         marginBottom: spacing.md,
-    },
-    lineupSectionCompact: {
-        marginHorizontal: -layout.pagePadX.compact,
-        borderRadius: radii.none,
     },
     lineupSectionCount: {
         ...typeScale.caption,

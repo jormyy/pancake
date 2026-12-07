@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
-import { colors, componentTokens, controlSize, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -16,7 +16,13 @@ vi.mock('@/lib/scoring', () => ({ computeLiveFantasyPoints: () => 0 }))
 let screen: ReactTestRenderer
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
-it.each([['Gary Trent Jr.', 'G. Trent', '1629018'], ['Jaren Jackson III', 'J. Jackson', 'IOS67'], ['Shai Gilgeous-Alexander', 'S. Gilgeous…', null]])('keeps %s identifiable on a phone', async (displayName, expected, nbaId) => {
+it.each([
+    ['Gary Trent Jr.', 'G. Trent', '1629018'],
+    ['Jaren Jackson III', 'J. Jackson', 'IOS67'],
+    ['Shai Gilgeous-Alexander', 'S. Gilgeous…', null],
+    ['Giannis Antetokounmpo', 'G. Antetokoun…', null],
+    ['Kristaps Porzingis', 'K. Porzingis', null],
+])('keeps %s identifiable on a phone', async (displayName, expected, nbaId) => {
     await act(async () => {
         screen = create(React.createElement(MatchupRow, {
             myPlayer: { rosterPlayerId: 'roster', playerId: 'player', displayName, position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, injuryStatus: null, nbaId },
@@ -29,6 +35,7 @@ it.each([['Gary Trent Jr.', 'G. Trent', '1629018'], ['Jaren Jackson III', 'J. Ja
     expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(32)
     expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
     expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === expected)).toBe(true)
+    expect(screen.root.findByProps({ accessibilityLabel: `Open ${displayName} player profile` })).toBeTruthy()
 })
 
 const rowPlayer = (playerId: string, nbaTeam: string, injuryStatus: string | null = null) => ({ rosterPlayerId: playerId, playerId, displayName: playerId, position: 'PG', eligiblePositions: ['PG'], nbaTeam, injuryStatus, nbaId: null })
@@ -135,7 +142,8 @@ it.each([
     expect(lines.every(line => String(line.type) === 'View' && flatStyle(line.props.style).alignItems === 'center')).toBe(true)
     const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
-    expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.ellipsizeMode === 'tail')).toBe(true)
+    expect(times.every(time => time.props.adjustsFontSizeToFit === true && Number(time.props.minimumFontScale) <= 1 && time.props.ellipsizeMode === 'clip')).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).textOverflow === 'clip')).toBe(true)
     expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.micro.fontSize && flatStyle(time.props.style).fontVariant?.[0] === 'tabular-nums')).toBe(true)
     expect(texts.join(' ')).not.toMatch(/Age |Yr /)
 })
@@ -147,6 +155,8 @@ it('keeps the non-compact game line at the caption size', async () => {
     const times = screen.root.findAllByProps({ testID: 'matchup-game-line' }).flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === 'Q3 11:20'))
     expect(times).toHaveLength(2)
     expect(times.every(time => flatStyle(time.props.style).fontSize === typeScale.caption.fontSize)).toBe(true)
+    expect(times.every(time => !time.props.adjustsFontSizeToFit && time.props.ellipsizeMode === 'tail')).toBe(true)
+    expect(times.every(time => flatStyle(time.props.style).textOverflow === undefined)).toBe(true)
 })
 
 it('lays out compact rows with the shared compact tokens', async () => {
@@ -157,6 +167,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactScoreGap: spacing.xs,
         compactScoreHitInset: spacing.md,
         compactGap: 0,
+        compactAvatarGap: spacing.xxs,
         compactGameLogo: 12,
         compactGameLineGap: 2,
         compactPaddingHorizontal: 6,
@@ -190,7 +201,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(flatStyle(scores[1].props.style).paddingRight).toBeUndefined()
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
     const playerContents = avatars.map(avatar => avatar.parent!.parent!.parent!.parent!)
-    expect(playerContents.every(content => flatStyle(content.props.style).gap === 4)).toBe(true)
+    expect(playerContents.every(content => flatStyle(content.props.style).gap === spacing.xxs)).toBe(true)
     const nameRows = screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => flatStyle(name.parent!.props.style))
     expect(nameRows[0].paddingRight).toBeUndefined()
     expect(nameRows[1].paddingLeft).toBeUndefined()
@@ -203,9 +214,11 @@ const estimatedTextWidth = (text: string, fontSize: number) => [...text]
     .reduce((total, char) => total + fontSize * (/[0-9]/.test(char) ? 0.56 : /[.:]/.test(char) ? 0.3 : /\s/.test(char) ? 0.35 : 0.62), 0)
 
 it.each([375, 390])('keeps compact score targets clear of player text and the slot chip at %spx', async viewport => {
-    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactPaddingHorizontal, compactGameLogo, compactGameLineGap, gameLineHeight } = componentTokens.matchupRow
+    const { compactSlotWidth, compactScoreTargetWidth, compactScoreGap, compactScoreHitInset, compactPaddingHorizontal, compactAvatarGap, compactGameLogo, compactGameLineGap, gameLineHeight } = componentTokens.matchupRow
     const avatarFrame = textStyles.rowTitle.lineHeight + spacing.xxs + gameLineHeight
-    const rowWidth = viewport
+    const rowWidth = viewport - 2 * layout.pagePadX.compact
+    expect(layout.pagePadX.compact).toBe(12)
+    expect(rowWidth).toBe(viewport - 24)
     const scoreFootprint = compactScoreTargetWidth - compactScoreHitInset
     const sideWidth = (rowWidth - compactSlotWidth) / 2
     const chipLeft = rowWidth / 2 - compactSlotWidth / 2
@@ -238,12 +251,15 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     expect(rightScoreLeft).toBeGreaterThanOrEqual(chipRight)
     expect(rightScoreRight).toBeLessThanOrEqual(rightBlockRight)
     expect(rightBlockRight - rightBlockLeft).toBeGreaterThan(0)
-    const playerText = leftBlockRight - leftBlockLeft - avatarFrame - spacing.xs
-    expect(playerText).toBeCloseTo(viewport === 375 ? 81.5 : 89)
-    expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 81.5 : 89)
-    const gameLine = (label: string) => estimatedTextWidth(label, typeScale.micro.fontSize) + compactGameLogo + 2 * compactGameLineGap
-    expect(gameLine('vs Q3 11:20')).toBeLessThanOrEqual(playerText)
-    expect(gameLine('vs 2OT 11:20')).toBeLessThanOrEqual(playerText)
+    expect(compactAvatarGap).toBe(spacing.xxs)
+    const playerText = leftBlockRight - leftBlockLeft - avatarFrame - compactAvatarGap
+    expect(playerText).toBeCloseTo(viewport === 375 ? 71.5 : 79)
+    expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 71.5 : 79)
+    const availableClock = playerText - estimatedTextWidth('vs', typeScale.micro.fontSize) - compactGameLogo - 2 * compactGameLineGap
+    expect(availableClock).toBeGreaterThan(0)
+    const longestClock = estimatedTextWidth('2OT 11:20', typeScale.micro.fontSize)
+    if (viewport === 375) expect(longestClock).toBeGreaterThan(availableClock)
+    expect(longestClock * 0.6).toBeLessThanOrEqual(availableClock)
     const utilWidth = estimatedTextWidth('UTIL', typeScale.caption.fontSize)
     const utilLeft = chipLeft + (compactSlotWidth - utilWidth) / 2
     const utilRight = utilLeft + utilWidth
