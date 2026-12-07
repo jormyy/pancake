@@ -677,8 +677,8 @@ it('captures, installs the candidate, and rolls back both functions through a lo
   requests.length = 0
   const rolled = await rollback(ctx)
   expect(requests.filter(request => request.path.endsWith('/deploy')).map(request => JSON.parse(request.body!))).toEqual([
-    { slug: 'api', root: path.join(work, 'previous-edge/functions/api') },
-    { slug: 'live-poll', root: path.join(work, 'previous-edge/functions/live-poll') },
+    { slug: 'api', root: path.join(work, 'previous-edge/functions/api'), files: ['supabase/functions/_shared/common.ts', 'supabase/functions/_shared/releaseMetadata.ts', 'supabase/functions/api/index.ts'] },
+    { slug: 'live-poll', root: path.join(work, 'previous-edge/functions/live-poll'), files: ['supabase/functions/_shared/common.ts', 'supabase/functions/_shared/releaseMetadata.ts', 'supabase/functions/live-poll/index.ts'] },
   ])
   expect(requests.some(request => request.path === '/functions/v1/api/health')).toBe(true)
   expect(requests.some(request => request.path === '/functions' && request.method === 'GET')).toBe(true)
@@ -687,6 +687,38 @@ it('captures, installs the candidate, and rolls back both functions through a lo
     expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, root: 'previous-edge/functions/live-poll' }),
   ])
   expect(rolled.simulated).toBe(false)
+})
+
+it.each([['version'], ['ezbr_sha256']] as const)('refuses capture when a deployed function %s changes during download', async change => {
+  const { ctx } = await deployTargetFixture()
+  const base = ctx.fetch
+  let calls = 0
+  ctx.fetch = vi.fn(async (url: URL, init: RequestInit = {}) => {
+    if (url.pathname !== '/functions') return base(url, init)
+    calls += 1
+    const rows = calls === 1 ? previousMetadata : previousMetadata.map(row => row.slug === 'live-poll'
+      ? change === 'version' ? { ...row, version: row.version + 1 } : { ...row, ezbr_sha256: 'c'.repeat(64) }
+      : row)
+    return new Response(JSON.stringify(rows))
+  })
+  await expect(backup(ctx)).rejects.toThrow('Deployed function changed during capture: live-poll')
+})
+
+it.each([
+  ['an altered downloaded hash', (files: Record<string, string>) => { files['supabase/functions/_shared/common.ts'] = 'd'.repeat(64) }, 'Edge backup downloaded file differs: live-poll/supabase/functions/_shared/common.ts'],
+  ['a missing downloaded entry', (files: Record<string, string>) => { delete files['supabase/functions/live-poll/index.ts'] }, 'Edge backup download count is invalid: live-poll'],
+])('refuses a backup with %s before deploying either function', async (_name, mutate, message) => {
+  const { root, ctx } = await preparedMixedBackup()
+  const file = path.join(root, 'edge-before.json')
+  const edge = JSON.parse(await readFile(file, 'utf8'))
+  mutate(edge.functions['live-poll'].downloadedFiles)
+  await writeFile(file, JSON.stringify(edge))
+  ctx.state.completed.backup.edge = edge
+  ctx.state.completed.backup.files['edge-before.json'] = sha256(await readFile(file))
+  const run = vi.fn(async () => ({ stdout: '', stderr: '' }))
+  ctx.run = run
+  await expect(rollback(ctx)).rejects.toThrow(message)
+  expect(run).not.toHaveBeenCalled()
 })
 
 it('checks every function before installing any through a local deployment target', async () => {

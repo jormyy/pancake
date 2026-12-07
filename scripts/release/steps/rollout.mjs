@@ -149,8 +149,9 @@ function deployedRecord(row, slug) {
 async function captureUnstamped(ctx, functions, observed) {
   const staging = localFile(ctx, 'previous-edge-downloads')
   const downloads = {}
+  const listed = !(ctx.dryRun && !ctx.config.edgeDeployUrl)
   let metadata
-  if (ctx.dryRun && !ctx.config.edgeDeployUrl) {
+  if (!listed) {
     requireValue(typeof ctx.config.previousEdgeMetadata === 'string' && ctx.config.previousEdgeDownloads && typeof ctx.config.previousEdgeDownloads === 'object',
       'Unstamped Edge backup requires previousEdgeMetadata and previousEdgeDownloads in dry-run mode')
     metadata = await readJson(ctx.config.previousEdgeMetadata)
@@ -168,6 +169,14 @@ async function captureUnstamped(ctx, functions, observed) {
   requireValue(Array.isArray(metadata), 'Function list metadata must be an array')
   const planned = functions.filter(name => metadata.some(row => row?.slug === name))
   requireValue(planned.includes('api'), 'Deployed function list is missing api')
+  if (listed) {
+    const after = await functionList(ctx)
+    for (const slug of planned) {
+      const before = deployedRecord(metadata.find(item => item?.slug === slug), slug)
+      const row = deployedRecord(after.find(item => item?.slug === slug), slug)
+      requireValue(row.version === before.version && row.ezbr_sha256 === before.ezbr_sha256, `Deployed function changed during capture: ${slug}`)
+    }
+  }
   const revisions = (await git(ctx, ['rev-list', ctx.config.expectedMain, '--', 'supabase/functions'])).split('\n').filter(Boolean)
   const commits = [ctx.config.expectedMain, ...revisions.filter(sha => sha !== ctx.config.expectedMain)]
   const edge = { stamped: false, marker: observed, functions: {} }
@@ -191,10 +200,12 @@ async function captureUnstamped(ctx, functions, observed) {
     requireValue(configuredFunctions(previousConfig).includes(slug), `Previous Edge config omits ${slug}`)
     const tree = await hashTree(functionRoot)
     for (const [file, hash] of Object.entries(tree)) files[`${root}/${file}`] = hash
+    const manifest = {}
+    for (const item of [...downloaded].sort((a, b) => a.file.localeCompare(b.file))) manifest[item.file] = item.hash
     edge.functions[slug] = {
       slug, version: row.version, status: row.status, updatedAt: row.updated_at ?? null,
       ezbrSha256: row.ezbr_sha256, verifyJwt: row.verify_jwt ?? null, matchedCommit, root,
-      fileCount: Object.keys(tree).length, downloadedFileCount: downloaded.length, fileHashes: tree,
+      fileCount: Object.keys(tree).length, downloadedFileCount: downloaded.length, downloadedFiles: manifest, fileHashes: tree,
     }
   }
   await saveJson(localFile(ctx, 'functions-list-metadata.json'), metadata)
@@ -257,6 +268,13 @@ async function verifyUnstampedBackup(ctx, backup) {
     requireValue(record.root === path.posix.join('previous-edge/functions', slug), `Edge backup root is invalid: ${slug}`)
     requireValue(Number.isInteger(record.fileCount) && record.fileCount === Object.keys(record.fileHashes ?? {}).length, `Edge backup file count is invalid: ${slug}`)
     requireValue(Number.isInteger(record.downloadedFileCount) && record.downloadedFileCount > 0, `Edge backup download count is invalid: ${slug}`)
+    const downloadedFiles = record.downloadedFiles
+    requireValue(downloadedFiles && typeof downloadedFiles === 'object' && !Array.isArray(downloadedFiles) && Object.keys(downloadedFiles).length > 0,
+      `Edge backup downloaded files are invalid: ${slug}`)
+    requireValue(Object.keys(downloadedFiles).length === record.downloadedFileCount, `Edge backup download count is invalid: ${slug}`)
+    for (const [file, hash] of Object.entries(downloadedFiles)) {
+      requireValue(record.fileHashes?.[file] === hash && backup.files[`${record.root}/${file}`] === hash, `Edge backup downloaded file differs: ${slug}/${file}`)
+    }
     const row = metadata.find(item => item?.slug === slug)
     requireValue(row && row.version === record.version && row.ezbr_sha256 === record.ezbrSha256, `Edge backup metadata differs: ${slug}`)
     for (const [file, hash] of Object.entries(record.fileHashes ?? {})) {
@@ -280,11 +298,11 @@ async function installFunctions(ctx, targets) {
     }
   }
   if (ctx.dryRun && ctx.config.edgeDeployUrl) {
-    for (const { slug, root } of targets) {
+    for (const { slug, root, files } of targets) {
       const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/deploy`), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ slug, root }),
+        body: JSON.stringify(files ? { slug, root, files } : { slug, root }),
       })
       requireValue(response.ok, `Local function deploy returned HTTP ${response.status}`)
     }
@@ -426,7 +444,7 @@ export async function rollback(ctx) {
       const record = backup.edge.functions[slug]
       restoredFunctions.push({ slug, version: record.version, ezbrSha256: record.ezbrSha256, matchedCommit: record.matchedCommit, root: record.root, fileCount: record.fileCount, downloadedFileCount: record.downloadedFileCount })
     }
-    await installFunctions(ctx, restoredFunctions.map(({ slug, root }) => ({ slug, root: localFile(ctx, root) })))
+    await installFunctions(ctx, restoredFunctions.map(({ slug, root }) => ({ slug, root: localFile(ctx, root), files: Object.keys(backup.edge.functions[slug].downloadedFiles).sort() })))
   } else {
     for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
     await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: localFile(ctx, 'previous-edge') })))
