@@ -88,7 +88,42 @@ describe('home and other-team live scores', () => {
         const source = snapshot()
         source.games[0].period = 5
         source.games[0].clock = 'PT03M09.90S'
-        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('OT1 3:09')
+        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('OT 3:09')
+    })
+
+    it('keeps halftime and quarter clocks from the feed instead of a zero countdown', () => {
+        const half = snapshot()
+        half.games[0].period = 2
+        half.games[0].clock = 'PT00M00.00S'
+        half.games[0].statusText = 'Halftime'
+        expect(liveScoreView(home(), half, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Half')
+        const quarter = snapshot()
+        quarter.games[0].period = 1
+        quarter.games[0].clock = 'PT08M42.00S'
+        quarter.games[0].statusText = 'Q1 8:42'
+        expect(liveScoreView(home(), quarter, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Q1 8:42')
+    })
+
+    it('leaves a scheduled game on its tip time while its feed is empty', () => {
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'Scheduled', clock: undefined, period: undefined }
+        const saved = home()
+        saved.todaysGames[0] = { ...saved.todaysGames[0], status: 'Scheduled', game_status_text: '7:00 pm ET' }
+        expect(liveScoreView(saved, source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('7:00 pm ET')
+    })
+
+    it('preserves a verified period from a partial in-progress feed', () => {
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'InProgress', period: 2, clock: undefined, statusText: undefined }
+        expect(liveScoreView(home(), source, { points: 1 }, now).todaysGames[0].game_status_text).toBe('Q2')
+    })
+
+    it('clears stale status text when an in-progress feed has no period or clock', () => {
+        const saved = home()
+        saved.todaysGames[0] = { ...saved.todaysGames[0], game_status_text: 'Q3 4:00' }
+        const source = snapshot()
+        source.games[0] = { ...source.games[0], status: 'InProgress', period: undefined, clock: undefined, statusText: undefined }
+        expect(liveScoreView(saved, source, { points: 1 }, now).todaysGames[0].game_status_text).toBeNull()
     })
 
     it('accepts a partial saved screen before its game data arrives', () => {
@@ -153,4 +188,68 @@ it('keeps postponed and suspended status text out of overlay candidates', () => 
         saved.todaysGames.push({...saved.todaysGames[0],id:'unavailable-game',nba_game_id:'0022',home_team:'LAL',away_team:'GSW',status:'Scheduled',game_status_text})
         expect(liveScoreView(saved,snapshot(),{points:1},now).matchup?.myPoints).toBe(104)
     }
+})
+
+it('overlays both healthy clocks when one simultaneous starter box line is missing', () => {
+    const saved = home()
+    saved.liveBasis![0].players.push({ ...saved.liveBasis![0].players[0], playerId: 'second', nbaId: '11', gameId: '0022', team: 'LAL', savedPoints: 12 })
+    saved.todaysGames.push({ ...saved.todaysGames[0], id: 'g2', nba_game_id: '0022', home_team: 'LAL', away_team: 'GSW', status: 'InProgress' })
+    const source = snapshot()
+    source.games = [
+        { ...source.games[0], statusText: 'Q2 4:15', clock: 'PT04M15.00S', period: 2, home: { team: 'BOS', score: 14, players: [] } },
+        { ...source.games[0], id: '0022', nbaId: '0022', statusText: 'Q3 8:30', clock: 'PT08M30.00S', period: 3,
+            home: { team: 'LAL', score: 20, players: [['11',20,0,0,0,0,0,0,0,0,0,0,0,25,0]] }, away: { team: 'GSW', score: 10, players: [] } },
+    ]
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect(view.matchup?.myPoints).toBe(100)
+    expect(view.delayed).toBe(true)
+    expect(view.clockMode).toBe('public')
+    expect([...view.verifiedClocks].sort()).toEqual(['g', 'g2'])
+    expect(view.todaysGames[0].game_status_text).toBe('Q2 4:15')
+    expect(view.todaysGames[1].game_status_text).toBe('Q3 8:30')
+})
+
+it('verifies only games matched by a valid fresh public snapshot', () => {
+    const saved = home()
+    saved.todaysGames[0] = { ...saved.todaysGames[0], id: 'a', game_status_text: 'Q1 8:42' }
+    saved.todaysGames.push({ ...saved.todaysGames[0], id: 'b', nba_game_id: '0022', home_team: 'LAL', away_team: 'GSW', game_status_text: 'Q1 8:42' })
+    const source = snapshot()
+    source.games = [{ ...source.games[0], id: '0022', nbaId: '0022', statusText: 'Q2 5:15', clock: 'PT05M15.00S', period: 2,
+        home: { team: 'LAL', score: 20, players: [] }, away: { team: 'GSW', score: 10, players: [] } }]
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect([...view.verifiedClocks]).toEqual(['b'])
+    expect(view.todaysGames[0].game_status_text).toBe('Q1 8:42')
+    expect(view.todaysGames[1].game_status_text).toBe('Q2 5:15')
+
+    source.games[0] = { ...source.games[0], status: 'Scheduled' }
+    expect([...liveScoreView(saved, source, { points: 1 }, now).verifiedClocks]).toEqual([])
+
+    source.games[0] = { ...source.games[0], status: 'InProgress', updatedAt: now + 5001 }
+    expect([...liveScoreView(saved, source, { points: 1 }, now).verifiedClocks]).toEqual([])
+})
+
+it('expires a clock whose last observation aged out but keeps scores and stats', () => {
+    const saved = home()
+    saved.todaysGames[0] = { ...saved.todaysGames[0], game_status_text: 'Q2 4:15' }
+    const source = snapshot()
+    source.games[0].observedAt = now - 120001
+    const view = liveScoreView(saved, source, { points: 1 }, now)
+    expect(view.verifiedClocks.has('g')).toBe(false)
+    expect(view.todaysGames[0]).toMatchObject({ home_score: 14, away_score: 9 })
+    expect(view.matchup?.myPoints).toBe(104)
+    expect(view.liveStats.player.points).toBe(14)
+})
+
+it('keeps freshly re-observed and final clocks verified', () => {
+    const source = snapshot()
+    source.games[0].observedAt = now - 5000
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
+    source.games[0] = { ...source.games[0], status: 'Final', observedAt: now - 300000 }
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
+})
+
+it('falls back to the envelope capture time when a game has no observation time', () => {
+    const source = snapshot()
+    source.games[0].observedAt = undefined
+    expect(liveScoreView(home(), source, { points: 1 }, now).verifiedClocks.has('g')).toBe(true)
 })

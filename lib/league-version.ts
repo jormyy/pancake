@@ -3,12 +3,42 @@ import { onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-r
 import { API_URL } from '@/lib/shared/api-url'
 
 export type LeagueVersionChange = { version: string; topic: string; scope: Record<string, unknown>; created_at: string }
-export type LeagueVersionSnapshot = { version: string; changes: LeagueVersionChange[] }
+export type LeagueVersionSnapshot = { version: string; changes: LeagueVersionChange[]; reset?: boolean; needsVerification?: boolean }
 const snapshots = new Map<string, LeagueVersionSnapshot>()
 const listeners = new Map<string, Set<(snapshot: LeagueVersionSnapshot) => void>>()
 const stops = new Map<string, () => void>()
+const tracking = new Map<string, { seeded: string | null; lower: string | null }>()
+const authoritative = new Map<string, string>()
 const empty: LeagueVersionSnapshot = { version: '0', changes: [] }
 let versionGeneration = sessionGeneration()
+
+function cursorState(leagueId: string): { seeded: string | null; lower: string | null } {
+    let state = tracking.get(leagueId)
+    if (!state) {
+        state = { seeded: null, lower: null }
+        tracking.set(leagueId, state)
+    }
+    return state
+}
+
+function commit(leagueId: string, snapshot: LeagueVersionSnapshot): LeagueVersionSnapshot {
+    const persisted: LeagueVersionSnapshot = snapshot.reset === true
+        ? { version: snapshot.version, changes: snapshot.changes }
+        : snapshot
+    snapshots.set(leagueId, persisted)
+    authoritative.set(leagueId, snapshot.version)
+    tracking.delete(leagueId)
+    for (const listener of listeners.get(leagueId) ?? []) listener(snapshot)
+    return snapshot
+}
+
+function resetLeagueVersion(leagueId: string, version: string): LeagueVersionSnapshot {
+    return commit(leagueId, {
+        version,
+        changes: [{ version, topic: 'catchup', scope: {}, created_at: new Date().toISOString() }],
+        reset: true,
+    })
+}
 
 export function normalizeLeagueVersion(value: unknown): string {
     const text = typeof value === 'number' && Number.isSafeInteger(value) ? String(value) : value
@@ -24,8 +54,25 @@ export function compareLeagueVersions(left: string, right: string): number {
     return a > b ? 1 : a < b ? -1 : 0
 }
 
+export function leagueVersionNeedsVerification(leagueId: string): boolean {
+    const state = tracking.get(leagueId)
+    return Boolean(state && (state.seeded !== null || state.lower !== null))
+}
+
 export function leagueVersionSnapshot(leagueId: string): LeagueVersionSnapshot {
-    return snapshots.get(leagueId) ?? empty
+    const snapshot = snapshots.get(leagueId) ?? empty
+    return leagueVersionNeedsVerification(leagueId) ? { ...snapshot, needsVerification: true } : snapshot
+}
+
+export function seedLeagueVersion(leagueId: string, value: unknown): string {
+    const version = normalizeLeagueVersion(value)
+    const current = leagueVersionSnapshot(leagueId)
+    if (compareLeagueVersions(version, current.version) <= 0) return current.version
+    snapshots.set(leagueId, { version, changes: [] })
+    const state = cursorState(leagueId)
+    state.seeded = version
+    state.lower = null
+    return version
 }
 
 export function applyLeagueVersion(leagueId: string, value: unknown): LeagueVersionSnapshot {
@@ -52,14 +99,13 @@ export function applyLeagueVersion(leagueId: string, value: unknown): LeagueVers
         ? [{ version, topic: 'catchup', scope: {}, created_at: unseen.at(-1)?.created_at ?? new Date().toISOString() }]
         : unseen }
 
-    snapshots.set(leagueId, snapshot)
-    for (const listener of listeners.get(leagueId) ?? []) listener(snapshot)
-    return snapshot
+    return commit(leagueId, snapshot)
 }
 
 export async function readLeagueVersion(leagueId: string, since = leagueVersionSnapshot(leagueId).version): Promise<LeagueVersionSnapshot> {
     const generation = sessionGeneration()
     const floor = normalizeLeagueVersion(since)
+    const startAuthoritative = authoritative.get(leagueId) ?? '0'
     const { supabase } = await import('@/lib/supabase')
     const { data: { session } } = await supabase.auth.getSession()
     if (!session || generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
@@ -71,10 +117,29 @@ export async function readLeagueVersion(leagueId: string, since = leagueVersionS
     const data: unknown = await response.json()
     if (generation !== sessionGeneration()) throw new Error('Your account changed. Please retry.')
     if (!response.ok) throw new Error('Could not read the league version')
-    if (data && typeof data === 'object' && 'version' in data && compareLeagueVersions(normalizeLeagueVersion(data.version), floor) < 0) {
-        return applyLeagueVersion(leagueId, { version: floor, changes: [] })
+    if (!data || typeof data !== 'object' || !('version' in data)) return applyLeagueVersion(leagueId, data)
+    const version = normalizeLeagueVersion((data as { version: unknown }).version)
+    const current = leagueVersionSnapshot(leagueId)
+    const advanced = compareLeagueVersions(authoritative.get(leagueId) ?? '0', startAuthoritative) > 0
+    if (advanced && compareLeagueVersions(version, current.version) <= 0) return current
+    if (compareLeagueVersions(version, current.version) < 0 || compareLeagueVersions(version, floor) < 0) {
+        const state = cursorState(leagueId)
+        if (state.lower !== null && compareLeagueVersions(version, state.lower) >= 0) return resetLeagueVersion(leagueId, version)
+        state.lower = version
+        if (compareLeagueVersions(version, floor) < 0) {
+            const applied = applyLeagueVersion(leagueId, { version: floor, changes: [] })
+            cursorState(leagueId).lower = version
+            return applied
+        }
+        return current
     }
-    return applyLeagueVersion(leagueId, data)
+    const applied = applyLeagueVersion(leagueId, data)
+    const state = tracking.get(leagueId)
+    if (state) {
+        state.seeded = null
+        state.lower = null
+    }
+    return applied.needsVerification ? { version: applied.version, changes: applied.changes } : applied
 }
 
 export function subscribeLeagueVersion(leagueId: string, listener: (snapshot: LeagueVersionSnapshot) => void, replayVersion = false): () => void {
@@ -100,6 +165,7 @@ export function subscribeLeagueVersion(leagueId: string, listener: (snapshot: Le
 
 onSessionCachesCleared(() => {
     if (versionGeneration === sessionGeneration()) {
+        for (const state of tracking.values()) state.lower = null
         for (const [leagueId, previous] of snapshots) {
             const snapshot: LeagueVersionSnapshot = { version: previous.version, changes: [{
                 version: previous.version, topic: 'catchup', scope: {}, created_at: new Date().toISOString(),
@@ -114,4 +180,6 @@ onSessionCachesCleared(() => {
     stops.clear()
     listeners.clear()
     snapshots.clear()
+    tracking.clear()
+    authoritative.clear()
 })

@@ -7,7 +7,15 @@ import { sourceEnvironment } from '../_shared/sourceEnvironment.ts'
 const ESPN = sourceEnvironment('ESPN_LIVE_BASE_URL') ?? 'https://site.api.espn.com/apis/site/v2/sports/basketball/nba'
 const teamCode = (code: string) => ({ GS: 'GSW', NY: 'NYK', NO: 'NOP', SA: 'SAS', UTAH: 'UTA', WSH: 'WAS' })[code] ?? code
 
-type Status = { period: number; displayClock: string; type: { state: string; completed?: boolean; detail?: string } }
+function firstText(...values: unknown[]): string | null {
+  for (const value of values) {
+    const text = typeof value === 'string' ? value.trim() : ''
+    if (text) return text
+  }
+  return null
+}
+
+type Status = { period: number; displayClock: string; type: { state: string; completed?: boolean; detail?: string; shortDetail?: string; description?: string } }
 type Competition = { date: string; status: Status; competitors: { homeAway: string; score: string; team: { abbreviation: string } }[] }
 export type EspnEvent = { id: string; date: string; season?: { type: number; year: number }; status: Status; competitions: Competition[] }
 export type EspnSummary = {
@@ -102,7 +110,7 @@ export function espnGame(id: string, competition: Competition): NBAGame {
   const game = {
     gameId: id, gameStatus: 2, period: status.period,
     gameClock: `PT${clock[1] ?? '0'}M${clock[2].padStart(2, '0')}${clock[3] ? '.' + clock[3] : ''}S`,
-    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : status.type.detail ?? `${status.displayClock} Q${status.period}`,
+    gameStatusText: status.type.state === 'post' ? 'Awaiting final stats' : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) },
   }

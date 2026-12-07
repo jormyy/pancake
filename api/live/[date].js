@@ -265,18 +265,6 @@ function gameElapsedSeconds(game) {
   return Math.min(period - 1, 4) * 720 + Math.max(period - 5, 0) * 300 + length - remaining;
 }
 
-// supabase/functions/_shared/liveSourceChoice.ts
-function newerNbaSource(nba, espn) {
-  if (!nba)
-    return false;
-  if (nba.gameStatus === 3)
-    return true;
-  if (nba.gameStatus !== 2)
-    return false;
-  const timestamp = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt;
-  return (timestamp ? Date.parse(timestamp) : NaN) >= Date.parse(espn.sourceUpdatedAt ?? "") || gameElapsedSeconds(nba) > gameElapsedSeconds(espn);
-}
-
 // supabase/functions/_shared/runBounded.ts
 async function runBounded(jobs, concurrency) {
   if (!Number.isInteger(concurrency) || concurrency < 1) {
@@ -303,6 +291,14 @@ async function runBounded(jobs, concurrency) {
 // supabase/functions/live-poll/espn.ts
 var ESPN = sourceEnvironment("ESPN_LIVE_BASE_URL") ?? "https://site.api.espn.com/apis/site/v2/sports/basketball/nba";
 var teamCode = (code) => ({ GS: "GSW", NY: "NYK", NO: "NOP", SA: "SAS", UTAH: "UTA", WSH: "WAS" })[code] ?? code;
+function firstText(...values) {
+  for (const value of values) {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text)
+      return text;
+  }
+  return null;
+}
 async function get(path, timeoutMs = 2500) {
   const response = await workFetch(`${ESPN}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
   if (!response.ok)
@@ -397,7 +393,7 @@ function espnGame(id, competition) {
     gameStatus: 2,
     period: status.period,
     gameClock: `PT${clock[1] ?? "0"}M${clock[2].padStart(2, "0")}${clock[3] ? "." + clock[3] : ""}S`,
-    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : status.type.detail ?? `${status.displayClock} Q${status.period}`,
+    gameStatusText: status.type.state === "post" ? "Awaiting final stats" : firstText(status.type.detail) ?? `${status.displayClock} Q${status.period}`,
     homeTeam: { teamTricode: teamCode(home.team.abbreviation), score: Number(home.score) },
     awayTeam: { teamTricode: teamCode(away.team.abbreviation), score: Number(away.score) }
   };
@@ -520,18 +516,39 @@ function parseEspnSummary(summary, event) {
 }
 
 // core/src/live/codec.ts
+function isDigits(s) {
+  if (typeof s !== "string" || s.length === 0)
+    return false;
+  for (let i = 0;i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c < 48 || c > 57)
+      return false;
+  }
+  return true;
+}
+function isValidLiveLine(row) {
+  if (row.length !== 15 || !isDigits(row[0]))
+    return false;
+  for (let i = 1;i < 15; i++) {
+    const v = row[i];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 2147483647)
+      return false;
+  }
+  const dnp = row[14];
+  return dnp === 0 || dnp === 1;
+}
 function liveLineStats(row) {
-  if (row.length !== 15 || !/^\d+$/.test(row[0]) || row.slice(1).some((value) => typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 2147483647))
+  if (!isValidLiveLine(row))
     return null;
-  if (![0, 1].includes(row[14]))
-    return null;
-  const doubles = [row[1], row[2], row[3], row[4], row[5]].filter((value) => value >= 10).length;
+  const dnp = row[14];
+  const pts = row[1], reb = row[2], ast = row[3], stl = row[4], blk = row[5];
+  const doubles = (pts >= 10 ? 1 : 0) + (reb >= 10 ? 1 : 0) + (ast >= 10 ? 1 : 0) + (stl >= 10 ? 1 : 0) + (blk >= 10 ? 1 : 0);
   return {
-    points: row[1],
-    rebounds: row[2],
-    assists: row[3],
-    steals: row[4],
-    blocks: row[5],
+    points: pts,
+    rebounds: reb,
+    assists: ast,
+    steals: stl,
+    blocks: blk,
     turnovers: row[6],
     threePointersMade: row[7],
     fieldGoalsMade: row[8],
@@ -540,7 +557,7 @@ function liveLineStats(row) {
     freeThrowsAttempted: row[11],
     fouls: row[12],
     minutesPlayed: row[13],
-    didNotPlay: row[14] === 1,
+    didNotPlay: dnp === 1,
     doubleDouble: doubles >= 2,
     tripleDouble: doubles >= 3
   };
@@ -548,6 +565,48 @@ function liveLineStats(row) {
 
 // server/live/snapshot.ts
 var etDate = (value) => new Date(value).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+function firstText2(...values) {
+  for (const value of values) {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (text)
+      return text;
+  }
+  return null;
+}
+function clockSeconds(clock) {
+  const match = /^PT(?:(\d+)M)?([\d.]+)S$/.exec(clock ?? "");
+  if (!match)
+    return null;
+  const seconds = Number(match[1] ?? 0) * 60 + Number(match[2]);
+  return Number.isFinite(seconds) ? seconds : null;
+}
+function statusTextFor(box, board, event) {
+  return firstText2(box.gameStatusText, board?.gameStatusText, event?.status.type.detail);
+}
+function elapsedSeconds(game, statusText) {
+  try {
+    return gameElapsedSeconds(game);
+  } catch {}
+  return game.gameStatus === 2 && firstText2(statusText) === "Halftime" ? 1440 : -1;
+}
+function newerNba(nba, espn, board, event) {
+  if (nba.gameStatus === 3)
+    return true;
+  if (nba.gameStatus !== 2)
+    return false;
+  const timestamp = nba.liveSourceUpdatedAt ?? nba.sourceUpdatedAt;
+  return (timestamp ? Date.parse(timestamp) : NaN) >= Date.parse(espn.sourceUpdatedAt ?? "") || elapsedSeconds(nba, statusTextFor(nba, board, event)) > elapsedSeconds(espn, espn.gameStatusText);
+}
+function reuseWindow(game) {
+  if (game.status === "Final")
+    return Infinity;
+  if (game.completionPending)
+    return 300000;
+  if (firstText2(game.statusText) === "Halftime")
+    return 0;
+  const remaining = clockSeconds(game.clock);
+  return remaining !== null && remaining <= 10 ? 0 : 60000;
+}
 function boardDate(game, now) {
   const extra = game;
   if (extra.gameEt && Number.isFinite(Date.parse(extra.gameEt)))
@@ -601,7 +660,7 @@ function compactPlayer(player, id = String(player.personId === 196295686 ? 16417
 function compactBox(box, board, event, observedAt, ids) {
   if (![2, 3].includes(box.gameStatus))
     throw new Error("Provider box has not started");
-  if (box.gameStatus !== 3)
+  if (box.gameStatus !== 3 && statusTextFor(box, board, event) !== "Halftime")
     gameElapsedSeconds(box);
   const updatedAt = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? board?.sourceUpdatedAt ?? "");
   if (!Number.isFinite(updatedAt) || updatedAt > observedAt + 5000)
@@ -627,12 +686,13 @@ function compactBox(box, board, event, observedAt, ids) {
     ...box.gameStatus !== 3 && event?.status.type.state === "post" ? { completionPending: true } : {},
     period: box.period,
     clock: box.gameClock,
+    statusText: statusTextFor(box, board, event) ?? undefined,
     home: sides[0],
     away: sides[1],
     ...onCourt.length ? { onCourt } : {}
   };
 }
-function nbaIsCurrent(box, event, observedAt) {
+function nbaIsCurrent(box, board, event, observedAt) {
   if (box.gameStatus === 3 || !event)
     return true;
   const timestamp = Date.parse(box.liveSourceUpdatedAt ?? box.sourceUpdatedAt ?? "");
@@ -640,16 +700,16 @@ function nbaIsCurrent(box, event, observedAt) {
     return false;
   if (event.status.type.state === "pre")
     return true;
-  const board = espnGame(event.id, { ...event.competitions[0], status: event.status });
-  return gameElapsedSeconds(box) >= gameElapsedSeconds(board) && box.homeTeam.score === board.homeTeam.score && box.awayTeam.score === board.awayTeam.score;
+  const reference = espnGame(event.id, { ...event.competitions[0], status: event.status });
+  return elapsedSeconds(box, statusTextFor(box, board, event)) >= elapsedSeconds(reference, reference.gameStatusText) && box.homeTeam.score === reference.homeTeam.score && box.awayTeam.score === reference.awayTeam.score;
 }
 function scoreboardState(board, event) {
   const espn = event && ["in", "post"].includes(event.status.type.state) ? espnGame(event.id, { ...event.competitions[0], status: event.status }) : undefined;
   const reference = board ?? espn;
   return {
     key: JSON.stringify([
-      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score],
-      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score)]
+      board && [board.gameStatus, board.period, board.gameClock, board.homeTeam.score, board.awayTeam.score, firstText2(board.gameStatusText)],
+      event && [event.status.type.state, event.status.period, event.status.displayClock, event.competitions[0].competitors.map((side) => side.score), firstText2(event.status.type.shortDetail, event.status.type.description), firstText2(event.status.type.detail)]
     ]),
     home: reference?.homeTeam.score,
     away: reference?.awayTeam.score
@@ -703,7 +763,7 @@ function createSnapshotSource(now = Date.now) {
         state = undefined;
       }
       const kept = unchanged.get(id);
-      if (state && kept?.key === state.key && now() - kept.at < (kept.game.status === "Final" ? Infinity : kept.game.completionPending ? 300000 : 60000)) {
+      if (state && kept?.key === state.key && now() - kept.at < reuseWindow(kept.game)) {
         games.push(kept.game);
         return;
       }
@@ -727,14 +787,14 @@ function createSnapshotSource(now = Date.now) {
             nba = undefined;
           }
         }
-        if (nba && nbaCompact && nbaIsCurrent(nba, event, now())) {
+        if (nba && nbaCompact && nbaIsCurrent(nba, board, event, now())) {
           remember(nbaCompact);
           return;
         }
         const other = event && ["in", "post"].includes(event.status.type.state) ? await espn.summary(event).catch(() => {
           return;
         }) : undefined;
-        if (nba && nbaCompact && (!other || newerNbaSource(nba, other.game)))
+        if (nba && nbaCompact && (!other || newerNba(nba, other.game, board, event)))
           remember(nbaCompact);
         else if (other) {
           const identities = new Map(other.players.map((row) => [row.player, row.espnId]));

@@ -56,6 +56,8 @@ function readLiveSnapshot(value, date, now) {
             continue;
         if (game.completionPending !== undefined && typeof game.completionPending !== 'boolean')
             continue;
+        if (game.observedAt !== undefined && !Number.isFinite(game.observedAt))
+            continue;
         const src = game.source;
         if (src !== undefined && src !== 'nba' && src !== 'espn')
             continue;
@@ -140,9 +142,14 @@ function createLivePoller(options) {
                     for (const game of snapshot.games) {
                         const key = `${game.home.team}:${game.away.team}`;
                         const previous = accepted.get(key);
+                        const observedAt = game.observedAt ?? snapshot.capturedAt;
                         if (!previous || game.updatedAt >= previous.updatedAt
                             && (previous.status !== 'Final' || game.status === 'Final'))
-                            accepted.set(key, game);
+                            accepted.set(key, {
+                                ...game,
+                                observedAt: previous && game.updatedAt === previous.updatedAt && previous.observedAt !== undefined
+                                    ? Math.max(previous.observedAt, observedAt) : observedAt,
+                            });
                     }
                     snapshot.games = [...accepted.values()];
                 }

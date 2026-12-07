@@ -15,9 +15,11 @@ type PublicLiveGame = {
     source?: 'nba' | 'espn'
     status: 'Scheduled' | 'InProgress' | 'Final'
     updatedAt: number
+    observedAt?: number
     completionPending?: boolean
     period?: number
     clock?: string
+    statusText?: string
     home: { team: string; score: number; players: LiveLine[] }
     away: { team: string; score: number; players: LiveLine[] }
     onCourt?: string[]
@@ -130,6 +132,7 @@ export function readLiveSnapshot(value: unknown, date: string, now: number): Liv
         if (game.nbaId !== null && typeof game.nbaId !== 'string') continue
         if (game.espnId !== null && typeof game.espnId !== 'string') continue
         if (game.completionPending !== undefined && typeof game.completionPending !== 'boolean') continue
+        if (game.observedAt !== undefined && !Number.isFinite(game.observedAt)) continue
         const src = game.source
         if (src !== undefined && src !== 'nba' && src !== 'espn') continue
         if (!Number.isFinite(game.updatedAt)) continue

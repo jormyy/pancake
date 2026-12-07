@@ -188,7 +188,22 @@ it('replaces old rows with one error and leaves the day selector active', async 
     expect(boundary?.props.inert).toBe(false)
     await act(async () => { await selector.props.onSelect('2026-10-11') })
     expect(mocks.setSelectedDate).toHaveBeenCalledWith('2026-10-11')
-    expect(mocks.loadLineups).toHaveBeenCalledWith({ id: 'matchup' }, '2026-10-11')
+    expect(mocks.loadLineups).not.toHaveBeenCalled()
+})
+
+it('retries the failed lineup load for the current matchup and selected day', async () => {
+    populatedStarters()
+    mocks.lineupError = true
+    mocks.selectedDate = '2026-10-12'
+    await mount()
+    expect(rows('PG')).toHaveLength(0)
+    const banner = screen.root.findByType('ErrorBanner' as React.ElementType)
+    await act(async () => { await banner.props.onRetry() })
+    expect(mocks.loadLineups).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ myMemberId: 'member', seasonId: 'season', weekNumber: 1 }),
+        '2026-10-12',
+    )
+    expect(mocks.setSelectedDate).not.toHaveBeenCalled()
 })
 
 it('keeps a warm matchup visible and omits announcements when their read finishes', async () => {

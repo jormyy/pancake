@@ -1,6 +1,6 @@
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import { onSessionCachesCleared, sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
-import { compareLeagueVersions, leagueVersionSnapshot, readLeagueVersion, subscribeLeagueVersion, type LeagueVersionSnapshot } from '@/lib/league-version'
+import { compareLeagueVersions, leagueVersionSnapshot, readLeagueVersion, seedLeagueVersion, subscribeLeagueVersion, type LeagueVersionSnapshot } from '@/lib/league-version'
 import { API_URL } from '@/lib/shared/api-url'
 import { mergePlayerPage, playerPageOffset, type PlayerPages } from '@/lib/cache/player-pages'
 import { leagueVersionsConnected } from '@/lib/league-changes'
@@ -229,6 +229,108 @@ function extractSavedAt(raw: string): number {
     return end > start ? Number(raw.slice(start, end)) : 0
 }
 
+function extractVersion(raw: string): string | undefined {
+    const savedAtField = ',"savedAt":'
+    const versionField = ',"version":"'
+    let savedAtEnd = -1
+    if (raw.endsWith(',"dirty":false}')) savedAtEnd = raw.length - 15
+    else if (raw.endsWith(',"dirty":true}')) savedAtEnd = raw.length - 14
+    if (savedAtEnd !== -1) {
+        let savedAtStart = savedAtEnd
+        while (savedAtStart > 0) {
+            const c = raw.charCodeAt(savedAtStart - 1)
+            if (c < 48 || c > 57) break
+            savedAtStart--
+        }
+        if (savedAtStart < savedAtEnd && savedAtStart >= savedAtField.length + 1
+            && raw.slice(savedAtStart - savedAtField.length, savedAtStart) === savedAtField
+            && raw.charCodeAt(savedAtStart - savedAtField.length - 1) === 34) {
+            const digitsEnd = savedAtStart - savedAtField.length - 1
+            let digitsStart = digitsEnd
+            while (digitsStart > 0) {
+                const c = raw.charCodeAt(digitsStart - 1)
+                if (c < 48 || c > 57) break
+                digitsStart--
+            }
+            if (digitsStart < digitsEnd && digitsStart >= versionField.length
+                && raw.slice(digitsStart - versionField.length, digitsStart) === versionField) {
+                return raw.slice(digitsStart, digitsEnd)
+            }
+        }
+    }
+    try {
+        const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
+        return typeof parsed.version === 'string' && /^\d+$/.test(parsed.version) ? parsed.version : undefined
+    } catch { return undefined }
+}
+
+function rawIsClean(raw: string): boolean {
+    if (raw.endsWith(',"dirty":false}')) return true
+    if (raw.endsWith(',"dirty":true}')) return false
+    try {
+        const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
+        return parsed.schema === 1 && parsed.dirty === false
+    } catch { return false }
+}
+
+function invalidateOlderLeagueEntries(leagueId: string, version: string, exceptKey: string): void {
+    const local = storage()
+    for (const [key, entry] of entries) {
+        if (key === exceptKey || entry.scope.leagueId !== leagueId || entry.dirty) continue
+        if (!/^\d+$/.test(entry.version) || compareLeagueVersions(entry.version, version) >= 0) continue
+        forecastReads.delete(key); scoreReads.delete(key)
+        entry.dirty = true
+        revisions.set(key, (revisions.get(key) ?? 0) + 1)
+        persistEntryDirty(local, key, entry)
+        publish(key)
+    }
+    if (fullyRestored || !local) return
+    const leagueToken = `"leagueId":${JSON.stringify(leagueId)}`
+    for (let i = 0; i < local.length; i++) {
+        const key = local.key(i)
+        if (!key || !key.startsWith(prefix) || key === exceptKey || lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
+        try {
+            const raw = local.getItem(key)
+            if (!raw || raw.endsWith(',"dirty":true}')) continue
+            const stored = extractVersion(raw)
+            if (!stored || compareLeagueVersions(stored, version) >= 0) continue
+            if (raw.endsWith(',"dirty":false}')) local.setItem(key, raw.slice(0, -6) + 'true}')
+            else {
+                const parsed = JSON.parse(raw) as ScreenEnvelope<unknown>
+                if (parsed && parsed.schema === 1 && !parsed.dirty) { parsed.dirty = true; local.setItem(key, JSON.stringify(parsed)) }
+            }
+        } catch { continue }
+        forecastReads.delete(key); scoreReads.delete(key)
+        revisions.set(key, (revisions.get(key) ?? 0) + 1)
+        publish(key)
+    }
+}
+
+function minimumCleanVersion(leagueId: string): string | undefined {
+    let minimum: string | undefined
+    const consider = (version: string | undefined) => {
+        if (!version || !/^\d+$/.test(version)) return
+        if (minimum === undefined || compareLeagueVersions(version, minimum) < 0) minimum = version
+    }
+    for (const entry of entries.values()) {
+        if (entry.scope.leagueId !== leagueId || entry.dirty) continue
+        consider(entry.version)
+    }
+    const local = storage()
+    if (fullyRestored || !local) return minimum
+    const leagueToken = `"leagueId":${JSON.stringify(leagueId)}`
+    for (let i = 0; i < local.length; i++) {
+        const key = local.key(i)
+        if (!key || !key.startsWith(prefix) || lookupByScopeKey.has(key) || !key.includes(leagueToken)) continue
+        try {
+            const raw = local.getItem(key)
+            if (!raw || !rawIsClean(raw)) continue
+            consider(extractVersion(raw))
+        } catch {}
+    }
+    return minimum
+}
+
 export function saveScreenView<T>(scope: ScreenScope, value: T, version: string, replace = false): void {
     const local = storage()
     const key = screenCacheKey(scope)
@@ -389,8 +491,30 @@ function persistEntryDirty(local: Storage | null, lookup: string, entry: ScreenE
 function applyVersion(leagueId: string, snapshot: LeagueVersionSnapshot): void {
     restore()
     const local = storage()
+    const reset = snapshot.reset === true
     for (const [key, entry] of entries) {
-        if (entry.scope.leagueId !== leagueId || compareLeagueVersions(snapshot.version, entry.version) <= 0) continue
+        if (entry.scope.leagueId !== leagueId) continue
+        if (reset) {
+            const aboveVersion = compareLeagueVersions(entry.version, snapshot.version) > 0
+            if (!entry.dirty || aboveVersion) {
+                if (aboveVersion) entry.version = snapshot.version
+                forecastReads.delete(key); scoreReads.delete(key)
+                entry.dirty = true
+                revisions.set(key, (revisions.get(key) ?? 0) + 1)
+                serializedEntries.delete(key)
+                if (local) {
+                    const scopeKey = scopeKeyByLookup.get(key) ?? screenCacheKey(entry.scope)
+                    try {
+                        const serialized = JSON.stringify(entry)
+                        serializedEntries.set(key, serialized)
+                        local.setItem(scopeKey, serialized)
+                    } catch {}
+                }
+                publish(key)
+            }
+            continue
+        }
+        if (compareLeagueVersions(snapshot.version, entry.version) <= 0) continue
         if (screenAffected(entry.scope, snapshot, entry.version, entry.value)) {
             const changes = snapshot.changes.filter(change => compareLeagueVersions(change.version, entry.version) > 0)
             const onlyForecast = entry.scope.screen === 'home' && changes.length > 0
@@ -556,12 +680,19 @@ function checkVersion(scope: ScreenScope, force = false): Promise<LeagueVersionS
     const existing = checks.get(key)
     if (existing) return existing
     const snapshot = leagueVersionSnapshot(leagueId)
-    if (!force && snapshot.version !== '0' && leagueVersionsConnected(leagueId, snapshot.version, verifiedAt.get(key))) {
+    if (!force && snapshot.version !== '0' && snapshot.needsVerification !== true && leagueVersionsConnected(leagueId, snapshot.version, verifiedAt.get(key))) {
         applyVersion(leagueId, snapshot)
         return Promise.resolve(snapshot)
     }
+    const cached = cachedScreenView(scope)
+    const minimum = snapshot.version === '0' ? minimumCleanVersion(leagueId) : undefined
+    const since = minimum ?? (cached && /^\d+$/.test(cached.version) ? cached.version : undefined)
     const checkedEpoch = epoch
-    const task = readLeagueVersion(leagueId).then(snapshot => { if (checkedEpoch === epoch) verifiedAt.set(key, Date.now()); applyVersion(leagueId, snapshot); return snapshot }).finally(() => { if (checks.get(key) === task) checks.delete(key) })
+    const task = readLeagueVersion(leagueId, since).then(snapshot => {
+        if (checkedEpoch === epoch && leagueVersionSnapshot(leagueId).needsVerification !== true) verifiedAt.set(key, Date.now())
+        applyVersion(leagueId, snapshot)
+        return snapshot
+    }).finally(() => { if (checks.get(key) === task) checks.delete(key) })
     checks.set(key, task)
     return task
 }
@@ -644,6 +775,10 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
                 try { if (typeof published === 'string' && compareLeagueVersions(published, version) > 0) version = published } catch {}
             }
         } while (revision !== (revisions.get(key) ?? 0) || Boolean(scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)))
+        if (scope.leagueId) {
+            seedLeagueVersion(scope.leagueId, version)
+            invalidateOlderLeagueEntries(scope.leagueId, version, key)
+        }
         saveScreenView(scope, value, version, true)
         return value
     })
