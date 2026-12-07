@@ -506,8 +506,8 @@ it('deploys each unstamped function from its own verified root in live rollback'
   const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef: 'a'.repeat(20) }, run: liveRun }
   const result = await rollback(live)
   expect(deploys).toEqual([
-    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/deploy/api')],
-    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api'], path.join(root, 'previous-edge/deploy/live-poll')],
+    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/api')], path.join(root, 'previous-edge/deploy/api')],
+    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/live-poll')], path.join(root, 'previous-edge/deploy/live-poll')],
   ])
   for (const slug of ['api', 'live-poll']) {
     const record = ctx.state.completed.backup.edge.functions[slug]
@@ -518,6 +518,76 @@ it('deploys each unstamped function from its own verified root in live rollback'
     expect.objectContaining({ slug: 'api', matchedCommit: edgeMain, deployRoot: 'previous-edge/deploy/api', verifyJwt: false }),
     expect.objectContaining({ slug: 'live-poll', matchedCommit: oldSha, deployRoot: 'previous-edge/deploy/live-poll', verifyJwt: true }),
   ])
+})
+
+it('downloads live unstamped functions into isolated staging workdirs', async () => {
+  const { root, oldSha, edgeMain } = await edgeRepository()
+  const liveDirectory = path.join(root, 'evidence/releases/candidate/live')
+  await mkdir(liveDirectory, { recursive: true })
+  await writeFile(path.join(liveDirectory, 'recovery.sql'), 'select 1;')
+  const before = await command('git', ['status', '--porcelain', '--', 'supabase'], root)
+  expect(before.stdout).toBe('')
+  const downloads: string[][] = []
+  const contents: Record<string, Record<string, string>> = {
+    api: {
+      'supabase/functions/api/index.ts': apiSource('v2'),
+      'supabase/functions/_shared/common.ts': sharedSource('v2'),
+      'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+    },
+    'live-poll': {
+      'supabase/functions/live-poll/index.ts': pollSource('v1'),
+      'supabase/functions/_shared/common.ts': sharedSource('v1'),
+      'supabase/functions/_shared/releaseMetadata.ts': edgePlaceholder,
+    },
+  }
+  const discover = async (cwd: string) => {
+    let current = cwd
+    for (;;) {
+      let found = false
+      try { await stat(path.join(current, 'supabase/config.toml')); found = true } catch { found = false }
+      if (found) return current
+      const parent = path.dirname(current)
+      if (parent === current) throw new Error('Supabase project was not found')
+      current = parent
+    }
+  }
+  const run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase' && args[0] === 'functions' && args[1] === 'list') return { stdout: JSON.stringify(previousMetadata), stderr: '' }
+    if (bin === 'supabase' && args[0] === 'functions' && args[1] === 'download') {
+      downloads.push(args)
+      const slug = args[2]
+      const workdir = args.indexOf('--workdir')
+      const destination = workdir === -1 ? await discover(cwd) : args[workdir + 1]
+      for (const [file, content] of Object.entries(contents[slug])) await writeRelative(destination, file, content)
+      return { stdout: '', stderr: '' }
+    }
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'query') return { stdout: '[]', stderr: '' }
+    if (bin === 'supabase' && args[0] === 'db' && args[1] === 'dump') {
+      await writeFile(args[args.indexOf('--file') + 1], 'mock dump')
+      return { stdout: '', stderr: '' }
+    }
+    if (bin === 'supabase') return { stdout: '', stderr: '' }
+    return command(bin, args, cwd)
+  })
+  const fetch = vi.fn(async (url: URL) => url.pathname.endsWith('/health')
+    ? new Response(JSON.stringify({ ok: true, commitSha: unstampedCommit, edgeArtifactDigest: unstampedDigest }))
+    : new Response(JSON.stringify({ commitSha: candidate, bundleDigest: 'c'.repeat(64) })))
+  const ctx = {
+    root, directory: liveDirectory, databaseRoot: liveDirectory, dryRun: false, candidate, fetch, run,
+    config: {
+      frontendUrl: 'http://127.0.0.1:59480', edgeUrl: 'http://127.0.0.1:59421/functions/v1/api',
+      expectedMain: edgeMain, projectRef: 'a'.repeat(20), recoverySql: path.join(liveDirectory, 'recovery.sql'),
+    },
+    state: { completed: {} as Record<string, any> },
+  }
+  const captured = await backup(ctx)
+  expect(downloads).toEqual([
+    ['functions', 'download', 'api', '--project-ref', 'a'.repeat(20), '--workdir', path.join(liveDirectory, 'previous-edge-downloads/api')],
+    ['functions', 'download', 'live-poll', '--project-ref', 'a'.repeat(20), '--workdir', path.join(liveDirectory, 'previous-edge-downloads/live-poll')],
+  ])
+  expect(captured.edge.functions.api.matchedCommit).toBe(edgeMain)
+  expect(captured.edge.functions['live-poll'].matchedCommit).toBe(oldSha)
+  expect((await command('git', ['status', '--porcelain', '--', 'supabase'], root)).stdout).toBe('')
 })
 
 it('refuses a wrong previous version in state before deploying either function', async () => {

@@ -111,7 +111,7 @@ async function downloadUnstampedFunction(ctx, slug, target) {
     }
     return
   }
-  await ctx.run('supabase', ['functions', 'download', slug, '--project-ref', ctx.config.projectRef], target)
+  await ctx.run('supabase', ['functions', 'download', slug, '--project-ref', ctx.config.projectRef, '--workdir', target], target)
 }
 
 async function downloadedFiles(downloadRoot, slug) {
@@ -367,7 +367,7 @@ async function installFunctions(ctx, targets) {
       requireValue(response.ok, `Local function deploy returned HTTP ${response.status}`)
     }
   } else if (!ctx.dryRun) {
-    for (const { slug, root } of targets) await ctx.run('supabase', ['functions', 'deploy', slug, '--project-ref', ctx.config.projectRef, '--use-api'], root)
+    for (const { slug, root } of targets) await ctx.run('supabase', ['functions', 'deploy', slug, '--project-ref', ctx.config.projectRef, '--use-api', '--workdir', root], root)
   }
 }
 
@@ -500,6 +500,8 @@ export async function rollback(ctx) {
   const backup = resultOf(ctx, 'backup')
   const restoredFunctions = []
   if (backup.edge?.stamped === false) {
+    await rm(localFile(ctx, 'previous-edge/deploy'), { recursive: true, force: true })
+    await rm(localFile(ctx, 'previous-edge/bundles'), { recursive: true, force: true })
     const targets = []
     for (const slug of backup.previousFunctions) {
       const record = backup.edge.functions[slug]
