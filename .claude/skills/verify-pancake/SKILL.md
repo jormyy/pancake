@@ -57,6 +57,19 @@ Repeat journeys at 375×812 with separate screenshots; check document overflow a
 Chromium at iPhone size does not prove iOS Safari or home-screen standalone behavior.
 Report physical installation, safe areas, keyboard, push, and standalone lifecycle as unverified until tested on a device.
 
+## Desktop Web Push
+
+Launch creates a per-run P-256 VAPID key pair and stores it in the private `functions.env` under the evidence directory. Use two disposable Chrome profiles and run:
+
+```sh
+node tools/verify/push.mjs "$EVIDENCE"
+cat "$EVIDENCE/push-receipt.json"
+```
+
+The command signs in through Profile → Notification settings and selects **Turn on** for the opted-in seeded user. The other seeded user accepts that user's pending trade through the visible trade controls. It closes every Pancake app tab before the local `process-trades` event is drained, while a manifest resource tab keeps the browser origin permission available. It requires the opted-in service worker to show the Pancake notification, a stored subscription, and delivered web outbox rows. The control user is granted browser permission but never selects **Turn on**; the receipt requires no control subscription and zero displayed notifications. The first pass turns the opted-in user back off through the UI after recording proof, so the second run can use the other seeded user as the opted-in user and retain a true no-subscription control. The receipt's `passes` array retains both runs and records only push service hosts, never subscription endpoints; it contains no keys or credentials. Chrome profiles and processes started by the command are removed when it exits.
+
+Run this journey twice on the same live stack to check repeat delivery, then clean up the stack. iOS simulators on this Mac cannot complete Home Screen Web Push: iOS 27.2 terminates `webpushd` at launch with a launch-constraint violation, and iOS 26.5 rejects the web clip origin for missing permissions, including over trusted HTTPS. iPhone delivery needs a physical iPhone with Pancake installed on the Home Screen.
+
 ## Evidence
 
 Capture the UI before the action, the action’s selected state, and the final visible result.

@@ -5,7 +5,7 @@ The full journey instructions live in [verify-pancake](../../.claude/skills/veri
 
 ## Commands
 
-Use Node 22, Docker, the Supabase CLI, a PostgreSQL client, and the installed `agent-browser` CLI.
+Use Node 22, Docker, the Supabase CLI, a PostgreSQL client, Google Chrome, and the installed `agent-browser` CLI.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund
@@ -26,6 +26,18 @@ node tools/verify/trigger-lineup-optimizer.mjs "$EVIDENCE" --mode=pre_tipoff
 tools/verify/browser.sh "$EVIDENCE" set viewport 375 812
 tools/verify/cleanup.sh "$EVIDENCE"
 ```
+
+Desktop Web Push proof uses the real local event and two seeded users. Launch now generates a fresh P-256 VAPID pair into the private `functions.env` in that evidence directory. Run the journey while the stack is live:
+
+```sh
+node tools/verify/push.mjs "$EVIDENCE"
+cat "$EVIDENCE/push-receipt.json"
+tools/verify/cleanup.sh "$EVIDENCE"
+```
+
+`push.mjs` starts Google Chrome with two new throwaway profiles, signs in through the app, opts in one seeded user through Notification settings, and has the other seeded user accept a real pending trade through the visible Accept controls. It closes Pancake tabs before draining the event, then checks the displayed service-worker notification and stored outbox delivery. The first pass turns push off through the UI afterward so the next pass can use the other seed as a clean control. The receipt's `passes` array retains both runs and contains only push service hosts, notification titles, and pass/fail counts; it never contains a subscription endpoint, VAPID material, or login credentials. It stops and removes only the Chrome profiles it started. Run it twice on a stack to repeat the proof.
+
+This proves desktop Chrome Web Push. iOS simulators on this Mac cannot complete Home Screen Web Push: iOS 27.2 terminates `webpushd` at launch with a launch-constraint violation, and iOS 26.5 rejects the web clip origin for missing permissions, including over trusted HTTPS. iPhone delivery requires a physical iPhone with Pancake installed on the Home Screen.
 
 Use the Chromium wrapper or WebKit controls for every browser action.
 They supply an isolated session and ignore personal browser profiles and saved authentication.
