@@ -90,8 +90,7 @@ export function validateConfig(config, dryRun) {
 export async function checkedFetch(ctx, url, init = {}) {
   const target = new URL(url)
   if (ctx.dryRun) requireValue(target.protocol === 'http:' && target.hostname === '127.0.0.1', 'Dry-run network requests must stay on loopback')
-  const response = await ctx.fetch(target, { ...init, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) })
-  return response
+  return ctx.fetch(target, { ...init, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) })
 }
 
 export async function marker(ctx, url, kind, expectedSha, expectedDigest, { allowUnstamped = false } = {}) {

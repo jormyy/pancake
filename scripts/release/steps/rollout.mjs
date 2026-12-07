@@ -15,6 +15,7 @@ or (status_code is null and reconciled_at is not null))`
 const frontendMarker = ctx => new URL('/release-provenance.json', ctx.config.frontendUrl)
 const edgeMarker = ctx => new URL(`${ctx.config.edgeUrl.replace(/\/$/, '')}/health`)
 const edgeDeployEndpoint = (ctx, suffix) => new URL(`${ctx.config.edgeDeployUrl.replace(/\/$/, '')}${suffix}`)
+const localTarget = ctx => Boolean(ctx.dryRun && ctx.config.edgeDeployUrl)
 const localFile = (ctx, name) => path.join(ctx.directory, name)
 const resultOf = (ctx, name) => ctx.state.completed[name]
 
@@ -82,7 +83,7 @@ async function walkTree(root, prefix) {
 }
 
 async function functionList(ctx) {
-  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+  if (localTarget(ctx)) {
     const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, '/functions'))
     requireValue(response.ok, `Local function list returned HTTP ${response.status}`)
     const value = await response.json()
@@ -96,7 +97,7 @@ async function functionList(ctx) {
 }
 
 async function downloadUnstampedFunction(ctx, slug, target) {
-  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+  if (localTarget(ctx)) {
     const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/download`))
     requireValue(response.ok, `Local function download returned HTTP ${response.status}`)
     const value = await response.json()
@@ -156,7 +157,7 @@ function uniqueRow(list, slug) {
 async function captureUnstamped(ctx, functions, observed) {
   const staging = localFile(ctx, 'previous-edge-downloads')
   const downloads = {}
-  const listed = !(ctx.dryRun && !ctx.config.edgeDeployUrl)
+  const listed = !ctx.dryRun || localTarget(ctx)
   let metadata
   if (!listed) {
     requireValue(typeof ctx.config.previousEdgeMetadata === 'string' && ctx.config.previousEdgeDownloads && typeof ctx.config.previousEdgeDownloads === 'object',
@@ -345,7 +346,7 @@ async function prepareUnstampedDeployRoot(ctx, record) {
 
 async function installFunctions(ctx, targets) {
   if (ctx.dryRun) {
-    for (const { slug, root, checkRoot = root, bundle = false, hasLock = false } of targets) {
+    for (const { slug, root, bundle = false, hasLock = false } of targets) {
       await nonempty(path.join(root, `supabase/functions/${slug}/index.ts`))
       if (bundle) {
         const bundleOutput = localFile(ctx, path.posix.join('previous-edge/bundles', `${slug}.bundle.js`))
@@ -353,11 +354,11 @@ async function installFunctions(ctx, targets) {
         await mkdir(path.dirname(bundleOutput), { recursive: true, mode: 0o700 })
         await ctx.run('deno', ['bundle', ...(hasLock ? ['--frozen'] : ['--no-lock']), '--node-modules-dir=none', '--output', bundleOutput, path.join(root, `supabase/functions/${slug}/index.ts`)], root)
       } else {
-        await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(checkRoot, `supabase/functions/${slug}/index.ts`)], checkRoot)
+        await ctx.run('deno', ['check', '--no-lock', '--node-modules-dir=none', path.join(root, `supabase/functions/${slug}/index.ts`)], root)
       }
     }
   }
-  if (ctx.dryRun && ctx.config.edgeDeployUrl) {
+  if (localTarget(ctx)) {
     for (const { slug, root } of targets) {
       const response = await checkedFetch(ctx, edgeDeployEndpoint(ctx, `/functions/${encodeURIComponent(slug)}/deploy`), {
         method: 'POST',
@@ -518,7 +519,7 @@ export async function rollback(ctx) {
     for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
     await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: localFile(ctx, 'previous-edge') })))
   }
-  if (!ctx.dryRun || ctx.config.edgeDeployUrl) {
+  if (!ctx.dryRun || localTarget(ctx)) {
     if (backup.edge?.stamped === false) {
       const identity = await marker(ctx, edgeMarker(ctx), 'Edge', undefined, undefined, { allowUnstamped: true })
       requireValue(unstampedEdgeIdentity(identity), 'Edge identity is not unstamped after rollback')
