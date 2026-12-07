@@ -3963,6 +3963,13 @@
       "statementCount": 9,
       "statementsSha256": "bcfabe64b9d8d9231105ea4549a1509f00d2b2ba230ec7cdb7b0e8ef4527a0ff",
       "sha256": "8de7fbe1921dd4b02560113b9fff135fd3555d6d7093df8d4d8b77f224d12a2f"
+    },
+    {
+      "name": "view_claims_processed_at",
+      "version": "20261231220000",
+      "statementCount": 3,
+      "statementsSha256": "76d499953690c6282b2b009708e6c2ebc4008088a2fa94f0d459d1711eea073f",
+      "sha256": "0690f356ea6561ca34d0e81916a269c6b332cdba79a842d691cf50eaa5303892"
     }
   ]
 }

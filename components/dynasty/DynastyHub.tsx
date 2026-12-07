@@ -7,7 +7,7 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { FlashList } from '@shopify/flash-list'
 import type { FlashListRef } from '@shopify/flash-list'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     Pressable,
     ScrollView,
@@ -27,7 +27,7 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { useDynastyRankings, type DynastyRankingView } from '@/hooks/use-dynasty-rankings'
 import { useAuth } from '@/hooks/use-auth'
 import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
-import { getDynastyNews, getMyDynastyNews, type DynastyNewsItem, type DynastyRankPlayer } from '@/lib/dynasty'
+import { getDynastyNews, getMyDynastyNews, getMyDynastyNewsPlayerIds, type DynastyNewsItem, type DynastyRankPlayer } from '@/lib/dynasty'
 import { formatAvgPoints, playerHeadshotUrl } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
 import { API_URL } from '@/lib/shared/api'
@@ -172,6 +172,12 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const news = newsData?.news ?? EMPTY_NEWS
     const myNews = newsData?.myNews ?? EMPTY_NEWS
     const activeNews = feed === 'my-news' ? myNews : news
+    const { data: rosterPlayerIds } = useFocusAsyncData(
+        () => current && currentLeague ? getMyDynastyNewsPlayerIds(current.id, currentLeague.id) : Promise.resolve([]),
+        [current?.id, currentLeague?.id, user?.id],
+        { staleMs: 5 * 60_000, enabled: section === 'news' },
+    )
+    const myNewsPlayerIds = useMemo(() => new Set(rosterPlayerIds ?? []), [rosterPlayerIds])
     const activeNewsHydrated = activeNews.length > 0 || (!newsLoading && !newsError && newsFeedReady(newsData, feed))
     const emptyNewsMessage = feed === 'my-news' ? 'No news for your players.' : 'No dynasty news yet.'
     const rankingFooter = (
@@ -281,7 +287,8 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                     ) : (
                                         activeNews.map((item, index) => (
                                             <View key={item.id}>
-                                                <NewsRow item={item} dateLabel={formatDate(item.publishedAt, timezone)} />
+                                                <NewsRow item={item} dateLabel={formatDate(item.publishedAt, timezone)}
+                                                    onYourTeam={feed === 'news' && item.playerId != null && myNewsPlayerIds.has(item.playerId)} />
                                                 {index < activeNews.length - 1 ? <View style={styles.separator} /> : null}
                                             </View>
                                         ))

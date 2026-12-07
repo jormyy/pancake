@@ -4,7 +4,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { listenForMemberClaimsChanges, memberClaimsRevision } from '@/lib/claim-updates'
 import { GameLogTable } from '@/components/player/GameLogTable'
-import { PlayerHeader, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
+import { PlayerHeader, playerAvailability, playerBioLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { readPlayerHeader } from '@/components/player/navigation'
@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { useLeagueContext } from '@/contexts/league-context'
+import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
@@ -38,6 +39,7 @@ import {
     View,
 } from 'react-native'
 import { useGoBack } from '@/components/ui/useGoBack'
+import { formatLeagueDate } from '@/lib/timezone'
 
 const TWO_COLUMN_MIN = breakpoints.desktop
 const SIDE_COLUMN_WIDTH = layout.railWidth
@@ -46,6 +48,7 @@ export default function PlayerDetailScreen() {
     const { id, playerHeader, pickupHint } = useLocalSearchParams<{ id: string; playerHeader?: string; pickupHint?: string }>()
     const tappedPlayer = useMemo(() => readPlayerHeader(id, playerHeader), [id, playerHeader])
     const { current, currentLeague, membershipValidated } = useLeagueContext()
+    const timezone = useLeagueTimezone()
     const taxiSlots = useContext(PlayerEligibilityContext)
     const online = useOnlineStatus()
     const router = useRouter()
@@ -190,7 +193,8 @@ export default function PlayerDetailScreen() {
     const player = loadedPlayer ?? tappedPlayer ?? {
         id, display_name: 'Player', first_name: null, last_name: null, nba_team: null,
         position: null, eligible_positions: [], jersey_number: null, injury_status: null,
-        dynasty_rank: null, headshot_url: null, nba_id: null, years_exp: null, status: null,
+        dynasty_rank: null, dynasty_rank_source: null, dynasty_rank_fetched_at: null,
+        birthdate: null, headshot_url: null, nba_id: null, years_exp: null, status: null,
         career_regular_season_games: null, height_inches: null,
     }
     const showFantasy = leagueId != null
@@ -217,10 +221,9 @@ export default function PlayerDetailScreen() {
 
     const injuryDetails = loadedPlayer?.injury_status && (loadedPlayer.injury_reason || loadedPlayer.injury_expected_return)
         ? [loadedPlayer.injury_status, loadedPlayer.injury_reason, loadedPlayer.injury_expected_return].filter(Boolean).join(' · ') : null
-    const summaryLine = playerSummaryLine(player)
     const bioLine = playerBioLine(player)
     const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
-    const infoLine = [summaryLine, taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)].filter(Boolean).join(' · ')
+    const infoLine = taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)
     const statColumns = 5
     const seasonControl = availableSeasons.length > 1 ? (
         <SeasonSelector
@@ -243,7 +246,7 @@ export default function PlayerDetailScreen() {
             <SectionBand label="Player info" />
             <View style={styles.cardBody}>
                 {availability.label ? <Text style={[styles.infoLine, styles.availability, { color: availability.tone }]} numberOfLines={1} testID="player-availability">{availability.label}</Text> : null}
-                {infoLine ? <Text style={styles.infoLine} testID="player-summary-line">{infoLine}</Text> : null}
+                {infoLine ? <Text style={styles.infoLine} testID="player-info-line">{infoLine}</Text> : null}
                 {bioLine ? <Text style={textStyles.meta} testID="player-bio-line">{bioLine}</Text> : null}
                 {injuryDetails ? <Text style={textStyles.meta}>{injuryDetails}</Text> : null}
             </View>
@@ -305,7 +308,7 @@ export default function PlayerDetailScreen() {
                     {newsLoading ? <Text style={textStyles.meta}>Loading news…</Text> : newsError ? <Button size="sm" variant="outline" title="Retry news" onPress={() => { void retryNews(true) }} /> : news.length === 0 ? <Text style={textStyles.meta}>No recent news.</Text> : news.map(item => <Pressable key={item.id} accessibilityRole={item.url ? 'link' : undefined} disabled={!item.url} onPress={() => { if (item.url && /^https?:\/\//.test(item.url)) void Linking.openURL(item.url) }} style={styles.newsItem}>
                         <Text style={textStyles.rowTitle}>{item.title}</Text>
                         <Text style={textStyles.body}>{item.summary}</Text>
-                        <Text style={textStyles.meta}>{item.source}</Text>
+                        <Text style={textStyles.meta}>{[item.source, formatLeagueDate(item.published_at, timezone)].filter(Boolean).join(' · ')}</Text>
                     </Pressable>)}
                 </View>
             ) : null}
@@ -338,7 +341,6 @@ export default function PlayerDetailScreen() {
                     dropDisabled={dropping}
                     backControl={<BackButton onPress={goBack} />}
                     compact={usableWidth < 600}
-                    showSummary={false}
                     padX={padX}
                 />
                 <ScrollView testID="player-detail-scroll" style={styles.scroller} contentContainerStyle={[styles.scroll, { paddingHorizontal: padX }]}>

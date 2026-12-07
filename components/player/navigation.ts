@@ -19,7 +19,9 @@ export function readPlayerHeader(playerId: string, encoded: string | undefined):
             position: text('position'), eligible_positions: value.eligible_positions ?? [],
             jersey_number: text('jersey_number'), injury_status: text('injury_status'),
             dynasty_rank: integer('dynasty_rank'), headshot_url: text('headshot_url'),
+            dynasty_rank_source: text('dynasty_rank_source'), dynasty_rank_fetched_at: text('dynasty_rank_fetched_at'),
             nba_id: text('nba_id'), years_exp: integer('years_exp'), career_regular_season_games: integer('career_regular_season_games'),
+            birthdate: text('birthdate'),
         }
     } catch {
         return null
@@ -35,7 +37,8 @@ export function playerDetailRoute(player: PlayerRow, pickupPossible = false) {
             playerHeader: JSON.stringify({
                 id: player.id, display_name: player.display_name, nba_team: player.nba_team,
                 position: player.position, eligible_positions: player.eligible_positions,
-                injury_status: player.injury_status, nba_id: player.nba_id, years_exp: player.years_exp, career_regular_season_games: player.career_regular_season_games,
+                injury_status: player.injury_status, nba_id: player.nba_id, birthdate: player.birthdate,
+                years_exp: player.years_exp, career_regular_season_games: player.career_regular_season_games,
             }),
         },
     }
