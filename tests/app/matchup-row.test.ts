@@ -26,6 +26,16 @@ it.each(['1629018', 'IOS67', null])('retains valid headshots on wide rows: %s', 
     expect(screen.root.findAllByType('Avatar' as React.ElementType)[0].props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
 })
 
+it.each([
+    [true, 26, 24],
+    [false, 34, 32],
+])('sizes compact portraits from the narrow viewport flag (narrowCompact=%s)', async (narrowCompact, frame, size) => {
+    await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), narrowCompact })) })
+    const frames = screen.root.findAllByProps({ testID: 'matchup-player-avatar' })
+    expect(frames.every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === frame)).toBe(true)
+    expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === size)).toBe(true)
+})
+
 it('opens profiles and scores while positions stay plain labels', async () => {
     const props = rowProps(), onOpenPlayer = vi.fn(), onOpenDetails = vi.fn()
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...props, onOpenPlayer, onOpenDetails })) })

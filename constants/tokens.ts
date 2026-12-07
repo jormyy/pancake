@@ -553,6 +553,8 @@ export const componentTokens = {
         compactGameLogo: unit(3),
         compactGameLineGap: spacing.xxs,
         compactPaddingHorizontal: spacing.md,
+        compactNarrowWidth: 388,
+        compactOccupiedPaddingHorizontal: spacing.xs,
     },
     pageHeader: {
         standard: { minHeight: layout.pageHeaderHeight, paddingVertical: spacing.xs, title: textStyles.pageTitle },

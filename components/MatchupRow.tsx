@@ -89,8 +89,8 @@ const COMPACT_GAME_LOGO_SIZE = componentTokens.matchupRow.compactGameLogo
 const NAME_LINE_HEIGHT = textStyles.rowTitle.lineHeight
 const AVATAR_FRAME = NAME_LINE_HEIGHT + spacing.xxs + componentTokens.matchupRow.gameLineHeight
 
-function LineupAvatar({ player, compact = false }: { player: LineupPlayer; compact?: boolean }) {
-    const frame = compact ? componentTokens.matchupRow.compactAvatar + 2 : AVATAR_FRAME
+function LineupAvatar({ player, compact = false, narrowCompact = false }: { player: LineupPlayer; compact?: boolean; narrowCompact?: boolean }) {
+    const frame = compact && narrowCompact ? componentTokens.matchupRow.compactAvatar + 2 : AVATAR_FRAME
     const size = frame - 2
     return (
         <View style={styles.avatarSlot}>
@@ -228,6 +228,7 @@ function PlayerSide({
     matchup,
     timezone,
     compact,
+    narrowCompact,
     dense,
     statColumns,
     onOpenPlayer,
@@ -246,6 +247,7 @@ function PlayerSide({
     matchup?: MatchupGame
     timezone?: string
     compact: boolean
+    narrowCompact: boolean
     dense: boolean
     statColumns: StatColumn[] | null
     onOpenPlayer?: () => void
@@ -333,7 +335,7 @@ function PlayerSide({
         )
         block = (
             <View style={[styles.playerContent, { justifyContent: align, gap: compact ? componentTokens.matchupRow.compactAvatarGap : spacing.xs }]}>
-                {mirror([<LineupAvatar key="avatar" player={player} compact={compact} />, text])}
+                {mirror([<LineupAvatar key="avatar" player={player} compact={compact} narrowCompact={narrowCompact} />, text])}
             </View>
         )
     }
@@ -371,6 +373,7 @@ type MatchupRowProps = {
     timezone?: string
     isExtraOppRow?: boolean
     compact?: boolean
+    narrowCompact?: boolean
     dense?: boolean
     motionDelay?: number
     statColumns?: StatColumn[] | null
@@ -392,6 +395,7 @@ function MatchupRowImpl({
     timezone,
     isExtraOppRow = false,
     compact = false,
+    narrowCompact = false,
     dense = false,
     motionDelay = 0,
     statColumns = null,
@@ -428,7 +432,7 @@ function MatchupRowImpl({
                     dense && styles.matchupRowDense,
                 ]}
             >
-            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft, compact && myActive && styles.sideActiveLeftCompact]}>
+            <View style={[styles.rowSideLeft, compact && styles.rowSideLeftCompact, compact && Boolean(myPlayer) && styles.rowSideLeftCompactOccupied, myActive && styles.sideActive, myActive && styles.sideActiveLeft, myActive && starterSlot && styles.starterActiveLeft, compact && myActive && styles.sideActiveLeftCompact]}>
                 <PlayerSide
                     side="left"
                     player={myPlayer}
@@ -442,6 +446,7 @@ function MatchupRowImpl({
                     matchup={myPlayer?.nbaTeam ? teamMatchups.get(myPlayer.nbaTeam) : undefined}
                     timezone={timezone}
                     compact={compact}
+                    narrowCompact={narrowCompact}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -469,7 +474,7 @@ function MatchupRowImpl({
                 </Text>
             </View>
 
-            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight, compact && oppActive && styles.sideActiveRightCompact]}>
+            <View style={[styles.rowSideRight, compact && styles.rowSideRightCompact, compact && Boolean(oppPlayer) && styles.rowSideRightCompactOccupied, oppActive && styles.sideActive, oppActive && styles.sideActiveRight, oppActive && starterSlot && styles.starterActiveRight, compact && oppActive && styles.sideActiveRightCompact]}>
                 <PlayerSide
                     side="right"
                     player={oppPlayer}
@@ -483,6 +488,7 @@ function MatchupRowImpl({
                     matchup={oppPlayer?.nbaTeam ? teamMatchups.get(oppPlayer.nbaTeam) : undefined}
                     timezone={timezone}
                     compact={compact}
+                    narrowCompact={narrowCompact}
                     dense={dense}
                     statColumns={statColumns}
                     onOpenDetails={openDetails}
@@ -499,6 +505,7 @@ export function sameMatchupRow(previous: MatchupRowProps, next: MatchupRowProps)
     if (previous.myPlayer !== next.myPlayer || previous.oppPlayer !== next.oppPlayer) return false
     if (previous.slotType !== next.slotType || previous.slotIndex !== next.slotIndex
         || previous.isExtraOppRow !== next.isExtraOppRow || previous.compact !== next.compact
+        || previous.narrowCompact !== next.narrowCompact
         || previous.dense !== next.dense || previous.motionDelay !== next.motionDelay
         || previous.timezone !== next.timezone) return false
     if (previous.onOpenPlayer !== next.onOpenPlayer || previous.onOpenDetails !== next.onOpenDetails) return false
@@ -554,17 +561,19 @@ const styles = StyleSheet.create({
     starterActiveRight: { paddingLeft: spacing.md, marginLeft: -spacing.md },
     rowSideLeftCompact: { paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal, paddingRight: componentTokens.matchupRow.compactScoreGap },
     rowSideRightCompact: { paddingLeft: componentTokens.matchupRow.compactScoreGap, paddingRight: componentTokens.matchupRow.compactPaddingHorizontal },
+    rowSideLeftCompactOccupied: { paddingLeft: componentTokens.matchupRow.compactOccupiedPaddingHorizontal, paddingRight: componentTokens.matchupRow.compactScoreGap },
+    rowSideRightCompactOccupied: { paddingLeft: componentTokens.matchupRow.compactScoreGap, paddingRight: componentTokens.matchupRow.compactOccupiedPaddingHorizontal },
     sideActiveLeftCompact: {
         borderLeftWidth: borderWidth.accent,
         borderLeftColor: colors.primary,
-        paddingLeft: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
+        paddingLeft: componentTokens.matchupRow.compactOccupiedPaddingHorizontal - borderWidth.accent,
         paddingRight: componentTokens.matchupRow.compactScoreGap,
         marginRight: spacing.none,
     },
     sideActiveRightCompact: {
         borderRightWidth: borderWidth.accent,
         borderRightColor: colors.primary,
-        paddingRight: componentTokens.matchupRow.compactPaddingHorizontal - borderWidth.accent,
+        paddingRight: componentTokens.matchupRow.compactOccupiedPaddingHorizontal - borderWidth.accent,
         paddingLeft: componentTokens.matchupRow.compactScoreGap,
         marginLeft: spacing.none,
     },

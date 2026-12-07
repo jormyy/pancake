@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { MatchupColumnHeader, MatchupRow, type MatchupGame } from '@/components/MatchupRow'
 import type { LineupPlayer, LineupMoveData } from '@/lib/lineup'
@@ -7,7 +7,7 @@ import type { LiveStatLine } from '@/lib/games'
 import type { StatColumn } from '@/lib/score-breakdown'
 import { formatPoints } from '@/lib/format'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
-import { borderWidth, colors, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, componentTokens, fontWeight, radii, spacing, srOnly, textStyles, typeScale } from '@/constants/tokens'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
@@ -62,6 +62,8 @@ export function MatchupLineupView({
 
     projections?: Map<string, number>
 }) {
+    const { width } = useWindowDimensions()
+    const narrowCompact = compact && width < componentTokens.matchupRow.compactNarrowWidth
     const noStarters = !myLineup.starters.some((slot) => slot.player) && !oppLineup.starters.some((slot) => slot.player)
     const maxBench = Math.max(myLineup.bench.length, oppLineup.bench.length, capacity.bench)
     const maxIR = Math.max(myLineup.ir.length, oppLineup.ir.length, capacity.ir)
@@ -169,6 +171,7 @@ export function MatchupLineupView({
                                         timezone={timezone}
                                         isExtraOppRow={row.isExtraOppRow}
                                         compact={compact}
+                                        narrowCompact={narrowCompact}
                                         dense={dense}
                                         motionDelay={i * 18}
                                         statColumns={statColumns}
