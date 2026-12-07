@@ -198,3 +198,16 @@ it.each(['start', 'bench', null] as const)('shows the today pin on wide Roster r
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')
     expect(labels.includes('Pinned to bench')).toBe(pin === 'bench')
 })
+
+it('shows processed result dates from processed_at with a process date fallback', async () => {
+    mocks.view.data!.claims = [
+        { ...claim, id: 'won', playerName: 'Won Player', status: 'succeeded', processedAt: '2026-12-06T20:00:00Z', processDate: '2026-12-08' },
+        { ...claim, id: 'lost', playerName: 'Lost Player', status: 'failed_priority', processedAt: null, processDate: '2026-12-05', submittedAt: '2026-11-01' },
+    ]
+    await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
+    const statuses = screen.root.findAllByType('Text' as React.ElementType)
+        .map(node => React.Children.toArray(node.props.children).join(''))
+        .filter(text => text.startsWith('Succeeded') || text.startsWith('Failed'))
+    expect(statuses).toEqual(['Succeeded · Dec 6', 'Failed: outbid · Dec 5'])
+    expect(statuses.join(' ')).not.toContain('Nov')
+})

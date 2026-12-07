@@ -66,6 +66,7 @@ export type DynastyNewsItem = {
     playerName: string | null
     playerTeam: string | null
     playerNbaId: string | null
+    playerId?: string | null
     playerYearsExp?: number | null
     playerCareerGames?: number | null
     playerInjuryStatus?: string | null
@@ -77,6 +78,13 @@ export async function getDynastyNews(limit = 20): Promise<DynastyNewsItem[]> {
 }
 
 export async function getMyDynastyNews(memberId: string, leagueId: string, limit = 20): Promise<DynastyNewsItem[]> {
+    const playerIds = await getMyDynastyNewsPlayerIds(memberId, leagueId)
+    if (playerIds.length === 0) return []
+
+    return fetchDynastyNews(limit, playerIds)
+}
+
+export async function getMyDynastyNewsPlayerIds(memberId: string, leagueId: string): Promise<string[]> {
     const seasonId = await getActiveSeasonId(leagueId)
     if (!seasonId) return []
 
@@ -89,12 +97,9 @@ export async function getMyDynastyNews(memberId: string, leagueId: string, limit
 
     if (rosterError) throw rosterError
 
-    const playerIds = Array.from(new Set((rosterRows ?? [])
+    return Array.from(new Set((rosterRows ?? [])
         .map((row) => row.player_id)
         .filter((playerId): playerId is string => Boolean(playerId))))
-    if (playerIds.length === 0) return []
-
-    return fetchDynastyNews(limit, playerIds)
 }
 
 async function fetchDynastyNews(limit: number, playerIds?: string[]): Promise<DynastyNewsItem[]> {
@@ -125,6 +130,7 @@ async function fetchDynastyNews(limit: number, playerIds?: string[]): Promise<Dy
             playerName: player?.display_name ?? null,
             playerTeam: player?.nba_team ?? null,
             playerNbaId: player?.nba_id ?? null,
+            playerId: row.player_id,
             playerYearsExp: player?.years_exp,
             playerCareerGames: player?.career_regular_season_games,
             playerInjuryStatus: player?.injury_status,

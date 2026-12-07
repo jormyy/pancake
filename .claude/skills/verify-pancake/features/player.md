@@ -9,6 +9,8 @@ Player pages show statistics, projections, games, news, league history, and avai
 - `player-games` expands recent game statistics.
 - `player-actions` offers legal claim, drop, or trade actions.
 - `player-history` expands league history and news.
+- `player-birthday` badges the player photo and says the birthday age on the birthday.
+- `player-rank-source` explains the stored dynasty rank on tap.
 - `trade-player-stats` opens profiles from all trade views and restores trade state on Back.
 
 ## How to get to it (user POV)
@@ -27,7 +29,9 @@ Preconditions:
 - **Identity.** Run `BROWSER click '[aria-label="Open E2E Player001"]'` from Roster, then choose `View E2E Player001 player page`. Require the same name, team, and position.
 - **Stats.** Snapshot the season and statistics controls. Select another available season, then return. Require the matching period and values rather than a stale previous season.
 - **Games and news.** Expand recent games, league history, and news from their visible controls. Require each game row’s date, opponent, and statistics.
-- **Player info.** Above the statistics, require the availability line, dynasty rank, age and experience with `Taxi: N GP` text when taxi applies, then listed size and draft or `Undrafted`. Unknown parts are omitted; no wingspan is shown. FP/G stays the first highlighted statistic.
+- **Player info.** Above the statistics, require the availability line, the `Dynasty rank #N` control, age and experience with `Taxi: N GP` text when taxi applies, then listed size and draft or `Undrafted`. Unknown parts are omitted; no wingspan is shown. FP/G stays the first highlighted statistic.
+- **Rank source.** Tap `Dynasty rank #N`. Require the sheet to name the source from the stored field, the points-league horizon, that Pancake does not compute it, and the last update date.
+- **Birthday and news.** Seed `node tools/verify/seed-usability.mjs "$EVIDENCE"`. Open the printed birthday player and require the birthday label on the photo and `Turns N today` in the summary. Expand News and require each item's event date from `published_at` beside its source.
 - **Actions.** On a free player, choose Claim and require the same player in Waiver Claim. On a rostered player, inspect only the actions legal for the current manager.
 - **Deep link.** Copy the observed player URL, reopen it, and require the same player page after reload.
 - **Widths.** Capture statistics and actions at both widths; check the final table column and bottom action.

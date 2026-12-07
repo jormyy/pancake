@@ -21,7 +21,7 @@ BEGIN
       WHERE log.player_id = claim.player_id AND log.league_id = p_league_id AND log.league_season_id = claim.league_season_id AND log.cleared_at IS NULL AND log.clears_at > now()) END,
     'playerName', COALESCE(player.display_name, 'Unknown'), 'playerNbaId', player.nba_id,
     'dropPlayerId', claim.drop_player_id, 'dropPlayerName', dropped.display_name, 'dropPlayerNbaId', dropped.nba_id,
-    'status', claim.status, 'submittedAt', claim.submitted_at, 'processDate', claim.process_date,
+    'status', claim.status, 'submittedAt', claim.submitted_at, 'processDate', claim.process_date, 'processedAt', claim.processed_at,
     'priorityAtSubmission', claim.priority_at_submission, 'bidAmount', claim.bid_amount, 'claimOrder', claim.claim_order,
     'toIr', claim.to_ir, 'toTaxi', claim.to_taxi, 'playerTeam', player.nba_team, 'playerPosition', player.position,
     'playerInjuryStatus', player.injury_status, 'playerYearsExp', player.years_exp,

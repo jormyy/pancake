@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231210000",
+  "candidateVersion": "20261231220000",
   "common": {
     "functions": [
       {
@@ -2915,6 +2915,10 @@
     {
       "filename": "20261231210000_perf_cold_rpc_views.sql",
       "sha256": "8de7fbe1921dd4b02560113b9fff135fd3555d6d7093df8d4d8b77f224d12a2f"
+    },
+    {
+      "filename": "20261231220000_view_claims_processed_at.sql",
+      "sha256": "0690f356ea6561ca34d0e81916a269c6b332cdba79a842d691cf50eaa5303892"
     }
   ],
   "preMigration": {

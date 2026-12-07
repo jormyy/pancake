@@ -33,6 +33,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/components/ui', () => ({ Page: 'Page', FilterSelect: 'FilterSelect', BackButton: 'BackButton', usePageMetrics: () => ({ padX: 16, usableWidth: 370 }) }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
 vi.mock('@/components/ui/useEdgeFade', () => ({ useEdgeFade: () => ({}) }))
+vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))
 vi.mock('@/components/DropPlayerPickerModal', () => ({ DropPlayerPickerModal: () => null }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
@@ -268,4 +269,26 @@ it('passes the current player reservation into the header without source text', 
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     expect(screen!.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
     expect(JSON.stringify(screen!.toJSON())).not.toContain('hidden-id')
+})
+
+it('shows the publish date beside each player news item', async () => {
+    state.data = { ...state.data, opened: { news: true }, news: [
+        { id: 'news-1', title: 'First story', summary: 'First', source: 'Wire', url: null, published_at: '2026-12-06T20:00:00Z' },
+        { id: 'news-2', title: 'Second story', summary: 'Second', source: 'Blog', url: null, published_at: '2026-12-04T20:00:00Z' },
+    ] }
+    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    const text = screen!.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join(''))
+    expect(text).toContain('Wire · Dec 6, 2026')
+    expect(text).toContain('Blog · Dec 4, 2026')
+    expect(text.indexOf('Wire · Dec 6, 2026')).toBeLessThan(text.indexOf('Blog · Dec 4, 2026'))
+})
+
+it('shows the dynasty rank control and birthday summary in the player header', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
+    state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3 }), id: 'player' }
+    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    expect(screen!.root.findByProps({ testID: 'player-rank-control' }).findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
+    expect(screen!.root.findByProps({ testID: 'player-summary-line' }).findByProps({ children: 'Turns 27 today · Yr 4' })).toBeDefined()
+    vi.useRealTimers()
 })

@@ -31,10 +31,31 @@ function playerAge(birthdate?: string | null, now = new Date()): number | null {
     const birth = new Date(`${birthdate.slice(0, 10)}T00:00:00Z`)
     if (!Number.isFinite(birth.getTime())) return null
     const [year, month, day] = losAngelesDate(now)
-    const beforeBirthday = month - 1 < birth.getUTCMonth() ||
-        (month - 1 === birth.getUTCMonth() && day < birth.getUTCDate())
+    const birthMonth = birth.getUTCMonth()
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    const birthDay = birthMonth === 1 && birth.getUTCDate() === 29 && !leap ? 28 : birth.getUTCDate()
+    const beforeBirthday = month - 1 < birthMonth ||
+        (month - 1 === birthMonth && day < birthDay)
     const age = year - birth.getUTCFullYear() - Number(beforeBirthday)
     return age >= 0 ? age : null
+}
+
+export function playerIsBirthdayToday(birthdate?: string | null, now = new Date()): boolean {
+    if (!birthdate) return false
+    const value = birthdate.slice(0, 10)
+    const birth = new Date(`${value}T00:00:00Z`)
+    if (!Number.isFinite(birth.getTime())) return false
+    const [year, month, day] = losAngelesDate(now)
+    const birthMonth = birth.getUTCMonth() + 1
+    const birthDay = birth.getUTCDate()
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    const observedDay = birthMonth === 2 && birthDay === 29 && !leap ? 28 : birthDay
+    return month === birthMonth && day === observedDay
+}
+
+export function playerBirthdayAge(birthdate?: string | null, now = new Date()): number | null {
+    if (!playerIsBirthdayToday(birthdate, now)) return null
+    return playerAge(birthdate, now)
 }
 
 export function playerAgeDecimal(birthdate?: string | null, now = new Date()): number | null {

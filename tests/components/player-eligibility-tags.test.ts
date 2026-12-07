@@ -225,3 +225,20 @@ it('loads jersey numbers for trade cards, listings and routed trade rows', async
         clearSessionCaches()
     }
 })
+
+it('marks a row avatar on the Los Angeles birthday while keeping the picture', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
+    const screen = await render(React.createElement(PlayerRowContent, {
+        name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
+    }))
+    expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toContain('/players/headshot/1629029')
+    expect(screen.root.findAllByProps({ accessibilityLabel: "Birthday Player's birthday today" })).toHaveLength(1)
+    vi.setSystemTime(new Date('2026-12-08T18:00:00Z'))
+    const next = await render(React.createElement(PlayerRowContent, {
+        name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
+    }))
+    expect(next.root.findAllByProps({ accessibilityLabel: "Birthday Player's birthday today" })).toHaveLength(0)
+    vi.useRealTimers()
+    await act(async () => { screen.unmount(); next.unmount() })
+})

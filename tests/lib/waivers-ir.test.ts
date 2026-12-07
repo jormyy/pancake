@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { submitWaiverClaim, editWaiverClaim } from '@/lib/waivers'
+import { claimResultDateLabel, submitWaiverClaim, editWaiverClaim } from '@/lib/waivers'
 const mocks = vi.hoisted(() => ({ post: vi.fn(), read: vi.fn(), from: vi.fn() }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.post }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: mocks.from } }))
@@ -47,4 +47,10 @@ it('classifies bid-only edits as leaving roster capacity alone and placement or 
     expect(claimEditChangesRosterCapacity(claim, { dropPlayerId: 'drop', toTaxi: false })).toBe(true)
     expect(claimEditChangesRosterCapacity(claim, { dropPlayerId: 'drop', toIr: true })).toBe(true)
     expect(claimEditChangesRosterCapacity(claim, { dropPlayerId: null, bidAmount: 9 })).toBe(true)
+})
+
+it('shows result dates from processed_at, then process_date, and never submitted_at', () => {
+    expect(claimResultDateLabel({ processedAt: '2026-12-06T20:00:00Z', processDate: '2026-12-07' }, 'America/Los_Angeles')).toBe('Dec 6')
+    expect(claimResultDateLabel({ processedAt: null, processDate: '2026-12-07' }, 'America/Los_Angeles')).toBe('Dec 7')
+    expect(claimResultDateLabel({ processedAt: 'not-a-date', processDate: '2026-12-07' }, 'America/Los_Angeles')).toBe('Dec 7')
 })

@@ -44,7 +44,7 @@ export async function verifyHashtagBrowser() {
     for (const [width, height, name] of [[1280, 900, 'desktop'], [393, 852, 'phone']]) {
       call('set', 'viewport', String(width), String(height))
       const tree = snapshot()
-      for (const label of ['Dynasty #21', '5-year points 10', '3-year points 12']) assert.ok(tree.includes(label), label)
+      for (const label of ['Dynasty rank #21', '5-year points 10', '3-year points 12']) assert.ok(tree.includes(label), label)
       assert.ok(!tree.includes('Value 900.9'))
       const layout = evaluate(`(() => {
         const summary = document.querySelector('[data-testid="player-summary-line"]');

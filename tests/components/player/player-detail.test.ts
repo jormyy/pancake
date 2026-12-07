@@ -2,7 +2,7 @@ import { Badge } from '@/components/Badge'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { PlayerHeader, playerAvailability, playerBioLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
+import { PlayerHeader, dynastyRankExplanation, playerAvailability, playerBioLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { SeasonSelector as WebSeasonSelector } from '@/components/player/SeasonSelector.web'
 import { StatsOverview } from '@/components/player/StatsOverview'
@@ -16,6 +16,7 @@ vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles },
 }))
 vi.mock('@/components/ui', () => ({ Card: 'Card', FilterSelect: 'FilterSelect' }))
+vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/ui/useEdgeFade', () => ({ useEdgeFade: () => ({}) }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
@@ -86,7 +87,7 @@ describe('player decision summary', () => {
         const player = { ...headerPlayer({ dynasty_rank: 21, birthdate: '2001-06-24', years_exp: 3 }), five_year_points: 10, three_year_points: 12, trade_value: 999.9 }
         await render(React.createElement(PlayerHeader, { player, rosterStatus: null, leagueActive: false }))
         const line = screen.root.findByProps({ testID: 'player-summary-line' })
-        expect(line.findAllByType(type('Text')).map(node => node.props.children)).toEqual(['Dynasty #21 · Age: 25.3 · Yr 4'])
+        expect(line.findAllByType(type('Text')).map(node => node.props.children)).toEqual(['Age: 25.3 · Yr 4', 'Dynasty rank #21'])
         expect(line.findAllByType(Badge)).toHaveLength(0)
     })
 
@@ -116,7 +117,8 @@ describe('player decision summary', () => {
             rosterStatus: { status: 'free_agent' }, leagueActive: true, compact: true,
         }))
         expect(screen.root.findAllByType(Badge)).toHaveLength(0)
-        expect(screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text'))[0].props.children).toMatch(/^Dynasty #8 · (Age: \d+\.\d · )?Yr 7$/)
+        expect(screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text'))[0].props.children).toMatch(/^(Age: \d+\.\d · )?Yr 7$/)
+        expect(screen.root.findByProps({ testID: 'player-rank-control' }).findByType(type('Text')).props.children).toBe('Dynasty rank #8')
         expect(screen.root.findByProps({ testID: 'injury-tag' }).props.accessibilityLabel).toBe('Injured reserve')
         expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
         expect(screen.root.findByProps({ accessibilityLabel: 'Player A' }).props.numberOfLines).toBeUndefined()
@@ -179,7 +181,7 @@ describe('player decision summary', () => {
         expect(core.findAllByType(Badge)).toHaveLength(0)
         expect(core.findAllByType(type('PosTag'))).toHaveLength(0)
         expect(screen.root.findByProps({ testID: 'injury-tag' }).props.children).toBe('IR')
-        expect(screen.root.findByProps({ testID: 'player-summary-line' }).findAllByType(type('Text'))[0].props.children).toContain('Dynasty #100')
+        expect(screen.root.findByProps({ testID: 'player-rank-control' }).findByType(type('Text')).props.children).toBe('Dynasty rank #100')
     })
 
     it('keeps the lock inline with the team line and drops the empty summary row', async () => {
@@ -267,6 +269,45 @@ it('names the taxi squad beside the owning team', () => {
     expect(playerAvailability({ status: 'mine', rosterPlayerId: 'roster', isOnTaxi: true }, 'Maple Hoops').label).toBe('Maple Hoops · Taxi squad')
     expect(playerAvailability({ status: 'taken', ownerTeamName: 'Owls', isOnTaxi: true }).label).toBe('Owls · Taxi squad')
     expect(playerAvailability({ status: 'taken', ownerTeamName: 'Owls' }).label).toBe('Owls')
+})
+
+it('explains a stored dynasty rank from its source and last fetch', () => {
+    expect(dynastyRankExplanation('hashtagbasketball.com', '2026-10-27T23:00:00Z', 'America/Los_Angeles')).toEqual(expect.objectContaining({
+        publisher: 'Hashtag Basketball',
+        text: expect.stringContaining('Hashtag Basketball publishes it for a points league using a 5-season view. Pancake does not compute it.'),
+    }))
+    expect(dynastyRankExplanation('hashtagbasketball.com', '2026-10-27T23:00:00Z', 'America/Los_Angeles')!.text).toContain('Last updated Oct 27, 2026')
+    for (const source of ['hashtagbasketball.com/points-3', 'hashtagbasketball.com/rookie', 'example.test/rankings']) {
+        expect(dynastyRankExplanation(source, '2026-11-02T12:00:00Z')!.text).toBe(`Source: ${source}. Pancake does not compute it. Last updated Nov 2, 2026.`)
+    }
+    expect(dynastyRankExplanation(null)).toBeNull()
+})
+
+it('formats the last update in the league timezone', () => {
+    expect(dynastyRankExplanation('hashtagbasketball.com', '2026-11-03T03:30:00Z', 'America/Los_Angeles')!.text).toContain('Last updated Nov 2, 2026')
+    expect(dynastyRankExplanation('hashtagbasketball.com', '2026-11-03T03:30:00Z', 'America/New_York')!.text).toContain('Last updated Nov 2, 2026')
+    expect(dynastyRankExplanation('hashtagbasketball.com', '2026-11-03T06:30:00Z', 'America/New_York')!.text).toContain('Last updated Nov 3, 2026')
+})
+
+it('opens the rank explanation on press only, never on focus', async () => {
+    await render(React.createElement(PlayerHeader, { player: headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-10-27T23:00:00Z' }), rosterStatus: null, leagueActive: false }))
+    const control = screen.root.findByProps({ testID: 'player-rank-control' })
+    expect(control.props.onFocus).toBeUndefined()
+    expect(control.props.accessibilityLabel).toBe('Dynasty rank #12')
+    expect(control.props.accessibilityHint).toContain('Pancake does not compute it.')
+    expect(screen.root.findByType(type('Sheet')).props.visible).toBe(false)
+    await act(async () => { control.props.onPress() })
+    expect(screen.root.findByType(type('Sheet')).props.visible).toBe(true)
+})
+
+it('shows a birthday in the summary only on the player birthday', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
+    await render(React.createElement(PlayerHeader, { player: headerPlayer({ birthdate: '1999-12-07', years_exp: 3 }), rosterStatus: null, leagueActive: false }))
+    expect(screen.root.findByProps({ testID: 'player-summary-line' }).findByType(type('Text')).props.children).toBe('Turns 27 today · Yr 4')
+    await act(async () => screen.update(React.createElement(PlayerHeader, { player: headerPlayer({ birthdate: '1999-12-08', years_exp: 3 }), rosterStatus: null, leagueActive: false })))
+    expect(screen.root.findByProps({ testID: 'player-summary-line' }).findByType(type('Text')).props.children).toBe('Age: 26.9 · Yr 4')
+    vi.useRealTimers()
 })
 
 it('labels taxi games as plain text only when taxi applies', () => {

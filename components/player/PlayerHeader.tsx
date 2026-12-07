@@ -3,12 +3,15 @@ import type { AssetLock } from '@/lib/locked-assets'
 import { Button } from '@/components/ui/Button'
 import { PlayerDetailsLine } from './PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
-import { View, Text, StyleSheet } from 'react-native'
-import type { ReactNode } from 'react'
+import { View, Text, StyleSheet, Pressable } from 'react-native'
+import { useState, type ReactNode } from 'react'
 import type { PlayerRosterStatus } from '@/lib/roster'
 import { blockedActionProps } from '@/lib/a11y'
 import { borderWidth, colors, componentTokens, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
-import { playerAgeDecimal } from '@/lib/player-context'
+import { playerAgeDecimal, playerBirthdayAge } from '@/lib/player-context'
+import { formatLeagueDate, resolveLeagueTimezone } from '@/lib/timezone'
+import { useLeagueTimezone } from '@/hooks/use-league-timezone'
+import { Sheet } from '@/components/ui/Sheet'
 import { PlayerAvatar } from './PlayerAvatar'
 import { getEligiblePositions } from '@/lib/players'
 import { isTaxiEligible } from '@pancake/core'
@@ -21,6 +24,8 @@ type PlayerHeaderPlayer = {
     jersey_number: string | null
     injury_status: string | null
     dynasty_rank: number | null
+    dynasty_rank_source?: string | null
+    dynasty_rank_fetched_at?: string | null
     headshot_url: string | null
     nba_id: string | null
     career_regular_season_games?: number | null
@@ -43,13 +48,31 @@ export type PlayerHeaderAction = {
     blockedReason?: string | null
 }
 
-export function playerSummaryLine(player: Pick<PlayerHeaderPlayer, 'dynasty_rank' | 'birthdate' | 'years_exp'>) {
+function playerSummaryLine(player: Pick<PlayerHeaderPlayer, 'birthdate' | 'years_exp'>) {
     const age = playerAgeDecimal(player.birthdate)
+    const birthdayAge = playerBirthdayAge(player.birthdate)
     return [
-        player.dynasty_rank != null ? `Dynasty #${player.dynasty_rank}` : null,
-        age != null ? `Age: ${age.toFixed(1)}` : null,
+        birthdayAge != null ? `Turns ${birthdayAge} today` : age != null ? `Age: ${age.toFixed(1)}` : null,
         player.years_exp === 0 ? 'Rookie' : player.years_exp != null ? `Yr ${player.years_exp + 1}` : null,
     ].filter(Boolean).join(' · ')
+}
+
+const SOURCE_LABELS: Record<string, { publisher: string; league: string; horizon: string }> = {
+    'hashtagbasketball.com': { publisher: 'Hashtag Basketball', league: 'Points league', horizon: '5-season view' },
+}
+
+export function dynastyRankExplanation(source?: string | null, fetchedAt?: string | null, timezone?: string | null): { publisher: string; text: string } | null {
+    if (!source) return null
+    const known = SOURCE_LABELS[source]
+    const publisher = known?.publisher ?? source
+    const details = known
+        ? `${known.publisher} publishes it for a ${known.league.toLowerCase()} using a ${known.horizon}.`
+        : `Source: ${source}.`
+    const fetched = fetchedAt ? Date.parse(fetchedAt) : NaN
+    const updated = Number.isFinite(fetched) && fetched > 0
+        ? ` Last updated ${formatLeagueDate(fetched, resolveLeagueTimezone(timezone))}.`
+        : ''
+    return { publisher, text: `${details} Pancake does not compute it.${updated}` }
 }
 
 type Props = {
@@ -105,12 +128,15 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
     const summary = playerSummaryLine(player)
     const showDrop = rosterStatus?.status === 'mine' && onDrop != null
     const busy = action?.busy || (!rosterStatus && leagueActive) || !actionsReady
+    const [rankOpen, setRankOpen] = useState(false)
+    const timezone = useLeagueTimezone()
+    const rankExplanation = player.dynasty_rank != null ? dynastyRankExplanation(player.dynasty_rank_source, player.dynasty_rank_fetched_at, timezone) : null
     return (
         <View style={[styles.header, { paddingHorizontal: padX }]}>
             <View style={styles.identity}>
                 {backControl}
                 <View style={styles.avatarWrap}>
-                    <PlayerAvatar name={player.display_name} nbaId={player.nba_id} size={headshotSize} />
+                    <PlayerAvatar name={player.display_name} nbaId={player.nba_id} birthdate={player.birthdate} size={headshotSize} />
                     <InjuryTag status={player.injury_status} avatarSize={headshotSize} />
                 </View>
                 <View style={styles.identityCopy}>
@@ -142,9 +168,24 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
             {showSummary ? (
                 <View style={styles.summaryRow} testID="player-summary-line">
                     <Text style={styles.summary} numberOfLines={1}>{summary}</Text>
+                    {player.dynasty_rank != null ? (
+                        <Pressable
+                            onPress={() => setRankOpen(true)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Dynasty rank #${player.dynasty_rank}`}
+                            accessibilityHint={rankExplanation?.text}
+                            testID="player-rank-control"
+                            style={styles.rankControl}
+                        >
+                            <Text style={styles.rankControlText}>{`Dynasty rank #${player.dynasty_rank}`}</Text>
+                        </Pressable>
+                    ) : null}
                 </View>
             ) : null}
             {detail}
+            <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${player.dynasty_rank ?? ''}`}>
+                <Text style={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</Text>
+            </Sheet>
         </View>
     )
 }
@@ -165,6 +206,9 @@ const styles = StyleSheet.create({
     metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
     summary: { ...componentTokens.playerRow.metadata, color: colors.textSecondary, flexShrink: 1, minWidth: 0 },
     summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
+    rankControl: { minHeight: controlSize.minTouch, justifyContent: 'center', paddingHorizontal: spacing.xs, borderRadius: radii.sm },
+    rankControlText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontWeight: '600' },
+    rankExplanation: { ...textStyles.body, color: colors.textSecondary },
     actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
     placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },
 })
