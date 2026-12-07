@@ -111,13 +111,11 @@ function useCompactJoinerFit(enabled: boolean, clock: string) {
             if (disposed) return
             const joinerWidth = joiner.getBoundingClientRect().width
             if (joinerWidth > 0) joinerWidthRef.current = joinerWidth
-            let width = line.scrollWidth
-            if (hiddenRef.current) {
-                const others = Array.from(line.children as HTMLCollection).filter(child => child !== joiner)
-                width = others.reduce((total, child) => total + child.getBoundingClientRect().width, 0)
-                    + COMPACT_GAME_LINE_GAP * Math.max(0, others.length - 1)
-                    + joinerWidthRef.current + COMPACT_GAME_LINE_GAP
-            }
+            const others = Array.from(line.children as HTMLCollection).filter(child => child !== joiner)
+            const contentWidth = others.reduce((total, child) => total + child.getBoundingClientRect().width, 0)
+                + COMPACT_GAME_LINE_GAP * Math.max(0, others.length - 1)
+                + (joinerWidthRef.current > 0 ? joinerWidthRef.current + COMPACT_GAME_LINE_GAP : 0)
+            const width = Math.max(contentWidth, hiddenRef.current ? 0 : line.scrollWidth)
             const next = width > line.clientWidth
             if (next === hiddenRef.current) return
             hiddenRef.current = next

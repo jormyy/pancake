@@ -352,6 +352,38 @@ it('hides the compact joiner before clipping the clock when the game line is tig
     expect(flatStyle(screen.root.findByProps({ testID: 'matchup-game-joiner' }).props.style).display).toBeUndefined()
 })
 
+it('hides the compact joiner on a flex-end game line whose scroll width matches its client width', async () => {
+    let resized = () => {}
+    vi.stubGlobal('document', {})
+    vi.stubGlobal('ResizeObserver', class {
+        constructor(callback: () => void) { resized = callback }
+        observe() {}
+        disconnect() {}
+    })
+    const joinerNode = { getBoundingClientRect: () => ({ width: 13.5 }) }
+    const logoNode = { getBoundingClientRect: () => ({ width: 12 }) }
+    const clockNode = { getBoundingClientRect: () => ({ width: 48 }) }
+    const lineNode = { clientWidth: 71.5, scrollWidth: 71.5, children: [joinerNode, logoNode, clockNode], getBoundingClientRect: () => ({ width: lineNode.clientWidth }) }
+    const game = { opponent: 'OKC', isHome: true, status: 'InProgress', statusText: 'Q1 12:00' }
+    await act(async () => {
+        screen = create(React.createElement(MatchupRow, { ...rowProps(), myPlayer: null, oppPlayer: rowPlayer('Theirs', 'TOR'), teamMatchups: new Map([['TOR', game]]) }), {
+            createNodeMock: element => element.props?.testID === 'matchup-game-line' ? lineNode : element.props?.testID === 'matchup-game-joiner' ? joinerNode : null,
+        })
+    })
+    const line = screen.root.findByProps({ testID: 'matchup-game-line' })
+    expect(flatStyle(line.props.style).justifyContent).toBe('flex-end')
+    expect(lineNode.scrollWidth).toBe(lineNode.clientWidth)
+    expect(13.5 + 12 + 48 + 2 * componentTokens.matchupRow.compactGameLineGap).toBeGreaterThan(lineNode.clientWidth)
+    expect(line.props.accessibilityLabel).toBe('TOR vs OKC Q1 12:00')
+    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-game-joiner' }).props.style).display).toBe('none')
+    expect(screen.root.findByProps({ testID: 'matchup-game-clock' }).props.children).toBe('Q1 12:00')
+    expect(line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel)).toEqual(['OKC'])
+    lineNode.clientWidth = 79
+    lineNode.scrollWidth = 79
+    await act(async () => { resized() })
+    expect(flatStyle(screen.root.findByProps({ testID: 'matchup-game-joiner' }).props.style).display).toBeUndefined()
+})
+
 it('detects a last-known period change on otherwise identical games', async () => {
     const { sameMatchupGame } = await import('@/components/MatchupRow')
     const game = { opponent: 'OKC', isHome: true, status: 'InProgress', statusLabel: null, clockUnavailable: true, lastKnownPeriod: 'Q1' }
