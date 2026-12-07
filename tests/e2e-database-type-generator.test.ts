@@ -59,6 +59,13 @@ const partitionedSchema = (months: string[], overrides: Record<string, string> =
   ...overrides,
 }, graphqlTables)
 
+const perFamilySchema = (months: Record<string, string[]>) => schema({
+  ...baseTables,
+  ...Object.fromEntries(partitionParents.map(parent => [parent, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.map(parent => [`${parent}_default`, '{ Row: { id: number } }'])),
+  ...Object.fromEntries(partitionParents.flatMap(parent => months[parent].map(month => [`${parent}_${month}`, '{ Row: { id: number } }']))),
+})
+
 const generate = (directory: string, args: string[] = []) => execFileSync(process.execPath, [generator, ...args], {
   cwd: directory,
   env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}` },
@@ -132,20 +139,40 @@ test('check accepts unchanged schemas across month boundaries', async () => {
   })
 })
 
-test('check canonicalizes public tables when graphql_public tables come first', async () => {
+test('check fails when a distant month replaces the last expected month', async () => {
   await withGenerator(async directory => {
     await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01']))
-    await provide(directory, partitionedSchema(['y2026m12', 'y2027m01', 'y2027m02']))
-    assertCheckPasses(directory)
+    await provide(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m06']))
+    assertCheckFails(directory)
   })
 })
 
-test('check canonicalizes public tables when another schema tables literal precedes it', async () => {
+test('check fails when only one partition family shifts by a month', async () => {
   await withGenerator(async directory => {
-    const graphqlTables = '{ graphql_thing: { Row: { id: string } } }'
-    await record(directory, partitionedSchema(['y2026m11', 'y2026m12', 'y2027m01'], {}, graphqlTables))
-    await provide(directory, partitionedSchema(['y2026m12', 'y2027m01', 'y2027m02'], {}, graphqlTables))
-    assertCheckPasses(directory)
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    const families = Object.fromEntries(partitionParents.map(parent => [parent, months]))
+    await record(directory, perFamilySchema(families))
+    await provide(directory, perFamilySchema({ ...families, edge_invocations: ['y2026m12', 'y2027m01', 'y2027m02'] }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a dated ordinary table beside its plain stem is renamed', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    await record(directory, partitionedSchema(months, { profiles_y2026m11: '{ Row: { id: string } }' }))
+    await provide(directory, partitionedSchema(months, { profiles_y2026m12: '{ Row: { id: string } }' }))
+    assertCheckFails(directory)
+  })
+})
+
+test('check fails when a dated table in another schema is renamed', async () => {
+  await withGenerator(async directory => {
+    const months = ['y2026m11', 'y2026m12', 'y2027m01']
+    const graphqlTables = (month: string) => `{ edge_invocations: { Row: { id: number } }; edge_invocations_${month}: { Row: { id: number } } }`
+    await record(directory, partitionedSchema(months, {}, graphqlTables('y2026m11')))
+    await provide(directory, partitionedSchema(months, {}, graphqlTables('y2026m12')))
+    assertCheckFails(directory)
   })
 })
 
