@@ -6,7 +6,6 @@ const SUFFIX_PATTERN = /^(jr\.?|sr\.?|ii|iii|iv|v)$/i
 const NUMERIC_SUFFIX_PATTERN = /^(.*?)(\d{1,4})$/
 const TRAILING_SEPARATORS = /[\s.-]+$/
 const ELLIPSIS = '…'
-const FIT_TOLERANCE_PX = 0.15
 const FALLBACK_GLYPH_WIDTH_PX = 6.2
 const COMPACT_NAME_FONT = '700 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif'
 
@@ -34,7 +33,7 @@ export function measureCompactNameWidth(text: string): number {
 }
 
 function fits(text: string, maxWidthPx: number, measureWidth: (text: string) => number): boolean {
-    return measureWidth(text) <= maxWidthPx - FIT_TOLERANCE_PX
+    return measureWidth(text) <= maxWidthPx
 }
 
 function cutToWidth(

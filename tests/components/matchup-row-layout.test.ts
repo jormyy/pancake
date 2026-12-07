@@ -22,9 +22,9 @@ afterEach(async () => {
 it.each([
     ['Gary Trent Jr.', 'G. Trent', '1629018'],
     ['Jaren Jackson III', 'J. Jackson', 'IOS67'],
-    ['Shai Gilgeous-Alexander', 'S. Gilgeous…', null],
-    ['Giannis Antetokounmpo', 'G. Antetoko…', null],
-    ['Kristaps Porzingis', 'K. Porzingis', null],
+    ['Shai Gilgeous-Alexander', 'S. Gilgeou…', null],
+    ['Giannis Antetokounmpo', 'G. Antetok…', null],
+    ['Kristaps Porzingis', 'K. Porzing…', null],
 ])('keeps %s identifiable on a phone', async (displayName, expected, nbaId) => {
     await act(async () => {
         screen = create(React.createElement(MatchupRow, {
@@ -207,16 +207,16 @@ it('lays out compact rows with the shared compact tokens', async () => {
         compactScoreWidth: 24,
         compactScoreGap: spacing.xs,
         compactScoreHitInset: spacing.lg,
-        compactScoreTextInset: spacing.sm,
+        compactScoreTextInset: spacing.none,
         compactGap: 0,
         compactAvatarGap: spacing.xxs,
-        compactGameLogo: 12,
-        compactGameLineGap: 2,
+        compactGameLogo: 10,
+        compactGameLineGap: 1,
         compactPaddingHorizontal: spacing.md,
     })
     expect(componentTokens.matchupRow.compactScoreTargetWidth).toBe(44)
     expect(componentTokens.matchupRow.compactScoreHitInset).toBe(12)
-    expect(componentTokens.matchupRow.compactScoreTextInset).toBe(6)
+    expect(componentTokens.matchupRow.compactScoreTextInset).toBe(0)
     expect(componentTokens.matchupRow.compactScoreWidth + componentTokens.matchupRow.compactScoreHitInset).toBe(36)
     expect('compactScoreInset' in componentTokens.matchupRow).toBe(false)
     expect('compactNarrowWidth' in componentTokens.matchupRow).toBe(false)
@@ -239,9 +239,9 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(scores.every(node => flatStyle(node.props.style).minHeight === 44)).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).alignSelf === 'stretch')).toBe(true)
     expect(scores.every(node => flatStyle(node.props.style).zIndex === 1)).toBe(true)
-    expect(flatStyle(scores[0].props.style)).toMatchObject({ alignItems: 'flex-end', marginRight: -12, paddingRight: 12, marginLeft: -6 })
+    expect(flatStyle(scores[0].props.style)).toMatchObject({ alignItems: 'flex-end', marginRight: -12, paddingRight: 12, marginLeft: 0 })
     expect(flatStyle(scores[0].props.style).paddingLeft).toBeUndefined()
-    expect(flatStyle(scores[1].props.style)).toMatchObject({ alignItems: 'flex-start', marginLeft: -12, paddingLeft: 12, marginRight: -6 })
+    expect(flatStyle(scores[1].props.style)).toMatchObject({ alignItems: 'flex-start', marginLeft: -12, paddingLeft: 12, marginRight: 0 })
     expect(flatStyle(scores[1].props.style).paddingRight).toBeUndefined()
     const avatars = screen.root.findAllByType('Avatar' as React.ElementType)
     expect(avatars.every(avatar => avatar.props.size === 32)).toBe(true)
@@ -262,7 +262,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(detailRows.every(row => flatStyle(row.props.style).height === componentTokens.matchupRow.gameLineHeight)).toBe(true)
     const gameLines = screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => flatStyle(line.props.style))
     expect(gameLines.every(line => line.gap === componentTokens.matchupRow.compactGameLineGap)).toBe(true)
-    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 12)).toBe(true)
+    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 10)).toBe(true)
 })
 
 it.each([
@@ -315,20 +315,20 @@ it.each([375, 390])('keeps compact score targets clear of player text and the sl
     expect(hitWidth).toBe(44)
     expect(controlSize.minTouch + spacing.lg).toBe(56)
     expect(hitWidth * (controlSize.minTouch + spacing.lg)).toBeGreaterThan(controlSize.minTouch * controlSize.minTouch)
-    expect(leftScoreLeft).toBeLessThan(leftBlockRight)
+    expect(leftScoreLeft).toBe(leftBlockRight)
     expect(leftScoreRight).toBeGreaterThan(chipLeft)
     expect(rightScoreLeft).toBeLessThan(chipRight)
-    expect(rightScoreRight).toBeGreaterThan(rightBlockLeft)
+    expect(rightScoreRight).toBe(rightBlockLeft)
     expect(rightBlockRight - rightBlockLeft).toBeGreaterThan(0)
     expect(compactAvatarGap).toBe(spacing.xxs)
     expect(avatarFrame).toBe(34)
-    expect(leftBlockRight - leftBlockLeft).toBeCloseTo(viewport === 375 ? 115.5 : 123)
+    expect(leftBlockRight - leftBlockLeft).toBeCloseTo(viewport === 375 ? 109.5 : 117)
     const playerText = leftBlockRight - leftBlockLeft - avatarFrame - compactAvatarGap
-    expect(playerText).toBeCloseTo(viewport === 375 ? 79.5 : 87)
-    expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 79.5 : 87)
+    expect(playerText).toBeCloseTo(viewport === 375 ? 73.5 : 81)
+    expect(playerText).toBeGreaterThanOrEqual(viewport === 375 ? 73.5 : 81)
     const nameWidth = playerText - compactAvatarGap - compactGameLogo
-    expect(nameWidth).toBeCloseTo(viewport === 375 ? 65.5 : 73)
-    expect(nameWidth).toBeGreaterThanOrEqual(viewport === 375 ? 65.5 : 73)
+    expect(nameWidth).toBeCloseTo(viewport === 375 ? 61.5 : 69)
+    expect(nameWidth).toBeGreaterThanOrEqual(viewport === 375 ? 61.5 : 69)
     expect(layout.pagePadX.compact + compactPaddingHorizontal).toBe(20)
     const legalClocks = ['Q1 12:00', 'Q3 11:20', '2OT 5:00', '2OT 2:15']
     const widestClock = Math.max(...legalClocks.map(clock => estimatedTextWidth(clock, typeScale.micro.fontSize)))

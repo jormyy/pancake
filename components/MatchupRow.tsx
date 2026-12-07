@@ -592,8 +592,8 @@ const styles = StyleSheet.create({
 
     scoreTarget: { minHeight: controlSize.minTouch, justifyContent: 'center' },
     scoreTargetCompact: { alignSelf: 'stretch', justifyContent: 'center', width: COMPACT_SCORE_TARGET_W, minHeight: controlSize.minTouch, zIndex: 1 },
-    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET, marginLeft: -COMPACT_SCORE_TEXT_INSET },
-    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET, marginRight: -COMPACT_SCORE_TEXT_INSET },
+    scoreTargetCompactLeft: { alignItems: 'flex-end', marginRight: -COMPACT_SCORE_HIT_INSET, paddingRight: COMPACT_SCORE_HIT_INSET, marginLeft: COMPACT_SCORE_TEXT_INSET === 0 ? spacing.none : -COMPACT_SCORE_TEXT_INSET },
+    scoreTargetCompactRight: { alignItems: 'flex-start', marginLeft: -COMPACT_SCORE_HIT_INSET, paddingLeft: COMPACT_SCORE_HIT_INSET, marginRight: COMPACT_SCORE_TEXT_INSET === 0 ? spacing.none : -COMPACT_SCORE_TEXT_INSET },
     playerBlock: { flex: 1, minWidth: 0, height: componentTokens.matchupRow.rowHeight, minHeight: componentTokens.matchupRow.rowHeight, justifyContent: 'center', gap: spacing.xxs },
     playerBlockCompact: { minHeight: controlSize.minTouch + spacing.lg },
     playerBlockDense: { minHeight: controlSize.minTouch },

@@ -62,19 +62,23 @@ it('never shortens names that already fit exact browser measurements', () => {
         'E. Player001': 64.03,
         'E. Player022': 64.93,
         'T. Haliburton': 66.71,
-        'K. Porzingis': 61.48,
+        'K. Porzingis': 61.484,
+        'P. Banchero': 60.637,
+        'S. Gilgeous…': 67.77,
     }
     const measure = (text: string) => measured[text] ?? 999
-    expect(fitCompactPlayerName('Evan Player001', 65.5, measure)).toBe('E. Player001')
-    expect(fitCompactPlayerName('Evan Player022', 65.5, measure)).toBe('E. Player022')
-    expect(fitCompactPlayerName('Tyler Haliburton', 73, measure)).toBe('T. Haliburton')
-    expect(fitCompactPlayerName('Kristaps Porzingis', 65.5, measure)).toBe('K. Porzingis')
+    expect(fitCompactPlayerName('Evan Player001', 69, measure)).toBe('E. Player001')
+    expect(fitCompactPlayerName('Evan Player022', 69, measure)).toBe('E. Player022')
+    expect(fitCompactPlayerName('Tyler Haliburton', 69, measure)).toBe('T. Haliburton')
+    expect(fitCompactPlayerName('Kristaps Porzingis', 61.5, measure)).toBe('K. Porzingis')
+    expect(fitCompactPlayerName('Paolo Banchero', 61.5, measure)).toBe('P. Banchero')
+    expect(fitCompactPlayerName('Shai Gilgeous-Alexander', 69, measure)).toBe('S. Gilgeous…')
 })
 
-it('applies a 0.15px fitting tolerance', () => {
+it('fits names at the exact measured width', () => {
     const measure = (text: string) => Array.from(text).length
-    expect(fitCompactPlayerName('Evan Player001', 12.15, measure)).toBe('E. Player001')
-    expect(fitCompactPlayerName('Evan Player001', 12.14, measure)).toBe('E. Play…001')
+    expect(fitCompactPlayerName('Evan Player001', 12, measure)).toBe('E. Player001')
+    expect(fitCompactPlayerName('Evan Player001', 11.99, measure)).toBe('E. Play…001')
 })
 
 it('uses exact text measurement from a cached canvas context on web', () => {
@@ -94,10 +98,10 @@ it('falls back to a simple character width outside the DOM', () => {
     expect(measureCompactNameWidth('E. Player001')).toBe(74.4)
 })
 
-it.each([40, 55, 67, 79.5, 87])('fits every returned name within %spx', width => {
+it.each([40, 55, 67, 73.5, 81])('fits every returned name within %spx', width => {
     for (const name of ['Shai Gilgeous-Alexander', 'Giannis Antetokounmpo', 'Victor Wembanyama', 'Numeric Player001', 'Jalen Williams 1', 'Fred VanVleet', 'Nene']) {
         const fitted = fitCompactPlayerName(name, width)
-        expect(measureCompactNameWidth(fitted)).toBeLessThanOrEqual(width - 0.15)
+        expect(measureCompactNameWidth(fitted)).toBeLessThanOrEqual(width)
         expect(Array.from(fitted).length).toBeGreaterThan(0)
         if (name.includes(' ')) expect(fitted.startsWith(name[0])).toBe(true)
     }

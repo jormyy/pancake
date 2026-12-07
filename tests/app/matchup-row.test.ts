@@ -39,7 +39,7 @@ it.each([
 
 it.each([375, 390])('keeps 34px portraits at a %spx viewport', async viewport => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), compactTextWidth: compactPlayerTextWidth(viewport) })) })
-    expect(compactPlayerTextWidth(viewport)).toBeCloseTo(viewport === 375 ? 79.5 : 87)
+    expect(compactPlayerTextWidth(viewport)).toBeCloseTo(viewport === 375 ? 73.5 : 81)
     expect(screen.root.findAllByProps({ testID: 'matchup-player-avatar' }).every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === 34)).toBe(true)
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === 32)).toBe(true)
 })
@@ -56,13 +56,13 @@ it('keeps the first initial for every multi-part name', async () => {
 })
 
 it('reserves the team logo and inline injury badge in the compact name width', async () => {
-    const base = { ...rowProps(), oppPlayer: null, compactTextWidth: 79.5 }
+    const base = { ...rowProps(), oppPlayer: null, compactTextWidth: 73.5 }
     const player = { ...rowPlayer('Mine', 'TOR'), displayName: 'Victor Wembanyama', injuryStatus: 'Questionable' }
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...base, myPlayer: player })) })
     const name = () => screen.root.findByProps({ testID: 'matchup-player-name' }).props.children
     expect(name()).toBe('V. We…')
     await act(async () => screen.update(React.createElement(MatchupRow, { ...base, myPlayer: { ...player, nbaTeam: null, injuryStatus: null } })))
-    expect(name()).toBe('V. Wembanya…')
+    expect(name()).toBe('V. Wembany…')
 })
 
 it('opens profiles and scores while positions stay plain labels', async () => {
