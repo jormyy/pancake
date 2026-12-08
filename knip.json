@@ -19,6 +19,7 @@
     "expo-asset",
     "expo-updates",
     "npm",
+    "playwright-core",
     "prettier"
   ],
   "ignoreBinaries": [
@@ -28,6 +29,7 @@
     "supabase",
     "pg_dump",
     "pg_restore",
+    "ps",
     "supabase-go",
     "caffeinate",
     "scutil"
@@ -36,7 +38,7 @@
     "eslint/rules/*.js",
     "scripts/db-source-rules/*.mjs",
     "tools/perf/{run,edge,profile,harness.test}.mjs",
-    "tools/verify/{run,run.test,browser,fixture,observe,pick-years,seed-trade-acceptance,seed-trade-roster-holds,seed-auto-ir,seed-roster-floor,seed-usability,seed-rookie-draft,rookie-draft-walk,trade-grouping,trigger-lineup-optimizer,trigger-roster-floor,public-web}.mjs",
+    "tools/verify/{run,run.test,browser,fixture,observe,pick-years,seed-trade-acceptance,seed-trade-roster-holds,seed-auto-ir,seed-roster-floor,seed-usability,seed-rookie-draft,rookie-draft-walk,trade-grouping,trigger-lineup-optimizer,trigger-roster-floor,push,webkit-push,public-web}.mjs",
     "tests/e2e/static-web-server.mjs",
     "tests/e2e/taxi-acquisitions-db.mjs",
     "tests/e2e/validate-production-target.mjs",

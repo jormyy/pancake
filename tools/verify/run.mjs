@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, webcrypto } from 'node:crypto'
 import { createServer } from 'node:net'
 import { mkdir, readFile, writeFile, cp, symlink, chmod, access, readdir, rm } from 'node:fs/promises'
 import { openSync, closeSync } from 'node:fs'
@@ -24,6 +24,16 @@ const save = (file, value) => writeFile(file, JSON.stringify(value, null, 2) + '
 const output = (command, args, cwd = repo) => execFileSync(command, args, { cwd, env: cleanEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const birth = pid => { try { return output('ps', ['-p', String(pid), '-o', 'lstart=']) } catch { return '' } }
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const base64Url = bytes => Buffer.from(bytes).toString('base64url')
+
+export async function generateVapidEnvironment() {
+  const pair = await webcrypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+  return {
+    WEB_PUSH_VAPID_PUBLIC_KEY: base64Url(new Uint8Array(await webcrypto.subtle.exportKey('raw', pair.publicKey))),
+    WEB_PUSH_VAPID_PRIVATE_KEY: (await webcrypto.subtle.exportKey('jwk', pair.privateKey)).d,
+    WEB_PUSH_VAPID_SUBJECT: 'mailto:verify@example.invalid',
+  }
+}
 
 export function requireLocal(value, protocol = 'http:') {
   const url = new URL(value)
@@ -208,9 +218,10 @@ async function launch() {
     const values = Object.fromEntries(status.split('\n').flatMap(line => { const m = line.match(/^([A-Z_]+)="(.*)"$/); return m ? [[m[1], m[2]]] : [] }))
     requireLocal(values.API_URL)
     requireLocal(values.DB_URL, 'postgresql:')
+    const vapid = await generateVapidEnvironment()
     const env = { ...cleanEnv, EXPO_PUBLIC_SUPABASE_URL: values.API_URL, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: values.PUBLISHABLE_KEY ?? values.ANON_KEY, EXPO_PUBLIC_API_URL: `${values.API_URL}/functions/v1/api`, E2E_SUPABASE_URL: values.API_URL, E2E_SUPABASE_PUBLISHABLE_KEY: values.PUBLISHABLE_KEY ?? values.ANON_KEY, E2E_PANCAKE_SUPABASE_SECRET_KEY: values.SECRET_KEY ?? values.SERVICE_ROLE_KEY, SUPABASE_DB_URL: values.DB_URL, E2E_API_BASE_URL: `${values.API_URL}/functions/v1/api`, E2E_FRONTEND_URL: run.url, E2E_SEED_RUN_ID: String(Date.now()), E2E_ADMIN_SECRET: randomUUID(), PANCAKE_EDGE_INTERNAL_TOKEN: randomUUID(), PANCAKE_RELEASE_SHA: run.sha, EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH: '1' }
     await save(path.join(dir, 'local-env.json'), env)
-    await writeFile(path.join(dir, 'functions.env'), `E2E_ADMIN_SECRET=${env.E2E_ADMIN_SECRET}\nPANCAKE_EDGE_INTERNAL_TOKEN=${env.PANCAKE_EDGE_INTERNAL_TOKEN}\n`, { mode: 0o600 })
+    await writeFile(path.join(dir, 'functions.env'), `E2E_ADMIN_SECRET=${env.E2E_ADMIN_SECRET}\nPANCAKE_EDGE_INTERNAL_TOKEN=${env.PANCAKE_EDGE_INTERNAL_TOKEN}\n${Object.entries(vapid).map(([key, value]) => `${key}=${value}`).join('\n')}\n`, { mode: 0o600 })
     output('psql', [env.SUPABASE_DB_URL, '-X', '-v', 'ON_ERROR_STOP=1', '-c', "select cron.unschedule(jobid) from cron.job;"])
     await background(run, 'functions', 'supabase', ['functions', 'serve', '--workdir', run.work, '--env-file', path.join(dir, 'functions.env')], repo, env)
     await command('npm', ['run', 'e2e:seed'], run.work, localFixtureEnv(env), path.join(dir, 'seed.log'))

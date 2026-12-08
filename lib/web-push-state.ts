@@ -6,6 +6,7 @@ export type WebPushIntent = {
     pushEnabled: boolean
     reason: IntentReason
     retiredEndpoint?: string
+    retiringEndpoint?: string
 }
 export type WebPushAuthority = {
     generation: number
@@ -51,7 +52,7 @@ async function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectS
 }
 
 function initialIntent(): WebPushIntent {
-    return { revision: crypto.randomUUID(), ownerId: null, allowed: false, pushEnabled: true, reason: 'initial' }
+    return { revision: crypto.randomUUID(), ownerId: null, allowed: false, pushEnabled: false, reason: 'initial' }
 }
 
 function readIntent(store: IDBObjectStore, consume: (intent: WebPushIntent) => void): void {
@@ -61,6 +62,12 @@ function readIntent(store: IDBObjectStore, consume: (intent: WebPushIntent) => v
 
 function sameIntent(current: WebPushIntent, expected: WebPushIntent): boolean {
     return current.revision === expected.revision && current.ownerId === expected.ownerId && current.allowed
+}
+
+function decideWebPushIntent(current: WebPushIntent, ownerId: string, action: 'login' | 'enable'): { allowed: boolean; pushEnabled: boolean } {
+    const sameOwner = current.ownerId !== null && current.ownerId === ownerId
+    const allowed = action === 'enable' || (current.pushEnabled && sameOwner)
+    return { allowed, pushEnabled: allowed }
 }
 
 export function captureWebPushIntent(): Promise<WebPushIntent> {
@@ -75,11 +82,12 @@ export function admitWebPushIntent(previous: WebPushIntent, ownerId: string, act
         if (current.revision !== previous.revision || (action === 'enable' && (
             current.reason === 'logout' || (current.ownerId !== null && current.ownerId !== ownerId)
         ))) { done(null); return }
-        const enabled = action === 'enable' || current.pushEnabled
+        const decision = decideWebPushIntent(current, ownerId, action)
         const next: WebPushIntent = {
-            revision: crypto.randomUUID(), ownerId, allowed: enabled, pushEnabled: enabled,
-            reason: enabled ? 'active' : 'disabled',
+            revision: crypto.randomUUID(), ownerId, allowed: decision.allowed, pushEnabled: decision.pushEnabled,
+            reason: decision.allowed ? 'active' : 'disabled',
             retiredEndpoint: current.retiredEndpoint,
+            retiringEndpoint: current.retiringEndpoint,
         }
         store.put(next, 'intent')
         done(next)
@@ -94,6 +102,7 @@ export function closeWebPushIntent(ownerId: string | null, reason: 'logout' | 'd
             revision: crypto.randomUUID(), ownerId: ownerId ?? current.ownerId, allowed: false,
             pushEnabled: reason === 'disabled' ? false : current.pushEnabled, reason,
             retiredEndpoint: current.retiredEndpoint,
+            retiringEndpoint: current.retiringEndpoint,
         }
         store.put(next, 'intent')
         done(next)
@@ -104,6 +113,24 @@ export function retireWebPushEndpoint(intent: WebPushIntent, endpoint: string): 
     return transaction('readwrite', (store, done) => readIntent(store, (current) => {
         if (current.revision !== intent.revision || current.allowed) { done(false); return }
         store.put({ ...current, retiredEndpoint: endpoint }, 'intent')
+        done(true)
+    }))
+}
+
+export function markWebPushRetiring(intent: WebPushIntent, endpoint: string): Promise<boolean> {
+    return transaction('readwrite', (store, done) => readIntent(store, (current) => {
+        if (current.revision !== intent.revision) { done(false); return }
+        store.put({ ...current, retiringEndpoint: endpoint }, 'intent')
+        done(true)
+    }))
+}
+
+export function clearWebPushRetiring(intent: WebPushIntent, endpoint: string): Promise<boolean> {
+    return transaction('readwrite', (store, done) => readIntent(store, (current) => {
+        if (current.revision !== intent.revision || current.retiringEndpoint !== endpoint) { done(false); return }
+        const next = { ...current }
+        delete next.retiringEndpoint
+        store.put(next, 'intent')
         done(true)
     }))
 }

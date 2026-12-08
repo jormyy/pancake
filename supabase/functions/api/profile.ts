@@ -54,6 +54,16 @@ function webPushKey(body: Record<string, unknown>, key: 'p256dh' | 'auth'): stri
   return stringField(body, key).trim().replace(/=+$/g, '')
 }
 
+function webPushSubscriptionKeys(body: Record<string, unknown>): { p256dh: string; auth: string } {
+  const keys = { p256dh: webPushKey(body, 'p256dh'), auth: webPushKey(body, 'auth') }
+  try {
+    assertSubscriptionKeys(keys)
+  } catch (error) {
+    throw new ValidationError(error instanceof Error ? error.message : 'subscription keys are invalid')
+  }
+  return keys
+}
+
 function webPushGeneration(body: Record<string, unknown>): number {
   const generation = body.generation
   if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0) {
@@ -65,13 +75,7 @@ function webPushGeneration(body: Record<string, unknown>): number {
 async function subscribeWebPush(userId: string, body: Record<string, unknown>) {
   const subscription = {
     endpoint: webPushEndpoint(body),
-    p256dh: webPushKey(body, 'p256dh'),
-    auth: webPushKey(body, 'auth'),
-  }
-  try {
-    assertSubscriptionKeys(subscription)
-  } catch (error) {
-    throw new ValidationError(error instanceof Error ? error.message : 'subscription keys are invalid')
+    ...webPushSubscriptionKeys(body),
   }
   const generation = webPushGeneration(body)
   const previous = revocationCredential(body)
@@ -125,10 +129,31 @@ async function unsubscribeWebPush(userId: string, endpoint: string) {
     : { applied: false as const }
 }
 
+async function registeredWebPush(userId: string, body: Record<string, unknown>): Promise<boolean> {
+  const subscription = {
+    endpoint: webPushEndpoint(body),
+    ...webPushSubscriptionKeys(body),
+  }
+  const { data, error } = await supabase
+    .from('web_push_subscriptions')
+    .select('p256dh,auth')
+    .eq('user_id', userId)
+    .eq('endpoint', subscription.endpoint)
+    .limit(1)
+  if (error) throwDb(error)
+  const row = Array.isArray(data) ? data[0] : null
+  return Boolean(row && row.p256dh === subscription.p256dh && row.auth === subscription.auth)
+}
+
 async function handleWebPushRoute(req: Request, path: string): Promise<Response | null> {
   if (req.method !== 'POST') return null
   if (path === '/profile/web-push/config') {
     return json({ ok: true, publicKey: webPushVapidKeys()?.publicKey ?? null })
+  }
+  if (path === '/profile/web-push/status') {
+    const body = await readJsonObject(req)
+    const userId = await requireUser(req)
+    return json({ ok: true, registered: await registeredWebPush(userId, body) })
   }
   if (path === '/profile/web-push/subscribe') {
     const body = await readJsonObject(req)

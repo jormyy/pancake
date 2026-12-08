@@ -60,6 +60,7 @@ const EXCLUSIONS: Record<string, string> = {
     'supabase/functions/api/draft.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/api/matchups.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/api/pickPredictionWork.test.ts': 'not run on base d635efe5; outside this change.',
+    'supabase/functions/api/profile.test.ts': 'Deno route test; run with deno test supabase/functions/api/profile.test.ts. No Deno test runs on the CI gate.',
     'supabase/functions/api/public/handler.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/api/public/reader.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/api/router.test.ts': 'not run on base d635efe5; outside this change.',
