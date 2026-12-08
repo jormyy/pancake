@@ -49,6 +49,20 @@ it('never shows old-day players when the chosen day fails', async () => {
     await act(async () => { await h.latest.refresh() })
     expect(h.latest.myLineup?.bench[0].playerId).toBe('2026-10-28')
 })
+
+it('keeps the visible matchup and week days while the chosen day loads', async () => {
+    await h.render()
+    const next = held<ReturnType<typeof homePayload>>()
+    boundary.read.mockReturnValueOnce(next.promise)
+    await act(async () => { h.latest.setSelectedDate('2026-10-28') })
+    await h.render()
+    expect(h.latest.selectedDate).toBe('2026-10-28')
+    expect(h.latest.matchup?.id).toBe('matchup')
+    expect(h.latest.weekDays).toHaveLength(1)
+    expect(h.latest.myLineup).toBeNull()
+    await act(async () => next.resolve(homePayload('2026-10-28')))
+    expect(h.latest.myLineup?.bench[0].playerId).toBe('2026-10-28')
+})
 it('invalidates a held response when membership becomes empty', async () => {
     const old = held<ReturnType<typeof homePayload>>()
     boundary.read.mockReturnValueOnce(old.promise)
