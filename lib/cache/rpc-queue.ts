@@ -18,7 +18,7 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
             try { message = (JSON.parse(body) as { message?: string }).message ?? message } catch {}
             throw new Error(message)
         }
-        await refreshScreenVersions(job.leagueId ?? undefined)
+        void refreshScreenVersions(job.leagueId ?? undefined).catch(() => undefined)
         return { body, status: response.status, headers: [...response.headers] } satisfies SavedResponse
     }, 'rpc')
     return async (input, init) => {
@@ -36,7 +36,7 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
             return new Response(saved.status === 204 ? null : saved.body, { status: saved.status, headers: saved.headers })
         }
         const response = await fetcher(input, init)
-        if (response.ok) await refreshScreenVersions(leagueId ?? undefined)
+        if (response.ok) void refreshScreenVersions(leagueId ?? undefined).catch(() => undefined)
         return response
     }
 }
