@@ -177,6 +177,7 @@ async function serverRegistered(subscription: PushSubscription, operation: Opera
     const result = await apiReadPost<{ registered?: boolean }>('/profile/web-push/status',
         { endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
         { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
+    await assertOperation(operation)
     return result.registered === true
 }
 

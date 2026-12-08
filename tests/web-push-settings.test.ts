@@ -94,6 +94,38 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.renderer.unmount() })
     })
 
+    it('ignores a status read that finishes after the device is turned off', async () => {
+        const browser = new EventTarget(), page = new EventTarget()
+        let hidden = false
+        Object.defineProperty(page, 'visibilityState', { get: () => hidden ? 'hidden' : 'visible' })
+        vi.stubGlobal('window', browser); vi.stubGlobal('document', page)
+        vi.stubGlobal('navigator', {})
+        const pending = deferred<'on'>()
+        vi.mocked(getWebPushStatus).mockResolvedValueOnce('on').mockReturnValueOnce(pending.promise)
+        vi.mocked(disableWebPush).mockResolvedValue(undefined)
+        const onStatusChange = vi.fn()
+        let renderer!: ReactTestRenderer
+        try {
+            await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+            expect(getWebPushStatus).toHaveBeenCalledOnce()
+            hidden = true
+            await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
+            hidden = false
+            await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
+            expect(getWebPushStatus).toHaveBeenCalledTimes(2)
+            const off = renderer.root.findAllByType(Button).find(node => node.props.title === 'Turn off')
+            expect(off).toBeDefined()
+            await act(async () => { void off!.props.onPress() })
+            expect(onStatusChange).toHaveBeenLastCalledWith('off')
+            await act(async () => { pending.resolve('on') })
+            expect(onStatusChange).toHaveBeenLastCalledWith('off')
+            expect(JSON.stringify(renderer.toJSON())).not.toContain('Push notifications are on.')
+        } finally {
+            await act(async () => { renderer.unmount() })
+            vi.unstubAllGlobals()
+        }
+    })
+
     it('shows a registration failure inline with Retry and no alert', async () => {
         vi.mocked(enableWebPush).mockRejectedValueOnce(new Error('Registration failed')).mockResolvedValueOnce('on')
         const view = await mount('off')

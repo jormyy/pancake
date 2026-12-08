@@ -27,13 +27,16 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
     const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const lifetime = useRef(0)
+    const action = useRef(0)
     const { active, revision, isCurrent } = useBrowserReadActivity()
 
     useEffect(() => {
         if (!active) return
         const mounted = ++lifetime.current
         const generation = sessionGeneration()
-        const current = () => lifetime.current === mounted && sessionGeneration() === generation && isCurrent(revision)
+        const startedAt = action.current
+        const current = () => lifetime.current === mounted && sessionGeneration() === generation
+            && isCurrent(revision) && action.current === startedAt
         getWebPushStatus()
             .then((next) => { if (current()) setStatus(next) })
             .catch(() => { if (current()) setStatus('unavailable') })
@@ -58,6 +61,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
     function handleEnable() {
         const current = captureAction()
 
+        action.current += 1
         setBusy(true)
         setError(null)
         enableWebPush()
@@ -68,6 +72,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     async function handleDisable() {
         const current = captureAction()
+        action.current += 1
         setBusy(true)
         try {
             await disableWebPush()
@@ -81,6 +86,7 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
 
     async function handleTest() {
         const current = captureAction()
+        action.current += 1
         setBusy(true)
         try {
             const result = await sendTestWebPush()

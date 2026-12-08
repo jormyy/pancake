@@ -12,6 +12,12 @@ import type { WebPushAuthority, WebPushIntent } from '@/lib/web-push-state'
 let intent: WebPushIntent
 const authorities = new Map<string, WebPushAuthority>()
 
+function deferred<T>() {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((yes) => { resolve = yes })
+    return { promise, resolve }
+}
+
 const PUBLIC_KEY = 'BPcMbnWQL5GOYX_5LKZXT6sLmHiMsJSiEvIFvfcDvX7IZ9qqtq68onpTPEYmyxSQNiH7UD_98AUcQ12kBoxz_0s'
 const OTHER_KEY_BYTES = new Uint8Array(65).fill(7).buffer
 
@@ -249,6 +255,23 @@ describe('web push client', () => {
         await syncWebPushSubscription()
         expect(pushManager.subscribe).not.toHaveBeenCalled()
         expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    })
+
+    it('ignores a status read that finishes after the device is turned off', async () => {
+        permission = 'granted'
+        const { enableWebPush, disableWebPush, getWebPushStatus } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const subscription = current
+        const pending = deferred<{ ok: boolean; registered: boolean }>()
+        mocks.apiReadPost.mockClear()
+        mocks.apiReadPost.mockReturnValueOnce(pending.promise)
+        const status = getWebPushStatus()
+        await vi.waitFor(() => expect(mocks.apiReadPost).toHaveBeenCalledOnce())
+        await disableWebPush()
+        pending.resolve({ ok: true, registered: true })
+        await expect(status).resolves.toBe('off')
+        expect(subscription?.unsubscribe).toHaveBeenCalled()
+        expect(server.size).toBe(0)
     })
 
     it('reports a dismissed permission prompt so the user can try again', async () => {
