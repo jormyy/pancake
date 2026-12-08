@@ -129,6 +129,27 @@ async function unsubscribeWebPush(userId: string, endpoint: string) {
     : { applied: false as const }
 }
 
+async function revokeWebPush(body: Record<string, unknown>) {
+  const endpoint = webPushEndpoint(body)
+  const generation = webPushGeneration(body)
+  const credential = revocationCredential(body)
+  const next = createRevocationCredential()
+  const { data, error } = await supabase.rpc('revoke_web_push_endpoint_atomic', {
+    p_endpoint: endpoint,
+    p_expected_generation: generation,
+    p_credential_hash: await credentialHash(credential),
+    p_next_credential_hash: await credentialHash(next),
+  })
+  if (error) {
+    if (!missingCredentialRpc(error)) throwDb(error)
+    throw new ServiceUnavailableError('Web push cleanup is temporarily unavailable. Please retry.')
+  }
+  const result = data?.[0]
+  return result?.applied
+    ? { applied: true as const, generation: result.generation, revocationCredential: next }
+    : { applied: false as const }
+}
+
 async function registeredWebPush(userId: string, body: Record<string, unknown>): Promise<boolean> {
   const subscription = {
     endpoint: webPushEndpoint(body),
@@ -154,6 +175,11 @@ async function handleWebPushRoute(req: Request, path: string): Promise<Response 
     const body = await readJsonObject(req)
     const userId = await requireUser(req)
     return json({ ok: true, registered: await registeredWebPush(userId, body) })
+  }
+  if (path === '/profile/web-push/revoke') {
+    await requireUser(req)
+    const body = await readJsonObject(req)
+    return json({ ok: true, ...await revokeWebPush(body) })
   }
   if (path === '/profile/web-push/subscribe') {
     const body = await readJsonObject(req)

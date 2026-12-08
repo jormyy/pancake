@@ -137,6 +137,18 @@ beforeEach(async () => {
             serverKeys.delete(body.endpoint ?? '')
             return { ok: true, applied: true, generation: 1, revocationCredential: 'B'.repeat(43) }
         }
+        if (path === '/profile/web-push/revoke') {
+            const endpoint = body.endpoint ?? ''
+            const stored = authorities.get(endpoint)
+            const request = body as { generation?: number; revocationCredential?: string }
+            if (stored && stored.generation === request.generation
+                && stored.revocationCredential === request.revocationCredential) {
+                server.delete(endpoint)
+                serverKeys.delete(endpoint)
+                return { ok: true, applied: true, generation: stored.generation + 1, revocationCredential: 'C'.repeat(43) }
+            }
+            return { ok: true, applied: false }
+        }
         if (body.endpoint) {
             server.set(body.endpoint, mocks.sessionOwner() ?? '')
             serverKeys.set(body.endpoint, { p256dh: (body as { p256dh?: string }).p256dh ?? '', auth: (body as { auth?: string }).auth ?? '' })
@@ -645,5 +657,39 @@ describe('web push sign-in admission', () => {
         expect(intent).toMatchObject({ ownerId: 'owner-a', allowed: false, pushEnabled: false })
         expect(pushManager.subscribe).not.toHaveBeenCalled()
         expect(calls).toEqual([])
+    })
+
+    it('retires the previous account device when an expired session is replaced', async () => {
+        permission = 'granted'
+        const { enableWebPush, prepareWebPushLogin, completeWebPushLogin, getWebPushStatus } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const subscription = current!
+        expect(server.get(subscription.endpoint)).toBe('owner-a')
+
+        mocks.sessionOwner.mockReturnValue('owner-b')
+        mocks.sessionGeneration.mockReturnValue(2)
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-b')
+
+        expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+        expect(server.has(subscription.endpoint)).toBe(false)
+        expect(authorities.get(subscription.endpoint)?.ownerId).toBeNull()
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
+        expect(intent).toMatchObject({ ownerId: 'owner-b', allowed: false, pushEnabled: false })
+        await expect(getWebPushStatus()).resolves.toBe('off')
+    })
+
+    it('does not confirm a subscription the browser dropped during the server read', async () => {
+        permission = 'granted'
+        const { enableWebPush, getWebPushStatus } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const pending = deferred<{ ok: boolean; registered: boolean }>()
+        mocks.apiReadPost.mockClear()
+        mocks.apiReadPost.mockReturnValueOnce(pending.promise)
+        const status = getWebPushStatus()
+        await vi.waitFor(() => expect(mocks.apiReadPost).toHaveBeenCalledOnce())
+        current = null
+        pending.resolve({ ok: true, registered: true })
+        await expect(status).resolves.toBe('off')
     })
 })

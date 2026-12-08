@@ -7529,6 +7529,18 @@ export type Database = {
         Args: { p_revocation_hash: string; p_token: string }
         Returns: boolean
       }
+      revoke_web_push_endpoint_atomic: {
+        Args: {
+          p_credential_hash: string
+          p_endpoint: string
+          p_expected_generation: number
+          p_next_credential_hash: string
+        }
+        Returns: {
+          applied: boolean
+          generation: number
+        }[]
+      }
       run_scheduler_chunk: {
         Args: { p_kind: string; p_now?: string; p_requeue?: boolean }
         Returns: Json

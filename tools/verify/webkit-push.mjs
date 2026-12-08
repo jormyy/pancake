@@ -226,6 +226,32 @@ try {
   assert.ok(switched.every(row => /\.push\.apple\.com$/.test(row.host)))
   receipt.cases.accountSwitch = { previousRows: 0, nextRows: switched.length, nextAccountOn: true }
 
+  const expired = await device('expired')
+  await signIn(expired.page, 0)
+  await openNotifications(expired.page)
+  await tapTurnOn(expired.page)
+  await waitForText(expired.page, 'Push notifications are on.', 'On before the session expires')
+  const expiring = await waitFor(() => subscriptionRows([user0.id]), rows => rows.length === 1, 'the expiring account registration')
+  assert.equal(await browserSubscriptionHost(expired.page), expiring[0].host, 'The expiring browser must hold the registration')
+  const nextAccountRows = (await subscriptionRows([user1.id])).length
+  await expired.page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('sb-')) localStorage.removeItem(key)
+  })
+  await signIn(expired.page, 1)
+  await openNotifications(expired.page)
+  await assertNoOn(expired.page)
+  await expired.page.getByRole('button', { name: 'Turn on', exact: true }).filter({ visible: true }).waitFor({ state: 'visible' })
+  await waitFor(() => subscriptionRows([user0.id]), rows => rows.length === 0, 'the expired account registration removal')
+  assert.equal(await browserSubscriptionHost(expired.page), null, 'The browser must drop the previous account subscription')
+  assert.equal((await subscriptionRows([user1.id])).length, nextAccountRows, 'The next account must not gain the previous registration')
+  await tapTurnOn(expired.page)
+  await waitForText(expired.page, 'Push notifications are on.', 'the next account On state after expiry')
+  const expiredSwitch = await waitFor(() => subscriptionRows([user1.id]), rows => rows.length === nextAccountRows + 1, 'the next account registration after expiry')
+  assert.equal((await subscriptionRows([user0.id])).length, 0, 'The expired account must keep no row on this device')
+  const browserHost = await browserSubscriptionHost(expired.page)
+  assert.ok(expiredSwitch.some(row => row.host === browserHost), 'The next account must hold the new subscription')
+  receipt.cases.expiredSessionSwitch = { previousRows: 0, browserCleared: true, nextRows: expiredSwitch.length, nextAccountOn: true }
+
   receipt.passed = true
   await writeFile(path.join(dir, 'webkit-push-receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 })
   console.log(`PASS WebKit push journey receipt: ${path.join(dir, 'webkit-push-receipt.json')}`)
