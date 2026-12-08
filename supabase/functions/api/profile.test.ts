@@ -8,11 +8,7 @@ const otherP256dh = `${p256dh.slice(0, -1)}B`
 const auth = 'A'.repeat(22)
 const otherAuth = 'B'.repeat(22)
 const rows = new Map<string, { userId: string; p256dh: string; auth: string }>()
-const controls = new Map<string, { generation: number; credentialHash: string }>()
 const reads: string[] = []
-const hash = async (value: string) =>
-  [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value)))]
-    .map((byte) => byte.toString(16).padStart(2, '0')).join('')
 
 const backend = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, (request) => {
   const url = new URL(request.url)
@@ -29,19 +25,6 @@ const backend = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, (r
     const row = rows.get(requested ?? '')
     return Response.json(row && row.userId === userId ? [{ p256dh: row.p256dh, auth: row.auth }] : [])
   }
-  if (url.pathname === '/rest/v1/rpc/revoke_web_push_endpoint_atomic') {
-    return request.json().then((body) => {
-      const control = controls.get(body.p_endpoint)
-      if (!control || control.generation !== body.p_expected_generation
-        || control.credentialHash !== body.p_credential_hash) {
-        return Response.json([{ applied: false, generation: null }])
-      }
-      const generation = control.generation + 1
-      controls.set(body.p_endpoint, { generation, credentialHash: body.p_next_credential_hash })
-      rows.delete(body.p_endpoint)
-      return Response.json([{ applied: true, generation }])
-    })
-  }
   return new Response('not found', { status: 404 })
 })
 
@@ -53,16 +36,6 @@ function statusRequest(body: unknown, token: string | null = 'valid-token'): Req
   const headers: Record<string, string> = { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() }
   if (token) headers.authorization = `Bearer ${token}`
   return new Request('http://localhost/functions/v1/api/profile/web-push/status', {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-  })
-}
-
-function revokeRequest(body: unknown, token: string | null = 'valid-token'): Request {
-  const headers: Record<string, string> = { 'content-type': 'application/json', 'x-request-id': crypto.randomUUID() }
-  if (token) headers.authorization = `Bearer ${token}`
-  return new Request('http://localhost/functions/v1/api/profile/web-push/revoke', {
     method: 'POST',
     headers,
     body: JSON.stringify(body),
@@ -115,53 +88,6 @@ Deno.test('requires authentication for a device registration read', async () => 
   rows.set(endpoint, { userId: user, p256dh, auth })
   await assert.rejects(
     () => handleProfileRoute(statusRequest({ endpoint, p256dh, auth }, null), '/profile/web-push/status'),
-    /Authorization/,
-  )
-})
-
-Deno.test('revokes a previous owner registration with its stored credential', async () => {
-  const previousCredential = 'R'.repeat(43)
-  rows.set(endpoint, { userId: other, p256dh, auth })
-  controls.set(endpoint, { generation: 4, credentialHash: await hash(previousCredential) })
-  const response = await handleProfileRoute(
-    revokeRequest({ endpoint, generation: 4, revocationCredential: previousCredential }),
-    '/profile/web-push/revoke',
-  )
-  assert.equal(response?.status, 200)
-  const receipt = await response!.json()
-  assert.equal(receipt.ok, true)
-  assert.equal(receipt.applied, true)
-  assert.equal(receipt.generation, 5)
-  assert.match(receipt.revocationCredential, /^[A-Za-z0-9_-]{43}$/)
-  assert.notEqual(receipt.revocationCredential, previousCredential)
-  assert.equal(rows.has(endpoint), false)
-  assert.equal(controls.get(endpoint)?.credentialHash, await hash(receipt.revocationCredential))
-})
-
-Deno.test('refuses a revoke with the wrong credential or generation', async () => {
-  const previousCredential = 'R'.repeat(43)
-  rows.set(endpoint, { userId: other, p256dh, auth })
-  controls.set(endpoint, { generation: 4, credentialHash: await hash(previousCredential) })
-  const wrongCredential = await handleProfileRoute(
-    revokeRequest({ endpoint, generation: 4, revocationCredential: 'S'.repeat(43) }),
-    '/profile/web-push/revoke',
-  )
-  assert.deepEqual(await wrongCredential!.json(), { ok: true, applied: false })
-  const wrongGeneration = await handleProfileRoute(
-    revokeRequest({ endpoint, generation: 3, revocationCredential: previousCredential }),
-    '/profile/web-push/revoke',
-  )
-  assert.deepEqual(await wrongGeneration!.json(), { ok: true, applied: false })
-  assert.equal(rows.has(endpoint), true)
-  assert.equal(controls.get(endpoint)?.generation, 4)
-})
-
-Deno.test('requires authentication for a device revocation', async () => {
-  await assert.rejects(
-    () => handleProfileRoute(
-      revokeRequest({ endpoint, generation: 4, revocationCredential: 'R'.repeat(43) }, null),
-      '/profile/web-push/revoke',
-    ),
     /Authorization/,
   )
 })

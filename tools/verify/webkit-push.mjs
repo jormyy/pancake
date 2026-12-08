@@ -241,16 +241,16 @@ try {
   await openNotifications(expired.page)
   await assertNoOn(expired.page)
   await expired.page.getByRole('button', { name: 'Turn on', exact: true }).filter({ visible: true }).waitFor({ state: 'visible' })
-  await waitFor(() => subscriptionRows([user0.id]), rows => rows.length === 0, 'the expired account registration removal')
+  assert.equal((await subscriptionRows([user0.id])).length, 1, 'The previous row stays until the sender prunes it')
   assert.equal(await browserSubscriptionHost(expired.page), null, 'The browser must drop the previous account subscription')
   assert.equal((await subscriptionRows([user1.id])).length, nextAccountRows, 'The next account must not gain the previous registration')
   await tapTurnOn(expired.page)
   await waitForText(expired.page, 'Push notifications are on.', 'the next account On state after expiry')
   const expiredSwitch = await waitFor(() => subscriptionRows([user1.id]), rows => rows.length === nextAccountRows + 1, 'the next account registration after expiry')
-  assert.equal((await subscriptionRows([user0.id])).length, 0, 'The expired account must keep no row on this device')
+  assert.equal((await subscriptionRows([user0.id])).length, 1, 'The expired account row stays only for sender pruning')
   const browserHost = await browserSubscriptionHost(expired.page)
   assert.ok(expiredSwitch.some(row => row.host === browserHost), 'The next account must hold the new subscription')
-  receipt.cases.expiredSessionSwitch = { previousRows: 0, browserCleared: true, nextRows: expiredSwitch.length, nextAccountOn: true }
+  receipt.cases.expiredSessionSwitch = { previousRows: 1, browserCleared: true, nextRows: expiredSwitch.length, nextAccountOn: true }
 
   receipt.passed = true
   await writeFile(path.join(dir, 'webkit-push-receipt.json'), JSON.stringify(receipt, null, 2) + '\n', { mode: 0o600 })

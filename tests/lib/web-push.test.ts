@@ -137,18 +137,6 @@ beforeEach(async () => {
             serverKeys.delete(body.endpoint ?? '')
             return { ok: true, applied: true, generation: 1, revocationCredential: 'B'.repeat(43) }
         }
-        if (path === '/profile/web-push/revoke') {
-            const endpoint = body.endpoint ?? ''
-            const stored = authorities.get(endpoint)
-            const request = body as { generation?: number; revocationCredential?: string }
-            if (stored && stored.generation === request.generation
-                && stored.revocationCredential === request.revocationCredential) {
-                server.delete(endpoint)
-                serverKeys.delete(endpoint)
-                return { ok: true, applied: true, generation: stored.generation + 1, revocationCredential: 'C'.repeat(43) }
-            }
-            return { ok: true, applied: false }
-        }
         if (body.endpoint) {
             server.set(body.endpoint, mocks.sessionOwner() ?? '')
             serverKeys.set(body.endpoint, { p256dh: (body as { p256dh?: string }).p256dh ?? '', auth: (body as { auth?: string }).auth ?? '' })
@@ -672,8 +660,8 @@ describe('web push sign-in admission', () => {
         await completeWebPushLogin(previous, 'owner-b')
 
         expect(subscription.unsubscribe).toHaveBeenCalledOnce()
-        expect(server.has(subscription.endpoint)).toBe(false)
-        expect(authorities.get(subscription.endpoint)?.ownerId).toBeNull()
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/revoke')).toEqual([])
+        expect(server.get(subscription.endpoint)).toBe('owner-a')
         expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
         expect(intent).toMatchObject({ ownerId: 'owner-b', allowed: false, pushEnabled: false })
         await expect(getWebPushStatus()).resolves.toBe('off')

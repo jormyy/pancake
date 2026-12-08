@@ -264,26 +264,12 @@ export async function prepareWebPushLogin(): Promise<WebPushIntent | null> {
     catch (error) { console.warn('Notification storage is unavailable.', error); return null }
 }
 
-async function retireOtherOwnerDevice(previous: WebPushIntent, ownerId: string): Promise<void> {
+async function retireOtherOwnerDevice(ownerId: string): Promise<void> {
     try {
         const worker = await registration()
         if (sessionOwner() !== ownerId) return
         const subscription = await worker?.pushManager.getSubscription()
         if (!subscription || sessionOwner() !== ownerId) return
-        const authority = previous.allowed ? await readWebPushAuthority(subscription.endpoint, previous) : null
-        if (authority?.ownerId && authority.ownerId !== ownerId) {
-            try {
-                const receipt = await apiPost<RegistrationReceipt>('/profile/web-push/revoke', {
-                    endpoint: subscription.endpoint,
-                    generation: authority.generation,
-                    revocationCredential: authority.revocationCredential,
-                }, { beforeSend: async () => {
-                    if (sessionOwner() !== ownerId) throw new Error('Your account changed. Please retry.')
-                } })
-                if (receipt.applied) await remember(subscription.endpoint, receipt, null)
-            } catch (error) { console.warn('Previous notification registration revoke failed.', error) }
-        }
-        if (sessionOwner() !== ownerId) return
         if (!await subscription.unsubscribe()) console.warn('Could not remove the previous notification subscription.')
     } catch (error) { console.warn('Previous notification registration cleanup failed.', error) }
 }
@@ -291,7 +277,7 @@ async function retireOtherOwnerDevice(previous: WebPushIntent, ownerId: string):
 export async function completeWebPushLogin(previous: WebPushIntent | null, ownerId: string): Promise<void> {
     if (!previous) return
     try {
-        if (previous.ownerId !== null && previous.ownerId !== ownerId) await retireOtherOwnerDevice(previous, ownerId)
+        if (previous.ownerId !== null && previous.ownerId !== ownerId) await retireOtherOwnerDevice(ownerId)
         const intent = await admitWebPushIntent(previous, ownerId, 'login')
         if (intent?.allowed) void syncWebPushSubscription().catch((error) => console.warn('Web push re-sync failed.', error))
     } catch (error) { console.warn('Notification registration remains off.', error) }
