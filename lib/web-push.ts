@@ -198,13 +198,13 @@ export async function getWebPushStatus(): Promise<WebPushStatus> {
     if (!hasPushApi()) return isIos() && !isStandalone() ? 'needs-install' : 'unsupported'
     if (isIos() && !isStandalone()) return 'needs-install'
     try {
+        if (Notification.permission === 'denied') return 'denied'
         const captured = identity()
         const intent = await captureWebPushIntent()
         if (intent.ownerId !== captured.ownerId) return 'off'
         const worker = await registration()
         if (!worker) return 'unsupported'
         if (intent.retiringEndpoint && await retryPendingRetirement(worker, intent)) return 'off'
-        if (Notification.permission === 'denied') return 'denied'
         if (!intent.allowed || intent.ownerId !== captured.ownerId) return 'off'
         const publicKey = await getWebPushPublicKey().catch(() => null)
         if (!publicKey) return 'unavailable'

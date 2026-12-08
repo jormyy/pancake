@@ -218,6 +218,13 @@ describe('web push client', () => {
         expect(pushManager.subscribe).not.toHaveBeenCalled()
     })
 
+    it('reports denied permission when the stored intent belongs to another account', async () => {
+        permission = 'denied'
+        intent = { ...intent, ownerId: 'owner-b' }
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('denied')
+    })
+
     it('reports unavailable when the server has no VAPID key', async () => {
         mocks.apiPost.mockImplementation(async () => ({ ok: true, publicKey: null }))
         const { getWebPushStatus } = await load()
