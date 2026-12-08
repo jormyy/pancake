@@ -7,6 +7,7 @@ import { digestReleaseBundle, FRONTEND_DEPLOYMENT_INPUTS } from '../tests/e2e/re
 import { createReleaseArtifactManifest } from '../tests/e2e/release-artifact.mjs'
 import { prepareReleaseCompatibility } from './retain-release-assets.mjs'
 import { compactDocumentAssets } from './compact-document-assets.mjs'
+import { preloadDeferredRouteChunks } from './preload-deferred-route-chunks.mjs'
 
 const fullSha = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value)
 
@@ -215,6 +216,7 @@ export const stampReleaseProvenance = async ({
 } = {}) => {
   if (!fullSha(commitSha)) throw new Error('Release marker requires a full commit SHA')
   await compactDocumentAssets(root)
+  await preloadDeferredRouteChunks(root)
   await contentAddressPublicFiles(root)
   await prepareReleaseCompatibility(root, previousRelease)
   await setDocumentVersion(root, 'pancake-build')

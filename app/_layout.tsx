@@ -107,6 +107,8 @@ function RootContent() {
 
 function AuthenticatedRuntime() {
     useWebPushNotifications()
-    useEffect(() => preloadAuthenticatedScreens(), [])
+    useEffect(() => preloadAuthenticatedScreens(typeof window !== 'undefined' && typeof window.location?.pathname === 'string'
+        ? window.location.pathname
+        : undefined), [])
     return <PerfBeacon />
 }
