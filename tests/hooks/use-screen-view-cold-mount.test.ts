@@ -54,3 +54,30 @@ it('surfaces a cold-mount read failure without retrying the read', async () => {
     expect(captured.error?.message).toBe('Server unavailable')
     await act(async () => renderer.unmount())
 })
+
+it('re-reads after clearScreenViews instead of replaying the primed result', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+        const leagueId = new URL(String(input)).searchParams.get('leagueId')
+        return new Response(JSON.stringify({ ok: true, view: { rows: [], leagueId } }))
+    }))
+    const other: ScreenScope = { ...scope, leagueId: 'league-b' }
+    let select!: (value: ScreenScope) => void
+    let renderer!: ReactTestRenderer
+    const Probe = () => {
+        const [selected, setSelected] = React.useState(scope)
+        select = setSelected
+        useScreenView<{ rows: unknown[] }>(selected)
+        return null
+    }
+    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(readScreenView).toHaveBeenCalledTimes(1)
+    await act(async () => { select(other) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(readScreenView).toHaveBeenCalledTimes(2)
+    await act(async () => { clearScreenViews() })
+    await act(async () => { select(scope) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(readScreenView).toHaveBeenCalledTimes(3)
+    await act(async () => renderer.unmount())
+})

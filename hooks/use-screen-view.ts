@@ -97,8 +97,11 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         let firstFrame: number | undefined
         let secondFrame: number | undefined
         let background: ReturnType<typeof setTimeout> | undefined
-        const primedRead = !cached && primed.current?.key === key && primed.current?.generation === generation ? primed.current : null
-        if (admitted && online && autoLoad) {
+        const primedEntry = primed.current
+        const primedRead = !cached && primedEntry?.key === key && primedEntry?.generation === generation ? primedEntry : null
+        const primedPopulated = Boolean(cached) && Boolean(primedEntry && primedEntry.key === key && primedEntry.generation === generation && primedEntry.settled && primedEntry.ok)
+        primed.current = null
+        if (admitted && online && autoLoad && !primedPopulated) {
             if (cached && typeof requestAnimationFrame === 'function') {
                 firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(() => { background = setTimeout(() => { void refresh(false, !resumingHome || recoveryFailed.current) }, 100) }) })
             } else if (cached) void refresh(false, !resumingHome || recoveryFailed.current)
@@ -118,7 +121,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
             if (firstFrame !== undefined) cancelAnimationFrame(firstFrame)
             if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
             request.current += 1
-            if (primed.current?.key === key && primed.current?.generation === generation && (!primed.current.settled || !primed.current.ok)) primed.current = null
+            if (primed.current?.key === key && primed.current?.generation === generation) primed.current = null
             changed?.cancel()
             stopHints()
             stop()

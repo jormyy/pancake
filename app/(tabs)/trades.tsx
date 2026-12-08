@@ -30,8 +30,6 @@ import {
     TradeSectionRow,
 } from '@/components/trades/TradeListRow'
 
-
-
 import { useTradesFeed } from '@/hooks/use-trades-feed'
 import { useTradeHistoryFeed } from '@/hooks/use-trade-history-feed'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
@@ -51,7 +49,6 @@ import {
 } from '@/lib/trades-screen-model'
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
-
 
 const STATIC_TRADE_LIMIT = 10
 
