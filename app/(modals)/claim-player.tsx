@@ -27,7 +27,8 @@ import {
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { useAuth } from '@/hooks/use-auth'
@@ -51,8 +52,6 @@ import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleR
 
 import { EmptyState } from '@/components/EmptyState'
 import { useGoBack } from '@/components/ui/useGoBack'
-
-const IRResolutionModal = lazy(() => import('@/components/IRResolutionModal').then(module => ({ default: module.IRResolutionModal })))
 
 type ClaimSnapshot = { taxiExitIds?: string[]; player: Awaited<ReturnType<typeof getPlayer>>; roster: RosterPlayer[]; priority: number | null; clearsAt: string | null; transactionState: MemberTransactionState | null }
 
@@ -586,7 +585,7 @@ export default function ClaimPlayerScreen() {
                 )}
                 </View>
             </ScreenFrame>
-            {rosterLegality.modalProps.visible ? <Suspense fallback={null}><IRResolutionModal {...rosterLegality.modalProps} /></Suspense> : null}
+            {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
         </>
     )
 }
