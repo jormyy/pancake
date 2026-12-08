@@ -172,7 +172,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         if (!current || current.result !== undefined) return
         current.result = result
         setConfirmVisible(false)
-        if (Platform.OS !== 'web') setConfirmState(null)
+        setConfirmState(null)
     }
     const dialogKeyProps: WebKeyDownProps = Platform.OS === 'web'
         ? { onKeyDown: (event) => trapDialogTabFocus(dialogContainerId, event) }
@@ -202,7 +202,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
             {(Platform.OS !== 'web' || confirmState) && <Modal
                 visible={confirmVisible}
                 transparent
-                animationType={reduced ? 'none' : bottomSheet ? 'slide' : 'fade'}
+                animationType={Platform.OS === 'web' ? 'none' : reduced ? 'none' : bottomSheet ? 'slide' : 'fade'}
                 onRequestClose={() => closeConfirm(false)}
                 onDismiss={() => {
                     if (activeConfirm.current?.id === confirmState?.id && activeConfirm.current?.result !== undefined) {
