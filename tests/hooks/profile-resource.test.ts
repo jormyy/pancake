@@ -25,7 +25,7 @@ const Probe = ({ userId = 'a', type = 'profile' }: { userId?: string; type?: 'pr
 beforeEach(() => {
     state.owner = 'a'; state.generation += 1; state.read.mockReset(); clearScreenViews(); snapshots.length = 0
     state.read.mockImplementation(async (id: string) => payload(id))
-    vi.stubGlobal('fetch', vi.fn(async (_input: string, init: RequestInit) => new Response(JSON.stringify({ ok: true, view: await state.read(init.headers && new Headers(init.headers).get('Authorization')?.replace('Bearer ', '')) }))))
+    vi.stubGlobal('fetch', vi.fn(async (_input: string, init: RequestInit) => new Response(JSON.stringify(await state.read(init.headers && new Headers(init.headers).get('Authorization')?.replace('Bearer ', ''))))))
 })
 afterEach(async () => { if (renderer) await act(async () => renderer?.unmount()); renderer = undefined; vi.unstubAllGlobals() })
 

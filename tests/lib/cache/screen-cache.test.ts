@@ -139,7 +139,7 @@ describe('versioned screen cache', () => {
     })
     it('starts a cold screen request immediately without waiting for the change stream', async () => {
         vi.stubGlobal('window', { WebSocket: class {} })
-        const { setLeagueChangesConnected, notifyLeagueChange } = await import('@/lib/league-changes')
+        const { setLeagueChangesConnected } = await import('@/lib/league-changes')
         const selected = { ...scope, leagueId: 'baseline-league' }
         try {
             const task = readScreenView(selected, { checkVersion: false })
