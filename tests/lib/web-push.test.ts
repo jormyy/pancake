@@ -39,6 +39,7 @@ function keyBytes(): ArrayBuffer {
 
 let current: FakeSubscription | null
 let permission: NotificationPermission
+let decideWebPushIntent: typeof import('@/lib/web-push-state')['decideWebPushIntent']
 const calls: string[] = []
 const server = new Map<string, string>()
 const pushManager = {
@@ -81,7 +82,8 @@ async function load() {
     return import('@/lib/web-push')
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+    decideWebPushIntent = (await vi.importActual<typeof import('@/lib/web-push-state')>('@/lib/web-push-state')).decideWebPushIntent
     vi.clearAllMocks()
     calls.length = 0
     server.clear()
@@ -92,7 +94,11 @@ beforeEach(() => {
     mocks.captureWebPushIntent.mockImplementation(async () => ({ ...intent }))
     mocks.admitWebPushIntent.mockImplementation(async (previous: WebPushIntent, ownerId: string, action: string) => {
         if (previous.revision !== intent.revision || (action === 'enable' && intent.reason === 'logout')) return null
-        intent = { ...intent, ownerId, allowed: true, reason: 'active', revision: crypto.randomUUID() }
+        const decision = decideWebPushIntent(intent, ownerId, action as 'login' | 'enable')
+        intent = {
+            ...intent, ownerId, allowed: decision.allowed, pushEnabled: decision.pushEnabled,
+            reason: decision.allowed ? 'active' : 'disabled', revision: crypto.randomUUID(),
+        }
         return { ...intent }
     })
     mocks.closeWebPushIntent.mockImplementation(async (ownerId: string, reason: 'disabled' | 'logout') => {
@@ -354,6 +360,10 @@ describe('web push ownership admission', () => {
         await expect(enableWebPush()).resolves.toBe('on')
         await expect(getWebPushStatus()).resolves.toBe('on')
         server.delete(current!.endpoint)
+        await expect(getWebPushStatus()).resolves.toBe('on')
+        expect(server.get(current!.endpoint)).toBe('owner-a')
+        intent = { ...intent, pushEnabled: false }
+        server.delete(current!.endpoint)
         await expect(getWebPushStatus()).resolves.toBe('off')
     })
 
@@ -540,4 +550,48 @@ it.each(['expired', 'missing', 'future'] as const)('renews an unchanged subscrip
         await syncWebPushSubscription()
         expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(2)
     } finally { vi.restoreAllMocks() }
+})
+
+describe('web push sign-in admission', () => {
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 50))
+
+    it('does not admit a previous-version ownerless initial intent on sign-in', async () => {
+        permission = 'granted'
+        intent = { revision: 'legacy-initial', ownerId: null, allowed: false, pushEnabled: true, reason: 'initial' }
+        const { prepareWebPushLogin, completeWebPushLogin } = await load()
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-a')
+        await settle()
+        expect(intent).toMatchObject({ ownerId: 'owner-a', allowed: false, pushEnabled: false })
+        expect(pushManager.subscribe).not.toHaveBeenCalled()
+        expect(calls).toEqual([])
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
+    })
+
+    it('keeps the same account enrolled when it signs back in on its own device', async () => {
+        permission = 'granted'
+        intent = { revision: 'signed-out', ownerId: 'owner-a', allowed: false, pushEnabled: true, reason: 'logout' }
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        server.set(current.endpoint, 'owner-a')
+        const { prepareWebPushLogin, completeWebPushLogin } = await load()
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-a')
+        await settle()
+        expect(intent.allowed).toBe(true)
+        expect(pushManager.subscribe).not.toHaveBeenCalled()
+        expect(mocks.apiPost.mock.calls.some(([path]) => path === '/profile/web-push/subscribe')).toBe(true)
+        expect(server.get('https://web.push.apple.com/existing')).toBe('owner-a')
+    })
+
+    it('does not admit a previous account intent for a different sign-in', async () => {
+        permission = 'granted'
+        intent = { revision: 'signed-out', ownerId: 'owner-b', allowed: false, pushEnabled: true, reason: 'logout' }
+        const { prepareWebPushLogin, completeWebPushLogin } = await load()
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-a')
+        await settle()
+        expect(intent).toMatchObject({ ownerId: 'owner-a', allowed: false, pushEnabled: false })
+        expect(pushManager.subscribe).not.toHaveBeenCalled()
+        expect(calls).toEqual([])
+    })
 })

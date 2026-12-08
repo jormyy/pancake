@@ -63,6 +63,12 @@ function sameIntent(current: WebPushIntent, expected: WebPushIntent): boolean {
     return current.revision === expected.revision && current.ownerId === expected.ownerId && current.allowed
 }
 
+export function decideWebPushIntent(current: WebPushIntent, ownerId: string, action: 'login' | 'enable'): { allowed: boolean; pushEnabled: boolean } {
+    const sameOwner = current.ownerId !== null && current.ownerId === ownerId
+    const allowed = action === 'enable' || (current.pushEnabled && sameOwner)
+    return { allowed, pushEnabled: allowed }
+}
+
 export function captureWebPushIntent(): Promise<WebPushIntent> {
     return transaction('readwrite', (store, done) => readIntent(store, (intent) => {
         store.put(intent, 'intent')
@@ -75,11 +81,10 @@ export function admitWebPushIntent(previous: WebPushIntent, ownerId: string, act
         if (current.revision !== previous.revision || (action === 'enable' && (
             current.reason === 'logout' || (current.ownerId !== null && current.ownerId !== ownerId)
         ))) { done(null); return }
-        const sameOwner = current.ownerId === null || current.ownerId === ownerId
-        const enabled = action === 'enable' || (current.pushEnabled && sameOwner)
+        const decision = decideWebPushIntent(current, ownerId, action)
         const next: WebPushIntent = {
-            revision: crypto.randomUUID(), ownerId, allowed: enabled, pushEnabled: enabled,
-            reason: enabled ? 'active' : 'disabled',
+            revision: crypto.randomUUID(), ownerId, allowed: decision.allowed, pushEnabled: decision.pushEnabled,
+            reason: decision.allowed ? 'active' : 'disabled',
             retiredEndpoint: current.retiredEndpoint,
         }
         store.put(next, 'intent')
