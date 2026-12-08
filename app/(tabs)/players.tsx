@@ -21,7 +21,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { NoLeagueState } from '@/components/NoLeagueState'
-import { Card, FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
+import { Card, FilterSelect, LoadingState, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
@@ -49,10 +49,11 @@ import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { PlayerRow } from '@/lib/players'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
-import { WaiversSection } from '@/components/waivers/WaiversSection'
-import { DynastyHub } from '@/components/dynasty/DynastyHub'
+
+const WaiversSection = lazy(() => import('@/components/waivers/WaiversSection').then(m => ({ default: m.WaiversSection })))
+const DynastyHub = lazy(() => import('@/components/dynasty/DynastyHub').then(m => ({ default: m.DynastyHub })))
 
 const SEASON_YEAR = currentSeasonYear()
 const SEASON_FILTERS = playerSeasonFilterOptions(SEASON_YEAR)
@@ -579,11 +580,11 @@ function PlayersScreen() {
                         <PlayerSearchSection mode="saved" savedPlayers={savedPlayers} onBrowsePlayers={() => openSection('players')} />
                     </RetainedPanel>
                 ) : null}
-                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
+                {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><Suspense fallback={<LoadingState />}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></Suspense></RetainedPanel> : null}
 
                 {opened.has('rankings') || opened.has('news') ? (
                     <RetainedPanel active={focused && (section === 'rankings' || section === 'news')}>
-                        <DynastyHub section={section === 'news' || (section !== 'rankings' && lastDynasty === 'news') ? 'news' : 'rankings'} />
+                        <Suspense fallback={<LoadingState />}><DynastyHub section={section === 'news' || (section !== 'rankings' && lastDynasty === 'news') ? 'news' : 'rankings'} /></Suspense>
                     </RetainedPanel>
                 ) : null}
             </View>

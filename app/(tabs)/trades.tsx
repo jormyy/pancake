@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useIsFocused } from '@react-navigation/native'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { isTradingClosed } from '@/lib/league'
@@ -18,7 +18,6 @@ import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
-import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { normalizeTradeTab, TRADE_TABS, type TradeTabKey } from '@/lib/trade-ui-model'
 import {
     TradeBlockListingRow,
@@ -29,6 +28,8 @@ import {
     TradeOfferRow,
     TradeSectionRow,
 } from '@/components/trades/TradeListRow'
+
+
 
 import { useTradesFeed } from '@/hooks/use-trades-feed'
 import { useTradeHistoryFeed } from '@/hooks/use-trade-history-feed'
@@ -50,6 +51,8 @@ import {
 
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
+
+const TradeAnalyzer = lazy(() => import('@/components/trades/TradeAnalyzer'))
 const STATIC_TRADE_LIMIT = 10
 
 function blockColumns(usableWidth: number) {
@@ -344,7 +347,9 @@ function TradesScreen() {
 
     if (ownedAnalyzerTrade) return <Page title="Trade value">
         <PageHeader title="Trade value" showTitle onBack={() => setAnalyzerTrade(null)} backLabel="Back to trades" />
-        <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
+        <Suspense fallback={<View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />}>
+            <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
+        </Suspense>
         {resourceStatus}
     </Page>
 
