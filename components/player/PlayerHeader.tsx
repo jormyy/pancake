@@ -48,7 +48,7 @@ export type PlayerHeaderAction = {
     blockedReason?: string | null
 }
 
-function playerSummaryLine(player: Pick<PlayerHeaderPlayer, 'birthdate' | 'years_exp'>) {
+export function playerSummaryLine(player: Pick<PlayerHeaderPlayer, 'birthdate' | 'years_exp'>) {
     const age = playerAgeDecimal(player.birthdate)
     const birthdayAge = playerBirthdayAge(player.birthdate)
     return [
@@ -87,7 +87,6 @@ type Props = {
     dropDisabled?: boolean
     onDrop?: () => void
     compact?: boolean
-    showSummary?: boolean
     padX?: number
     detail?: ReactNode
 }
@@ -108,6 +107,31 @@ export function taxiGamesLabel(yearsExp: number | null | undefined, careerGames:
     return `${eligible ? 'Taxi' : 'Taxi ineligible'}: ${careerGames} GP`
 }
 
+export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
+    const [rankOpen, setRankOpen] = useState(false)
+    const timezone = useLeagueTimezone()
+    const rank = player.dynasty_rank
+    if (rank == null) return null
+    const rankExplanation = dynastyRankExplanation(player.dynasty_rank_source, player.dynasty_rank_fetched_at, timezone)
+    return (
+        <>
+            <Pressable
+                onPress={() => setRankOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Dynasty rank #${rank}`}
+                accessibilityHint={rankExplanation?.text}
+                testID="player-rank-control"
+                style={styles.rankControl}
+            >
+                <Text style={styles.rankControlText}>{`Dynasty rank #${rank}`}</Text>
+            </Pressable>
+            <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${rank}`}>
+                <Text style={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</Text>
+            </Sheet>
+        </>
+    )
+}
+
 export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamName?: string | null) {
     const label = rosterStatus?.status === 'free_agent' ? 'Free agent'
         : rosterStatus?.status === 'on_waivers' ? 'On waivers'
@@ -121,16 +145,12 @@ export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamN
 }
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
-    leagueActive, actionsReady = true, dropDisabled = false, onDrop, compact = false, showSummary = true,
+    leagueActive, actionsReady = true, dropDisabled = false, onDrop, compact = false,
     padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
-    const summary = playerSummaryLine(player)
     const showDrop = rosterStatus?.status === 'mine' && onDrop != null
     const busy = action?.busy || (!rosterStatus && leagueActive) || !actionsReady
-    const [rankOpen, setRankOpen] = useState(false)
-    const timezone = useLeagueTimezone()
-    const rankExplanation = player.dynasty_rank != null ? dynastyRankExplanation(player.dynasty_rank_source, player.dynasty_rank_fetched_at, timezone) : null
     return (
         <View style={[styles.header, { paddingHorizontal: padX }]}>
             <View style={styles.identity}>
@@ -165,27 +185,7 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                     </View>
                 ) : null}
             </View>
-            {showSummary ? (
-                <View style={styles.summaryRow} testID="player-summary-line">
-                    <Text style={styles.summary} numberOfLines={1}>{summary}</Text>
-                    {player.dynasty_rank != null ? (
-                        <Pressable
-                            onPress={() => setRankOpen(true)}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Dynasty rank #${player.dynasty_rank}`}
-                            accessibilityHint={rankExplanation?.text}
-                            testID="player-rank-control"
-                            style={styles.rankControl}
-                        >
-                            <Text style={styles.rankControlText}>{`Dynasty rank #${player.dynasty_rank}`}</Text>
-                        </Pressable>
-                    ) : null}
-                </View>
-            ) : null}
             {detail}
-            <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${player.dynasty_rank ?? ''}`}>
-                <Text style={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</Text>
-            </Sheet>
         </View>
     )
 }
@@ -204,9 +204,7 @@ const styles = StyleSheet.create({
     name: { ...textStyles.pageTitle, flexShrink: 1 },
     nameCompact: { ...textStyles.rowTitle, ...typeScale.title },
     metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
-    summary: { ...componentTokens.playerRow.metadata, color: colors.textSecondary, flexShrink: 1, minWidth: 0 },
-    summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
-    rankControl: { minHeight: controlSize.minTouch, justifyContent: 'center', paddingHorizontal: spacing.xs, borderRadius: radii.sm },
+    rankControl: { minHeight: controlSize.minTouch, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: spacing.xs, borderRadius: radii.sm },
     rankControlText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontWeight: '600' },
     rankExplanation: { ...textStyles.body, color: colors.textSecondary },
     actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
