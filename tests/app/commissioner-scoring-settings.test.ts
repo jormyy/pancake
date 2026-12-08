@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create } from 'react-test-renderer'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import CommissionerSettingsScreen from '@/app/(modals)/commissioner-settings'
+import CommissionerSettingsScreen from '@/components/screens/modals/commissioner-settings'
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))

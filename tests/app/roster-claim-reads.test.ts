@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import RosterScreen from '@/app/(tabs)/roster'
+import RosterScreen from '@/components/screens/tabs/roster'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'

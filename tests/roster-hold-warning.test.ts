@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import ClaimPlayerScreen from '@/app/(modals)/claim-player'
+import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
 import { reportPickupError } from '@/lib/pickup'
 import { RequestError } from '@/lib/shared/errors'

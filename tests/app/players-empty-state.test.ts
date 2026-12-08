@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import PlayersScreen from '@/app/(tabs)/players'
+import PlayersScreen from '@/components/screens/tabs/players'
 
 const state = vi.hoisted(() => ({ support: {} as Record<string, unknown>, search: {} as Record<string, unknown>, retry: vi.fn(), refresh: vi.fn() }))
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import SignInScreen from '@/app/(auth)/sign-in'
 import SignUpScreen from '@/app/(auth)/sign-up'
-import ChangePasswordScreen from '@/app/(modals)/change-password'
+import ChangePasswordScreen from '@/components/screens/modals/change-password'
 
 const mocks = vi.hoisted(() => ({ signIn: vi.fn(), signUp: vi.fn(), changePassword: vi.fn(), back: vi.fn(), success: vi.fn() }))
 

@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import ProfileScreen from '@/app/(tabs)/profile'
+import ProfileScreen from '@/components/screens/tabs/profile'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
 
 const mocks = vi.hoisted(() => ({

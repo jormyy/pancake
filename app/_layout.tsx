@@ -16,6 +16,7 @@ import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
 import { AuthHydrationFrame } from '@/components/auth/AuthHydrationFrame'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
+import { preloadAuthenticatedScreens } from '@/lib/deferred-screens'
 
 export { RouteErrorBoundary as ErrorBoundary } from '@/components/navigation/RouteErrorBoundary'
 
@@ -106,5 +107,6 @@ function RootContent() {
 
 function AuthenticatedRuntime() {
     useWebPushNotifications()
+    useEffect(() => preloadAuthenticatedScreens(), [])
     return <PerfBeacon />
 }

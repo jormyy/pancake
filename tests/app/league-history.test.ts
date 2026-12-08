@@ -3,7 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LeagueHistory } from '@/components/league/LeagueHistory'
 import { LeagueTradeHistory } from '@/components/league/LeagueTradeHistory'
-import LeagueScreen from '@/app/(tabs)/league'
+import LeagueScreen from '@/components/screens/tabs/league'
 import type { CompletedTradeHistory, ManagerTradeCount, SeasonHistory, TradeSeason } from '@/lib/league-history'
 
 const mocks = vi.hoisted(() => ({

@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { beforeEach, expect, it, vi } from 'vitest'
-import LeagueScreen from '@/app/(tabs)/league'
+import LeagueScreen from '@/components/screens/tabs/league'
 
 const mocks = vi.hoisted(() => ({
     prefetch: vi.fn(),
