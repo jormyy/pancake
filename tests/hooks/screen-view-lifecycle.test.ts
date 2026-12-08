@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ online: false, focused: true, generation: 0, r
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => state.focused }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => state.generation, sessionOwner: () => 'account', onSessionCachesCleared: (callback: () => void) => state.clears.push(callback) }))
-vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'fixture' } } }) } } }))
+vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'fixture' } } }) } }, readStoredAuthState: () => ({ session: null, status: 'missing' }) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {}, compareLeagueVersions: () => 0, leagueVersionSnapshot: () => ({ version: '1', changes: [] }), seedLeagueVersion: (_league: string, value: unknown) => String(value), readLeagueVersion: async () => { state.requests(); return { version: '1', changes: [] } } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const scope: ScreenScope = { accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen: 'roster' }
@@ -52,7 +52,7 @@ it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block'
     const selected: ScreenScope = { ...scope, screen: screen.startsWith('trades') ? screen === 'trades-block' ? 'trade-block' : 'trades' : screen === 'waivers' ? 'roster' : screen as ScreenScope['screen'], params: { section: screen } }
     saveScreenView(selected, { text: '20 players · 2026–2027 adds' }, '1')
     invalidateScreenViews('league')
-    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true, view: { text: 'Updated in background' } })))
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ text: 'Updated in background' })))
     vi.stubGlobal('fetch', fetch)
     const renders: string[] = []
     let renderer!: ReactTestRenderer
