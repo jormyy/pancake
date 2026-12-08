@@ -2,7 +2,7 @@ import { OfflineMutationNotice } from '@/components/OfflineMutationNotice'
 import { DefaultTheme, ThemeProvider } from '@react-navigation/native'
 import { useFonts } from 'expo-font'
 import { Stack, useRouter, useSegments } from 'expo-router'
-import { useEffect, useState, type PropsWithChildren } from 'react'
+import { useEffect, useState } from 'react'
 import { View } from 'react-native'
 
 import { colors } from '@/constants/tokens'
@@ -15,6 +15,7 @@ import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { LeagueAccessNotice } from '@/components/LeagueAccessNotice'
 import { PerfBeacon } from '@/hooks/use-perf-beacon'
 import { AuthHydrationFrame } from '@/components/auth/AuthHydrationFrame'
+import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
 
 export { RouteErrorBoundary as ErrorBoundary } from '@/components/navigation/RouteErrorBoundary'
 
@@ -53,6 +54,7 @@ export default function RootLayout() {
 function RootContent() {
     const { session, loading } = useAuth()
     const [navigationMounted, setNavigationMounted] = useState(false)
+    useBootShellHandoff()
     const router = useRouter()
     const segments = useSegments()
     const firstSegment = segments[0]
@@ -82,40 +84,27 @@ function RootContent() {
         </Stack>
     )
 
-    if (inAuthGroup) {
-        return (
-            <AuthHydrationFrame route={route}>
-                <View style={STACK_STYLE}>{stack}</View>
-            </AuthHydrationFrame>
-        )
-    }
-
-    if (!authenticated) {
-        return (
-            <LeagueProvider>
-                <View style={STACK_STYLE}>{stack}</View>
-            </LeagueProvider>
-        )
-    }
-
-    return <AuthenticatedShell route={route}>{stack}</AuthenticatedShell>
-}
-
-function AuthenticatedShell({ route, children }: PropsWithChildren<{ route: string | null }>) {
-    useWebPushNotifications()
-
     return (
         <LeagueProvider>
-            <PerfBeacon />
-            <WebAppShell chrome>
+            {authenticated ? <AuthenticatedRuntime /> : null}
+            <WebAppShell chrome={authenticated}>
                 <AuthHydrationFrame route={route}>
                     <View style={STACK_STYLE}>
-                        <LeagueAccessNotice />
-                        <OfflineMutationNotice />
-                        {children}
+                        {authenticated ? (
+                            <>
+                                <LeagueAccessNotice />
+                                <OfflineMutationNotice />
+                            </>
+                        ) : null}
+                        {stack}
                     </View>
                 </AuthHydrationFrame>
             </WebAppShell>
         </LeagueProvider>
     )
+}
+
+function AuthenticatedRuntime() {
+    useWebPushNotifications()
+    return <PerfBeacon />
 }

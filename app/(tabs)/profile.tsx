@@ -106,7 +106,9 @@ export default function ProfileScreen() {
             if (activeUserIdRef.current !== ownerId) return
             const failure = results.find((result) => result.status === 'rejected')
             if (failure) {
-                setProfile(previousProfile)
+                setProfile((prev) => prev
+                    ? { ...prev, display_name: previousProfile?.display_name ?? prev.display_name }
+                    : previousProfile)
                 setDisplayName(previousDisplayName)
                 setTeamName(previousTeamName)
                 await Promise.allSettled([retryProfile(), refresh()])
@@ -212,7 +214,7 @@ export default function ProfileScreen() {
                         <Button title="Save" size="sm" onPress={handleSave} loading={saving} />
                     </>
                 ) : (
-                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user} onPress={() => {
+                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving} onPress={() => {
                         setDisplayName(profile?.display_name ?? '')
                         setTeamName(current?.team_name ?? '')
                         setEditing(true)

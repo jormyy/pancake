@@ -102,6 +102,16 @@ it('admits one save when the keyboard and button submit during the same pending 
     expect(mocks.success).toHaveBeenCalledOnce()
 })
 
+it('disables edit mode while a save is in flight', async () => {
+    let finish!: () => void
+    mocks.updateProfile.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    let pending!: Promise<void>
+    await act(async () => { pending = button('Save').props.onPress() })
+    expect(button('Edit').props.disabled).toBe(true)
+    await act(async () => { finish(); await pending })
+    expect(button('Edit').props.disabled).toBe(false)
+})
+
 it('allows correction after validation and another save after a server failure', async () => {
     await act(async () => input('Display name').props.onChangeText(''))
     await act(async () => input('Team name').props.onSubmitEditing())
