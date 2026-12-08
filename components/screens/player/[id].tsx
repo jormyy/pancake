@@ -4,7 +4,7 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { listenForMemberClaimsChanges, memberClaimsRevision } from '@/lib/claim-updates'
 import { GameLogTable } from '@/components/player/GameLogTable'
-import { PlayerHeader, playerAvailability, playerBioLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
+import { DynastyRankControl, PlayerHeader, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel, type PlayerHeaderAction } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { readPlayerHeader } from '@/components/player/navigation'
@@ -222,6 +222,7 @@ export default function PlayerDetailScreen() {
     const injuryDetails = loadedPlayer?.injury_status && (loadedPlayer.injury_reason || loadedPlayer.injury_expected_return)
         ? [loadedPlayer.injury_status, loadedPlayer.injury_reason, loadedPlayer.injury_expected_return].filter(Boolean).join(' · ') : null
     const bioLine = playerBioLine(player)
+    const summary = playerSummaryLine(player)
     const onTaxi = (rosterStatus?.status === 'mine' || rosterStatus?.status === 'taken') && rosterStatus.isOnTaxi === true
     const infoLine = taxiGamesLabel(player.years_exp, player.career_regular_season_games, onTaxi, taxiSlots)
     const statColumns = 5
@@ -246,6 +247,8 @@ export default function PlayerDetailScreen() {
             <SectionBand label="Player info" />
             <View style={styles.cardBody}>
                 {availability.label ? <Text style={[styles.infoLine, styles.availability, { color: availability.tone }]} numberOfLines={1} testID="player-availability">{availability.label}</Text> : null}
+                {summary ? <Text style={styles.infoLine} testID="player-summary-line">{summary}</Text> : null}
+                <DynastyRankControl player={player} />
                 {infoLine ? <Text style={styles.infoLine} testID="player-info-line">{infoLine}</Text> : null}
                 {bioLine ? <Text style={textStyles.meta} testID="player-bio-line">{bioLine}</Text> : null}
                 {injuryDetails ? <Text style={textStyles.meta}>{injuryDetails}</Text> : null}
