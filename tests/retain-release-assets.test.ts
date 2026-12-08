@@ -80,6 +80,32 @@ it('ships the new same-path loader and retains its old referenced assets', async
   expect((await stampReleaseProvenance(options)).bundleDigest).toBe(marker.bundleDigest)
 })
 
+it('retains old assets when a same-path loader changes a bracketed route reference', async () => {
+  const routePath = (label: string) => screenPath(label).replace('TimelineScreen-', '[id]-')
+  const first = await exportLoaderRelease('a', loader('a').replace(screenPath('a'), routePath('a')))
+  await writeFile(path.join(first, 'dist', routePath('a')), "globalThis.screen = 'a'")
+  await stampReleaseProvenance({ root: first, commitSha: 'a'.repeat(40) })
+  const second = await exportLoaderRelease('b', loader('b').replace(screenPath('b'), routePath('b')))
+  await writeFile(path.join(second, 'dist', routePath('b')), "globalThis.screen = 'b'")
+
+  const receipt = await retainReleaseAssets(second, path.join(first, 'dist'))
+
+  expect(await readFile(path.join(second, 'dist', routePath('a')), 'utf8')).toBe("globalThis.screen = 'a'")
+  expect(receipt.files.map((file: { path: string }) => file.path)).toContain(routePath('a'))
+})
+
+it('retains old assets when another module has an empty paths map', async () => {
+  const emptyPathsModule = '__d(function(){},897,{"0":915,"1":916,"2":8,"3":798,"paths":{}});'
+  const first = await exportLoaderRelease('a', `${loader('a')}${emptyPathsModule}`)
+  await stampReleaseProvenance({ root: first, commitSha: 'a'.repeat(40) })
+  const second = await exportLoaderRelease('b', `${loader('b')}${emptyPathsModule}`)
+
+  const receipt = await retainReleaseAssets(second, path.join(first, 'dist'))
+
+  expect(await readFile(path.join(second, 'dist', screenPath('a')), 'utf8')).toBe("globalThis.screen = 'a'")
+  expect(receipt.files.map((file: { path: string }) => file.path)).toContain(screenPath('a'))
+})
+
 it('rejects a same-path loader with changes outside its referenced paths', async () => {
   const first = await exportLoaderRelease('a')
   await stampReleaseProvenance({ root: first, commitSha: 'a'.repeat(40) })

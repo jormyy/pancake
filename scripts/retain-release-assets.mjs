@@ -30,13 +30,13 @@ const loaderReferences = bytes => {
     for (const property of dependencies.properties) {
       if (!ts.isPropertyAssignment(property) ||
           !(ts.isStringLiteral(property.name) || ts.isIdentifier(property.name)) || property.name.text !== 'paths') continue
-      if (!ts.isObjectLiteralExpression(property.initializer) || !property.initializer.properties.length) return null
+      if (!ts.isObjectLiteralExpression(property.initializer)) return null
       for (const entry of property.initializer.properties) {
         if (!ts.isPropertyAssignment(entry) ||
             !(ts.isStringLiteral(entry.name) || ts.isNumericLiteral(entry.name)) || !/^\d+$/.test(entry.name.text) ||
             !ts.isStringLiteral(entry.initializer)) return null
         const value = entry.initializer.text
-        if (!/^\/_expo\/static\/js\/web\/[\w.-]+-[a-f0-9]{32}\.js$/.test(value)) return null
+        if (!/^\/_expo\/static\/js\/web\/[\w.\[\]-]+-[a-f0-9]{32}\.js$/.test(value)) return null
         references.push(value.slice(1))
         replacements.push([entry.initializer.getStart(parsed), entry.initializer.end])
       }
