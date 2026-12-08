@@ -51,18 +51,23 @@ export default function HomeScreen() {
     const { openDraftRoom } = useDraftRoomLauncher(league?.id, { notifyOnError: true })
 
     const { matchup, leagueMatchups, weekDays, selectedDate, setSelectedDate, myLineup, oppLineup, matchupLoading, matchupRefreshing, lineupLoading, lineupError, loadLineups, matchupRef, error, refresh, emptyConfirmed, forecastState, liveSnapshot, timezone } = useMatchupData(current, user, league, membershipValidated, membershipError, refreshMemberships)
+    const retainedLineups = useRef<{ scope: string; my: typeof myLineup; opp: typeof oppLineup } | null>(null)
     const refreshHome = refresh
     const refreshingHome = Boolean(matchupRefreshing)
     const railPullRefresh = usePullToRefresh(refreshHome, refreshingHome)
     const homeSurface = resolveHomeSurface({ leagueStatus: league?.status, hasMatchup: Boolean(matchup), loading: matchupLoading, error, emptyConfirmed })
 
-    const livePlayerIds = useMemo(() => [myLineup, oppLineup].flatMap(lineup => lineup ? [
+    const gameScope = JSON.stringify([user?.id, league?.id, current?.id, matchup?.seasonId, matchup?.id])
+    if (myLineup && oppLineup) retainedLineups.current = { scope: gameScope, my: myLineup, opp: oppLineup }
+    const heldLineups = !myLineup && !lineupError && retainedLineups.current?.scope === gameScope ? retainedLineups.current : null
+    const shownMyLineup = myLineup ?? heldLineups?.my ?? null
+    const shownOppLineup = oppLineup ?? heldLineups?.opp ?? null
+    const livePlayerIds = useMemo(() => [shownMyLineup, shownOppLineup].flatMap(lineup => lineup ? [
         ...lineup.starters.flatMap(slot => slot.player ? [slot.player.playerId] : []),
         ...lineup.bench.map(player => player.playerId),
         ...lineup.ir.map(player => player.playerId),
         ...lineup.taxi.map(player => player.playerId),
-    ] : []), [myLineup, oppLineup])
-    const gameScope = JSON.stringify([user?.id, league?.id, current?.id, matchup?.seasonId, matchup?.id])
+    ] : []), [shownMyLineup, shownOppLineup])
     const gamePlayers = useMemo(() => JSON.stringify([...new Set(livePlayerIds)].sort()), [livePlayerIds])
     const { todaysGames: gameRows = [], liveStats: gameStats, startedTeams: gameStartedTeams, teamMatchups: gameMatchups, freshness = 'fresh' } = liveSnapshot
     const gameSnapshot = useMemo(() => ({ todaysGames: gameRows, liveStats: gameStats, startedTeams: gameStartedTeams, teamMatchups: gameMatchups }), [gameRows, gameStats, gameStartedTeams, gameMatchups])
@@ -121,7 +126,7 @@ export default function HomeScreen() {
             {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
 
             {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void loadLineups(matchup, selectedDate) }} /> : null}
-            <DeferredContent ready={homeSurface !== 'loading' && (homeSurface !== 'matchup' || lineupError || Boolean(myLineup && oppLineup && gamesReady))} busy={refreshingHome || lineupLoading}>
+            <DeferredContent ready={homeSurface !== 'loading' && (homeSurface !== 'matchup' || lineupError || Boolean(shownMyLineup && shownOppLineup && gamesReady))} busy={refreshingHome || lineupLoading}>
             {matchup ? (
                 <View style={[styles.playSurface, { paddingHorizontal: padX }]}>
                     <View style={[styles.mainColumn, { maxWidth: lineupWidth }]}>
@@ -132,10 +137,10 @@ export default function HomeScreen() {
                         <MatchupForecastSummary {...forecastState} myMemberId={matchup.myMemberId} opponentMemberId={matchup.opponentMemberId} />
                     </ScoreCard>
 
-                    {myLineup && oppLineup ? (
+                    {shownMyLineup && shownOppLineup ? (
                         <MatchupLineupView
-                            myLineup={myLineup}
-                            oppLineup={oppLineup}
+                            myLineup={shownMyLineup}
+                            oppLineup={shownOppLineup}
                             playingTeams={todayPlayingTeams}
                             liveStats={liveStats}
                             liveTeams={liveTeams}
@@ -147,7 +152,7 @@ export default function HomeScreen() {
                             onOpenDetails={setDetailsRow}
                             onOpenPlayer={setPreviewPlayer}
                             capacity={{
-                                bench: myLineup.benchSlots ?? 0,
+                                bench: shownMyLineup.benchSlots ?? 0,
                                 ir: limits?.irSlots ?? 0,
                                 taxi: limits?.taxiSlots ?? 0,
                             }}

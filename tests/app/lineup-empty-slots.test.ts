@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
     lineup: { starters: [] as { slotType: string; player: LineupPlayer | null }[], bench: [] as LineupPlayer[], benchSlots: 3 },
     setPin: vi.fn(), optimizeDate: vi.fn(), readNotices: vi.fn(), snapshot: false,
     readView: vi.fn(), hidden: false, dirty: false, listeners: new Map<() => void, string>(),
+    rosterView: null as { lockedAssets: AssetLock[] } | null,
     freshness: 'fresh', games: [] as { home_team: string; away_team: string; status: string }[], startedTeams: new Set<string>(),
     teamMatchups: {} as Record<string, Record<string, { opponent: string; isHome: boolean }>>,
     enabled: false, setEnabled: vi.fn(), showAlert: vi.fn(), handleTap: vi.fn(), setSelected: vi.fn(),
@@ -25,7 +26,8 @@ vi.mock('@/hooks/use-lineup-actions', () => ({ useLineupActions: () => ({
     setAutoSetModalVisible: vi.fn(), handleTap: mocks.handleTap, handleAutoSet: vi.fn(),
 }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({
-    cachedScreenView: () => ({ dirty: mocks.dirty }),
+    cachedScreenView: (scope: { screen: string }) => mocks.rosterView && scope.screen === 'roster'
+        ? { dirty: false, value: mocks.rosterView } : { dirty: mocks.dirty },
     subscribeScreenView: (scope: { leagueId: string }, listener: () => void) => { mocks.listeners.set(listener, scope.leagueId); return () => { mocks.listeners.delete(listener) } },
     readScreenView: async (scope: { leagueId: string; params: { date: string } }) => {
         const lineup = await mocks.readView(scope)
@@ -81,6 +83,7 @@ beforeEach(() => {
     mocks.teamMatchups = {}
     mocks.freshness = 'fresh'; mocks.games = []; mocks.startedTeams = new Set()
     mocks.hidden = false; mocks.dirty = false; mocks.listeners.clear()
+    mocks.rosterView = null
     mocks.context.current = { id: 'member-a' }; mocks.context.currentLeague = { id: 'league-a' }; mocks.enabled = false
     mocks.context.membershipValidated = false; mocks.context.membershipError = null
     mocks.context.online = true
@@ -206,6 +209,8 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     const stopPropagation = vi.fn()
     await act(async () => pinButton('Pin Player to start').props.onPress({ stopPropagation }))
     expect(stopPropagation).toHaveBeenCalledOnce()
+    expect(pinButton('Pin Player to start').props.accessibilityState.checked).toBe(true)
+    expect(pinButton('Pin Player to bench').props.accessibilityState.checked).toBe(false)
     expect(mocks.setPin).toHaveBeenCalledExactlyOnceWith('league-a', 'Player', '2026-10-12', 'start')
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
@@ -222,17 +227,53 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     expect(mocks.handleTap).toHaveBeenCalledExactlyOnceWith({ kind: 'bench', index: 0 })
 })
 
-it('preserves the prior pin and reports a failed pin save', async () => {
+it('shows the optimistic pin, then rolls it back and reports a failed pin save', async () => {
     mocks.lineup.bench = [pinPlayer('Player', 'bench')]
     await mount()
     const reads = mocks.readView.mock.calls.length
-    mocks.setPin.mockRejectedValueOnce(new Error('Rejected'))
+    let failPin!: (error: Error) => void
+    mocks.setPin.mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { failPin = reject }))
     await tapPin('Pin Player to start')
+    expect(pinButton('Pin Player to start').props.accessibilityState.checked).toBe(true)
+    await act(async () => failPin(new Error('Rejected')))
     expect(pinButton('Pin Player to bench').props.accessibilityState.checked).toBe(true)
+    expect(pinButton('Pin Player to start').props.accessibilityState.checked).toBe(false)
     expect(pinButton('Pin Player to start').props.disabled).toBe(false)
     expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'Rejected')
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
     expect(mocks.optimizeDate).not.toHaveBeenCalled()
+})
+
+it('suppresses dirty refetches between the pin and optimization then reconciles once', async () => {
+    mocks.lineup.bench = [pinPlayer('Player', 'bench')]
+    await mount()
+    const reads = mocks.readView.mock.calls.length
+    let finishPin!: () => void
+    mocks.setPin.mockImplementationOnce(() => new Promise<void>(resolve => { finishPin = resolve }))
+    await act(async () => pinButton('Pin Player to start').props.onPress({ stopPropagation: vi.fn() }))
+    expect(pinButton('Pin Player to start').props.accessibilityState.checked).toBe(true)
+    await act(async () => publishViewChange('league-a', {}))
+    expect(mocks.readView).toHaveBeenCalledTimes(reads)
+    mocks.lineup.bench = [pinPlayer('Player', 'start')]
+    await act(async () => finishPin())
+    expect(mocks.optimizeDate).toHaveBeenCalledExactlyOnceWith('member-a', 'league-a', 'season-league-a', '2026-10-11')
+    expect(mocks.readView).toHaveBeenCalledTimes(reads + 1)
+    expect(pinButton('Pin Player to start').props.accessibilityState.checked).toBe(true)
+})
+
+it('keeps the previous lineup visible while the next day loads', async () => {
+    mocks.lineup.bench = [pinPlayer('Previous', 'bench')]
+    await mount()
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Bench Previous' })).toHaveLength(1)
+    let finish!: (value: typeof mocks.lineup) => void
+    mocks.readView.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    await act(async () => { screen.root.findByType('DaySelector' as React.ElementType).props.onSelect('2026-10-12') })
+    expect(screen.root.findByType('DaySelector' as React.ElementType).props.selectedDate).toBe('2026-10-12')
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Bench Previous' })).toHaveLength(1)
+    mocks.lineup = { starters: [], bench: [pinPlayer('Next', 'bench')], benchSlots: 3 }
+    await act(async () => finish(mocks.lineup))
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Bench Previous' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Bench Next' })).toHaveLength(1)
 })
 
 it.each(['start', null] as const)('reloads the saved pin after optimization fails: %s', async pin => {
@@ -379,6 +420,14 @@ it('shows reservation icons on read-only IR and Taxi rows', async () => {
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Taxi Reserve Player' })).toHaveLength(1)
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Asset locked' })).toHaveLength(0)
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(2)
+})
+
+it('reads pending asset locks from the cached roster view without a roster fetch', async () => {
+    mocks.lineup.bench = [pinPlayer('Cached Locked')]
+    mocks.context.membershipValidated = true
+    mocks.rosterView = { lockedAssets: [{ assetKind: 'player', assetId: 'Cached Locked', sourceKind: 'trade', sourceId: 'trade', reason: 'Locked by trade' }] }
+    await mount()
+    expect(screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
 })
 
 it.each(['starter', 'bench'])('keeps game-time locks on a reserved %s', async (kind) => {
