@@ -90,10 +90,10 @@ async function load() {
     return import('@/lib/web-push')
 }
 
-function failStatus(status: number) {
+function failStatus(status: number, code?: string) {
     const normal = mocks.apiReadPost.getMockImplementation()!
     mocks.apiReadPost.mockImplementation(async (...args: Parameters<typeof mocks.apiReadPost>) => {
-        if (args[0] === '/profile/web-push/status') throw new RequestError('Not found', { status })
+        if (args[0] === '/profile/web-push/status') throw new RequestError('Not found', { status, code })
         return normal(...args)
     })
 }
@@ -500,7 +500,7 @@ describe('web push ownership admission', () => {
         expect(mocks.apiPost.mock.calls.some(([path]) => path === '/profile/web-push/subscribe')).toBe(true)
     })
 
-    it('reports on against a missing status route when the stored subscribe receipt matches', async () => {
+    it('re-saves once and reports on against a missing status route when a pruned server row needs recreation', async () => {
         permission = 'granted'
         current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
         intent = { ...intent, pushEnabled: true }
@@ -511,7 +511,8 @@ describe('web push ownership admission', () => {
         failStatus(404)
         const { getWebPushStatus } = await load()
         await expect(getWebPushStatus()).resolves.toBe('on')
-        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
+        expect(server.get(current.endpoint)).toBe('owner-a')
     })
 
     it('reports off against a missing status route without a stored subscribe receipt', async () => {
@@ -539,6 +540,16 @@ describe('web push ownership admission', () => {
         current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
         intent = { ...intent, pushEnabled: true }
         failStatus(500)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
+    })
+
+    it('keeps notifications off when a database error maps to a 404', async () => {
+        permission = 'granted'
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: true }
+        failStatus(404, 'PGRST116')
         const { getWebPushStatus } = await load()
         await expect(getWebPushStatus()).resolves.toBe('off')
         expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])

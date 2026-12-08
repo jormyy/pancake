@@ -1,5 +1,5 @@
 import { apiPost, apiReadPost } from '@/lib/shared/api'
-import { errorCode, errorStatus } from '@/lib/shared/errors'
+import { errorCode, errorStatus, getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import {
     admitWebPushIntent, assertWebPushIntent, captureWebPushIntent, clearWebPushRetiring, closeWebPushIntent,
@@ -188,7 +188,7 @@ async function serverRegistered(subscription: PushSubscription, operation: Opera
             { endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
             { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
     } catch (error) {
-        if (errorStatus(error) !== 404) throw error
+        if (!missingStatusRoute(error)) throw error
         await assertOperation(operation)
         return { registered: false, missing: true }
     }
@@ -196,14 +196,15 @@ async function serverRegistered(subscription: PushSubscription, operation: Opera
     return { registered: result.registered === true, missing: false }
 }
 
-async function locallyConfirmed(subscription: PushSubscription, operation: Operation): Promise<boolean> {
+function missingStatusRoute(error: unknown): boolean {
+    return errorStatus(error) === 404 && errorCode(error) === undefined && getErrorMessage(error) === 'Not found'
+}
+
+function receiptConfirmed(subscription: PushSubscription, operation: Operation): boolean {
     const keys = subscription.toJSON().keys
-    const subscriptionKeys = { p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' }
     const receipt = operation.receipt
-    if (receipt?.ownerId === operation.ownerId && receipt.endpoint === subscription.endpoint
-        && receipt.p256dh === subscriptionKeys.p256dh && receipt.auth === subscriptionKeys.auth) return true
-    const stored = await readWebPushAuthority(subscription.endpoint, operation.intent)
-    return confirmedAuthority(stored, operation.ownerId, subscriptionKeys)
+    return Boolean(receipt && receipt.ownerId === operation.ownerId && receipt.endpoint === subscription.endpoint
+        && receipt.p256dh === (keys?.p256dh ?? '') && receipt.auth === (keys?.auth ?? ''))
 }
 
 async function confirmRegistration(worker: ServiceWorkerRegistration, subscription: PushSubscription, publicKey: string, operation: Operation): Promise<boolean> {
@@ -213,7 +214,7 @@ async function confirmRegistration(worker: ServiceWorkerRegistration, subscripti
     if (!current || !sameSubscription(current, subscription) || !sameKey(current, publicKey)) return false
     const status = await serverRegistered(current, operation)
     await assertOperation(operation)
-    const registered = status.registered || (status.missing && await locallyConfirmed(current, operation))
+    const registered = status.registered || (status.missing && receiptConfirmed(current, operation))
     await assertOperation(operation)
     const latest = await worker.pushManager.getSubscription()
     await assertOperation(operation)
