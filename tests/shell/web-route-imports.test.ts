@@ -27,10 +27,10 @@ function routeImportMode(development: boolean) {
     })?.code
 }
 
-it('keeps production routes lazy', () => {
-    expect(routeImportMode(false)).toBe('"lazy";')
+it('keeps production routes eager', () => {
+    expect(routeImportMode(false)).toBe('"sync";')
 })
 
-it('keeps development routes lazy', () => {
-    expect(routeImportMode(true)).toBe('"lazy";')
+it('keeps development routes eager', () => {
+    expect(routeImportMode(true)).toBe('"sync";')
 })

@@ -43,7 +43,9 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const statsDays = availabilityFilter === 'mine' ? null : selectedStatsDays
     const statsDate = useLeagueDay('America/New_York')
     const [seasonYear, setSeasonYear] = useState<number | null>(null)
-    const debouncedQuery = useDebouncedValue(query.trim(), 250)
+    const trimmedQuery = query.trim()
+    const debouncedQuery = useDebouncedValue(trimmedQuery, 250)
+    const localQuery = trimmedQuery.length > 0 && trimmedQuery !== debouncedQuery ? trimmedQuery.toLowerCase() : null
     const listRef = useRef<FlashListRef<PlayerRow>>(null)
     const includePlayerIds = options.includePlayerIds
     const hasEmptyInclude = includePlayerIds !== undefined && includePlayerIds.length === 0
@@ -85,10 +87,17 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     }, [scope, enabled, key, generation])
     const scoring = useMemo(() => playerScoringSettings(options.scoringSettings), [options.scoringSettings])
     const totals = useMemo(() => new Map((view.data?.visibleTotals ?? []).map(row => [row.player_id, row])), [view.data])
-    const players = useMemo(() => (sortMode === 'dynasty' ? [...(view.data?.players ?? [])].sort(compareDynastyPlayers) : (view.data?.players ?? [])).map(player => {
-        const row = totals.get(player.id)
-        return row && statsDays === null ? applyVisiblePlayerTotals(player, row, scoring) : player
-    }), [view.data?.players, totals, scoring, sortMode, statsDays])
+    const players = useMemo(() => {
+        const rows = localQuery === null ? (view.data?.players ?? []) : (view.data?.players ?? []).filter(player => {
+            const haystack = `${player.display_name} ${player.nba_team ?? ''} ${player.position ?? ''}`.toLowerCase()
+            return localQuery.split(/\s+/).every(token => haystack.includes(token)) || haystack.includes(localQuery)
+        })
+        const sorted = sortMode === 'dynasty' ? [...rows].sort(compareDynastyPlayers) : rows
+        return sorted.map(player => {
+            const row = totals.get(player.id)
+            return row && statsDays === null ? applyVisiblePlayerTotals(player, row, scoring) : player
+        })
+    }, [view.data?.players, totals, scoring, sortMode, statsDays, localQuery])
     const support = useMemo(() => view.data ? playerSupportData(view.data) : null, [view.data])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
     const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, health, sortMode, seasonYear, statsDays])
