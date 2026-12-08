@@ -9,6 +9,7 @@ import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { deferLeagueRefresh, leagueChangeAffects, listenForLeagueChanges } from '@/lib/league-changes'
 import { useLiveViewRecovery } from '@/hooks/use-live-view-recovery'
+import { useScope } from '@/hooks/use-scope'
 import { homeHintAffects } from '@pancake/core'
 import { onLifecycle } from '@/lib/lifecycle'
 
@@ -21,16 +22,20 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
     const autoLoad = options.autoLoad !== false
     const key = scope ? screenCacheKey(scope) : null
     const generation = sessionGeneration()
+    const scopeTicket = useScope('use-screen-view', key, generation)
     const online = useOnlineStatus()
     const current = useRef(key)
     current.current = key
     const scopeRef = useRef(scope)
     scopeRef.current = scope
     const initial = scope ? cachedScreenView<T>(scope) : undefined
-    const primed = useRef<string | null>(null)
-    if (scope && key && autoLoad && admitted && online && !initial && primed.current !== key) {
-        primed.current = key
-        void readScreenView<T>(scope, { checkVersion: false }).catch(() => {})
+    const primed = useRef<{ key: string; generation: number; value: Promise<T>; settled: boolean; ok: boolean } | null>(null)
+    const effectRun = useRef(false)
+    if (scope && key && autoLoad && admitted && online && !initial && !effectRun.current && primed.current === null) {
+        const value = readScreenView<T>(scope, { checkVersion: false })
+        const entry = { key, generation, value, settled: false, ok: false }
+        void value.then(() => { entry.settled = true; entry.ok = true }, () => { entry.settled = true })
+        primed.current = entry
     }
     const [state, setState] = useState({ key, generation, data: initial?.value, loading: Boolean(scope && !initial), error: null as Error | null })
     const owns = state.key === key && state.generation === generation
@@ -61,6 +66,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         }
     }, [online, generation, admitted])
     useEffect(() => {
+        effectRun.current = true
         const selected = scopeRef.current
         if (!selected) return
         const cached = cachedScreenView<T>(selected)
@@ -91,13 +97,36 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         let firstFrame: number | undefined
         let secondFrame: number | undefined
         let background: ReturnType<typeof setTimeout> | undefined
-        if (admitted && online && autoLoad) {
+        const primedEntry = primed.current
+        const primedRead = !cached && primedEntry?.key === key && primedEntry?.generation === generation ? primedEntry : null
+        const primedPopulated = Boolean(cached) && Boolean(primedEntry && primedEntry.key === key && primedEntry.generation === generation && primedEntry.settled && primedEntry.ok)
+        primed.current = null
+        if (admitted && online && autoLoad && !primedPopulated) {
             if (cached && typeof requestAnimationFrame === 'function') {
                 firstFrame = requestAnimationFrame(() => { secondFrame = requestAnimationFrame(() => { background = setTimeout(() => { void refresh(false, !resumingHome || recoveryFailed.current) }, 100) }) })
-            } else void refresh(false, Boolean(cached) && (!resumingHome || recoveryFailed.current))
+            } else if (cached) void refresh(false, !resumingHome || recoveryFailed.current)
+            else if (primedRead) {
+                const sequence = ++request.current
+                const primedTicket = scopeTicket.latest(() => current.current === key && sequence === request.current)
+                void primedRead.value.then(value => {
+                    primedTicket.commit(() => setState({ key, generation, data: value, loading: false, error: null }))
+                }).catch(cause => {
+                    primedTicket.commit(() => setState({ key, generation, data: undefined, loading: false, error: cause instanceof Error ? cause : new Error(String(cause)) }))
+                })
+            } else void refresh(false, false)
         }
         const stopLifecycle = onLifecycle(['visible', 'rejoin'], () => { if (admitted) void refresh() })
-        return () => { clearTimeout(background); if (firstFrame !== undefined) cancelAnimationFrame(firstFrame); if (secondFrame !== undefined) cancelAnimationFrame(secondFrame); request.current += 1; changed?.cancel(); stopHints(); stop(); stopLifecycle() }
-    }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed])
+        return () => {
+            clearTimeout(background)
+            if (firstFrame !== undefined) cancelAnimationFrame(firstFrame)
+            if (secondFrame !== undefined) cancelAnimationFrame(secondFrame)
+            request.current += 1
+            if (primed.current?.key === key && primed.current?.generation === generation) primed.current = null
+            changed?.cancel()
+            stopHints()
+            stop()
+            stopLifecycle()
+        }
+    }, [key, admitted, online, generation, refresh, autoLoad, activity.active, recoveryEnabled, recoveryFailed, scopeTicket])
     return { data, loading: enabled && online && (owns ? state.loading && data === undefined : !initial), refreshing: owns && state.loading && data !== undefined, error: owns && state.error ? state.error : !online && data === undefined && scope ? new Error('Offline. Open this screen online first.') : null, offline: !online, loaded: data !== undefined, refresh }
 }
