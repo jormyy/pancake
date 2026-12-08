@@ -2,8 +2,8 @@ import { apiPost, apiReadPost } from '@/lib/shared/api'
 import { errorCode } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import {
-    admitWebPushIntent, assertWebPushIntent, captureWebPushIntent, closeWebPushIntent,
-    readWebPushAuthority, retireWebPushEndpoint, saveWebPushAuthority,
+    admitWebPushIntent, assertWebPushIntent, captureWebPushIntent, clearWebPushRetiring, closeWebPushIntent,
+    markWebPushRetiring, readWebPushAuthority, retireWebPushEndpoint, saveWebPushAuthority,
     type WebPushIntent,
 } from '@/lib/web-push-state'
 
@@ -151,7 +151,8 @@ async function replaceSubscription(worker: ServiceWorkerRegistration, previous: 
     await assertOperation(operation)
     const next = await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: base64UrlToBytes(publicKey) })
     await assertOperation(operation)
-    if (next.endpoint === previous?.endpoint || next.endpoint === operation.intent.retiredEndpoint) throw new Error('The browser kept the old notification registration. Please retry.')
+    if (next.endpoint === previous?.endpoint || next.endpoint === operation.intent.retiredEndpoint
+        || next.endpoint === operation.intent.retiringEndpoint) throw new Error('The browser kept the old notification registration. Please retry.')
     return next
 }
 
@@ -196,18 +197,19 @@ async function confirmRegistration(worker: ServiceWorkerRegistration, subscripti
 export async function getWebPushStatus(): Promise<WebPushStatus> {
     if (!hasPushApi()) return isIos() && !isStandalone() ? 'needs-install' : 'unsupported'
     if (isIos() && !isStandalone()) return 'needs-install'
-    if (Notification.permission === 'denied') return 'denied'
-    const publicKey = await getWebPushPublicKey().catch(() => null)
-    if (!publicKey) return 'unavailable'
     try {
         const captured = identity()
         const intent = await captureWebPushIntent()
+        if (intent.ownerId !== captured.ownerId) return 'off'
+        const worker = await registration()
+        if (!worker) return 'unsupported'
+        if (intent.retiringEndpoint && await retryPendingRetirement(worker, intent)) return 'off'
+        if (Notification.permission === 'denied') return 'denied'
         if (!intent.allowed || intent.ownerId !== captured.ownerId) return 'off'
+        const publicKey = await getWebPushPublicKey().catch(() => null)
+        if (!publicKey) return 'unavailable'
         const operation = { ...captured, intent }
         await assertOperation(operation)
-        const worker = await registration()
-        await assertOperation(operation)
-        if (!worker) return 'unsupported'
         if (Notification.permission !== 'granted') return 'off'
         const subscription = await worker.pushManager.getSubscription()
         await assertOperation(operation)
@@ -255,6 +257,8 @@ export async function enableWebPush(): Promise<WebPushStatus> {
             throw new Error('This browser did not keep the notification registration. Tap Retry.')
         }
     }
+    if (intent.retiringEndpoint) await clearWebPushRetiring(intent, intent.retiringEndpoint)
+        .catch((error) => console.warn('Could not clear the previous notification retirement.', error))
     return 'on'
 }
 
@@ -264,20 +268,38 @@ export async function prepareWebPushLogin(): Promise<WebPushIntent | null> {
     catch (error) { console.warn('Notification storage is unavailable.', error); return null }
 }
 
-async function retireOtherOwnerDevice(ownerId: string): Promise<void> {
+async function retryPendingRetirement(worker: ServiceWorkerRegistration, intent: WebPushIntent): Promise<boolean> {
+    const endpoint = intent.retiringEndpoint
+    if (!endpoint) return false
+    const subscription = await worker.pushManager.getSubscription()
+    if (!subscription || subscription.endpoint !== endpoint) {
+        await clearWebPushRetiring(intent, endpoint)
+        return false
+    }
+    try {
+        if (!await subscription.unsubscribe()) return true
+    } catch { return true }
+    await clearWebPushRetiring(intent, endpoint)
+    return false
+}
+
+async function retireOtherOwnerDevice(previous: WebPushIntent, ownerId: string): Promise<void> {
+    let subscription: PushSubscription | null = null
     try {
         const worker = await registration()
         if (sessionOwner() !== ownerId) return
-        const subscription = await worker?.pushManager.getSubscription()
+        subscription = await worker?.pushManager.getSubscription() ?? null
         if (!subscription || sessionOwner() !== ownerId) return
-        if (!await subscription.unsubscribe()) console.warn('Could not remove the previous notification subscription.')
+        if (await subscription.unsubscribe()) return
     } catch (error) { console.warn('Previous notification registration cleanup failed.', error) }
+    if (subscription) await markWebPushRetiring(previous, subscription.endpoint)
+        .catch((error) => console.warn('Could not record the pending notification retirement.', error))
 }
 
 export async function completeWebPushLogin(previous: WebPushIntent | null, ownerId: string): Promise<void> {
     if (!previous) return
     try {
-        if (previous.ownerId !== null && previous.ownerId !== ownerId) await retireOtherOwnerDevice(ownerId)
+        if (previous.ownerId !== null && previous.ownerId !== ownerId) await retireOtherOwnerDevice(previous, ownerId)
         const intent = await admitWebPushIntent(previous, ownerId, 'login')
         if (intent?.allowed) void syncWebPushSubscription().catch((error) => console.warn('Web push re-sync failed.', error))
     } catch (error) { console.warn('Notification registration remains off.', error) }
@@ -345,15 +367,16 @@ export async function detachWebPushFromAccount(logout: LogoutCleanup, stillCurre
 export async function disableWebPush(): Promise<void> { await detach('disabled') }
 
 export async function syncWebPushSubscription(): Promise<void> {
-    if (!hasPushApi() || Notification.permission !== 'granted') return
+    if (!hasPushApi()) return
     const captured = identity()
     const intent = await captureWebPushIntent()
-    if (!intent.allowed || intent.ownerId !== captured.ownerId) return
+    if (intent.ownerId !== captured.ownerId) return
+    const worker = await registration()
+    if (!worker) return
+    if (intent.retiringEndpoint && await retryPendingRetirement(worker, intent)) return
+    if (Notification.permission !== 'granted' || !intent.allowed) return
     const operation = { ...captured, intent }
     await assertOperation(operation)
-    const worker = await registration()
-    await assertOperation(operation)
-    if (!worker) return
     let subscription = await worker.pushManager.getSubscription()
     await assertOperation(operation)
     if (!subscription) {

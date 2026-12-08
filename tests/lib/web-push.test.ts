@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
     apiPost: vi.fn(), apiReadPost: vi.fn(), sessionOwner: vi.fn(), sessionGeneration: vi.fn(),
     captureWebPushIntent: vi.fn(), admitWebPushIntent: vi.fn(), closeWebPushIntent: vi.fn(),
     assertWebPushIntent: vi.fn(), readWebPushAuthority: vi.fn(), saveWebPushAuthority: vi.fn(), retireWebPushEndpoint: vi.fn(),
+    markWebPushRetiring: vi.fn(), clearWebPushRetiring: vi.fn(),
 }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: mocks.sessionOwner, sessionGeneration: mocks.sessionGeneration }))
@@ -125,6 +126,16 @@ beforeEach(async () => {
     mocks.retireWebPushEndpoint.mockImplementation(async (previous: WebPushIntent, endpoint: string) => {
         if (previous.revision !== intent.revision || intent.allowed) return false
         intent = { ...intent, retiredEndpoint: endpoint }; return true
+    })
+    mocks.markWebPushRetiring.mockImplementation(async (previous: WebPushIntent, endpoint: string) => {
+        if (previous.revision !== intent.revision) return false
+        intent = { ...intent, retiringEndpoint: endpoint }; return true
+    })
+    mocks.clearWebPushRetiring.mockImplementation(async (previous: WebPushIntent, endpoint: string) => {
+        if (previous.revision !== intent.revision || intent.retiringEndpoint !== endpoint) return false
+        intent = { ...intent }
+        delete intent.retiringEndpoint
+        return true
     })
     current = null
     permission = 'default'
@@ -254,7 +265,7 @@ describe('web push client', () => {
         await expect(getWebPushStatus()).resolves.toBe('off')
         await syncWebPushSubscription()
         expect(pushManager.subscribe).not.toHaveBeenCalled()
-        expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+        expect(mocks.apiPost).not.toHaveBeenCalled()
     })
 
     it('ignores a status read that finishes after the device is turned off', async () => {
@@ -679,5 +690,51 @@ describe('web push sign-in admission', () => {
         current = null
         pending.resolve({ ok: true, registered: true })
         await expect(status).resolves.toBe('off')
+    })
+
+    it('retries a failed previous-owner unsubscribe on the next app start', async () => {
+        permission = 'granted'
+        const { enableWebPush, prepareWebPushLogin, completeWebPushLogin, syncWebPushSubscription } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const subscription = current!
+        subscription.unsubscribe.mockRejectedValueOnce(new Error('unsubscribe failed'))
+
+        mocks.sessionOwner.mockReturnValue('owner-b')
+        mocks.sessionGeneration.mockReturnValue(2)
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-b')
+
+        expect(intent).toMatchObject({
+            ownerId: 'owner-b', allowed: false, retiringEndpoint: subscription.endpoint,
+        })
+        expect(subscription.unsubscribe).toHaveBeenCalledTimes(1)
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
+
+        await expect(syncWebPushSubscription()).resolves.toBeUndefined()
+        expect(subscription.unsubscribe).toHaveBeenCalledTimes(2)
+        expect(intent.retiringEndpoint).toBeUndefined()
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
+    })
+
+    it('keeps the next account off while the previous subscription is still held', async () => {
+        permission = 'granted'
+        const { enableWebPush, prepareWebPushLogin, completeWebPushLogin, getWebPushStatus } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const subscription = current!
+        subscription.unsubscribe.mockRejectedValue(new Error('unsubscribe failed'))
+
+        mocks.sessionOwner.mockReturnValue('owner-b')
+        mocks.sessionGeneration.mockReturnValue(2)
+        const previous = await prepareWebPushLogin()
+        await completeWebPushLogin(previous, 'owner-b')
+
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(intent).toMatchObject({
+            ownerId: 'owner-b', allowed: false, retiringEndpoint: subscription.endpoint,
+        })
+        await expect(enableWebPush()).rejects.toThrow()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
+        expect(server.get(subscription.endpoint)).toBe('owner-a')
     })
 })

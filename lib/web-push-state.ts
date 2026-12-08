@@ -6,6 +6,7 @@ export type WebPushIntent = {
     pushEnabled: boolean
     reason: IntentReason
     retiredEndpoint?: string
+    retiringEndpoint?: string
 }
 export type WebPushAuthority = {
     generation: number
@@ -86,6 +87,7 @@ export function admitWebPushIntent(previous: WebPushIntent, ownerId: string, act
             revision: crypto.randomUUID(), ownerId, allowed: decision.allowed, pushEnabled: decision.pushEnabled,
             reason: decision.allowed ? 'active' : 'disabled',
             retiredEndpoint: current.retiredEndpoint,
+            retiringEndpoint: current.retiringEndpoint,
         }
         store.put(next, 'intent')
         done(next)
@@ -100,6 +102,7 @@ export function closeWebPushIntent(ownerId: string | null, reason: 'logout' | 'd
             revision: crypto.randomUUID(), ownerId: ownerId ?? current.ownerId, allowed: false,
             pushEnabled: reason === 'disabled' ? false : current.pushEnabled, reason,
             retiredEndpoint: current.retiredEndpoint,
+            retiringEndpoint: current.retiringEndpoint,
         }
         store.put(next, 'intent')
         done(next)
@@ -110,6 +113,24 @@ export function retireWebPushEndpoint(intent: WebPushIntent, endpoint: string): 
     return transaction('readwrite', (store, done) => readIntent(store, (current) => {
         if (current.revision !== intent.revision || current.allowed) { done(false); return }
         store.put({ ...current, retiredEndpoint: endpoint }, 'intent')
+        done(true)
+    }))
+}
+
+export function markWebPushRetiring(intent: WebPushIntent, endpoint: string): Promise<boolean> {
+    return transaction('readwrite', (store, done) => readIntent(store, (current) => {
+        if (current.revision !== intent.revision) { done(false); return }
+        store.put({ ...current, retiringEndpoint: endpoint }, 'intent')
+        done(true)
+    }))
+}
+
+export function clearWebPushRetiring(intent: WebPushIntent, endpoint: string): Promise<boolean> {
+    return transaction('readwrite', (store, done) => readIntent(store, (current) => {
+        if (current.revision !== intent.revision || current.retiringEndpoint !== endpoint) { done(false); return }
+        const next = { ...current }
+        delete next.retiringEndpoint
+        store.put(next, 'intent')
         done(true)
     }))
 }

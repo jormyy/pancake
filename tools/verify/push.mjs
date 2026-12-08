@@ -70,7 +70,6 @@ const notificationState = async observer => observer.evaluate(async () => {
 const appPages = context => context.pages().filter(page => page.url().startsWith(run.url) && new URL(page.url()).pathname !== '/manifest.json')
 
 const browsers = []
-const cdpSessions = []
 const children = []
 const status = { optedIn: { subscribed: false, displayed: false, outboxDelivered: false }, control: { subscribed: false, notificationCount: null } }
 const stopChrome = async child => {
@@ -86,6 +85,11 @@ const stopChrome = async child => {
 const startChrome = async label => {
   const profile = path.join(dir, `push-${label}-${randomUUID()}-chrome-profile`)
   await mkdir(profile, { recursive: false, mode: 0o700 })
+  const profileDefaults = path.join(profile, 'Default')
+  await mkdir(profileDefaults, { recursive: true, mode: 0o700 })
+  await writeFile(path.join(profileDefaults, 'Preferences'), JSON.stringify({
+    profile: { content_settings: { exceptions: { notifications: { [`${run.url},*`]: { setting: 1 } } } } },
+  }), { mode: 0o600 })
   const port = await freePort()
   const child = spawn(chromePath, [
     `--user-data-dir=${profile}`, `--remote-debugging-port=${port}`, '--no-first-run', '--no-default-browser-check',
@@ -103,11 +107,7 @@ const startChrome = async label => {
   assert.ok(browser, 'Google Chrome remote debugging did not become ready')
   browsers.push(browser)
   const context = browser.contexts()[0]
-  const cdp = await browser.newBrowserCDPSession()
-  await context.grantPermissions(['notifications'], { origin: run.url })
-  await cdp.send('Browser.setPermission', { origin: run.url, permission: { name: 'notifications' }, setting: 'granted' })
-  cdpSessions.push(cdp)
-  return { browser, context, cdp, profile, label }
+  return { browser, context, profile, label }
 }
 const signIn = async (browserState, index) => {
   const user = state.users[index]
@@ -143,13 +143,17 @@ const closeApp = async context => {
   assert.equal(appPages(context).length, 0, 'All Pancake tabs must be closed during delivery')
 }
 
+let optedIndex = null
+let controlIndex = null
+let tradeId = null
+
 try {
   await access(chromePath)
   const sentTradeState = sql(`SELECT status FROM public.trades WHERE id=${q(fixture.sentTradeId)};`)
   const runNumber = sentTradeState === 'pending' ? 1 : 2
-  const optedIndex = runNumber === 1 ? 0 : 1
-  const controlIndex = 1 - optedIndex
-  const tradeId = runNumber === 1 ? fixture.sentTradeId : fixture.receivedTradeId
+  optedIndex = runNumber === 1 ? 0 : 1
+  controlIndex = 1 - optedIndex
+  tradeId = runNumber === 1 ? fixture.sentTradeId : fixture.receivedTradeId
   const acceptanceState = sql(`SELECT status FROM public.trades WHERE id=${q(tradeId)};`)
   assert.equal(acceptanceState, 'pending', 'No seeded pending trade remains for this pass')
   const initialSubscriptions = JSON.parse(sql(`SELECT coalesce(json_agg(json_build_object('userId', user_id, 'host', split_part(endpoint, '/', 3))), '[]') FROM public.web_push_subscriptions WHERE user_id IN (${q(state.users[0].id)}, ${q(state.users[1].id)});`))
@@ -160,8 +164,6 @@ try {
   await page.bringToFront()
   await page.getByText('Notification settings', { exact: true }).click()
   await page.getByText('This device', { exact: true }).waitFor({ state: 'visible' })
-  await opted.context.grantPermissions(['notifications'], { origin: run.url })
-  await opted.cdp.send('Browser.setPermission', { origin: run.url, permission: { name: 'notifications' }, setting: 'granted' })
   assert.equal(await page.evaluate(() => Notification.permission), 'granted', 'The opted-in Chrome profile must hold notification permission')
   await page.bringToFront()
   let settingsText = await page.locator('body').innerText()
@@ -238,8 +240,8 @@ try {
   assert.ok(subscriptionCount(state.users[optedIndex].id) > 0, 'Opted-in subscription must remain stored after closing app tabs')
   const optedObserver = await workersNotifications(opted.context)
   const controlObserver = await workersNotifications(control.context)
-  await opted.context.grantPermissions(['notifications'], { origin: run.url })
-  await control.context.grantPermissions(['notifications'], { origin: run.url })
+  assert.equal(await optedObserver.evaluate(() => Notification.permission), 'granted', 'The opted-in profile must still hold notification permission before delivery')
+  assert.equal(await controlObserver.evaluate(() => Notification.permission), 'granted', 'The control profile must hold notification permission before delivery')
   assert.equal(appPages(opted.context).length + appPages(control.context).length, 0, 'No Pancake app tabs may be open during delivery')
   assert.ok(subscriptionCount(state.users[optedIndex].id) > 0, 'Opted-in subscription must remain stored through background event delivery')
 
@@ -297,7 +299,16 @@ try {
   await writeFile(path.join(dir, 'push-receipt.json'), JSON.stringify({ version: 1, runId: run.id, checkedAt: receipt.checkedAt, passed: passes.length === 2 && passes.every(item => item.passed), passes }, null, 2) + '\n', { mode: 0o600 })
   console.log(`PASS desktop Web Push receipt: ${path.join(dir, 'push-receipt.json')}`)
 } catch (error) {
-  await writeFile(path.join(dir, 'push-last-failure.json'), JSON.stringify({ runId: run.id, checkedAt: new Date().toISOString(), status, failure: safeFailure(error) }, null, 2) + '\n', { mode: 0o600 }).catch(() => {})
+  let diagnostics = null
+  if (optedIndex !== null && tradeId) {
+    try {
+      diagnostics = {
+        optedInStoredSubscription: subscriptionCount(state.users[optedIndex].id) > 0,
+        outbox: JSON.parse(sql(`SELECT coalesce(json_agg(json_build_object('event', event_type, 'web_delivered', web_delivered_at IS NOT NULL, 'web_failed', web_failed_at IS NOT NULL, 'suppression_reason', suppression_reason)), '[]') FROM public.notification_outbox WHERE member_id IN (SELECT id FROM public.league_members WHERE user_id=${q(state.users[optedIndex].id)}) AND data->>'tradeId'=${q(tradeId)};`)),
+      }
+    } catch {}
+  }
+  await writeFile(path.join(dir, 'push-last-failure.json'), JSON.stringify({ runId: run.id, checkedAt: new Date().toISOString(), status, diagnostics, failure: safeFailure(error) }, null, 2) + '\n', { mode: 0o600 }).catch(() => {})
   console.error(`FAIL desktop Web Push journey; inspect ${path.join(dir, 'push-last-failure.json')}`)
   process.exitCode = 1
 } finally {
