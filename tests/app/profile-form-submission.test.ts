@@ -63,6 +63,9 @@ vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: 'Scree
 let screen: ReactTestRenderer
 const button = (title: string) => screen.root.findAllByType('Button' as React.ElementType).find((node) => node.props.title === title)!
 const input = (label: string) => screen.root.findAllByType('TextInput' as React.ElementType).find((node) => node.props.accessibilityLabel === label)!
+const textValues = () => screen.root.findAllByType('Text' as React.ElementType)
+    .map((node) => node.props.children)
+    .filter((value): value is string => typeof value === 'string')
 beforeEach(async () => {
     vi.clearAllMocks()
     mocks.getPreferences.mockResolvedValue(mocks.preferences)
@@ -90,12 +93,23 @@ it('admits one save when the keyboard and button submit during the same pending 
     const keyboard = input('Team name').props.onSubmitEditing
     let pending!: Promise<void>
     await act(async () => { pending = keyboard(); void button('Save').props.onPress() })
-    expect(button('Save').props.loading).toBe(true)
-    await act(async () => { void input('Team name').props.onSubmitEditing() })
+    expect(button('Edit')).toBeDefined()
+    expect(mocks.updateProfile).toHaveBeenCalledOnce()
+    await act(async () => { void keyboard() })
     const requests = [mocks.updateProfile.mock.calls.length, mocks.updateTeamName.mock.calls.length]
     await act(async () => { finish(); await pending })
     expect(requests).toEqual([1, 0])
     expect(mocks.success).toHaveBeenCalledOnce()
+})
+
+it('disables edit mode while a save is in flight', async () => {
+    let finish!: () => void
+    mocks.updateProfile.mockReturnValueOnce(new Promise<void>((resolve) => { finish = resolve }))
+    let pending!: Promise<void>
+    await act(async () => { pending = button('Save').props.onPress() })
+    expect(button('Edit').props.disabled).toBe(true)
+    await act(async () => { finish(); await pending })
+    expect(button('Edit').props.disabled).toBe(false)
 })
 
 it('allows correction after validation and another save after a server failure', async () => {
@@ -105,8 +119,8 @@ it('allows correction after validation and another save after a server failure',
     await act(async () => input('Display name').props.onChangeText('Corrected'))
     mocks.updateProfile.mockRejectedValueOnce(new Error('Save failed'))
     await act(async () => input('Team name').props.onSubmitEditing())
-    expect(button('Save').props.loading).toBe(false)
     expect(mocks.alert).toHaveBeenLastCalledWith('Error', 'Save failed')
+    await act(async () => button('Edit').props.onPress())
     await act(async () => input('Team name').props.onSubmitEditing())
     expect(mocks.updateProfile).toHaveBeenCalledTimes(2)
     expect(mocks.success).toHaveBeenCalledOnce()
@@ -137,17 +151,17 @@ it('keeps the next account save guarded after the old account request finishes',
     mocks.updateProfile.mockReturnValueOnce(new Promise<void>((resolve) => { finishNew = resolve }))
     let oldRequest!: Promise<void>
     let newRequest!: Promise<void>
-    await act(async () => { oldRequest = input('Team name').props.onSubmitEditing() })
+    const oldSubmit = input('Team name').props.onSubmitEditing
+    await act(async () => { oldRequest = oldSubmit() })
     mocks.userId = 'next-user'
     await act(async () => { screen.update(React.createElement(ProfileScreen)) })
     await act(async () => button('Edit').props.onPress())
-    await act(async () => { newRequest = input('Team name').props.onSubmitEditing() })
+    const newSubmit = input('Team name').props.onSubmitEditing
+    await act(async () => { newRequest = newSubmit() })
     await act(async () => { finishOld(); await oldRequest })
-    const busy = button('Save').props.loading
-    await act(async () => { void input('Team name').props.onSubmitEditing() })
+    await act(async () => { void newSubmit() })
     const writes = mocks.updateProfile.mock.calls.length
     await act(async () => { finishNew(); await newRequest })
-    expect(busy).toBe(true)
     expect(writes).toBe(2)
     expect(mocks.success).toHaveBeenCalledOnce()
 })
@@ -291,13 +305,13 @@ it('reconciles a successful profile write after the team write fails first', asy
     let pending!: Promise<void>
     await act(async () => { pending = input('Team name').props.onSubmitEditing(); await Promise.resolve() })
     const prematureError = mocks.alert.mock.calls.length
-    const prematureIdle = !button('Save').props.loading
+    const prematureSuccess = mocks.success.mock.calls.length
+    expect(textValues()).toContain('Committed name')
     await act(async () => { finish(); await pending })
     expect(prematureError).toBe(0)
-    expect(prematureIdle).toBe(false)
+    expect(prematureSuccess).toBe(0)
     expect(mocks.success).not.toHaveBeenCalled()
     expect(mocks.alert).toHaveBeenLastCalledWith('Error', 'Team save failed')
-    await act(async () => { button('Cancel')?.props.onPress() })
     await act(async () => { button('Edit').props.onPress() })
     expect(input('Display name').props.value).toBe('Committed name')
     expect(input('Team name').props.value).toBe('Team')
@@ -340,9 +354,9 @@ it('keeps editing busy when the profile resource updates before the team save se
     let pending!: Promise<void>
     await act(async () => { pending = input('Team name').props.onSubmitEditing() })
     try {
-        expect(button('Save')).toBeDefined()
-        expect(button('Save').props.loading).toBe(true)
+        expect(button('Edit')).toBeDefined()
         expect(mocks.success).not.toHaveBeenCalled()
+        expect(mocks.alert).not.toHaveBeenCalled()
     } finally {
         await act(async () => { finish(); await pending })
     }
@@ -389,17 +403,43 @@ it('saves a changed team name once', async () => {
     expect(mocks.refresh).toHaveBeenCalledOnce()
 })
 
-it('finishes the profile write before starting the team write', async () => {
-    let finish!: () => void
-    mocks.updateProfile.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+it('starts the profile and team writes together before either settles', async () => {
+    let finishProfile!: () => void
+    let finishTeam!: () => void
+    mocks.updateProfile.mockReturnValueOnce(new Promise<void>(resolve => { finishProfile = resolve }))
+    mocks.updateTeamName.mockReturnValueOnce(new Promise<void>(resolve => { finishTeam = resolve }))
     await act(async () => { input('Display name').props.onChangeText('New Manager'); input('Team name').props.onChangeText('New Team') })
     let pending!: Promise<void>
     await act(async () => { pending = button('Save').props.onPress() })
-    const overlapping = mocks.updateTeamName.mock.calls.length
-    await act(async () => { finish(); await pending })
-    expect(overlapping).toBe(0)
+    expect(mocks.updateProfile).toHaveBeenCalledExactlyOnceWith('user', { display_name: 'New Manager' })
+    expect(mocks.updateTeamName).toHaveBeenCalledExactlyOnceWith('member', 'New Team')
+    await act(async () => { finishProfile(); finishTeam(); await pending })
     expect(mocks.updateTeamName).toHaveBeenCalledExactlyOnceWith('member', 'New Team')
     expect(mocks.success).toHaveBeenCalledOnce()
+})
+
+it('shows the trimmed display name immediately and leaves edit mode without waiting', async () => {
+    let finish!: () => void
+    mocks.updateProfile.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    await act(async () => input('Display name').props.onChangeText('  New Manager  '))
+    let pending!: Promise<void>
+    await act(async () => { pending = button('Save').props.onPress() })
+    expect(textValues()).toContain('New Manager')
+    expect(button('Edit')).toBeDefined()
+    expect(mocks.success).not.toHaveBeenCalled()
+    await act(async () => { finish(); await pending })
+    expect(mocks.success).toHaveBeenCalledOnce()
+})
+
+it('rolls the optimistic display name back and refreshes after a failed save', async () => {
+    mocks.updateProfile.mockRejectedValueOnce(new Error('Save failed'))
+    await act(async () => input('Display name').props.onChangeText('Hopeful'))
+    await act(async () => { await button('Save').props.onPress() })
+    expect(mocks.retryProfile).toHaveBeenCalledOnce()
+    expect(mocks.refresh).toHaveBeenCalledOnce()
+    expect(mocks.alert).toHaveBeenLastCalledWith('Error', 'Save failed')
+    expect(textValues()).toContain('Manager')
+    expect(textValues()).not.toContain('Hopeful')
 })
 
 
