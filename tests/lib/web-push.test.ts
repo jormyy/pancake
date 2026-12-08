@@ -46,7 +46,6 @@ function keyBytes(): ArrayBuffer {
 
 let current: FakeSubscription | null
 let permission: NotificationPermission
-let decideWebPushIntent: typeof import('@/lib/web-push-state')['decideWebPushIntent']
 const calls: string[] = []
 const server = new Map<string, string>()
 const serverKeys = new Map<string, { p256dh: string; auth: string }>()
@@ -91,7 +90,6 @@ async function load() {
 }
 
 beforeEach(async () => {
-    decideWebPushIntent = (await vi.importActual<typeof import('@/lib/web-push-state')>('@/lib/web-push-state')).decideWebPushIntent
     vi.clearAllMocks()
     calls.length = 0
     server.clear()
@@ -103,10 +101,11 @@ beforeEach(async () => {
     mocks.captureWebPushIntent.mockImplementation(async () => ({ ...intent }))
     mocks.admitWebPushIntent.mockImplementation(async (previous: WebPushIntent, ownerId: string, action: string) => {
         if (previous.revision !== intent.revision || (action === 'enable' && intent.reason === 'logout')) return null
-        const decision = decideWebPushIntent(intent, ownerId, action as 'login' | 'enable')
+        const sameOwner = intent.ownerId !== null && intent.ownerId === ownerId
+        const allowed = action === 'enable' || (intent.pushEnabled && sameOwner)
         intent = {
-            ...intent, ownerId, allowed: decision.allowed, pushEnabled: decision.pushEnabled,
-            reason: decision.allowed ? 'active' : 'disabled', revision: crypto.randomUUID(),
+            ...intent, ownerId, allowed, pushEnabled: allowed,
+            reason: allowed ? 'active' : 'disabled', revision: crypto.randomUUID(),
         }
         return { ...intent }
     })
@@ -159,7 +158,7 @@ beforeEach(async () => {
         return {
             ok: true,
             registered: server.get(body.endpoint ?? '') === mocks.sessionOwner()
-                && stored?.p256dh === body.p256dh && stored.auth === body.auth,
+                && stored?.p256dh === body.p256dh && stored?.auth === body.auth,
         }
     })
     installBrowser()
@@ -743,5 +742,85 @@ describe('web push sign-in admission', () => {
         await expect(getWebPushStatus()).resolves.toBe('off')
         expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toHaveLength(1)
         expect(server.get(subscription.endpoint)).toBe('owner-a')
+    })
+})
+
+describe('web push intent admission decisions', () => {
+    function fakeIndexedDb() {
+        const data = new Map<string, unknown>()
+        const store = {
+            get: (key: string) => {
+                const request = { result: undefined as unknown, onsuccess: null as (() => void) | null }
+                queueMicrotask(() => { request.result = data.get(key); request.onsuccess?.() })
+                return request
+            },
+            put: (value: unknown, key: string) => { data.set(key, structuredClone(value)) },
+        }
+        const transaction = () => {
+            const tx = {
+                oncomplete: null as (() => void) | null,
+                onabort: null as (() => void) | null,
+                onerror: null as (() => void) | null,
+                objectStore: () => store,
+            }
+            queueMicrotask(() => queueMicrotask(() => tx.oncomplete?.()))
+            return tx
+        }
+        const db = {
+            onversionchange: null as (() => void) | null,
+            close: () => {},
+            createObjectStore: () => ({}),
+            transaction,
+        }
+        return {
+            open: () => {
+                const request = {
+                    result: undefined as unknown,
+                    onsuccess: null as (() => void) | null,
+                    onerror: null as (() => void) | null,
+                    onupgradeneeded: null as (() => void) | null,
+                }
+                queueMicrotask(() => { request.result = db; request.onsuccess?.() })
+                return request
+            },
+            seed: (value: WebPushIntent) => data.set('intent', structuredClone(value)),
+        }
+    }
+
+    async function realState(seed?: WebPushIntent) {
+        vi.resetModules()
+        const indexedDb = fakeIndexedDb()
+        if (seed) indexedDb.seed(seed)
+        vi.stubGlobal('indexedDB', indexedDb)
+        return vi.importActual<typeof import('@/lib/web-push-state')>('@/lib/web-push-state')
+    }
+
+    it('admits a same-owner login only while opt-in is stored', async () => {
+        const state = await realState()
+        const initial = await state.captureWebPushIntent()
+        const enabled = await state.admitWebPushIntent(initial, 'owner-a', 'enable')
+        expect(enabled).toMatchObject({ ownerId: 'owner-a', allowed: true, pushEnabled: true })
+        const relogin = await state.admitWebPushIntent(enabled!, 'owner-a', 'login')
+        expect(relogin).toMatchObject({ ownerId: 'owner-a', allowed: true, pushEnabled: true })
+        const disabled = await state.closeWebPushIntent('owner-a', 'disabled', relogin!, () => true)
+        const offLogin = await state.admitWebPushIntent(disabled!, 'owner-a', 'login')
+        expect(offLogin).toMatchObject({ ownerId: 'owner-a', allowed: false, pushEnabled: false })
+        const reenabled = await state.admitWebPushIntent(offLogin!, 'owner-a', 'enable')
+        expect(reenabled).toMatchObject({ ownerId: 'owner-a', allowed: true, pushEnabled: true })
+    })
+
+    it('does not admit another owner on login', async () => {
+        const state = await realState()
+        const initial = await state.captureWebPushIntent()
+        const enabled = await state.admitWebPushIntent(initial, 'owner-a', 'enable')
+        const switched = await state.admitWebPushIntent(enabled!, 'owner-b', 'login')
+        expect(switched).toMatchObject({ ownerId: 'owner-b', allowed: false, pushEnabled: false })
+    })
+
+    it('does not admit an ownerless opt-in on login', async () => {
+        const legacy = { revision: 'legacy-ownerless', ownerId: null, allowed: false, pushEnabled: true, reason: 'initial' as const }
+        const state = await realState(legacy)
+        const login = await state.admitWebPushIntent(legacy, 'owner-a', 'login')
+        expect(login).toMatchObject({ ownerId: 'owner-a', allowed: false, pushEnabled: false })
     })
 })

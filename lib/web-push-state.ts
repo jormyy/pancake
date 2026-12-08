@@ -64,7 +64,7 @@ function sameIntent(current: WebPushIntent, expected: WebPushIntent): boolean {
     return current.revision === expected.revision && current.ownerId === expected.ownerId && current.allowed
 }
 
-export function decideWebPushIntent(current: WebPushIntent, ownerId: string, action: 'login' | 'enable'): { allowed: boolean; pushEnabled: boolean } {
+function decideWebPushIntent(current: WebPushIntent, ownerId: string, action: 'login' | 'enable'): { allowed: boolean; pushEnabled: boolean } {
     const sameOwner = current.ownerId !== null && current.ownerId === ownerId
     const allowed = action === 'enable' || (current.pushEnabled && sameOwner)
     return { allowed, pushEnabled: allowed }
