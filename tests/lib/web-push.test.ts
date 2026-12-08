@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { RequestError } from '@/lib/shared/errors'
 
 const mocks = vi.hoisted(() => ({
     apiPost: vi.fn(), apiReadPost: vi.fn(), sessionOwner: vi.fn(), sessionGeneration: vi.fn(),
@@ -87,6 +88,14 @@ function installBrowser({ push = true, userAgent = 'Mozilla/5.0 (Macintosh)' } =
 async function load() {
     vi.resetModules()
     return import('@/lib/web-push')
+}
+
+function failStatus(status: number) {
+    const normal = mocks.apiReadPost.getMockImplementation()!
+    mocks.apiReadPost.mockImplementation(async (...args: Parameters<typeof mocks.apiReadPost>) => {
+        if (args[0] === '/profile/web-push/status') throw new RequestError('Not found', { status })
+        return normal(...args)
+    })
 }
 
 beforeEach(async () => {
@@ -480,6 +489,59 @@ describe('web push ownership admission', () => {
         mocks.apiReadPost.mockResolvedValue({ ok: true, registered: false })
         const { enableWebPush } = await load()
         await expect(enableWebPush()).rejects.toThrow('did not keep')
+    })
+
+    it('enables against an api without the status route using the subscribe receipt', async () => {
+        permission = 'granted'
+        failStatus(404)
+        mocks.saveWebPushAuthority.mockResolvedValue(undefined)
+        const { enableWebPush } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        expect(mocks.apiPost.mock.calls.some(([path]) => path === '/profile/web-push/subscribe')).toBe(true)
+    })
+
+    it('reports on against a missing status route when the stored subscribe receipt matches', async () => {
+        permission = 'granted'
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: true }
+        authorities.set(current.endpoint, {
+            generation: 1, ownerId: 'owner-a', revocationCredential: 'A'.repeat(43),
+            subscriptionKeys: { p256dh: 'p256dh-key', auth: 'auth-key' }, savedAt: Date.now(),
+        })
+        failStatus(404)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('on')
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
+    })
+
+    it('reports off against a missing status route without a stored subscribe receipt', async () => {
+        permission = 'granted'
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: false }
+        failStatus(404)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
+    })
+
+    it('re-saves against a missing status route when notifications are enabled', async () => {
+        permission = 'granted'
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: true }
+        failStatus(404)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('on')
+        expect(mocks.apiPost.mock.calls.some(([path]) => path === '/profile/web-push/subscribe')).toBe(true)
+    })
+
+    it('keeps notifications off when the status route fails for another reason', async () => {
+        permission = 'granted'
+        current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: true }
+        failStatus(500)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(mocks.apiPost.mock.calls.filter(([path]) => path === '/profile/web-push/subscribe')).toEqual([])
     })
 
     it('does not admit restored auth or Enable after shared logout closure', async () => {

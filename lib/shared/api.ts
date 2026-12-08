@@ -141,6 +141,7 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
         if (!res!.ok || json?.ok === false) {
             throw new RequestError(apiErrorMessage(json, res!.status), {
                 code: typeof json?.code === 'string' ? json.code : undefined,
+                status: res!.status,
             })
         }
         return json as T

@@ -1,10 +1,10 @@
 import { apiPost, apiReadPost } from '@/lib/shared/api'
-import { errorCode } from '@/lib/shared/errors'
+import { errorCode, errorStatus } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import {
     admitWebPushIntent, assertWebPushIntent, captureWebPushIntent, clearWebPushRetiring, closeWebPushIntent,
     markWebPushRetiring, readWebPushAuthority, retireWebPushEndpoint, saveWebPushAuthority,
-    type WebPushIntent,
+    type WebPushAuthority, type WebPushIntent,
 } from '@/lib/web-push-state'
 
 export type WebPushStatus =
@@ -93,8 +93,10 @@ async function registration(): Promise<ServiceWorkerRegistration | null> {
 let operationGeneration = 0
 
 type Identity = { ownerId: string; generation: number; operation: number }
-type Operation = Identity & { intent: WebPushIntent }
+type Operation = Identity & { intent: WebPushIntent; receipt?: RegistrationConfirmation }
 type RegistrationReceipt = { applied: boolean; generation?: number; revocationCredential?: string }
+type RegistrationConfirmation = { ownerId: string; endpoint: string; p256dh: string; auth: string }
+type ServerRegistration = { registered: boolean; missing: boolean }
 
 function identity(): Identity {
     const ownerId = sessionOwner()
@@ -121,17 +123,21 @@ async function remember(endpoint: string, receipt: RegistrationReceipt, ownerId:
     await saveWebPushAuthority(endpoint, { generation: receipt.generation, revocationCredential: receipt.revocationCredential, ownerId, subscriptionKeys, savedAt: Date.now() })
 }
 
+function confirmedAuthority(stored: WebPushAuthority | null, ownerId: string, keys: { p256dh: string; auth: string }): boolean {
+    return Boolean(stored && stored.ownerId === ownerId && stored.generation > 0
+        && stored.subscriptionKeys?.p256dh === keys.p256dh
+        && stored.subscriptionKeys.auth === keys.auth
+        && typeof stored.savedAt === 'number' && stored.savedAt <= Date.now()
+        && Date.now() - stored.savedAt < 7 * 24 * 60 * 60 * 1000)
+}
+
 async function saveSubscription(subscription: PushSubscription, operation: Operation, force = false): Promise<void> {
     await assertOperation(operation)
     const json = subscription.toJSON()
     const subscriptionKeys = { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' }
     const stored = await readWebPushAuthority(subscription.endpoint, operation.intent)
     await assertOperation(operation)
-    if (!force && stored?.ownerId === operation.ownerId && stored.generation > 0
-        && stored.subscriptionKeys?.p256dh === subscriptionKeys.p256dh
-        && stored.subscriptionKeys.auth === subscriptionKeys.auth
-        && typeof stored.savedAt === 'number' && stored.savedAt <= Date.now()
-        && Date.now() - stored.savedAt < 7 * 24 * 60 * 60 * 1000) return
+    if (!force && confirmedAuthority(stored, operation.ownerId, subscriptionKeys)) return
     const authority = await readWebPushAuthority(subscription.endpoint, operation.intent, true)
     if (!authority) throw new Error('Your notification action changed. Please retry.')
     const receipt = await apiPost<RegistrationReceipt>('/profile/web-push/subscribe', {
@@ -142,6 +148,7 @@ async function saveSubscription(subscription: PushSubscription, operation: Opera
     }, { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
     if (!receipt.applied) throw new Error('Notification registration was not confirmed.')
     await remember(subscription.endpoint, receipt, operation.ownerId, subscriptionKeys)
+    operation.receipt = { ownerId: operation.ownerId, endpoint: subscription.endpoint, ...subscriptionKeys }
     await assertOperation(operation)
 }
 
@@ -173,13 +180,30 @@ function sameSubscription(left: PushSubscription, right: PushSubscription): bool
     return keys?.p256dh === expected?.p256dh && keys?.auth === expected?.auth
 }
 
-async function serverRegistered(subscription: PushSubscription, operation: Operation): Promise<boolean> {
+async function serverRegistered(subscription: PushSubscription, operation: Operation): Promise<ServerRegistration> {
     const keys = subscription.toJSON().keys
-    const result = await apiReadPost<{ registered?: boolean }>('/profile/web-push/status',
-        { endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
-        { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
+    let result: { registered?: boolean }
+    try {
+        result = await apiReadPost<{ registered?: boolean }>('/profile/web-push/status',
+            { endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
+            { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
+    } catch (error) {
+        if (errorStatus(error) !== 404) throw error
+        await assertOperation(operation)
+        return { registered: false, missing: true }
+    }
     await assertOperation(operation)
-    return result.registered === true
+    return { registered: result.registered === true, missing: false }
+}
+
+async function locallyConfirmed(subscription: PushSubscription, operation: Operation): Promise<boolean> {
+    const keys = subscription.toJSON().keys
+    const subscriptionKeys = { p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' }
+    const receipt = operation.receipt
+    if (receipt?.ownerId === operation.ownerId && receipt.endpoint === subscription.endpoint
+        && receipt.p256dh === subscriptionKeys.p256dh && receipt.auth === subscriptionKeys.auth) return true
+    const stored = await readWebPushAuthority(subscription.endpoint, operation.intent)
+    return confirmedAuthority(stored, operation.ownerId, subscriptionKeys)
 }
 
 async function confirmRegistration(worker: ServiceWorkerRegistration, subscription: PushSubscription, publicKey: string, operation: Operation): Promise<boolean> {
@@ -187,7 +211,9 @@ async function confirmRegistration(worker: ServiceWorkerRegistration, subscripti
     const current = await worker.pushManager.getSubscription()
     await assertOperation(operation)
     if (!current || !sameSubscription(current, subscription) || !sameKey(current, publicKey)) return false
-    const registered = await serverRegistered(current, operation)
+    const status = await serverRegistered(current, operation)
+    await assertOperation(operation)
+    const registered = status.registered || (status.missing && await locallyConfirmed(current, operation))
     await assertOperation(operation)
     const latest = await worker.pushManager.getSubscription()
     await assertOperation(operation)
