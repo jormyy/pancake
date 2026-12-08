@@ -164,21 +164,22 @@ try {
   await opted.cdp.send('Browser.setPermission', { origin: run.url, permission: { name: 'notifications' }, setting: 'granted' })
   assert.equal(await page.evaluate(() => Notification.permission), 'granted', 'The opted-in Chrome profile must hold notification permission')
   await page.bringToFront()
-  let settingsText = ''
-  for (let trial = 0; trial < 3 && !settingsText.includes('Push notifications are on.'); trial++) {
+  let settingsText = await page.locator('body').innerText()
+  if (!settingsText.includes('Push notifications are on.')) {
     const turnOn = page.getByRole('button', { name: 'Turn on', exact: true })
     await turnOn.waitFor({ state: 'visible' })
     if (!await turnOn.isEnabled()) {
       const settled = await waitFor(async () => ({ text: await page.locator('body').innerText(), enabled: await turnOn.isEnabled() }), value => value.text.includes('Push notifications are on.') || value.enabled, 'notification enable action to settle', 60000)
       settingsText = settled.text
-      if (settingsText.includes('Push notifications are on.')) break
-      assert.ok(settled.enabled, 'Notification enable action did not settle')
+      assert.ok(settled.enabled || settingsText.includes('Push notifications are on.'), 'Notification enable action did not settle')
     }
-    await turnOn.click()
-    for (let attempt = 0; attempt < 60; attempt++) {
-      settingsText = await page.locator('body').innerText()
-      if (settingsText.includes('Push notifications are on.')) break
-      await pause(500)
+    if (!settingsText.includes('Push notifications are on.')) {
+      await turnOn.click()
+      for (let attempt = 0; attempt < 60; attempt++) {
+        settingsText = await page.locator('body').innerText()
+        if (settingsText.includes('Push notifications are on.')) break
+        await pause(500)
+      }
     }
   }
   if (!settingsText.includes('Push notifications are on.')) {

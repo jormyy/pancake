@@ -54,6 +54,7 @@ const receipt = {
     'sign-in, sign-out, and account switch through the visible forms',
   ],
   limits: 'WebKit has no push service, so this proves enrollment, honest status, recovery, and routing. It does not prove iOS delivery. Desktop Chrome delivery is proved by tools/verify/push.mjs.',
+  screenshots: {},
   cases: {},
   passed: false,
 }
@@ -65,7 +66,7 @@ async function device(label, config) {
     viewport: { width: 390, height: 844 },
     isMobile: true,
     hasTouch: true,
-    deviceScaleFactor: 3,
+    deviceScaleFactor: 1,
     userAgent: IPHONE_UA,
     locale: 'en-US',
   })
@@ -112,6 +113,14 @@ const browserSubscriptionHost = page => page.evaluate(async () => {
   const subscription = registration ? await registration.pushManager.getSubscription() : null
   return subscription ? new URL(subscription.endpoint).host : null
 })
+async function captureState(page, key, file, text) {
+  const state = page.getByText(text, { exact: false }).filter({ visible: true }).first()
+  await state.scrollIntoViewIfNeeded()
+  const box = await state.boundingBox()
+  assert.ok(box && box.y >= 0 && box.y + box.height <= 844, 'The device state must be inside the 390x844 capture')
+  await page.screenshot({ path: path.join(dir, file), fullPage: false })
+  receipt.screenshots[key] = file
+}
 
 try {
   sql(`DELETE FROM public.web_push_subscriptions WHERE user_id IN (${q(user0.id)}, ${q(user1.id)});`)
@@ -125,6 +134,7 @@ try {
   await assertNoOn(main.page)
   await tapTurnOn(main.page)
   await waitForText(main.page, 'Push notifications are on.', 'consent and a server-confirmed On state')
+  await captureState(main.page, 'confirmedOn', 'webkit-push-confirmed-on.png', 'Push notifications are on.')
   const enrolled = await waitFor(() => subscriptionRows([user0.id]), rows => rows.length === 1, 'the stored device registration')
   assert.ok(enrolled.every(row => /\.push\.apple\.com$/.test(row.host)), 'The stored endpoint must be an Apple push host')
   assert.equal(await browserSubscriptionHost(main.page), enrolled[0].host, 'The browser must still hold the confirmed subscription')
@@ -149,6 +159,7 @@ try {
   await waitForText(denied.page, 'Settings > Notifications > Pancake', 'the iPhone denial next step')
   await assertNoOn(denied.page)
   assert.equal(await denied.page.getByRole('button', { name: 'Turn off', exact: true }).count(), 0)
+  await captureState(denied.page, 'denied', 'webkit-push-denied.png', 'Settings > Notifications > Pancake')
   receipt.cases.denied = { nextStep: true, on: false }
 
   const dismissed = await device('dismissed', { requestPermission: 'default' })
@@ -158,6 +169,7 @@ try {
   await waitForText(dismissed.page, 'Tap Turn on to try again.', 'the dismissed prompt next step')
   await assertNoOn(dismissed.page)
   assert.equal(await dismissed.page.getByRole('button', { name: 'Turn on', exact: true }).filter({ visible: true }).count(), 1)
+  await captureState(dismissed.page, 'dismissed', 'webkit-push-dismissed.png', 'Tap Turn on to try again.')
   receipt.cases.dismissed = { nextStep: true, retry: true, on: false }
 
   const failing = await device('failing', { failSubscribe: true })
@@ -167,6 +179,7 @@ try {
   await waitForText(failing.page, 'Notifications were not turned on.', 'the inline registration failure')
   await failing.page.getByRole('button', { name: 'Retry', exact: true }).filter({ visible: true }).waitFor({ state: 'visible' })
   await assertNoOn(failing.page)
+  await captureState(failing.page, 'registrationFailure', 'webkit-push-registration-failure.png', 'Notifications were not turned on.')
   receipt.cases.registrationFailure = { inline: true, retry: true, on: false }
 
   const notInstalled = await device('browser-tab', { standalone: false, permission: 'granted' })
@@ -175,6 +188,7 @@ try {
   await waitForText(notInstalled.page, 'Add to Home Screen', 'the iPhone install next step')
   await assertNoOn(notInstalled.page)
   assert.equal(await notInstalled.page.getByRole('button', { name: 'Turn on', exact: true }).count(), 0)
+  await captureState(notInstalled.page, 'notInstalled', 'webkit-push-not-installed.png', 'Add to Home Screen')
   receipt.cases.notInstalled = { nextStep: true, on: false }
 
   const second = await device('second')

@@ -81,6 +81,8 @@ cat "$EVIDENCE/webkit-push-receipt.json"
 
 It drives Playwright WebKit at 390×844 with an iPhone user agent and standalone display mode. The emulated parts are the Home Screen display mode, Notification permission answers, and PushManager subscription objects with their keys and their persistence across reloads. The receipt labels those parts and their limits. The journey requires: **Turn on** reaches consent and a browser-held, server-confirmed On state; a reload stays On; a deliberate database loss re-registers silently; denied, dismissed, registration-failure, and iPhone-browser-tab states each show their next step and never On; a second device stays enrolled after the first turns off; sign-out detaches the server registration and the next account starts off before its own **Turn on**. The receipt records only push service hosts, counts, and booleans, never subscription endpoints or keys.
 
+The receipt's `screenshots` names five 390×844 images saved beside it: `webkit-push-confirmed-on.png`, `webkit-push-denied.png`, `webkit-push-dismissed.png`, `webkit-push-registration-failure.png`, and `webkit-push-not-installed.png`.
+
 This proves the WebKit journey and honest setting, not iOS delivery. Desktop Chrome delivery is proved by `push.mjs`; physically installed iPhone delivery still needs a real iPhone.
 
 ## Evidence
