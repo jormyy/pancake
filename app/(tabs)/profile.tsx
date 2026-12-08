@@ -87,29 +87,32 @@ export default function ProfileScreen() {
             showAlert('Invalid', 'Display name cannot be empty.')
             return
         }
+        const previousProfile = profile
+        const previousDisplayName = displayName
+        const previousTeamName = teamName
+        const teamChanged = Boolean(current && trimmedTeam && trimmedTeam !== current.team_name)
         submittingOwnersRef.current.add(ownerId)
         setSavingOwners((current) => new Set(current).add(ownerId))
+        setProfile((prev) => prev ? { ...prev, display_name: trimmedDisplay } : prev)
+        setEditing(false)
         try {
             const saves: (() => Promise<void>)[] = [
                 () => updateProfile(user.id, { display_name: trimmedDisplay }),
             ]
-            if (current && trimmedTeam && trimmedTeam !== current.team_name) {
+            if (teamChanged && current) {
                 saves.push(() => updateTeamName(current.id, trimmedTeam))
             }
-            const results: PromiseSettledResult<void>[] = []
-            for (const save of saves) {
-                if (activeUserIdRef.current !== ownerId) return
-                results.push(...await Promise.allSettled([save()]))
-            }
+            const results = await Promise.allSettled(saves.map((save) => save()))
             if (activeUserIdRef.current !== ownerId) return
             const failure = results.find((result) => result.status === 'rejected')
             if (failure) {
+                setProfile(previousProfile)
+                setDisplayName(previousDisplayName)
+                setTeamName(previousTeamName)
                 await Promise.allSettled([retryProfile(), refresh()])
-                throw failure.reason
+                throw (failure as PromiseRejectedResult).reason
             }
-            setProfile((prev) => prev ? { ...prev, display_name: trimmedDisplay } : prev)
-            setEditing(false)
-            if (current && trimmedTeam !== current.team_name) {
+            if (teamChanged) {
                 refresh()
             }
             showSuccess('Saved', 'Your profile has been updated.')
