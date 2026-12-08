@@ -177,6 +177,12 @@ node tools/verify/observe.mjs "$EVIDENCE" > "$EVIDENCE/auto-ir-after.json"
 Notices are never stored: open Lineup without touching a pin and require the notice, then close, reopen, and require it again.
 In `pre_tipoff` mode the trigger prints the stored dispatch, transactions, lineup, and IR rows; require those, not the HTTP response alone.
 
+## Usability fixtures
+
+Seed birthday, dynasty rank, news, and waiver result dates with `node tools/verify/seed-usability.mjs "$EVIDENCE"`.
+It prints ids, the birthday player's real headshot id, and expected dates and writes `usability-fixture.json`.
+Journeys: [Player](features/player.md) and [Players and Waivers](features/players-waivers.md).
+
 ## Weekly roster floor
 
 Use [Weekly roster floor](features/roster-floor.md); it owns the counts, expected results, and journey.

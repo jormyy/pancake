@@ -74,6 +74,8 @@ type PlayerDetailSourceRow = Pick<
     | 'jersey_number'
     | 'injury_status'
     | 'dynasty_rank'
+    | 'dynasty_rank_source'
+    | 'dynasty_rank_fetched_at'
     | 'headshot_url'
     | 'nba_id'
     | 'years_exp'
@@ -112,6 +114,8 @@ const PLAYER_DETAIL_SELECT = `
     jersey_number,
     injury_status,
     dynasty_rank,
+    dynasty_rank_source,
+    dynasty_rank_fetched_at,
     headshot_url,
     nba_id,
     years_exp,

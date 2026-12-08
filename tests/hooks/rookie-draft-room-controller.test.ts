@@ -306,7 +306,7 @@ describe('useRookieDraftRoomController', () => {
                 latest = useRookieDraftRoomController({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 1 })
                 return null
             })) })
-            await act(async () => { latest.setQuery('Rookie'); await vi.advanceTimersByTimeAsync(300) })
+            await act(async () => { latest.setQuery('PG'); await vi.advanceTimersByTimeAsync(300) })
             await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
             expect(latest.prospects.map(p => p.id)).toEqual(['a', 'b'])
             const before = mocks.getPlayers.mock.calls.length
@@ -322,7 +322,7 @@ describe('useRookieDraftRoomController', () => {
             expect(latest.prospectsLoadError).toContain('Prospects unavailable')
             await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
             expect(mocks.getPlayers.mock.calls.length).toBe(before + 1)
-            expect(mocks.getPlayers).toHaveBeenLastCalledWith('draft', 'Rookie')
+            expect(mocks.getPlayers).toHaveBeenLastCalledWith('draft', 'PG')
             await act(async () => { await latest.refresh() })
             expect(mocks.getPlayers.mock.calls.length).toBe(before + 2)
             expect(latest.prospects.map(p => p.id)).toEqual(['b'])

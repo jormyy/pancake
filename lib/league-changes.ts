@@ -23,23 +23,6 @@ export function leagueSnapshotRevision(leagueId: string, domain: SnapshotDomain 
     return connected.has(leagueId) ? `${runtimeKey}:${sessionEpoch}:${keys.map(topic => revisions.get(leagueId)?.get(topic) ?? 0).join(':')}` : null
 }
 
-export function waitForLeagueChanges(leagueId: string): Promise<void> {
-    if (connected.has(leagueId) || typeof window === 'undefined' || typeof window.WebSocket !== 'function') return Promise.resolve()
-    return new Promise(resolve => {
-        let settled = false
-        let stop = () => {}
-        const finish = () => {
-            settled = true
-            clearTimeout(timer)
-            stop()
-            resolve()
-        }
-        const timer = setTimeout(finish, 300)
-        stop = listenForLeagueChanges(leagueId, change => { if (change.topic === 'catchup' && connected.has(leagueId)) finish() })
-        if (settled) stop()
-    })
-}
-
 function invalidateLeagueSnapshot(leagueId: string, topic = 'catchup'): void {
     let group = revisions.get(leagueId)
     if (!group) { group = new Map(); revisions.set(leagueId, group) }

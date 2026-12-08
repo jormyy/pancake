@@ -19,6 +19,7 @@ let renderer: ReactTestRenderer | undefined
 const modal = () => renderer!.root.findAllByType('Modal' as React.ElementType)[0]
 const press = (title: string) => renderer!.root.findAllByType('Button' as React.ElementType)
     .find(button => button.props.title === title)!.props.onPress()
+const firstText = () => renderer!.root.findAllByType('Text' as React.ElementType)[0].props.children
 const mount = async () => { await act(async () => { renderer = create(jsx(FeedbackProvider, { children: null })) }) }
 const request = async (title = 'First') => {
     let promise!: Promise<boolean>
@@ -30,18 +31,26 @@ beforeEach(() => { environment.reduced = false; environment.platform = 'web' })
 afterEach(() => { act(() => renderer?.unmount()); renderer = undefined })
 
 describe('confirmation dismissal', () => {
-    it.each([true, false])('settles %s only after the animated web dialog unmounts', async result => {
+    it.each([true, false])('settles %s immediately after the unanimated web dialog unmounts', async result => {
         await mount()
         const { promise } = await request()
         const settled = vi.fn(() => expect(modal()).toBeUndefined())
         void promise.then(settled)
-        expect(modal().props.animationType).toBe('slide')
+        expect(modal().props.animationType).toBe('none')
         await act(async () => { press(result ? 'Confirm' : 'Cancel') })
-        expect(settled).not.toHaveBeenCalled()
-        expect(modal().props.visible).toBe(false)
-        expect(renderer!.root.findAllByType('Text' as React.ElementType)[0].props.children).toBe('First')
-        await act(async () => { modal().props.onDismiss() })
         expect(settled).toHaveBeenCalledWith(result)
+        expect(modal()).toBeUndefined()
+        await expect(promise).resolves.toBe(result)
+    })
+
+    it.each([true, false])('uses no web animation when reduced motion is %s', async reduced => {
+        environment.reduced = reduced
+        await mount()
+        const { promise } = await request()
+        expect(modal().props.animationType).toBe('none')
+        await act(async () => { press('Confirm') })
+        await expect(promise).resolves.toBe(true)
+        expect(modal()).toBeUndefined()
     })
 
     it('queues overlapping requests and ignores repeated close events', async () => {
@@ -51,15 +60,18 @@ describe('confirmation dismissal', () => {
         const settled: boolean[] = []
         void first.promise.then(value => { settled.push(value) })
         void second.promise.then(value => { settled.push(value) })
-        expect(renderer!.root.findAllByType('Text' as React.ElementType)[0].props.children).toBe('First')
+        expect(firstText()).toBe('First')
         await act(async () => { press('Confirm'); press('Cancel') })
-        expect(settled).toEqual([])
+        expect(settled).toEqual([true])
+        expect(firstText()).toBe('Second')
         const dismiss = modal().props.onDismiss
         await act(async () => { dismiss() })
         expect(settled).toEqual([true])
-        expect(renderer!.root.findAllByType('Text' as React.ElementType)[0].props.children).toBe('Second')
-        await act(async () => { dismiss(); modal().props.onRequestClose() })
-        await act(async () => { modal().props.onDismiss() })
+        const closeSecond = modal().props.onRequestClose
+        await act(async () => { closeSecond() })
+        expect(settled).toEqual([true, false])
+        expect(modal()).toBeUndefined()
+        await act(async () => { closeSecond(); dismiss() })
         expect(settled).toEqual([true, false])
     })
 
@@ -79,24 +91,13 @@ describe('confirmation dismissal', () => {
         await expect(api.confirm({ title: 'After unmount' })).resolves.toBe(false)
     })
 
-    it('uses no animation for reduced motion and still waits for web dismissal', async () => {
-        environment.reduced = true
-        await mount()
-        const { promise } = await request()
-        const settled = vi.fn()
-        void promise.then(settled)
-        expect(modal().props.animationType).toBe('none')
-        await act(async () => { press('Confirm') })
-        expect(settled).not.toHaveBeenCalled()
-        await act(async () => { modal().props.onDismiss() })
-        await expect(promise).resolves.toBe(true)
-    })
-
     it('settles native confirmations without depending on an Android onDismiss callback', async () => {
         environment.platform = 'android'
         await mount()
         const { promise } = await request()
+        expect(modal().props.animationType).toBe('slide')
         await act(async () => { press('Cancel') })
         await expect(promise).resolves.toBe(false)
+        expect(modal().props.visible).toBe(false)
     })
 })

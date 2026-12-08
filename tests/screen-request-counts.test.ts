@@ -26,6 +26,7 @@ vi.mock('@/lib/rookieDraft', () => ({ subscribeToRookieDraft: () => ({}), unsubs
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const context = { leagueId: 'league', memberId: 'member', seasonId: 'season', seasonYear: 2027, today: '2026-10-27', version: '1', weekNumber: 1 }
+const rpcName = (screen: string) => `view_${screen.replace(/-/g, '_')}`
 const payload = { context, draft: { id: 'draft', status: 'paused', leagueId: 'league', leagueSeasonId: 'season', isCurrentSeason: true }, orders: [], nextPick: null, prospects: [], matchup: null, selectedDate: '2026-10-27', weekDays: [], leagueMatchups: [], myLineup: null, oppLineup: null, liveStats: {}, teamMatchups: {}, startedTeams: [], todaysGames: [], announcements: [], forecast: null, transactionState: memberTransactionState({ faabBalance: 100, weeklyAddCount: 0, weeklyAddLimit: 2 }), roster: [], picks: [], claims: [], items: [], trades: [], hasMore: false, nextCursor: null, avgMap: {}, avgStatsMap: {}, ownedMap: {}, waiverClearsAt: {}, waiverIds: [], pendingClaimIds: [], players: [], visibleTotals: [], profile: null, preferences: {}, lines: [], availableSeasons: [2027], averages: null, player: { nba_team: null }, transactions: [], rows: [], standings: [], waiverOrder: [], rooms: [] }
 beforeEach(() => {
     for (const clear of state.clears) clear()
@@ -35,7 +36,7 @@ beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
         const url = new URL(input)
         state.requests.push(url.pathname)
-        return new Response(JSON.stringify(url.pathname.endsWith('/version') ? { version: '1', changes: [{ version: '1', topic: 'catchup', scope: {}, created_at: '' }] } : { ok: true, view: payload }))
+        return new Response(JSON.stringify(url.pathname.endsWith('/version') ? { version: '1', changes: [{ version: '1', topic: 'catchup', scope: {}, created_at: '' }] } : payload))
     }))
 })
 const cases: [string, string, () => unknown][] = [
@@ -58,10 +59,10 @@ describe('screen view request budgets', () => {
         const Probe = () => { hook(); return null }
         await act(async () => { renderer = create(React.createElement(Probe)) })
         await act(async () => {})
-        const reads = state.requests.filter(path => path.includes('/views/'))
-        expect(reads, name).toEqual([`/functions/v1/api/views/${screen}`])
-        expect(state.requests.filter(path => path.endsWith('/version'))).toHaveLength(name === 'rookie controller' ? 1 : 0)
-        expect(state.requests).toHaveLength(name === 'rookie controller' ? 2 : 1)
+        const reads = state.requests.filter(path => path.startsWith('/rest/v1/rpc/view_'))
+        expect(reads, name).toEqual([`/rest/v1/rpc/${rpcName(screen)}`])
+        expect(state.requests.filter(path => path.endsWith('/version'))).toHaveLength(0)
+        expect(state.requests).toHaveLength(1)
         await act(async () => { renderer.unmount() })
         if (name === 'rookie controller') return
         state.requests = []
@@ -75,14 +76,14 @@ it('returns the Players summary with the first screen response', async () => {
     vi.stubGlobal('fetch', vi.fn(async (input: string) => {
         const url = new URL(input)
         state.requests.push(url.pathname)
-        return new Response(JSON.stringify({ ok: true, view: { ...payload, players: Array.from({ length: 20 }, (_, id) => playerRow({ id: String(id) })) } }))
+        return new Response(JSON.stringify({ ...payload, players: Array.from({ length: 20 }, (_, id) => playerRow({ id: String(id) })) }))
     }))
     let latest!: ReturnType<typeof usePlayerSearch>
     const frames: ReturnType<typeof usePlayerSearch>[] = []
     const Probe = () => { latest = usePlayerSearch('league', new Map(), new Set(), 'member', { ownerId: 'account' }); frames.push(latest); return null }
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(Probe)) })
-    expect(state.requests).toEqual(['/functions/v1/api/views/players'])
+    expect(state.requests).toEqual(['/rest/v1/rpc/view_players'])
     expect(latest.support?.transactionState).toMatchObject({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 })
     expect(latest.results.players).toHaveLength(20)
     const painted = frames.filter(frame => frame.results.players.length > 0)

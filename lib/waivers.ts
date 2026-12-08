@@ -16,6 +16,7 @@ export type WaiverClaim = {
     status: string
     submittedAt: string
     processDate: string
+    processedAt?: string | null
     priorityAtSubmission: number
     bidAmount: number
     claimOrder: number
@@ -170,4 +171,12 @@ export function scheduledClaimLabel(processDate: string, timezone?: string | nul
 
 export function scheduledClaimRunAt(processDate: string, timezone?: string | null): Date {
     return startOfLeagueDayUTC(processDate, timezone)
+}
+
+export function claimResultDateLabel(claim: Pick<WaiverClaim, 'processedAt' | 'processDate'>, timezone?: string | null): string {
+    const timestamp = claim.processedAt ? Date.parse(claim.processedAt) : NaN
+    if (Number.isFinite(timestamp) && timestamp > 0) {
+        return dateFormatter('en-US', { month: 'short', day: 'numeric', timeZone: resolveLeagueTimezone(timezone) }).format(timestamp)
+    }
+    return dateFormatter('en-US', { month: 'short', day: 'numeric', timeZone: resolveLeagueTimezone(timezone) }).format(scheduledClaimRunAt(claim.processDate, timezone))
 }

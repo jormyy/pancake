@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { StackRouter } from '@react-navigation/native'
-import { ComponentProps, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
-import { Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
+import { ComponentProps, startTransition, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { createPortal } from 'react-dom'
 import { Link, Navigator, useGlobalSearchParams, usePathname, useRouter } from 'expo-router'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -60,6 +60,34 @@ const PAGE_TITLES: { prefix: string; label: string }[] = [
 ]
 
 const ARIA_CURRENT_PAGE = { 'aria-current': 'page' } as const
+
+type TabPress = {
+    defaultPrevented?: boolean
+    preventDefault?: () => void
+    metaKey?: boolean
+    ctrlKey?: boolean
+    shiftKey?: boolean
+    altKey?: boolean
+    button?: number
+    nativeEvent?: TabPress
+}
+
+const transitionedPresses = new WeakSet<object>()
+
+function isPlainTabPress(event: unknown) {
+    if (Platform.OS !== 'web' || event == null || typeof event !== 'object') return false
+    const press = ((event as TabPress).nativeEvent ?? event) as TabPress
+    if (typeof press !== 'object' || press === null) return false
+    if (press.defaultPrevented || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return false
+    if (press.button !== undefined && press.button !== 0) return false
+    if (transitionedPresses.has(press) || transitionedPresses.has(event)) return false
+    transitionedPresses.add(press)
+    transitionedPresses.add(event)
+    const outer = event as TabPress
+    outer.preventDefault?.()
+    if (press !== outer) press.preventDefault?.()
+    return true
+}
 
 const webStackRouter: typeof StackRouter = (options) => {
     const router = StackRouter(options)
@@ -330,6 +358,11 @@ function SidebarNavButton({
 
     const [hovered, setHovered] = useState(false)
     const [pressed, setPressed] = useState(false)
+    const router = useRouter()
+    const onLinkPress = (event: unknown) => {
+        if (!href || !isPlainTabPress(event)) return
+        startTransition(() => router.dismissTo(href))
+    }
     const button = (
         <Pressable
             onPress={onPress}
@@ -359,7 +392,7 @@ function SidebarNavButton({
             ) : null}
         </Pressable>
     )
-    return href ? <Link href={href} dismissTo asChild>{button}</Link> : button
+    return href ? <Link href={href} dismissTo asChild onPress={onLinkPress}>{button}</Link> : button
 }
 
 const ACCOUNT_ROUTES = ['/profile', '/notification-settings', '/change-password']
@@ -452,7 +485,11 @@ function MobileBottomNav() {
                 return (
                     <Pressable
                         key={item.href}
-                        onPress={() => { if (!atDestination) router.dismissTo(item.href) }}
+                        onPress={(event) => {
+                            if (atDestination) return
+                            if (isPlainTabPress(event)) startTransition(() => router.dismissTo(item.href))
+                            else router.dismissTo(item.href)
+                        }}
                         style={({ pressed }: PressableState) => [styles.bottomNavItem, pressed && styles.pressed]}
                         accessibilityRole="link"
                         accessibilityLabel={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}

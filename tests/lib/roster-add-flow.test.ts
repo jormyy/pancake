@@ -1,19 +1,22 @@
 import { beforeEach, expect, it, vi } from 'vitest'
-import { resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/roster-add-flow'
+import { loadRosterAddGate, resolveRosterAddIRConflict, swapHealthyIrWithInjured } from '@/lib/roster-add-flow'
 import { rosterPlayer } from '../helpers/fixtures'
 
-const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn() }))
+const state = vi.hoisted(() => ({ roster: vi.fn(), activate: vi.fn(), toggleIR: vi.fn(), toggleTaxi: vi.fn(), lock: vi.fn(), taxiExits: vi.fn(), cached: undefined as unknown }))
 vi.mock('@/lib/roster', () => ({
     getRoster: state.roster,
     activateRosterPlayerWithOverflow: state.activate,
     toggleIR: state.toggleIR,
     toggleTaxi: state.toggleTaxi,
     addFreeAgent: vi.fn(),
-    getTaxiExitPlayerIds: vi.fn(),
+    getTaxiExitPlayerIds: state.taxiExits,
 }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: state.lock }))
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2026 }))
+vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => 'account' }))
+vi.mock('@/lib/cache/screen-scope', () => ({ screenScope: () => ({ screen: 'roster', accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: null, params: {} }) }))
+vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => state.cached, readScreenView: vi.fn() }))
 
 const healthyIr = rosterPlayer({ id: 'ir', is_on_ir: true })
 const injured = rosterPlayer({ id: 'injured' })
@@ -23,6 +26,25 @@ beforeEach(() => {
     vi.resetAllMocks()
     state.roster.mockResolvedValue([])
     state.lock.mockResolvedValue(null)
+    state.cached = undefined
+})
+
+it('uses a clean cached roster view without a fresh roster or taxi roundtrip', async () => {
+    const roster = [rosterPlayer({ id: 'cached' })]
+    state.cached = { dirty: false, value: { roster, taxiExitPlayerIds: ['taxi-out'] } }
+    const gate = await loadRosterAddGate('member', 'league', undefined, 20, true)
+    expect(gate.roster).toBe(roster)
+    expect([...gate.taxiExitIds]).toEqual(['taxi-out'])
+    expect(state.roster).not.toHaveBeenCalled()
+    expect(state.taxiExits).not.toHaveBeenCalled()
+})
+
+it('reads the roster when the cached view is dirty', async () => {
+    state.cached = { dirty: true, value: { roster: [] } }
+    state.roster.mockResolvedValue([rosterPlayer({ id: 'fresh' })])
+    const gate = await loadRosterAddGate('member', 'league', undefined, 20)
+    expect(gate.roster.map(player => player.players.id)).toEqual(['player-a'])
+    expect(state.roster).toHaveBeenCalledExactlyOnceWith('member', 'league')
 })
 
 it('does not write when limits are already stale', async () => {

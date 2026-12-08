@@ -8,6 +8,7 @@ import { playerHeadshotUrl } from '@/lib/format'
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: vi.fn((id: string) => `/players/headshot/${id}`) }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, View: 'View', Text: 'Text' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); vi.clearAllMocks() })
@@ -27,6 +28,17 @@ it('keeps the same avatar mounted when its headshot becomes available', async ()
     expect(updated).toBe(initial)
     expect(updated.props.uri).toBe('/players/headshot/1629029')
     expect(updated.props.size).toBe(props.size)
+})
+
+it('adds a birthday badge only on the Los Angeles birthday while keeping the picture', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
+    await act(async () => { screen = create(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-07', size: 44 })) })
+    expect(screen!.root.findByType('Avatar' as React.ElementType).props.uri).toBe('/players/headshot/1629029')
+    expect(screen!.root.findByProps({ accessibilityLabel: "Player A's birthday today" })).toBeTruthy()
+    await act(async () => screen!.update(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-08', size: 44 })))
+    expect(screen!.root.findAllByProps({ accessibilityLabel: "Player A's birthday today" })).toHaveLength(0)
+    vi.useRealTimers()
 })
 
 it('carries the tapped identity into the first detail render without sending list statistics', () => {

@@ -1,6 +1,7 @@
 import { cachedScreenView, readScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
-import type { PlayerView } from '@/lib/cache/view-types'
+import type { PlayerView, RosterView } from '@/lib/cache/view-types'
+import { sessionOwner } from '@/lib/session-cache-registry'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { assertReadActive } from '@/lib/shared/read-admission'
 import { getRosterProblems, type RosterProblem } from '@/lib/roster-problems'
@@ -18,9 +19,30 @@ export async function loadRosterAddGate(
     rosterSize = 20,
     includeTaxiExits = false,
 ): Promise<{ roster: RosterPlayer[]; ineligible: RosterPlayer[]; problems: RosterProblem[]; taxiExitIds: Set<string> }> {
-    const [roster, taxiExitIds] = await Promise.all([getRoster(memberId, leagueId), includeTaxiExits ? getTaxiExitPlayerIds(memberId, leagueId) : Promise.resolve(new Set<string>())])
+    const cached = cleanCachedRoster(memberId, leagueId)
+    let roster: RosterPlayer[]
+    let taxiExitIds: Set<string>
+    if (cached?.roster) {
+        roster = cached.roster
+        taxiExitIds = includeTaxiExits && Array.isArray(cached.taxiExitPlayerIds)
+            ? new Set(cached.taxiExitPlayerIds)
+            : includeTaxiExits ? await getTaxiExitPlayerIds(memberId, leagueId) : new Set<string>()
+    } else {
+        [roster, taxiExitIds] = await Promise.all([getRoster(memberId, leagueId), includeTaxiExits ? getTaxiExitPlayerIds(memberId, leagueId) : Promise.resolve(new Set<string>())])
+    }
     const problems = getRosterProblems(roster, rosterSize).filter(problem => !problem.player || problem.player.id !== excludeRosterId)
     return { roster, taxiExitIds, problems, ineligible: problems.flatMap(problem => problem.player ? [problem.player] : []) }
+}
+
+function cleanCachedRoster(memberId: string, leagueId: string): RosterView | undefined {
+    const owner = sessionOwner()
+    if (!owner) return undefined
+    try {
+        const entry = cachedScreenView<RosterView>(screenScope('roster', leagueId, memberId, {}, owner))
+        return entry && !entry.dirty ? entry.value : undefined
+    } catch {
+        return undefined
+    }
 }
 
 export async function loadPickupState(

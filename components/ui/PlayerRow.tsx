@@ -4,7 +4,7 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import type { AssetLock } from '@/lib/locked-assets'
 import { memo, type ReactNode } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens'
+import { colors, componentTokens, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { playerHeadshotUrl } from '@/lib/format'
 import { useJerseyNumber } from '@/hooks/use-jersey-number'
 import { Avatar } from '@/components/Avatar'
@@ -13,7 +13,7 @@ import { InjuryTag } from '@/components/InjuryTag'
 import { PlayerEligibilityTags } from '@/components/player/PlayerEligibilityTags'
 import { isTaxiEligible } from '@pancake/core'
 import { usePlayerAge } from '@/hooks/use-player-age'
-import { playerAgeDecimal } from '@/lib/player-context'
+import { playerAgeDecimal, playerIsBirthdayToday } from '@/lib/player-context'
 
 export type PlayerRowProps = {
     lineupPin?: LineupPin
@@ -45,6 +45,10 @@ const EMPTY_POSITIONS: readonly string[] = []
 
 const NBA_ID_RE = /^\d{3,10}$/
 
+function birthdayPlayerName(name: string): string {
+    return name.endsWith('s') ? `${name}'` : `${name}'s`
+}
+
 function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | undefined) {
     const {
         lineupPin, locks = EMPTY_LOCKS, playerId, name, nbaId, headshotUrl, team,
@@ -74,7 +78,7 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
     }
     const showEligibility = showTags && (Boolean(onTaxi) || isTaxiEligible(yearsExp ?? null, careerGames ?? null))
     return <View style={compact ? styles.rowCompact : styles.row} testID="player-row-content">
-        <View testID="player-row-avatar"><Avatar name={name} uri={avatarUri} size={avatarSize} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</View>
+        <View testID="player-row-avatar"><BirthdayAvatar name={name} uri={avatarUri} size={avatarSize} birthdate={birthdate} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</View>
         <View style={compact ? styles.copyCompact : styles.copy}>
             {showTags ? <View style={styles.nameLine}>
                 <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>
@@ -91,6 +95,16 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
                 {showEligibility ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null} /> : null}
             </View> : null}
         </View>
+    </View>
+}
+
+function BirthdayAvatar({ name, uri, size, birthdate }: { name: string; uri: string | null; size: number; birthdate?: string | null }) {
+    const birthday = playerIsBirthdayToday(birthdate)
+    return <View>
+        <Avatar name={name} uri={uri} size={size} />
+        {birthday ? <View accessible accessibilityLabel={`${birthdayPlayerName(name)} birthday today`} pointerEvents="none" style={styles.birthdayBadge}>
+            <Text style={styles.birthdayBadgeText}>🎂</Text>
+        </View> : null}
     </View>
 }
 
@@ -129,4 +143,6 @@ const styles = StyleSheet.create({
     statsContent: { flexShrink: 1, minWidth: 0 },
     statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
     statLive: { ...componentTokens.playerRow.metadata, color: colors.success, fontVariant: ['tabular-nums'] },
+    birthdayBadge: { position: 'absolute', right: -spacing.xs, top: -spacing.xs, width: controlSize.badge.height, height: controlSize.badge.height, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.warningDark },
+    birthdayBadgeText: { ...typeScale.micro },
 })

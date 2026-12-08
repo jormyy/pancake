@@ -1,5 +1,4 @@
 import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
-import { useScreenView } from '@/hooks/use-screen-view'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { cachedScreenView, readScreenView, subscribeScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -62,6 +61,7 @@ type LineupRowProps = {
     targetState: LineupMoveTargetState
     locks: readonly AssetLock[]
     pinDisabled: boolean
+    pin: LineupPin
     onPinChange: (player: LineupPlayer, pin: LineupPin) => void
     pinCompact: boolean
 }
@@ -79,6 +79,7 @@ const StarterRow = memo(function StarterRow({
     targetState,
     locks,
     pinDisabled,
+    pin,
     onPinChange,
     pinCompact,
 }: LineupRowProps & { slot: LineupSlot }) {
@@ -120,7 +121,7 @@ const StarterRow = memo(function StarterRow({
             )}
         </AssetSelectionRow>
             {p && pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
-                : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={p.lineupPin ?? null} disabled={pinDisabled || isLocked}
+                : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
         </View>
     )
@@ -139,6 +140,7 @@ const BenchRow = memo(function BenchRow({
     targetState,
     locks,
     pinDisabled,
+    pin,
     onPinChange,
     pinCompact,
 }: LineupRowProps & { player: LineupPlayer }) {
@@ -175,10 +177,10 @@ const BenchRow = memo(function BenchRow({
                     {pinCompact ? null : <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>}
         </AssetSelectionRow>
             {pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
-                : <LineupPinControl compact={pinCompact} name={player.displayName} pin={player.lineupPin ?? null} disabled={pinDisabled || isLocked}
+                : <LineupPinControl compact={pinCompact} name={player.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(player, pin)} />}
         </View>
-            {player.lineupPin === 'start' && !isLocked ? <Text style={styles.pinNote}>{pinNote}</Text> : null}
+            {pin === 'start' && !isLocked ? <Text style={styles.pinNote}>{pinNote}</Text> : null}
         </View>
     )
 })
@@ -208,10 +210,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const userId = user?.id
     const memberId = current?.id
     const leagueId = currentLeague?.id
-    const lockView = useScreenView<RosterView>(membershipValidated && userId && memberId && leagueId
-        ? screenScope('roster', leagueId, memberId, {}, userId) : null)
-    const locksFor = (player: LineupPlayer | null) => player
-        ? lockView.data?.lockedAssets?.filter(lock => lock.assetKind === 'player' && lock.assetId === player.playerId) ?? readAssetLocks(player) : []
     const leagueRevision = JSON.stringify(currentLeague)
     const timezone = resolveLeagueTimezone(currentLeague?.timezone)
     const currentDay = useLeagueDay(timezone)
@@ -231,6 +229,8 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const [reserves, setReserves] = useState<{ ir: LineupPlayer[]; taxi: LineupPlayer[] }>({ ir: [], taxi: [] })
     const [pinSaving, setPinSaving] = useState(false)
     const pinPendingRef = useRef(false)
+    const pinFlowRef = useRef(false)
+    const [optimisticPins, setOptimisticPins] = useState<{ key: string; pins: Record<string, LineupPin> }>({ key: '', pins: {} })
     const [lineupLoading, setLineupLoading] = useState(true)
     const [lineupRefreshing, setLineupRefreshing] = useState(false)
     const [lineupError, setLineupError] = useState<string | null>(null)
@@ -250,6 +250,15 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
 
     const [liveView, setLiveView] = useState<{ owner: string | null; value?: LineupView }>(() => ({ owner: ownerKey, value: snapshotScope ? cachedScreenView<LineupView>(screenScope('lineup', snapshotScope.leagueId, snapshotScope.memberId, { date: selectedDate }, snapshotScope.ownerId))?.value : undefined }))
     const liveData = liveView.owner === ownerKey && liveView.value?.date === selectedDate ? liveView.value : undefined
+    const pinScopeKey = ownerKey ? `${ownerKey}:${selectedDate}` : null
+    const pinFor = (player: LineupPlayer): LineupPin => optimisticPins.key === pinScopeKey
+        && Object.prototype.hasOwnProperty.call(optimisticPins.pins, player.playerId)
+        ? optimisticPins.pins[player.playerId] : player.lineupPin ?? null
+    const cachedRosterLocks = membershipValidated && userId && memberId && leagueId
+        ? cachedScreenView<RosterView>(screenScope('roster', leagueId, memberId, {}, userId))?.value?.lockedAssets : undefined
+    const lockedAssets = cachedRosterLocks ?? (liveData?.lockedAssets?.length ? liveData.lockedAssets : undefined)
+    const locksFor = (player: LineupPlayer | null) => player
+        ? lockedAssets?.filter(lock => lock.assetKind === 'player' && lock.assetId === player.playerId) ?? readAssetLocks(player) : []
     const startedTeams = useMemo(() => new Set(liveData?.startedTeams ?? []), [liveData])
     const todaysGames = useMemo(() => liveData?.games ?? [], [liveData])
     const teamMatchups = useMemo(() => new Map(Object.entries(liveData?.teamMatchups ?? {})), [liveData])
@@ -293,7 +302,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const missingContextPending = !snapshotScope && !membershipValidated && !membershipError
     const missingContextError = snapshotScope ? null : membershipError?.message ?? null
     const lastReadRef = useRef<{ ownerKey: string; generation: number; date: string; at: number; leagueRevision: string; streamRevision: string | null } | null>(null)
-    const load = useCallback((requestedDate?: string): Promise<boolean> => {
+    const load = useCallback((requestedDate?: string, force = false): Promise<boolean> => {
         if (!snapshotScope || !ownerKey) {
             setCtx(null); setStarters([]); setBench([]); setWeekDays([])
             setLineupLoading(missingContextPending)
@@ -302,7 +311,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         }
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return Promise.resolve(false)
         const wanted = requestedDate ?? (dataOwnerRef.current === ownerKey ? selectedDateRef.current : currentDay)
-        const pendingKey = `${ownerKey}:${sessionGeneration()}:${online}:${wanted}:${leagueRevision}`
+        const pendingKey = `${ownerKey}:${sessionGeneration()}:${online}:${wanted}:${leagueRevision}:${force ? 1 : 0}`
         const joinable = loadPendingRef.current
         if (joinable?.key === pendingKey && joinable.ticket.live()) return joinable.promise
         const ticket = loadScope.latest(readAllowed)
@@ -328,7 +337,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         }
         const task = (async () => {
             try {
-                const lineup = await readScreenView<LineupView>(screenScope('lineup', snapshotScope.leagueId, snapshotScope.memberId, { date: wanted }, snapshotScope.ownerId))
+                const lineup = await readScreenView<LineupView>(screenScope('lineup', snapshotScope.leagueId, snapshotScope.memberId, { date: wanted }, snapshotScope.ownerId), force ? { force: true } : undefined)
                 const lineupCtx = { seasonId: lineup.context.seasonId!, seasonYear: lineup.context.seasonYear, weekNumber: lineup.context.weekNumber ?? 1, today: lineup.context.today }
                 const date = lineup.date
                 const value = { context: lineupCtx, date, days: lineup.weekDays, starters: lineup.starters, bench: lineup.bench, benchSlots: lineup.benchSlots, ir: lineup.ir, taxi: lineup.taxi, optimizerEnabled: lineup.optimizer?.enabled ?? false }
@@ -364,7 +373,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     useEffect(() => {
         if (!snapshotScope) return
         const scope = screenScope('lineup', snapshotScope.leagueId, snapshotScope.memberId, { date: selectedDate }, snapshotScope.ownerId)
-        return subscribeScreenView(scope, () => { if (cachedScreenView(scope)?.dirty) { lastReadRef.current = null; void load() } })
+        return subscribeScreenView(scope, () => { if (cachedScreenView(scope)?.dirty) { lastReadRef.current = null; if (!pinFlowRef.current) void load() } })
     }, [snapshotScope, selectedDate, load])
 
     const previousOnlineRef = useRef(online)
@@ -418,8 +427,10 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
         online,
     })
     const matchingDay = dataDate === selectedDate
-    const visibleStarters = useMemo(() => ownsLineup && matchingDay ? starters : [], [ownsLineup, matchingDay, starters])
-    const visibleBench = useMemo(() => ownsLineup && matchingDay ? bench : [], [bench, matchingDay, ownsLineup])
+    const switchingDay = ownsLineup && !matchingDay && lineupLoading
+    const showingPreviousDay = switchingDay && !matchingDay
+    const visibleStarters = useMemo(() => ownsLineup && (matchingDay || switchingDay) ? starters : [], [ownsLineup, matchingDay, switchingDay, starters])
+    const visibleBench = useMemo(() => ownsLineup && (matchingDay || switchingDay) ? bench : [], [bench, matchingDay, ownsLineup, switchingDay])
     const readOnly = !ownsLineup || !matchingDay || (online && (!contextAuthority || savedSnapshot || lineupLoading || lineupRefreshing || Boolean(lineupError)))
     const savedMatchups = useMemo(() => {
         const teams = weekDays.find((d) => d.date === selectedDate)?.playingTeams ?? []
@@ -501,16 +512,29 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
 
     const pinDisabled = readOnly || !online || saving || pinSaving || selectedDate < currentDay
 
+    useEffect(() => {
+        pinFlowRef.current = false
+        pinPendingRef.current = false
+        setPinSaving(false)
+    }, [ownerKey])
+
     async function handlePinChange(player: LineupPlayer, pin: LineupPin) {
         if (!actionContext || pinDisabled || pinPendingRef.current || (player.nbaTeam && startedTeams.has(player.nbaTeam))) return
         const date = selectedDate
         const generation = sessionGeneration()
         const identity = ownerKey
+        const pinKey = pinScopeKey
+        const ticket = loadScope.ticket()
         const isCurrent = () => activeOwnerRef.current === identity && generation === sessionGeneration()
             && readStoredAuthState().session?.user.id === userId
         pinPendingRef.current = true
+        pinFlowRef.current = true
         setPinSaving(true)
         setSelected(null)
+        setOptimisticPins(previous => ({
+            key: pinKey ?? '',
+            pins: { ...(previous.key === pinKey ? previous.pins : {}), [player.playerId]: pin },
+        }))
         const release = holdPwaUpdate('lineup pin')
         let pinSaved = false
         try {
@@ -518,16 +542,26 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             pinSaved = true
             if (!isCurrent()) return
             await optimizeLineupDate(actionContext.memberId, actionContext.leagueId, actionContext.seasonId, date)
-            if (isCurrent()) void refreshIrNotices()
-            if (isCurrent() && selectedDateRef.current === date) await load(date)
+            if (!isCurrent()) return
+            void refreshIrNotices()
+            if (selectedDateRef.current === date) await load(date, true)
         } catch (error) {
             if (isCurrent()) {
                 showAlert('Error', getErrorMessage(error))
-                if (pinSaved && isCurrent() && selectedDateRef.current === date) await load(date)
+                if (pinSaved && selectedDateRef.current === date) await load(date, true)
             }
         } finally {
+            ticket.commit(() => {
+                setOptimisticPins(previous => {
+                    if (previous.key !== pinKey || !Object.prototype.hasOwnProperty.call(previous.pins, player.playerId)) return previous
+                    const pins = { ...previous.pins }
+                    delete pins[player.playerId]
+                    return { key: previous.key, pins }
+                })
+            })
+            if (isCurrent()) setPinSaving(false)
+            pinFlowRef.current = false
             pinPendingRef.current = false
-            setPinSaving(false)
             release()
         }
     }
@@ -535,11 +569,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     async function handleDaySelect(date: string) {
         setSelectedDate(date)
         selectedDateRef.current = date
-        setDataDate('')
-        setStarters([])
-        setBench([])
-        setContextAuthority(false)
-        setSavedSnapshot(true)
         setSelected(null)
         await load(date)
     }
@@ -576,7 +605,8 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     const rosterEmpty = visibleStarters.every((s) => !s.player) && visibleBench.length === 0
 
     return (
-        <DeferredContent ready={(!lineupLoading && matchingDay && gamesReady && (!preselectedKey || preselectedKeyRef.current === preselectedKey || !lineupRefreshing)) || Boolean(lineupError)}>
+        <DeferredContent ready={(!lineupLoading && matchingDay && gamesReady && (!preselectedKey || preselectedKeyRef.current === preselectedKey || !lineupRefreshing)) || showingPreviousDay || Boolean(lineupError)}
+            busy={switchingDay || lineupRefreshing}>
         <LineupFrame inline={inline}>
             {!inline ? <PageHeader
                 title={`Week ${visibleCtx.weekNumber} lineup`}
@@ -594,6 +624,12 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             {weekDays.length > 0 && (
                 <DaySelector timezone={currentLeague?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={handleDaySelect} compact={compactDays} />
             )}
+
+            {showingPreviousDay ? (
+                <View style={styles.switchingRow} aria-busy accessibilityState={{ busy: true }}>
+                    <Text style={styles.switchingText}>Loading lineup…</Text>
+                </View>
+            ) : null}
 
             {lineupError && online ? (
                 <View style={styles.errorBanner}>
@@ -635,6 +671,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             onPress={() => handleTap({ kind: 'starter', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
+                            pin={slot.player ? pinFor(slot.player) : null}
                             pinCompact={pinCompact}
                             onPinChange={handlePinChange}
                             readOnly={readOnly}
@@ -645,7 +682,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                 </View>
 
                 ) : null}
-                {matchingDay && Math.max(benchSlots, visibleBench.length) > 0 ? (
+                {(matchingDay || switchingDay) && Math.max(benchSlots, visibleBench.length) > 0 ? (
                 <View style={[styles.column, twoColumn && styles.columnWide]}>
                 <SectionBand variant="plain" label="Bench" />
                 <MotionView style={styles.card} preset="rise" delay={90}>
@@ -662,6 +699,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             onPress={() => handleTap({ kind: 'bench', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
+                            pin={pinFor(player)}
                             pinCompact={pinCompact}
                             onPinChange={handlePinChange}
                             readOnly={readOnly}
@@ -692,7 +730,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                 </View>
                 ) : null}
                 </View>
-                {matchingDay && ownsLineup ? ([
+                {(matchingDay || switchingDay) && ownsLineup ? ([
                     { label: 'IR', players: reserves.ir, count: limits?.irSlots ?? 0 },
                     { label: 'Taxi', players: reserves.taxi, count: limits?.taxiSlots ?? 0 },
                 ].map(({ label, players, count }) => Math.max(count, players.length) > 0 ? (
@@ -750,6 +788,11 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.md,
     },
     statusBannerText: { ...typeScale.small, color: colors.primaryDark, fontWeight: fontWeight.medium },
+    switchingRow: {
+        paddingHorizontal: spacing.xl,
+        paddingVertical: spacing.xs,
+    },
+    switchingText: { ...typeScale.small, color: colors.textMuted, fontWeight: fontWeight.medium },
     errorBanner: {
         flexDirection: 'row',
         alignItems: 'center',

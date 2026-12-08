@@ -11,7 +11,7 @@ vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRoste
 vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: () => null }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => '/player-headshot', yearShort: String }))
-vi.mock('@/lib/player-context', () => ({ playerEligiblePositions: () => [], playerSeasonContextText: () => '' }))
+vi.mock('@/lib/player-context', () => ({ playerEligiblePositions: () => [], playerIsBirthdayToday: () => false, playerSeasonContextText: () => '' }))
 
 const asset: Extract<TradeItem, { kind: 'player' }> = { kind: 'player', playerId: 'player-a', playerName: 'Player A', nbaId: '123', position: 'PG', nbaTeam: 'BOS' }
 let renderer: ReactTestRenderer | null = null

@@ -25,7 +25,7 @@ const Probe = ({ owner = 'account', authorized = true }: { owner?: string; autho
 beforeEach(() => {
     state.owner = 'account'; state.generation += 1; state.read.mockReset(); clearScreenViews(); renders.length = 0
     state.read.mockResolvedValue(payload())
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(input.includes('/version?') ? { version: '1', changes: [] } : { ok: true, view: await state.read() }))))
+    vi.stubGlobal('fetch', vi.fn(async (input: string) => new Response(JSON.stringify(input.includes('/version?') ? { version: '1', changes: [] } : await state.read()))))
 })
 afterEach(async () => { if (renderer) await act(async () => renderer?.unmount()); renderer = undefined; vi.unstubAllGlobals() })
 

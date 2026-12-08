@@ -99,19 +99,15 @@ export async function apiPost<T = unknown>(
     const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
     if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || pendingMutations(accountId).length > 0)) return withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, queued: { accountId, leagueId, rowIds, path, body: payload } })
     const result = await withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, waitForOnline: true })
-    await refreshAfterMutation(path, leagueId)
+    refreshAfterMutation(path, leagueId)
     return result
 }
 
-async function refreshAfterMutation(path: string, leagueId: string | null): Promise<void> {
-    if (path.startsWith('/trades/')) {
-        void Promise.resolve().then(() => {
-            invalidateScreenViews(leagueId ?? undefined)
-            return refreshScreenVersions(leagueId ?? undefined)
-        }).catch(() => undefined)
-        return
-    }
-    await refreshScreenVersions(leagueId ?? undefined)
+function refreshAfterMutation(path: string, leagueId: string | null): void {
+    void Promise.resolve().then(() => {
+        if (path.startsWith('/trades/')) invalidateScreenViews(leagueId ?? undefined)
+        return refreshScreenVersions(leagueId ?? undefined)
+    }).catch(() => undefined)
 }
 
 async function sendApiPost<T>(path: string, body: string, options: ApiRequestOptions): Promise<T> {
@@ -159,6 +155,6 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
 
 configureMutationReplay(async mutation => {
     const result = await withPwaMutation(`API ${mutation.path}`, () => sendApiPost(mutation.path, mutation.body, { requestId: mutation.id, expectedUserId: mutation.accountId }), { requestId: mutation.id })
-    await refreshAfterMutation(mutation.path, mutation.leagueId)
+    refreshAfterMutation(mutation.path, mutation.leagueId)
     return result
 })

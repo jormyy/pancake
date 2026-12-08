@@ -37,6 +37,81 @@ let fullyRestored = false
 let epoch = 0
 let streamGeneration = sessionGeneration()
 
+const viewRpcs: Record<ScreenName, string> = {
+    home: 'view_home', roster: 'view_roster', players: 'view_players', player: 'view_player',
+    trades: 'view_trades', 'trade-block': 'view_trade_block', 'trade-details': 'view_trade_details',
+    'trade-analysis': 'view_trade_analysis', league: 'view_league', 'league-schedule': 'view_league_schedule',
+    standings: 'view_standings', activity: 'view_activity', picks: 'view_picks', settings: 'view_settings',
+    lineup: 'view_lineup', 'claim-editor': 'view_claim_editor', 'draft-rooms': 'view_draft_rooms',
+    'draft-room': 'view_draft_room', profile: 'view_profile',
+}
+
+const postgrestBase = (() => {
+    const configured = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim()
+    if (configured) return configured.replace(/\/+$/, '')
+    const match = /^(.*?)\/functions\/v1\/api\/?$/.exec(API_URL)
+    return match ? match[1].replace(/\/+$/, '') : null
+})()
+
+const publicKey = process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() ?? ''
+
+type ViewAuth = { token: string; userId: string }
+
+type StoredViewAuth = { status?: string; session?: { access_token: string; expires_at?: number; user: { id: string } } | null }
+
+async function readAccessToken(): Promise<ViewAuth | null> {
+    const auth = await import('@/lib/supabase')
+    let stored: StoredViewAuth | null = null
+    try {
+        const read = auth.readStoredAuthState
+        if (typeof read === 'function') stored = read() as StoredViewAuth
+    } catch {}
+    const storedSession = stored?.status === 'valid' ? stored.session : null
+    if (storedSession && (storedSession.expires_at ?? 0) * 1000 - Date.now() > 60_000) return { token: storedSession.access_token, userId: storedSession.user.id }
+    const { data: { session } } = await auth.supabase.auth.getSession()
+    return session ? { token: session.access_token, userId: session.user.id } : null
+}
+
+async function readView<T>(scope: ScreenScope, params: Record<string, unknown>, token: string): Promise<T> {
+    const estimate = scope.screen === 'trade-analysis' && params.items && !params.tradeId
+    if (postgrestBase && !estimate) {
+        const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }
+        if (publicKey) headers.apikey = publicKey
+        const response = await fetch(`${postgrestBase}/rest/v1/rpc/${viewRpcs[scope.screen]}`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+                p_league_id: scope.leagueId ?? null,
+                p_member_id: scope.memberId ?? null,
+                p_params: scope.screen === 'home' ? { ...params, compact: true } : params,
+            }),
+            cache: 'no-store',
+            signal: AbortSignal.timeout(30_000),
+        })
+        let body: unknown = null
+        try { body = await response.json() } catch {}
+        if (!response.ok) {
+            const failure = body as { message?: unknown; error?: unknown } | null
+            const message = typeof failure?.message === 'string' && failure.message ? failure.message
+                : typeof failure?.error === 'string' && failure.error ? failure.error : 'Could not load this screen.'
+            throw new Error(message)
+        }
+        return body as T
+    }
+    const query = new URLSearchParams({ params: JSON.stringify(params) })
+    if (scope.screen === 'home') query.set('compact', '1')
+    if (scope.leagueId) query.set('leagueId', scope.leagueId)
+    if (scope.memberId) query.set('memberId', scope.memberId)
+    const response = await fetch(`${API_URL}/views/${scope.screen}?${query}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(30_000),
+    })
+    const body = await response.json() as { ok?: boolean; view?: T; error?: string }
+    if (!response.ok || body.ok !== true || body.view === undefined) throw new Error(body.error ?? 'Could not load this screen.')
+    return body.view
+}
+
 function byteLength(text: string): number {
     let bytes = 0
     for (let i = 0; i < text.length; i++) {
@@ -718,17 +793,12 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             if (cached) return cached.value
             throw new Error('Offline. Open this screen online first.')
         }
-        if (!cached && scope.screen !== 'home' && scope.leagueId && typeof window !== 'undefined' && typeof window.WebSocket === 'function') {
-            const { waitForLeagueChanges } = await import('@/lib/league-changes')
-            await waitForLeagueChanges(scope.leagueId)
-        }
-        if (scope.leagueId && options.checkVersion !== false) await checkVersion(scope, options.force)
+        if (cached && scope.leagueId && options.checkVersion !== false && !options.force) await checkVersion(scope)
         if (!current()) throw new Error('Your account or league changed. Please retry.')
         const selected = cachedScreenView<T>(scope)
         if (scope.leagueId && selected && !selected.dirty && !options.force) return selected.value
-        const { supabase } = await import('@/lib/supabase')
-        const { data: { session } } = await supabase.auth.getSession()
-        if (!current() || session?.user.id !== scope.accountId) throw new Error('Your account changed. Please retry.')
+        const auth = await readAccessToken()
+        if (!current() || !auth || auth.userId !== scope.accountId) throw new Error('Your account changed. Please retry.')
         let value!: T
         let revision: number
         let version: string
@@ -743,20 +813,18 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
             do {
                 const params = partialSection ? { ...scope.params, section: partialSection, matchupId: (partialBase as { matchup?: { id?: string } }).matchup?.id }
                     : offset ? { ...scope.params, offset } : scope.params ?? {}
-                const query = new URLSearchParams({ params: JSON.stringify(params) })
-                if (scope.screen === 'home') query.set('compact', '1')
-                if (scope.leagueId) query.set('leagueId', scope.leagueId)
-                if (scope.memberId) query.set('memberId', scope.memberId)
-                const response = await fetch(`${API_URL}/views/${scope.screen}?${query}`, { headers: { Authorization: `Bearer ${session.access_token}` }, cache: 'no-store', signal: AbortSignal.timeout(30_000) })
-                const body = await response.json() as { ok?: boolean; view?: T; error?: string }
+                const view = await readView<T>(scope, params, auth.token)
                 if (!current()) throw new Error('Your account or league changed. Please retry.')
-                if (!response.ok || body.ok !== true || body.view === undefined) throw new Error(body.error ?? 'Could not load this screen.')
+                if (!partialSection && scope.screen === 'home' && params.matchupId !== undefined
+                    && (view as { matchup?: { id?: string } } | null)?.matchup?.id !== String(params.matchupId).toLowerCase()) {
+                    throw new Error('This matchup is not available this week.')
+                }
                 if (partialSection) {
-                    const merged = partialSection === 'forecast' ? mergeHomeForecast(partialBase, body.view, version)
-                        : mergeHomeScores(partialBase, decodeSavedLiveView(body.view), version)
+                    const merged = partialSection === 'forecast' ? mergeHomeForecast(partialBase, view, version)
+                        : mergeHomeScores(partialBase, decodeSavedLiveView(view), version)
                     if (merged === undefined) { partialSection = undefined; forecastReads.delete(key); scoreReads.delete(key); continue }
                     value = merged as T
-                } else value = scope.screen === 'home' ? decodeSavedLiveView(body.view) : body.view
+                } else value = scope.screen === 'home' ? decodeSavedLiveView(view) : view
                 if (!paginated) break
                 const page = value as PlayerPages
                 combined = combined ? mergePlayerPage(combined, page, offset) : { ...page, nextOffset: page.players.length }
@@ -769,11 +837,9 @@ export async function readScreenView<T>(scope: ScreenScope, options: { force?: b
                 if (typeof published !== 'string' || !/^\d+$/.test(published)) throw new Error('Could not read the schedule version.')
                 version = published
             }
-            if (scope.screen === 'home') {
-                const raw = (value as { context?: { version?: unknown } } | null)?.context?.version
-                const published = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw
-                try { if (typeof published === 'string' && compareLeagueVersions(published, version) > 0) version = published } catch {}
-            }
+            const raw = (value as { context?: { version?: unknown } } | null)?.context?.version
+            const published = typeof raw === 'number' && Number.isSafeInteger(raw) ? String(raw) : raw
+            try { if (typeof published === 'string' && /^\d+$/.test(published) && compareLeagueVersions(published, version) > 0) version = published } catch {}
         } while (revision !== (revisions.get(key) ?? 0) || Boolean(scope.leagueId && screenAffected(scope, leagueVersionSnapshot(scope.leagueId), version, value)))
         if (scope.leagueId) {
             seedLeagueVersion(scope.leagueId, version)

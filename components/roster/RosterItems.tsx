@@ -16,7 +16,7 @@ import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
 import { getEligiblePositions } from '@/lib/players'
 import { TradePickItem } from '@/lib/trades'
-import { scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/waivers'
+import { claimResultDateLabel, scheduledClaimLabel, scheduledClaimRunAt, WaiverClaim } from '@/lib/waivers'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { rosterLocation } from '@/lib/roster-capacity'
 
@@ -119,11 +119,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
         : colors.dangerDark
     const statusText = claim.status === 'pending'
         ? `Processes ${scheduledClaimLabel(claim.processDate, timezone)}`
-        : claim.status === 'succeeded'
-          ? 'Succeeded'
-          : claim.status === 'failed_roster'
-            ? 'Failed: roster full'
-            : 'Failed: outbid'
+        : `${claim.status === 'succeeded' ? 'Succeeded' : claim.status === 'failed_roster' ? 'Failed: roster full' : 'Failed: outbid'} · ${claimResultDateLabel(claim, timezone)}`
     return (
 
         <MotionView style={styles.claimRow} preset="rise">

@@ -98,6 +98,7 @@ It drops 17 strictly prefix-redundant non-unique B-tree indexes and redefines `p
 It registers retention policies for six bounded tables that had none and revokes client and service-role execution of `private.assert_trade_assets_acceptance_ready`, whose only callers run as `postgres`. It changes no data and needs no Edge or frontend release.
 Rollback: `DELETE FROM private.retention_rules` for the six relations, and `GRANT EXECUTE` on the function to `PUBLIC`.
 `20261231200000_perf_sub10ms_rpc_views.sql` (829) and `20261231210000_perf_cold_rpc_views.sql` (830) follow, adding targeted indexes and redefining screen `view_*` RPCs in place with unchanged signatures and shapes. They need no Edge or frontend release.
+`20261231220000_view_claims_processed_at.sql` follows them, for 831 migrations. It redefines `public.view_claims` in place with the same signature and adds `processedAt` to each claim; the frontend falls back to the scheduled date until it is applied, so it needs no Edge release.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.
