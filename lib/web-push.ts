@@ -173,8 +173,9 @@ function sameSubscription(left: PushSubscription, right: PushSubscription): bool
 }
 
 async function serverRegistered(subscription: PushSubscription, operation: Operation): Promise<boolean> {
+    const keys = subscription.toJSON().keys
     const result = await apiReadPost<{ registered?: boolean }>('/profile/web-push/status',
-        { endpoint: subscription.endpoint },
+        { endpoint: subscription.endpoint, p256dh: keys?.p256dh ?? '', auth: keys?.auth ?? '' },
         { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
     return result.registered === true
 }

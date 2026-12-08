@@ -42,6 +42,7 @@ let permission: NotificationPermission
 let decideWebPushIntent: typeof import('@/lib/web-push-state')['decideWebPushIntent']
 const calls: string[] = []
 const server = new Map<string, string>()
+const serverKeys = new Map<string, { p256dh: string; auth: string }>()
 const pushManager = {
     getSubscription: vi.fn(async () => current),
     subscribe: vi.fn(async () => {
@@ -87,6 +88,7 @@ beforeEach(async () => {
     vi.clearAllMocks()
     calls.length = 0
     server.clear()
+    serverKeys.clear()
     authorities.clear()
     intent = { revision: 'initial-test', ownerId: 'owner-a', allowed: true, pushEnabled: true, reason: 'active' }
     mocks.sessionOwner.mockReturnValue('owner-a')
@@ -126,13 +128,23 @@ beforeEach(async () => {
         if (path === '/profile/web-push/config') return { ok: true, publicKey: PUBLIC_KEY }
         if (path === '/profile/web-push/unsubscribe') {
             server.delete(body.endpoint ?? '')
+            serverKeys.delete(body.endpoint ?? '')
             return { ok: true, applied: true, generation: 1, revocationCredential: 'B'.repeat(43) }
         }
-        if (body.endpoint) server.set(body.endpoint, mocks.sessionOwner() ?? '')
+        if (body.endpoint) {
+            server.set(body.endpoint, mocks.sessionOwner() ?? '')
+            serverKeys.set(body.endpoint, { p256dh: (body as { p256dh?: string }).p256dh ?? '', auth: (body as { auth?: string }).auth ?? '' })
+        }
         return { ok: true, applied: true, generation: (authorities.get(body.endpoint ?? '')?.generation ?? 0) + 1, revocationCredential: 'B'.repeat(43) }
     })
-    mocks.apiReadPost.mockImplementation(async (_path: string, body: { endpoint?: string }) =>
-        ({ ok: true, registered: server.get(body.endpoint ?? '') === mocks.sessionOwner() }))
+    mocks.apiReadPost.mockImplementation(async (_path: string, body: { endpoint?: string; p256dh?: string; auth?: string }) => {
+        const stored = serverKeys.get(body.endpoint ?? '')
+        return {
+            ok: true,
+            registered: server.get(body.endpoint ?? '') === mocks.sessionOwner()
+                && stored?.p256dh === body.p256dh && stored.auth === body.auth,
+        }
+    })
     installBrowser()
 })
 
@@ -385,6 +397,23 @@ describe('web push ownership admission', () => {
         await expect(syncWebPushSubscription()).rejects.toThrow('reply lost')
         await expect(getWebPushStatus()).resolves.toBe('on')
         expect(server.get('https://web.push.apple.com/existing')).toBe('owner-a')
+    })
+
+    it('repairs stale server keys before reporting on', async () => {
+        permission = 'granted'
+        const { enableWebPush, getWebPushStatus } = await load()
+        await expect(enableWebPush()).resolves.toBe('on')
+        const endpoint = current!.endpoint
+        const fresh = serverKeys.get(endpoint)!
+        serverKeys.set(endpoint, { p256dh: 'stale-p256dh', auth: 'stale-auth' })
+        await expect(getWebPushStatus()).resolves.toBe('on')
+        expect(serverKeys.get(endpoint)).toEqual(fresh)
+        expect(mocks.apiReadPost).toHaveBeenLastCalledWith('/profile/web-push/status',
+            { endpoint, p256dh: fresh.p256dh, auth: fresh.auth },
+            expect.objectContaining({ expectedUserId: 'owner-a' }))
+        expect(mocks.apiPost.mock.calls.some(([path, body]) => path === '/profile/web-push/subscribe'
+            && (body as { p256dh?: string }).p256dh === fresh.p256dh
+            && (body as { auth?: string }).auth === fresh.auth)).toBe(true)
     })
 
     it('never reports on when the browser drops the subscription while saving', async () => {
