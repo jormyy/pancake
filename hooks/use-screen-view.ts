@@ -47,7 +47,7 @@ export function useScreenView<T>(scope: ScreenScope | null, enabled = true, opti
         setState(previous => previous.key === selectedKey ? { ...previous, loading: true, error: null } : previous)
         try {
             const requestScope = params ? { ...selected, params } : selected
-            const revalidate = selected.screen === 'home' && checkVersion && !force
+            const revalidate = selected.screen === 'home' && checkVersion && !force && Boolean(cachedScreenView(requestScope))
             if (revalidate) await revalidateScreenVersion(requestScope)
             if (sequence !== request.current || current.current !== selectedKey || sessionGeneration() !== generation) return false
             const data = await readScreenView<T>(requestScope, { force, checkVersion: revalidate ? false : checkVersion })

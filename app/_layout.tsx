@@ -2,7 +2,7 @@ import { OfflineMutationNotice } from '@/components/OfflineMutationNotice'
 import { DefaultTheme, ThemeProvider } from '@react-navigation/native'
 import { useFonts } from 'expo-font'
 import { Stack, useRouter, useSegments } from 'expo-router'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type PropsWithChildren } from 'react'
 import { View } from 'react-native'
 
 import { colors } from '@/constants/tokens'
@@ -55,9 +55,10 @@ function RootContent() {
     const [navigationMounted, setNavigationMounted] = useState(false)
     const router = useRouter()
     const segments = useSegments()
-    useWebPushNotifications()
     const firstSegment = segments[0]
     const inAuthGroup = firstSegment === '(auth)' || firstSegment === 'sign-in' || firstSegment === 'sign-up'
+    const route = inAuthGroup ? segments[segments.length - 1] : null
+    const authenticated = !!session && !inAuthGroup
 
     useEffect(() => { setNavigationMounted(true) }, [])
 
@@ -70,29 +71,41 @@ function RootContent() {
         }
     }, [session, loading, inAuthGroup, router, navigationMounted])
 
-    const webChrome = !!session && !inAuthGroup
-
     const stack = (
-        <View style={STACK_STYLE}>
-            <LeagueAccessNotice />
-            <OfflineMutationNotice />
-            <Stack>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                <Stack.Screen name="(modals)" options={{ headerShown: false }} />
-                <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+        <Stack>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+            <Stack.Screen name="(modals)" options={{ headerShown: false }} />
+            <Stack.Screen name="+not-found" options={{ headerShown: false }} />
 
-                <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
-            </Stack>
-        </View>
+            <Stack.Screen name="player/[id]" options={{ headerShown: false }} />
+        </Stack>
     )
+
+    if (!authenticated) {
+        return (
+            <AuthHydrationFrame route={route}>
+                <View style={STACK_STYLE}>{stack}</View>
+            </AuthHydrationFrame>
+        )
+    }
+
+    return <AuthenticatedShell route={route}>{stack}</AuthenticatedShell>
+}
+
+function AuthenticatedShell({ route, children }: PropsWithChildren<{ route: string | null }>) {
+    useWebPushNotifications()
 
     return (
         <LeagueProvider>
             <PerfBeacon />
-            <WebAppShell chrome={webChrome}>
-                <AuthHydrationFrame route={inAuthGroup ? segments[segments.length - 1] : null}>
-                    {stack}
+            <WebAppShell chrome>
+                <AuthHydrationFrame route={route}>
+                    <View style={STACK_STYLE}>
+                        <LeagueAccessNotice />
+                        <OfflineMutationNotice />
+                        {children}
+                    </View>
                 </AuthHydrationFrame>
             </WebAppShell>
         </LeagueProvider>

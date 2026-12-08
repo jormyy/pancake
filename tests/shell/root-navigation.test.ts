@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RootLayout, * as RootExports from '@/app/_layout'
 import * as ModalExports from '@/app/(modals)/_layout'
 
-const navigation = vi.hoisted(() => ({ ready: false, authenticated: false, replace: vi.fn() }))
+const navigation = vi.hoisted(() => ({ ready: false, authenticated: false, replace: vi.fn(), segments: ['(auth)', 'sign-in'], mounted: [] as string[] }))
 
 vi.mock('@/app/player/[id]', () => ({ default: () => null }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: (value: unknown) => value } }))
@@ -15,19 +15,21 @@ vi.mock('@expo-google-fonts/outfit', () => ({ Outfit_500Medium: 500, Outfit_600S
 vi.mock('expo-font', () => ({ useFonts: () => [], FontDisplay: { SWAP: 'swap' } }))
 vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
 vi.mock('@/hooks/use-auth', () => ({ AuthProvider: ({ children }: React.PropsWithChildren) => children, useAuth: () => ({ session: navigation.authenticated ? { user: { id: 'user' } } : null, loading: false }) }))
-vi.mock('@/contexts/league-context', () => ({ LeagueProvider: ({ children }: React.PropsWithChildren) => children, useLeagueContext: () => ({ current: null }) }))
-vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
+vi.mock('@/contexts/league-context', () => ({ LeagueProvider: ({ children }: React.PropsWithChildren) => { navigation.mounted.push('league'); return children }, useLeagueContext: () => ({ current: null }) }))
+vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => { navigation.mounted.push('push') } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/auth/AuthHydrationFrame', () => ({ AuthHydrationFrame: ({ children }: React.PropsWithChildren) => children }))
-vi.mock('@/components/LeagueAccessNotice', () => ({ LeagueAccessNotice: () => null }))
-vi.mock('@/components/navigation/WebTabShell', () => ({ WebAppShell: ({ children }: React.PropsWithChildren) => children }))
+vi.mock('@/components/LeagueAccessNotice', () => ({ LeagueAccessNotice: () => { navigation.mounted.push('access'); return null } }))
+vi.mock('@/components/OfflineMutationNotice', () => ({ OfflineMutationNotice: () => { navigation.mounted.push('offline'); return null } }))
+vi.mock('@/hooks/use-perf-beacon', () => ({ PerfBeacon: () => { navigation.mounted.push('perf'); return null } }))
+vi.mock('@/components/navigation/WebTabShell', () => ({ WebAppShell: ({ children }: React.PropsWithChildren) => { navigation.mounted.push('shell'); return children } }))
 vi.mock('expo-router', () => ({
     usePathname: () => '/sign-in', useGlobalSearchParams: () => ({}),
     useNavigationContainerRef: () => ({ addListener: () => () => {} }),
-    useRouter: () => ({ replace: navigation.replace }), useSegments: () => ['(auth)', 'sign-in'],
+    useRouter: () => ({ replace: navigation.replace }), useSegments: () => navigation.segments,
     Stack: Object.assign(({ children }: React.PropsWithChildren) => {
         const [ready, setReady] = React.useState(false)
         navigation.ready = ready
@@ -41,6 +43,8 @@ let screen: ReactTestRenderer
 beforeEach(() => {
     navigation.ready = false
     navigation.authenticated = false
+    navigation.segments = ['(auth)', 'sign-in']
+    navigation.mounted.length = 0
     navigation.replace.mockReset().mockImplementation(() => {
         if (!navigation.ready) throw new Error('Navigation is not mounted')
     })
@@ -56,6 +60,18 @@ it('waits for the navigator to mount before redirecting a cached session', async
     navigation.authenticated = true
     await act(async () => { screen = create(React.createElement(RootLayout)) })
     expect(navigation.replace).toHaveBeenCalledWith('/')
+})
+
+it('keeps auth routes outside the authenticated shell and its providers', async () => {
+    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    expect(navigation.mounted).toEqual([])
+})
+
+it('mounts the authenticated shell and its providers for signed-in app routes', async () => {
+    navigation.authenticated = true
+    navigation.segments = ['(tabs)']
+    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    expect([...new Set(navigation.mounted)]).toEqual(['push', 'league', 'perf', 'shell', 'access', 'offline'])
 })
 
 
