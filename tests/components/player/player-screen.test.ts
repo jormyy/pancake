@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import PlayerDetailScreen from '@/components/screens/player/[id]'
+import PlayerDetailScreen from '@/app/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
@@ -283,12 +283,24 @@ it('shows the publish date beside each player news item', async () => {
     expect(text.indexOf('Wire · Dec 6, 2026')).toBeLessThan(text.indexOf('Blog · Dec 4, 2026'))
 })
 
-it('shows the dynasty rank control and birthday summary in the player header', async () => {
+it('shows age, experience, and rank inside Player info and absent from the header', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
-    state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3 }), id: 'player' }
+    state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3, height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 }), id: 'player' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    const summary = screen!.root.findByProps({ testID: 'player-summary-line' })
+    expect(summary.findByProps({ children: 'Turns 27 today · Yr 4' })).toBeDefined()
     expect(screen!.root.findByProps({ testID: 'player-rank-control' }).findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
-    expect(screen!.root.findByProps({ testID: 'player-summary-line' }).findByProps({ children: 'Turns 27 today · Yr 4' })).toBeDefined()
+    const rankControl = screen!.root.findByProps({ testID: 'player-rank-control' })
+    expect(rankControl.props.accessibilityLabel).toBe('Dynasty rank #12')
+    expect(rankControl.props.accessibilityHint).toContain('Pancake does not compute it.')
+    const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
+    expect(rankSheet.props.title).toBe('Dynasty rank #12')
+    await act(async () => rankControl.props.onPress())
+    expect(screen!.root.findByType('Sheet' as React.ElementType).props.visible).toBe(true)
+    const header = screen!.root.findByType(PlayerHeader)
+    expect(header.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
+    expect(screen!.root.findByProps({ testID: 'player-availability' })).toBeDefined()
+    expect(screen!.root.findByProps({ testID: 'player-bio-line' }).props.children).toBe('6′8″, 222 lb · 2026 draft · Rd 1, #21')
     vi.useRealTimers()
 })

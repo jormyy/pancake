@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import ProfileScreen from '@/components/screens/tabs/profile'
+import ProfileScreen from '@/app/(tabs)/profile'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
 import { NotificationSettings } from '@/components/settings/NotificationSettings'
 import { Button } from '@/components/ui'
@@ -50,6 +50,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), showSuccess: vi.fn(), confir
 vi.mock('@/lib/web-push', () => ({
     enableWebPush: vi.fn(), disableWebPush: vi.fn(), getWebPushStatus: vi.fn(),
     getWebPushPublicKey: vi.fn(async () => 'synthetic-public-key'), sendTestWebPush: vi.fn(),
+    webPushDeniedHint: vi.fn(() => 'Notifications are blocked.'),
 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

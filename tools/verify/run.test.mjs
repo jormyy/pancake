@@ -7,7 +7,7 @@ import os from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { createServer } from 'node:http'
-import { requireLocal, stackConfig, refreshAppSources } from './run.mjs'
+import { generateVapidEnvironment, requireLocal, stackConfig, refreshAppSources } from './run.mjs'
 import { assertTradeProof, assertTradeSenderStates, beginTradeProof, reserveTradeCapture, tradeProofReceiptName } from './trade-proof.mjs'
 import { localFixtureEnv } from './local-fetch.mjs'
 
@@ -17,6 +17,16 @@ test('local endpoint guard rejects hosted, lookalike, and wrong-protocol endpoin
   for (const url of ['https://example.supabase.co', 'http://127.0.0.1.evil.test:54121', 'file:///etc/passwd', 'http://127.0.0.1:80']) {
     assert.throws(() => requireLocal(url), url)
   }
+})
+
+test('each local run gets an independent valid VAPID key pair', async () => {
+  const first = await generateVapidEnvironment()
+  const second = await generateVapidEnvironment()
+  assert.match(first.WEB_PUSH_VAPID_PUBLIC_KEY, /^[A-Za-z0-9_-]{87}$/)
+  assert.match(first.WEB_PUSH_VAPID_PRIVATE_KEY, /^[A-Za-z0-9_-]{43}$/)
+  assert.equal(first.WEB_PUSH_VAPID_SUBJECT, 'mailto:verify@example.invalid')
+  assert.notEqual(first.WEB_PUSH_VAPID_PUBLIC_KEY, second.WEB_PUSH_VAPID_PUBLIC_KEY)
+  assert.notEqual(first.WEB_PUSH_VAPID_PRIVATE_KEY, second.WEB_PUSH_VAPID_PRIVATE_KEY)
 })
 
 test('fixture transport closes local HTTP connections while preserving request data', async () => {

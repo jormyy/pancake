@@ -41,7 +41,7 @@ Do not claim iOS home-screen behavior from Chromium viewport checks.
 | [League](league.md) | Standings, schedule, activity, settings, history, bracket, picks, guarded dynasty calendar-year repair |
 | [Player](player.md) | Profile, statistics, season picker, news, roster actions |
 | [Drafts](draft.md) | Auction, rookie draft, mock rooms, draft board |
-| [Settings](settings.md) | Profile, theme, notifications, create/join, password |
+| [Settings](settings.md) | Profile, theme, notifications, desktop Web Push delivery, create/join, password |
 | [PWA](pwa.md) | Update, offline banner, recovery, standalone limitations |
 | [Public league pages](public-web.md) | No-JavaScript discovery, name search, CLI parity, privacy, read limit |
 | [Design system](design-system.md) | Shared type and spacing, flat backdrop, safe areas, 44px targets, fixed journeys |
