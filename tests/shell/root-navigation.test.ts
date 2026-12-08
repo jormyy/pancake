@@ -11,7 +11,7 @@ const navigation = vi.hoisted(() => ({
     mounts: { boot: 0, league: 0, stack: 0 },
 }))
 
-vi.mock('@/app/player/[id]', () => ({ default: () => null }))
+vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@react-navigation/native', () => ({ DefaultTheme: { colors: {} }, ThemeProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/constants/fonts', () => ({ criticalFonts: {} }))

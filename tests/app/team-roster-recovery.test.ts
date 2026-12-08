@@ -2,7 +2,7 @@ import { clearPersistentCaches, writePersistentCache } from '@/lib/persistent-ca
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import TeamRosterScreen from '@/app/(modals)/team-roster'
+import TeamRosterScreen from '@/components/screens/modals/team-roster'
 import type { RosterPlayer } from '@/lib/roster'
 
 const mocks = vi.hoisted(() => ({

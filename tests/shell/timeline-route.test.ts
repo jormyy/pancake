@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
-import TimelineRoute from '@/app/(modals)/timeline'
+import TimelineRoute from '@/components/screens/modals/timeline'
 
 const state = vi.hoisted(() => ({ failed: false, loads: 0 }))
 vi.mock('react-native', () => ({ Text: 'Text', View: 'View', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
