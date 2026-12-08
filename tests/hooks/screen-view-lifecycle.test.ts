@@ -43,6 +43,23 @@ it('does no network work for an inactive screen', async () => {
     await act(async () => { renderer.unmount() })
 })
 
+it('skips version revalidation on a cold home miss', async () => {
+    state.online = true
+    vi.stubGlobal('navigator', { onLine: true })
+    const fetch = vi.fn().mockReturnValue(new Promise<Response>(() => {}))
+    vi.stubGlobal('fetch', fetch)
+    const home: ScreenScope = { ...scope, screen: 'home' }
+    let refresh!: (force?: boolean, checkVersion?: boolean) => Promise<boolean>
+    let renderer!: ReactTestRenderer
+    const Probe = () => { refresh = useScreenView<{ text: string }>(home).refresh; return null }
+    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { void refresh(); await Promise.resolve(); await Promise.resolve() })
+    expect(state.requests).not.toHaveBeenCalled()
+    expect(fetch).toHaveBeenCalledOnce()
+    await act(async () => renderer.unmount())
+    vi.unstubAllGlobals()
+})
+
 it.each(['home', 'roster', 'players', 'waivers', 'trades-offers', 'trades-block', 'trades-history', 'league'])('paints the saved %s view before background validation', async screen => {
     state.online = true
     vi.stubGlobal('navigator', { onLine: true })
