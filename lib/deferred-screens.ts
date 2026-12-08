@@ -20,7 +20,9 @@ export const deferredRoster = createDeferredScreen(() => import('@/components/sc
 export const deferredDraft = createDeferredScreen(() => import('@/components/screens/tabs/draft'))
 export const deferredProfile = createDeferredScreen(() => import('@/components/screens/tabs/profile'))
 
-const AUTHENTICATED_SCREENS = [
+type DeferredScreenPreloader = { preload: () => Promise<unknown> }
+
+const AUTHENTICATED_SCREENS: DeferredScreenPreloader[] = [
     deferredLeague,
     deferredRoster,
     deferredTrades,
@@ -42,13 +44,67 @@ const AUTHENTICATED_SCREENS = [
     deferredChangePassword,
 ]
 
+const DEFERRED_ROUTE_SCREENS: Record<string, DeferredScreenPreloader> = {
+    '/draft': deferredDraft,
+    '/timeline': deferredTimeline,
+    '/league': deferredLeague,
+    '/roster': deferredRoster,
+    '/trades': deferredTrades,
+    '/players': deferredPlayers,
+    '/profile': deferredProfile,
+    '/lineup': deferredLineup,
+    '/matchup': deferredMatchup,
+    '/team-roster': deferredTeamRoster,
+    '/claim-player': deferredClaimPlayer,
+    '/propose-trade': deferredProposeTrade,
+    '/commissioner-settings': deferredCommissionerSettings,
+    '/draft-room': deferredDraftRoom,
+    '/rookie-draft-room': deferredRookieDraftRoom,
+    '/create-league': deferredCreateLeague,
+    '/join-league': deferredJoinLeague,
+    '/change-password': deferredChangePassword,
+}
+
+const PLAYER_ROUTE = /^\/player\/[^/]+$/
+
+const normalizePathname = (pathname: string) => {
+    const pathOnly = pathname.split(/[?#]/)[0]
+    const rooted = pathOnly.startsWith('/') ? pathOnly : `/${pathOnly}`
+    const collapsed = rooted.replace(/\/{2,}/g, '/').replace(/^\/(?:\(tabs\)|\(modals\)|\(auth\))(?=\/|$)/, '')
+    if (collapsed.length > 1) return collapsed.replace(/\/+$/, '')
+    return '/'
+}
+
+export function getDeferredScreenForPathname(pathname: string): DeferredScreenPreloader | null {
+    const normalized = normalizePathname(pathname)
+    if (normalized === '/' || normalized === '/sign-in' || normalized === '/sign-up' || normalized === '/notification-settings') return null
+    if (PLAYER_ROUTE.test(normalized)) return deferredPlayerDetail
+    return DEFERRED_ROUTE_SCREENS[normalized] ?? null
+}
+
+export function preloadDeferredScreenForPathname(pathname: string): Promise<void> {
+    const screen = getDeferredScreenForPathname(pathname)
+    if (!screen) return Promise.resolve()
+    return screen.preload().then(() => undefined, () => undefined)
+}
+
 type IdleWindow = Window & {
     requestIdleCallback?: (callback: () => void, options?: { timeout?: number }) => number
     cancelIdleCallback?: (handle: number) => void
 }
 
-export function preloadAuthenticatedScreens(): () => void {
+const currentPathname = () => typeof window !== 'undefined' && typeof window.location?.pathname === 'string'
+    ? window.location.pathname
+    : null
+
+const initialPathname = currentPathname()
+if (initialPathname !== null) void preloadDeferredScreenForPathname(initialPathname)
+
+export function preloadAuthenticatedScreens(priorityPathname?: string): () => void {
     const target = globalThis as unknown as IdleWindow
+    const pathname = priorityPathname ?? currentPathname()
+    const priority = pathname === null ? null : getDeferredScreenForPathname(pathname)
+    const queue = priority ? AUTHENTICATED_SCREENS.filter(screen => screen !== priority) : AUTHENTICATED_SCREENS
     let cancelled = false
     let handle: number | null = null
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -65,7 +121,7 @@ export function preloadAuthenticatedScreens(): () => void {
 
     const run = () => {
         if (cancelled) return
-        const screen = AUTHENTICATED_SCREENS[index]
+        const screen = queue[index]
         index += 1
         if (!screen) return
         void screen.preload()
@@ -73,7 +129,13 @@ export function preloadAuthenticatedScreens(): () => void {
             .then(() => schedule(run))
     }
 
-    schedule(run)
+    if (priority) {
+        void priority.preload()
+            .catch(() => undefined)
+            .then(() => schedule(run))
+    } else {
+        schedule(run)
+    }
 
     return () => {
         cancelled = true
