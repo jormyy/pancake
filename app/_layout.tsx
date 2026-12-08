@@ -82,11 +82,19 @@ function RootContent() {
         </Stack>
     )
 
-    if (!authenticated) {
+    if (inAuthGroup) {
         return (
             <AuthHydrationFrame route={route}>
                 <View style={STACK_STYLE}>{stack}</View>
             </AuthHydrationFrame>
+        )
+    }
+
+    if (!authenticated) {
+        return (
+            <LeagueProvider>
+                <View style={STACK_STYLE}>{stack}</View>
+            </LeagueProvider>
         )
     }
 

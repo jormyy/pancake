@@ -74,6 +74,12 @@ it('mounts the authenticated shell and its providers for signed-in app routes', 
     expect([...new Set(navigation.mounted)]).toEqual(['push', 'league', 'perf', 'shell', 'access', 'offline'])
 })
 
+it('keeps the league provider mounted on app routes while the session restores', async () => {
+    navigation.segments = ['(tabs)']
+    await act(async () => { screen = create(React.createElement(RootLayout)) })
+    expect([...new Set(navigation.mounted)]).toEqual(['league'])
+})
+
 
 it('suppresses the player header before the lazy route mounts', async () => {
     await act(async () => { screen = create(React.createElement(RootLayout)) })
