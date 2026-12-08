@@ -330,6 +330,26 @@ it('preserves search debounce and resets the search on a new draft without a dup
     expect(boundary.prospects.mock.calls.length - before).toBe(1)
 })
 
+it('filters loaded prospects immediately by name, team, and position and restores them when cleared', async () => {
+    boundary.players = [
+        { id: 'a', display_name: 'Alpha Rookie', nba_team: 'LAL', position: 'PG', nba_id: null },
+        { id: 'b', display_name: 'Beta Rookie', nba_team: 'BOS', position: 'SG', nba_id: null },
+    ]
+    await mount(false)
+    const reads = boundary.prospects.mock.calls.length
+    await act(async () => { latest.setQuery('lal') })
+    expect(latest.prospects.map(player => player.id)).toEqual(['a'])
+    await act(async () => { latest.setQuery('sg') })
+    expect(latest.prospects.map(player => player.id)).toEqual(['b'])
+    await act(async () => { latest.setQuery('beta') })
+    expect(latest.prospects.map(player => player.id)).toEqual(['b'])
+    expect(boundary.prospects.mock.calls.length).toBe(reads)
+    await advance(300)
+    expect(boundary.prospects).toHaveBeenLastCalledWith('draft', 'beta')
+    await act(async () => { latest.setQuery('') })
+    expect(latest.prospects.map(player => player.id)).toEqual(['a', 'b'])
+})
+
 it('rejects old callbacks after a draft switch and cancels queued work on unmount', async () => {
     await mount()
     const old = boundary.callbacks.at(-1)!

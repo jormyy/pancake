@@ -254,7 +254,7 @@ export function useRookieDraftRoomController({
         const readEpoch = capture()
         const requestId = ++prospectsSeqRef.current
         const requestedDraftId = draftId
-        const requestedQuery = q
+        const requestedQuery = q?.trim() ?? ''
         if (!requestedDraftId) {
             setProspects([])
             setProspectsLoading(false)
@@ -262,20 +262,25 @@ export function useRookieDraftRoomController({
         }
         setProspectsLoading(true)
         try {
-            const room = leagueId && memberId ? await readScreenView<{ prospects?: RookieProspect[] }>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId, ...(requestedQuery?.trim() ? { query: requestedQuery.trim() } : {}) }), { checkVersion: false }) : null
+            const room = leagueId && memberId ? await readScreenView<{ prospects?: RookieProspect[] }>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId, ...(requestedQuery ? { query: requestedQuery } : {}) }), { checkVersion: false }) : null
             const data = room?.prospects ?? []
             if (!activityIsCurrent(readEpoch) || prospectsSeqRef.current !== requestId || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
             prospectsDirtyRef.current = false
-            lastSearchQueryRef.current = requestedQuery?.trim() ?? ''
-            if (!requestedQuery?.trim()) writePersistentCache(`${cacheKey}:prospects`, data)
-            setProspects(data)
+            lastSearchQueryRef.current = requestedQuery
+            if (!requestedQuery) writePersistentCache(`${cacheKey}:prospects`, data)
+            setProspects(previous => {
+                if (!requestedQuery) return data
+                const known = new Set(previous.map(player => player.id))
+                const additions = data.filter(player => !known.has(player.id))
+                return additions.length ? [...previous, ...additions] : previous
+            })
             setProspectsError(null)
             return true
         } catch (e) {
             if (!activityIsCurrent(readEpoch) || prospectsSeqRef.current !== requestId || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
             prospectsDirtyRef.current = true
             console.error(e)
-            setProspectsError({ ownerKey: readOwnerKey, query: requestedQuery?.trim() ?? '',
+            setProspectsError({ ownerKey: readOwnerKey, query: requestedQuery,
                 message: getErrorMessage(e) ?? 'Failed to load prospects' })
             return false
         } finally {
@@ -857,10 +862,18 @@ export function useRookieDraftRoomController({
         await reloadRoom.run(true)
     }, [reloadRoom])
 
+    const matchedProspects = useMemo(() => {
+        const needle = query.trim().toLowerCase()
+        if (!needle) return prospects
+        return prospects.filter(player => (player.display_name ?? '').toLowerCase().includes(needle)
+            || (player.nba_team ?? '').toLowerCase().includes(needle)
+            || (player.position ?? '').toLowerCase().includes(needle))
+    }, [prospects, query])
+
     const availableProspects = useMemo(() => {
         const picked = new Set(visibleState?.picks.flatMap(pick => pick.player ? [pick.player.id] : []) ?? [])
-        return prospects.filter(player => !picked.has(player.id))
-    }, [prospects, visibleState?.picks])
+        return matchedProspects.filter(player => !picked.has(player.id))
+    }, [matchedProspects, visibleState?.picks])
 
     return {
         state: visibleState,
