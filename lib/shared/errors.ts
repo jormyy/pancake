@@ -16,12 +16,19 @@ export function errorCode(error: unknown): string | undefined {
     return typeof code === 'string' ? code : undefined
 }
 
+export function errorStatus(error: unknown): number | undefined {
+    const status = typeof error === 'object' && error !== null ? (error as { status?: unknown }).status : undefined
+    return typeof status === 'number' ? status : undefined
+}
+
 export class RequestError extends Error {
     code?: string
+    status?: number
 
-    constructor(message: string, options: { code?: string } = {}) {
+    constructor(message: string, options: { code?: string; status?: number } = {}) {
         super(message)
         this.code = options.code
+        this.status = options.status
     }
 }
 
