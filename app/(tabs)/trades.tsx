@@ -7,7 +7,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useIsFocused } from '@react-navigation/native'
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { isTradingClosed } from '@/lib/league'
@@ -38,6 +38,7 @@ import { useTradeBlock } from '@/hooks/use-trade-block'
 import { useTradeActions } from '@/hooks/use-trade-actions'
 import { useRosterHoldReady } from '@/hooks/use-roster-hold-ready'
 import { rosterLimits } from '@/lib/roster-capacity'
+import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 
 import { useAuth } from '@/hooks/use-auth'
 import {
@@ -52,7 +53,6 @@ import {
 export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 
-const TradeAnalyzer = lazy(() => import('@/components/trades/TradeAnalyzer'))
 const STATIC_TRADE_LIMIT = 10
 
 function blockColumns(usableWidth: number) {
@@ -347,9 +347,7 @@ function TradesScreen() {
 
     if (ownedAnalyzerTrade) return <Page title="Trade value">
         <PageHeader title="Trade value" showTitle onBack={() => setAnalyzerTrade(null)} backLabel="Back to trades" />
-        <Suspense fallback={<View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />}>
-            <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
-        </Suspense>
+        <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
         {resourceStatus}
     </Page>
 
