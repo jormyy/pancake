@@ -9,52 +9,52 @@
       "count": 6
     }
   },
-  "app/(modals)/change-password.tsx": {
+  "components/screens/modals/change-password.tsx": {
     "pancake/scoped-resource": {
       "count": 5
     }
   },
-  "app/(modals)/claim-player.tsx": {
+  "components/screens/modals/claim-player.tsx": {
     "pancake/scoped-resource": {
       "count": 19
     }
   },
-  "app/(modals)/create-league.tsx": {
+  "components/screens/modals/create-league.tsx": {
     "pancake/scoped-resource": {
       "count": 3
     }
   },
-  "app/(modals)/join-league.tsx": {
+  "components/screens/modals/join-league.tsx": {
     "pancake/scoped-resource": {
       "count": 2
     }
   },
-  "app/(modals)/lineup.tsx": {
+  "components/screens/modals/lineup.tsx": {
     "pancake/scoped-resource": {
       "count": 1
     }
   },
-  "app/(modals)/propose-trade.tsx": {
+  "components/screens/modals/propose-trade.tsx": {
     "pancake/scoped-resource": {
       "count": 23
     }
   },
-  "app/(modals)/team-roster.tsx": {
+  "components/screens/modals/team-roster.tsx": {
     "pancake/scoped-resource": {
       "count": 4
     }
   },
-  "app/(tabs)/profile.tsx": {
+  "components/screens/tabs/profile.tsx": {
     "pancake/scoped-resource": {
       "count": 3
     }
   },
-  "app/(tabs)/roster.tsx": {
+  "components/screens/tabs/roster.tsx": {
     "pancake/scoped-resource": {
       "count": 9
     }
   },
-  "app/player/[id].tsx": {
+  "components/screens/player/[id].tsx": {
     "pancake/scoped-resource": {
       "count": 6
     }

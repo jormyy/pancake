@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ClaimPlayerScreen from '@/app/(modals)/claim-player'
+import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { LeaguePlayoffs } from '@/components/league/LeaguePlayoffs'
 import type { StandingRow } from '@/lib/scoring'
 import { setSessionOwner } from '@/lib/session-cache-registry'

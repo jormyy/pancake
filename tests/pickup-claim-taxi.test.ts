@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import ClaimPlayerScreen from '@/app/(modals)/claim-player'
+import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { rosterPlayer } from './helpers/fixtures'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},

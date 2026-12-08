@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import PlayersScreen from '@/app/(tabs)/players'
+import PlayersScreen from '@/components/screens/tabs/players'
 import { playerRow } from '../helpers/fixtures'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), setParams: vi.fn() }))

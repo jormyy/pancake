@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import RosterScreen from '@/app/(tabs)/roster'
+import RosterScreen from '@/components/screens/tabs/roster'
 import type { RosterPlayer } from '@/lib/roster'
 import { subscribeToTableChanges } from '@/lib/realtime'
 import { setLeagueChangesConnected } from '@/lib/league-changes'

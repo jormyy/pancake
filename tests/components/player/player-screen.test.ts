@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import PlayerDetailScreen from '@/app/player/[id]'
+import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'

@@ -2,7 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLeagueChangesConnected } from '@/lib/league-changes'
-import LineupScreen, { LineupEditor } from '@/app/(modals)/lineup'
+import LineupScreen, { LineupEditor } from '@/components/screens/modals/lineup'
 import type { LineupPlayer } from '@/lib/lineup'
 import type { AssetLock } from '@/lib/locked-assets'
 
