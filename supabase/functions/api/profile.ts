@@ -125,10 +125,26 @@ async function unsubscribeWebPush(userId: string, endpoint: string) {
     : { applied: false as const }
 }
 
+async function registeredWebPush(userId: string, body: Record<string, unknown>): Promise<boolean> {
+  const { data, error } = await supabase
+    .from('web_push_subscriptions')
+    .select('endpoint')
+    .eq('user_id', userId)
+    .eq('endpoint', webPushEndpoint(body))
+    .limit(1)
+  if (error) throwDb(error)
+  return Array.isArray(data) && data.length > 0
+}
+
 async function handleWebPushRoute(req: Request, path: string): Promise<Response | null> {
   if (req.method !== 'POST') return null
   if (path === '/profile/web-push/config') {
     return json({ ok: true, publicKey: webPushVapidKeys()?.publicKey ?? null })
+  }
+  if (path === '/profile/web-push/status') {
+    const body = await readJsonObject(req)
+    const userId = await requireUser(req)
+    return json({ ok: true, registered: await registeredWebPush(userId, body) })
   }
   if (path === '/profile/web-push/subscribe') {
     const body = await readJsonObject(req)

@@ -19,6 +19,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/web-push', () => ({
     disableWebPush: vi.fn(), enableWebPush: vi.fn(), getWebPushStatus: vi.fn(),
     getWebPushPublicKey: vi.fn(async () => 'synthetic-public-key'), sendTestWebPush: vi.fn(),
+    webPushDeniedHint: vi.fn(() => 'Notifications are blocked. Allow them for this site in your browser settings, then reload Pancake.'),
 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -29,7 +30,7 @@ function deferred<T>() {
     return { promise, resolve, reject }
 }
 
-async function mount(status: 'on' | 'off') {
+async function mount(status: 'on' | 'off' | 'denied' | 'dismissed') {
     vi.mocked(getWebPushStatus).mockResolvedValue(status)
     const onStatusChange = vi.fn()
     let renderer!: ReactTestRenderer
@@ -93,15 +94,28 @@ describe('web notification controls retain their initiating owner', () => {
         await act(async () => { view.renderer.unmount() })
     })
 
-    it('still reports a current error and allows the same owner to retry', async () => {
+    it('shows a registration failure inline with Retry and no alert', async () => {
         vi.mocked(enableWebPush).mockRejectedValueOnce(new Error('Registration failed')).mockResolvedValueOnce('on')
         const view = await mount('off')
         await act(async () => { view.press('Turn on') })
-        expect(showAlert).toHaveBeenCalledWith('Error', 'Registration failed')
+        expect(showAlert).not.toHaveBeenCalled()
+        const text = JSON.stringify(view.renderer.toJSON())
+        expect(text).toContain('Notifications were not turned on. Registration failed')
+        const retry = view.renderer.root.findAllByType(Button).find(node => node.props.title === 'Retry')
+        expect(retry).toBeDefined()
         const button = view.renderer.root.findByType(Button)
         expect(button.props.loading).toBe(false)
-        await act(async () => { view.press('Turn on') })
+        await act(async () => { view.press('Retry') })
         expect(view.onStatusChange.mock.calls).toEqual([['off'], ['on']])
+        await act(async () => { view.renderer.unmount() })
+    })
+
+    it.each(['dismissed', 'denied'] as const)('keeps %s devices off with a next step', async status => {
+        const view = await mount(status)
+        const text = JSON.stringify(view.renderer.toJSON())
+        expect(text).not.toContain('Push notifications are on.')
+        expect(text).not.toContain('Turn off')
+        expect(text).toContain(status === 'dismissed' ? 'Tap Turn on to try again.' : 'browser settings')
         await act(async () => { view.renderer.unmount() })
     })
 })

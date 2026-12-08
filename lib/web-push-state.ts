@@ -51,7 +51,7 @@ async function transaction<T>(mode: IDBTransactionMode, work: (store: IDBObjectS
 }
 
 function initialIntent(): WebPushIntent {
-    return { revision: crypto.randomUUID(), ownerId: null, allowed: false, pushEnabled: true, reason: 'initial' }
+    return { revision: crypto.randomUUID(), ownerId: null, allowed: false, pushEnabled: false, reason: 'initial' }
 }
 
 function readIntent(store: IDBObjectStore, consume: (intent: WebPushIntent) => void): void {
@@ -75,7 +75,8 @@ export function admitWebPushIntent(previous: WebPushIntent, ownerId: string, act
         if (current.revision !== previous.revision || (action === 'enable' && (
             current.reason === 'logout' || (current.ownerId !== null && current.ownerId !== ownerId)
         ))) { done(null); return }
-        const enabled = action === 'enable' || current.pushEnabled
+        const sameOwner = current.ownerId === null || current.ownerId === ownerId
+        const enabled = action === 'enable' || (current.pushEnabled && sameOwner)
         const next: WebPushIntent = {
             revision: crypto.randomUUID(), ownerId, allowed: enabled, pushEnabled: enabled,
             reason: enabled ? 'active' : 'disabled',

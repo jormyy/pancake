@@ -11,18 +11,20 @@ import {
     enableWebPush,
     getWebPushStatus,
     sendTestWebPush,
+    webPushDeniedHint,
     type WebPushStatus,
 } from '@/lib/web-push'
 
 const STATUS_COPY: Partial<Record<WebPushStatus, string>> = {
     'needs-install': 'To get notifications on iPhone, tap Share → Add to Home Screen, then open Pancake from your Home Screen.',
-    unsupported: 'This browser does not support push notifications.',
-    unavailable: 'Push notifications are not available yet.',
-    denied: 'Notifications are blocked. Allow them for Pancake in your device or browser settings, then reopen the app.',
+    unsupported: "This browser can't show notifications. Try Chrome, Edge, or Safari, or add Pancake to your Home Screen on iPhone.",
+    unavailable: "Notifications aren't available right now. Try again in a moment.",
+    dismissed: 'Notifications were not turned on. Tap Turn on to try again.',
 }
 
 export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: WebPushStatus) => void }) {
     const [status, setStatus] = useState<WebPushStatus | null>(null)
+    const [error, setError] = useState<string | null>(null)
     const [busy, setBusy] = useState(false)
     const lifetime = useRef(0)
     const { active, revision, isCurrent } = useBrowserReadActivity()
@@ -48,13 +50,19 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         return () => lifetime.current === mounted && sessionGeneration() === generation
     }
 
+    function applyFailure(failure: unknown) {
+        setStatus('off')
+        setError(getErrorMessage(failure))
+    }
+
     function handleEnable() {
         const current = captureAction()
 
         setBusy(true)
+        setError(null)
         enableWebPush()
             .then((next) => { if (current()) setStatus(next) })
-            .catch((error) => { if (current()) showAlert('Error', getErrorMessage(error)) })
+            .catch((failure) => { if (current()) applyFailure(failure) })
             .finally(() => { if (current()) setBusy(false) })
     }
 
@@ -64,8 +72,8 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         try {
             await disableWebPush()
             if (current()) setStatus('off')
-        } catch (error) {
-            if (current()) showAlert('Error', getErrorMessage(error))
+        } catch (failure) {
+            if (current()) showAlert('Error', getErrorMessage(failure))
         } finally {
             if (current()) setBusy(false)
         }
@@ -81,8 +89,8 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
                 const next = await getWebPushStatus()
                 if (current()) setStatus(next)
             }
-        } catch (error) {
-            if (current()) showAlert('Error', getErrorMessage(error))
+        } catch (failure) {
+            if (current()) showAlert('Error', getErrorMessage(failure))
         } finally {
             if (current()) setBusy(false)
         }
@@ -97,7 +105,10 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
         )
     }
 
-    const copy = STATUS_COPY[status]
+    const copy = error
+        ? `Notifications were not turned on. ${error}`
+        : status === 'denied' ? webPushDeniedHint() : STATUS_COPY[status]
+    const canEnable = status === 'off' || status === 'dismissed'
     return (
         <View style={styles.row}>
             <View style={styles.text}>
@@ -106,8 +117,8 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
                     {copy ?? (status === 'on' ? 'Push notifications are on.' : 'Get alerts for trades, waivers, and drafts.')}
                 </Text>
             </View>
-            {status === 'off' ? (
-                <Button title="Turn on" size="sm" icon="notifications-active" loading={busy} onPress={handleEnable} />
+            {canEnable ? (
+                <Button title={error ? 'Retry' : 'Turn on'} size="sm" icon="notifications-active" loading={busy} onPress={handleEnable} />
             ) : null}
             {status === 'on' ? (
                 <View style={styles.actions}>

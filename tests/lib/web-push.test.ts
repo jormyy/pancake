@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-    apiPost: vi.fn(), sessionOwner: vi.fn(), sessionGeneration: vi.fn(),
+    apiPost: vi.fn(), apiReadPost: vi.fn(), sessionOwner: vi.fn(), sessionGeneration: vi.fn(),
     captureWebPushIntent: vi.fn(), admitWebPushIntent: vi.fn(), closeWebPushIntent: vi.fn(),
     assertWebPushIntent: vi.fn(), readWebPushAuthority: vi.fn(), saveWebPushAuthority: vi.fn(), retireWebPushEndpoint: vi.fn(),
 }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost }))
+vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: mocks.sessionOwner, sessionGeneration: mocks.sessionGeneration }))
 vi.mock('@/lib/web-push-state', () => mocks)
 import type { WebPushAuthority, WebPushIntent } from '@/lib/web-push-state'
@@ -40,6 +40,7 @@ function keyBytes(): ArrayBuffer {
 let current: FakeSubscription | null
 let permission: NotificationPermission
 const calls: string[] = []
+const server = new Map<string, string>()
 const pushManager = {
     getSubscription: vi.fn(async () => current),
     subscribe: vi.fn(async () => {
@@ -57,6 +58,7 @@ function installBrowser({ push = true, userAgent = 'Mozilla/5.0 (Macintosh)' } =
         maxTouchPoints: 0,
         serviceWorker: {
             getRegistration: vi.fn(async () => registration),
+            register: vi.fn(async () => registration),
             ready: Promise.resolve(registration),
         },
     })
@@ -82,6 +84,7 @@ async function load() {
 beforeEach(() => {
     vi.clearAllMocks()
     calls.length = 0
+    server.clear()
     authorities.clear()
     intent = { revision: 'initial-test', ownerId: 'owner-a', allowed: true, pushEnabled: true, reason: 'active' }
     mocks.sessionOwner.mockReturnValue('owner-a')
@@ -114,9 +117,16 @@ beforeEach(() => {
     mocks.apiPost.mockImplementation(async (path: string, body: { endpoint?: string }, options?: { beforeSend?: () => Promise<void> }) => {
         await options?.beforeSend?.()
         calls.push(path)
-        return path === '/profile/web-push/config' ? { ok: true, publicKey: PUBLIC_KEY }
-            : { ok: true, applied: true, generation: (authorities.get(body.endpoint ?? '')?.generation ?? 0) + 1, revocationCredential: 'B'.repeat(43) }
+        if (path === '/profile/web-push/config') return { ok: true, publicKey: PUBLIC_KEY }
+        if (path === '/profile/web-push/unsubscribe') {
+            server.delete(body.endpoint ?? '')
+            return { ok: true, applied: true, generation: 1, revocationCredential: 'B'.repeat(43) }
+        }
+        if (body.endpoint) server.set(body.endpoint, mocks.sessionOwner() ?? '')
+        return { ok: true, applied: true, generation: (authorities.get(body.endpoint ?? '')?.generation ?? 0) + 1, revocationCredential: 'B'.repeat(43) }
     })
+    mocks.apiReadPost.mockImplementation(async (_path: string, body: { endpoint?: string }) =>
+        ({ ok: true, registered: server.get(body.endpoint ?? '') === mocks.sessionOwner() }))
     installBrowser()
 })
 
@@ -196,18 +206,58 @@ describe('web push client', () => {
         expect(mocks.apiPost).not.toHaveBeenCalled()
     })
 
-    it('re-syncs an existing subscription on launch but never creates one silently', async () => {
+    it('re-syncs an existing subscription on launch and silently replaces a lost one', async () => {
         permission = 'granted'
         const { syncWebPushSubscription } = await load()
         await syncWebPushSubscription()
-        expect(mocks.apiPost).not.toHaveBeenCalled()
+        expect(pushManager.subscribe).toHaveBeenCalledOnce()
+        expect(mocks.apiPost).toHaveBeenLastCalledWith('/profile/web-push/subscribe', expect.objectContaining({
+            endpoint: 'https://web.push.apple.com/new',
+        }), expect.objectContaining({ expectedUserId: 'owner-a' }))
 
         current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
         await syncWebPushSubscription()
-        expect(pushManager.subscribe).not.toHaveBeenCalled()
+        expect(pushManager.subscribe).toHaveBeenCalledOnce()
         expect(mocks.apiPost).toHaveBeenLastCalledWith('/profile/web-push/subscribe', expect.objectContaining({
             endpoint: 'https://web.push.apple.com/existing',
         }), expect.objectContaining({ expectedUserId: 'owner-a' }))
+    })
+
+    it('does not create a subscription before the user turns notifications on', async () => {
+        permission = 'granted'
+        intent = { ...intent, allowed: false, pushEnabled: false, reason: 'disabled' }
+        const { getWebPushStatus, syncWebPushSubscription } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        await syncWebPushSubscription()
+        expect(pushManager.subscribe).not.toHaveBeenCalled()
+        expect(mocks.apiPost).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a dismissed permission prompt so the user can try again', async () => {
+        vi.mocked(Notification.requestPermission).mockImplementationOnce(async () => 'default')
+        const { enableWebPush } = await load()
+        await expect(enableWebPush()).resolves.toBe('dismissed')
+        expect(pushManager.subscribe).not.toHaveBeenCalled()
+    })
+
+    it('reports needs-install for an iPhone browser tab even when the Push API exists', async () => {
+        installBrowser({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' })
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('needs-install')
+        expect(mocks.apiPost).not.toHaveBeenCalled()
+    })
+
+    it('registers the worker on first Home Screen launch instead of reporting unsupported', async () => {
+        permission = 'granted'
+        intent = { ...intent, allowed: true, pushEnabled: false }
+        const serviceWorker = navigator.serviceWorker as unknown as {
+            getRegistration: ReturnType<typeof vi.fn>
+            register: ReturnType<typeof vi.fn>
+        }
+        serviceWorker.getRegistration.mockResolvedValueOnce(null)
+        const { getWebPushStatus } = await load()
+        await expect(getWebPushStatus()).resolves.toBe('off')
+        expect(serviceWorker.register).toHaveBeenCalledWith('/sw.js')
     })
 
     it('requires explicit Enable to replace a subscription minted for a rotated VAPID key', async () => {
@@ -295,22 +345,27 @@ describe('web push client', () => {
 })
 
 describe('web push ownership admission', () => {
-    it('requires a durable server acknowledgement before reporting on', async () => {
+    it('reports on only when the browser keeps the subscription and the server holds it', async () => {
         permission = 'granted'
         current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
+        intent = { ...intent, pushEnabled: false }
         const { getWebPushStatus, enableWebPush } = await load()
         await expect(getWebPushStatus()).resolves.toBe('off')
         await expect(enableWebPush()).resolves.toBe('on')
         await expect(getWebPushStatus()).resolves.toBe('on')
+        server.delete(current!.endpoint)
+        await expect(getWebPushStatus()).resolves.toBe('off')
     })
 
-    it('keeps a lost registration reply off before any failure cleanup', async () => {
+    it('re-registers silently after a lost reply instead of showing on first', async () => {
         permission = 'granted'
         current = fakeSubscription('https://web.push.apple.com/existing', keyBytes())
         authorities.set(current.endpoint, { generation: 1, ownerId: 'owner-a', revocationCredential: 'A'.repeat(43) })
         const normal = mocks.apiPost.getMockImplementation()!
+        let failed = false
         mocks.apiPost.mockImplementation(async (...args) => {
-            if (args[0] === '/profile/web-push/subscribe') {
+            if (args[0] === '/profile/web-push/subscribe' && !failed) {
+                failed = true
                 expect(authorities.get(current!.endpoint)?.ownerId).toBeNull()
                 throw new Error('reply lost')
             }
@@ -318,7 +373,34 @@ describe('web push ownership admission', () => {
         })
         const { syncWebPushSubscription, getWebPushStatus } = await load()
         await expect(syncWebPushSubscription()).rejects.toThrow('reply lost')
-        await expect(getWebPushStatus()).resolves.toBe('off')
+        await expect(getWebPushStatus()).resolves.toBe('on')
+        expect(server.get('https://web.push.apple.com/existing')).toBe('owner-a')
+    })
+
+    it('never reports on when the browser drops the subscription while saving', async () => {
+        permission = 'granted'
+        const normal = pushManager.subscribe.getMockImplementation()!
+        const getSubscription = pushManager.getSubscription.getMockImplementation()!
+        let dropped = false
+        pushManager.subscribe.mockImplementationOnce(async () => {
+            const subscription = await normal()
+            dropped = true
+            return subscription
+        })
+        pushManager.getSubscription.mockImplementation(async () => dropped ? null : current)
+        try {
+            const { enableWebPush } = await load()
+            await expect(enableWebPush()).rejects.toThrow('did not keep')
+        } finally {
+            pushManager.getSubscription.mockImplementation(getSubscription)
+        }
+    })
+
+    it('never reports on when the server still lacks the registration', async () => {
+        permission = 'granted'
+        mocks.apiReadPost.mockResolvedValue({ ok: true, registered: false })
+        const { enableWebPush } = await load()
+        await expect(enableWebPush()).rejects.toThrow('did not keep')
     })
 
     it('does not admit restored auth or Enable after shared logout closure', async () => {
@@ -421,7 +503,7 @@ it('saves subscription keys that change on an owned endpoint', async () => {
     expect(authorities.get(endpoint)?.generation).toBe(generation + 1)
 })
 
-it('recovers a lost registration response during sync by replacing stale authority', async () => {
+it('recovers a lost registration response by replacing stale authority on the next read', async () => {
     permission = 'granted'
     const old = fakeSubscription('https://web.push.apple.com/lost', keyBytes())
     current = old
@@ -436,11 +518,10 @@ it('recovers a lost registration response during sync by replacing stale authori
     })
     const { syncWebPushSubscription, getWebPushStatus } = await load()
     await expect(syncWebPushSubscription()).rejects.toThrow('reply lost')
-    await expect(getWebPushStatus()).resolves.toBe('off')
+    await expect(getWebPushStatus()).resolves.toBe('on')
     await syncWebPushSubscription()
     expect(old.unsubscribe).toHaveBeenCalledOnce()
     expect(current?.endpoint).toBe('https://web.push.apple.com/new')
-    await expect(getWebPushStatus()).resolves.toBe('on')
 })
 
 it.each(['expired', 'missing', 'future'] as const)('renews an unchanged subscription with a %s saved time', async age => {

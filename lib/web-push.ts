@@ -1,4 +1,4 @@
-import { apiPost } from '@/lib/shared/api'
+import { apiPost, apiReadPost } from '@/lib/shared/api'
 import { errorCode } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import {
@@ -12,10 +12,18 @@ export type WebPushStatus =
     | 'needs-install'
     | 'unavailable'
     | 'off'
+    | 'dismissed'
     | 'denied'
     | 'on'
 
 let publicKeyRequest: Promise<string | null> | null = null
+const WORKER_READY_TIMEOUT_MS = 15000
+
+export function webPushDeniedHint(): string {
+    return isIos()
+        ? 'Notifications are off for Pancake. Open Settings > Notifications > Pancake, allow notifications, then reopen the app.'
+        : 'Notifications are blocked. Allow them for this site in your browser settings, then reload Pancake.'
+}
 
 function isIos(): boolean {
     if (typeof navigator === 'undefined') return false
@@ -65,10 +73,21 @@ export function getWebPushPublicKey(): Promise<string | null> {
 }
 
 async function registration(): Promise<ServiceWorkerRegistration | null> {
-
-    const existing = await navigator.serviceWorker.getRegistration()
-    if (!existing) return null
-    return navigator.serviceWorker.ready
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return null
+    let registered = await navigator.serviceWorker.getRegistration()
+    if (!registered) {
+        try { registered = await navigator.serviceWorker.register('/sw.js') } catch { return null }
+    }
+    if (!registered) return null
+    const ready = navigator.serviceWorker.ready
+    if (!ready || typeof ready.then !== 'function') return registered
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const active = await Promise.race([
+        ready.then((worker) => worker as ServiceWorkerRegistration | null).catch(() => null),
+        new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), WORKER_READY_TIMEOUT_MS) }),
+    ])
+    if (timer !== undefined) clearTimeout(timer)
+    return active ?? registered
 }
 
 let operationGeneration = 0
@@ -102,13 +121,13 @@ async function remember(endpoint: string, receipt: RegistrationReceipt, ownerId:
     await saveWebPushAuthority(endpoint, { generation: receipt.generation, revocationCredential: receipt.revocationCredential, ownerId, subscriptionKeys, savedAt: Date.now() })
 }
 
-async function saveSubscription(subscription: PushSubscription, operation: Operation): Promise<void> {
+async function saveSubscription(subscription: PushSubscription, operation: Operation, force = false): Promise<void> {
     await assertOperation(operation)
     const json = subscription.toJSON()
     const subscriptionKeys = { p256dh: json.keys?.p256dh ?? '', auth: json.keys?.auth ?? '' }
     const stored = await readWebPushAuthority(subscription.endpoint, operation.intent)
     await assertOperation(operation)
-    if (stored?.ownerId === operation.ownerId && stored.generation > 0
+    if (!force && stored?.ownerId === operation.ownerId && stored.generation > 0
         && stored.subscriptionKeys?.p256dh === subscriptionKeys.p256dh
         && stored.subscriptionKeys.auth === subscriptionKeys.auth
         && typeof stored.savedAt === 'number' && stored.savedAt <= Date.now()
@@ -136,33 +155,67 @@ async function replaceSubscription(worker: ServiceWorkerRegistration, previous: 
     return next
 }
 
-async function reconcileSubscription(worker: ServiceWorkerRegistration, subscription: PushSubscription, publicKey: string, operation: Operation): Promise<void> {
-    try { await saveSubscription(subscription, operation) }
+async function reconcileSubscription(worker: ServiceWorkerRegistration, subscription: PushSubscription, publicKey: string, operation: Operation, force = false): Promise<PushSubscription> {
+    try { await saveSubscription(subscription, operation, force); return subscription }
     catch (error) {
         if (errorCode(error) !== 'WEB_PUSH_STALE') throw error
         const next = await replaceSubscription(worker, subscription, publicKey, operation)
         await saveSubscription(next, operation)
+        return next
     }
+}
+
+function sameSubscription(left: PushSubscription, right: PushSubscription): boolean {
+    if (left.endpoint !== right.endpoint) return false
+    const keys = left.toJSON().keys
+    const expected = right.toJSON().keys
+    return keys?.p256dh === expected?.p256dh && keys?.auth === expected?.auth
+}
+
+async function serverRegistered(subscription: PushSubscription, operation: Operation): Promise<boolean> {
+    const result = await apiReadPost<{ registered?: boolean }>('/profile/web-push/status',
+        { endpoint: subscription.endpoint },
+        { expectedUserId: operation.ownerId, beforeSend: () => assertOperation(operation) })
+    return result.registered === true
+}
+
+async function confirmRegistration(worker: ServiceWorkerRegistration, subscription: PushSubscription, publicKey: string, operation: Operation): Promise<boolean> {
+    await assertOperation(operation)
+    const current = await worker.pushManager.getSubscription()
+    await assertOperation(operation)
+    if (!current || !sameSubscription(current, subscription) || !sameKey(current, publicKey)) return false
+    return serverRegistered(current, operation)
 }
 
 export async function getWebPushStatus(): Promise<WebPushStatus> {
     if (!hasPushApi()) return isIos() && !isStandalone() ? 'needs-install' : 'unsupported'
+    if (isIos() && !isStandalone()) return 'needs-install'
     if (Notification.permission === 'denied') return 'denied'
     const publicKey = await getWebPushPublicKey().catch(() => null)
     if (!publicKey) return 'unavailable'
-    const worker = await registration()
-    if (!worker) return 'unsupported'
-    if (Notification.permission !== 'granted') return 'off'
     try {
         const captured = identity()
         const intent = await captureWebPushIntent()
-        const operation = { ...captured, intent }
         if (!intent.allowed || intent.ownerId !== captured.ownerId) return 'off'
-        const subscription = await worker.pushManager.getSubscription()
-        if (!subscription || subscription.endpoint === intent.retiredEndpoint || !sameKey(subscription, publicKey)) return 'off'
-        const authority = await readWebPushAuthority(subscription.endpoint, intent)
+        const operation = { ...captured, intent }
         await assertOperation(operation)
-        return authority?.ownerId === captured.ownerId && authority.generation > 0 ? 'on' : 'off'
+        const worker = await registration()
+        await assertOperation(operation)
+        if (!worker) return 'unsupported'
+        if (Notification.permission !== 'granted') return 'off'
+        const subscription = await worker.pushManager.getSubscription()
+        await assertOperation(operation)
+        if (subscription && subscription.endpoint !== intent.retiredEndpoint && sameKey(subscription, publicKey)
+            && await confirmRegistration(worker, subscription, publicKey, operation)) return 'on'
+        if (!intent.pushEnabled) return 'off'
+        let next: PushSubscription
+        if (!subscription || subscription.endpoint === intent.retiredEndpoint || !sameKey(subscription, publicKey)) {
+            next = await replaceSubscription(worker, subscription, publicKey, operation)
+            await reconcileSubscription(worker, next, publicKey, operation)
+        } else {
+            next = await reconcileSubscription(worker, subscription, publicKey, operation, true)
+        }
+        return await confirmRegistration(worker, next, publicKey, operation) ? 'on' : 'off'
     } catch { return 'off' }
 }
 
@@ -175,7 +228,7 @@ export async function enableWebPush(): Promise<WebPushStatus> {
     const permission = await requestedPermission
     assertIdentity(captured)
     if (permission === 'denied') return 'denied'
-    if (permission !== 'granted') return 'off'
+    if (permission !== 'granted') return 'dismissed'
     const intent = await admitWebPushIntent(prior, captured.ownerId, 'enable')
     if (!intent?.allowed) throw new Error('Sign in again before enabling notifications.')
     const operation = { ...captured, intent }
@@ -189,7 +242,13 @@ export async function enableWebPush(): Promise<WebPushStatus> {
     let subscription = await worker.pushManager.getSubscription()
     await assertOperation(operation)
     if (!subscription || prior.reason === 'disabled' || subscription.endpoint === intent.retiredEndpoint || !sameKey(subscription, publicKey)) subscription = await replaceSubscription(worker, subscription, publicKey, operation)
-    await reconcileSubscription(worker, subscription, publicKey, operation)
+    subscription = await reconcileSubscription(worker, subscription, publicKey, operation)
+    if (!await confirmRegistration(worker, subscription, publicKey, operation)) {
+        subscription = await reconcileSubscription(worker, subscription, publicKey, operation, true)
+        if (!await confirmRegistration(worker, subscription, publicKey, operation)) {
+            throw new Error('This browser did not keep the notification registration. Tap Retry.')
+        }
+    }
     return 'on'
 }
 
@@ -278,9 +337,17 @@ export async function syncWebPushSubscription(): Promise<void> {
     const worker = await registration()
     await assertOperation(operation)
     if (!worker) return
-    const subscription = await worker.pushManager.getSubscription()
+    let subscription = await worker.pushManager.getSubscription()
     await assertOperation(operation)
-    if (!subscription) return
+    if (!subscription) {
+        if (!intent.pushEnabled) return
+        const publicKey = await getWebPushPublicKey()
+        await assertOperation(operation)
+        if (!publicKey) return
+        subscription = await replaceSubscription(worker, null, publicKey, operation)
+        await reconcileSubscription(worker, subscription, publicKey, operation)
+        return
+    }
     if (subscription.endpoint === intent.retiredEndpoint) throw new Error('Enable notifications again to replace the previous registration.')
     const publicKey = await getWebPushPublicKey()
     await assertOperation(operation)

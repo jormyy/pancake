@@ -39,6 +39,16 @@ tools/verify/cleanup.sh "$EVIDENCE"
 
 This proves desktop Chrome Web Push. iOS simulators on this Mac cannot complete Home Screen Web Push: iOS 27.2 terminates `webpushd` at launch with a launch-constraint violation, and iOS 26.5 rejects the web clip origin for missing permissions, including over trusted HTTPS. iPhone delivery requires a physical iPhone with Pancake installed on the Home Screen.
 
+The iPhone-sized WebKit push setting journey uses the same live stack:
+
+```sh
+node tools/verify/webkit-push.mjs "$EVIDENCE"
+cat "$EVIDENCE/webkit-push-receipt.json"
+tools/verify/cleanup.sh "$EVIDENCE"
+```
+
+`webkit-push.mjs` drives Playwright WebKit at 390×844 with an iPhone user agent and standalone Home Screen display mode. WebKit has no push service, so it emulates only the surfaces WebKit lacks: the standalone display mode, Notification permission answers, and PushManager subscription objects with their keys and their persistence across reloads. The app UI, API calls, database rows, sign-in, sign-out, and account switch are real. The receipt's `emulated` and `real` lists state that boundary, and its `limits` field says it is not iOS delivery. It requires consent to a browser-held, server-confirmed On state, On after reload, silent re-registration after a deliberate database loss, a next step with no On for denied/dismissed/registration-failure/not-installed states, a second device that stays enrolled after the first turns off, and an account switch that leaves no row on the previous account. Receipts contain push service hosts, counts, and booleans only, never subscription endpoints or keys.
+
 Use the Chromium wrapper or WebKit controls for every browser action.
 They supply an isolated session and ignore personal browser profiles and saved authentication.
 `login` types the generated credentials into the real form at 390×844.

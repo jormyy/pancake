@@ -70,6 +70,19 @@ The command signs in through Profile → Notification settings and selects **Tur
 
 Run this journey twice on the same live stack to check repeat delivery, then clean up the stack. iOS simulators on this Mac cannot complete Home Screen Web Push: iOS 27.2 terminates `webpushd` at launch with a launch-constraint violation, and iOS 26.5 rejects the web clip origin for missing permissions, including over trusted HTTPS. iPhone delivery needs a physical iPhone with Pancake installed on the Home Screen.
 
+## iPhone-sized WebKit push setting
+
+WebKit has no push service, so this journey emulates only the browser surfaces WebKit lacks. Every API call, database row, sign-in, and visible control stays real:
+
+```sh
+node tools/verify/webkit-push.mjs "$EVIDENCE"
+cat "$EVIDENCE/webkit-push-receipt.json"
+```
+
+It drives Playwright WebKit at 390×844 with an iPhone user agent and standalone display mode. The emulated parts are the Home Screen display mode, Notification permission answers, and PushManager subscription objects with their keys and their persistence across reloads. The receipt labels those parts and their limits. The journey requires: **Turn on** reaches consent and a browser-held, server-confirmed On state; a reload stays On; a deliberate database loss re-registers silently; denied, dismissed, registration-failure, and iPhone-browser-tab states each show their next step and never On; a second device stays enrolled after the first turns off; sign-out detaches the server registration and the next account starts off before its own **Turn on**. The receipt records only push service hosts, counts, and booleans, never subscription endpoints or keys.
+
+This proves the WebKit journey and honest setting, not iOS delivery. Desktop Chrome delivery is proved by `push.mjs`; physically installed iPhone delivery still needs a real iPhone.
+
 ## Evidence
 
 Capture the UI before the action, the action’s selected state, and the final visible result.
