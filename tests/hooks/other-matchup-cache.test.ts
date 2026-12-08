@@ -37,7 +37,7 @@ it('keys selected days separately and reuses them on return', async () => {
     const originalDate = latest.selectedDate
     await act(async () => latest.setSelectedDate('2026-11-12'))
     expect(boundary.read).toHaveBeenCalledTimes(2)
-    expect(boundary.read.mock.calls[1][0].params).toEqual({ date: '2026-11-12', matchupId: 'other-a' })
+    expect(boundary.read.mock.calls[1][0].params).toEqual({ date: '2026-11-12', matchupId: 'other-a', compact: true })
     await act(async () => latest.setSelectedDate(originalDate))
     expect(boundary.read).toHaveBeenCalledTimes(2)
 })
@@ -50,11 +50,11 @@ it('revalidates an opened other matchup after a score change', async () => {
 it('uses the carried date on first open and across matchup changes', async () => {
     await render('other-a', '2026-11-12')
     expect(latest.selectedDate).toBe('2026-11-12')
-    expect(boundary.read.mock.calls[0][0].params).toEqual({ date: '2026-11-12', matchupId: 'other-a' })
+    expect(boundary.read.mock.calls[0][0].params).toEqual({ date: '2026-11-12', matchupId: 'other-a', compact: true })
     await act(async () => latest.setSelectedDate('2026-11-13'))
     await render('other-b', '2026-11-13')
     expect(latest.selectedDate).toBe('2026-11-13')
-    expect(boundary.read.mock.calls.at(-1)![0].params).toEqual({ date: '2026-11-13', matchupId: 'other-b' })
+    expect(boundary.read.mock.calls.at(-1)![0].params).toEqual({ date: '2026-11-13', matchupId: 'other-b', compact: true })
     await render('other-a', '2026-11-12')
     expect(latest.selectedDate).toBe('2026-11-12')
 })

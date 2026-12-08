@@ -39,10 +39,13 @@ beforeEach(() => {
     const page = new EventTarget()
     Object.defineProperty(page, 'visibilityState', { get: () => boundary.hidden ? 'hidden' : 'visible' })
     vi.stubGlobal('document', page)
-    vi.stubGlobal('fetch', vi.fn(async (input: string) => {
+    vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
         const url = new URL(input)
-        const view = await boundary.read({ screen: url.pathname.split('/').at(-1)!, leagueId: url.searchParams.get('leagueId'), memberId: url.searchParams.get('memberId'), params: JSON.parse(url.searchParams.get('params') ?? '{}') })
-        return new Response(JSON.stringify({ ok: true, view }), { status: 200 })
+        const args = typeof init?.body === 'string' ? JSON.parse(init.body) as { p_league_id?: string | null; p_member_id?: string | null; p_params?: Record<string, unknown> } : {}
+        const screens: Record<string, string> = { view_trade_block: 'trade-block', view_trade_details: 'trade-details', view_trade_analysis: 'trade-analysis', view_league_schedule: 'league-schedule', view_draft_rooms: 'draft-rooms', view_draft_room: 'draft-room', view_claim_editor: 'claim-editor' }
+        const rpc = url.pathname.split('/').at(-1)!
+        const view = await boundary.read({ screen: screens[rpc] ?? rpc.replace(/^view_/, ''), leagueId: args.p_league_id ?? null, memberId: args.p_member_id ?? null, params: args.p_params ?? {} })
+        return new Response(JSON.stringify(view), { status: 200 })
     }))
 })
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })

@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const cache = vi.hoisted(() => ({ refresh: vi.fn((): Promise<void> => new Promise(() => {})), invalidate: vi.fn() }))
+
+vi.mock('@/lib/cache/screen-cache', () => ({ refreshScreenVersions: cache.refresh, invalidateScreenViews: cache.invalidate }))
+
 vi.mock('@/lib/supabase', () => ({
     supabase: {
         auth: {
@@ -119,6 +123,18 @@ describe('apiPost account binding', () => {
         await expect(apiPost('/bound', {}, { beforeSend })).rejects.toThrow('shared logout closed')
         expect(beforeSend).toHaveBeenCalledOnce()
         expect(send).not.toHaveBeenCalled()
+    })
+})
+
+describe('apiPost version refresh', () => {
+    it('returns the mutation before a version refresh settles', async () => {
+        vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: null }, error: null })
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+        })))
+        await expect(apiPost('/league/roster/add', { leagueId: 'league' })).resolves.toEqual({ ok: true })
+        expect(cache.refresh).toHaveBeenCalledWith('league')
     })
 })
 

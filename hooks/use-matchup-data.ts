@@ -57,6 +57,9 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const view = useScreenView<HomePayload>(current && user && league ? screenScope('home', league.id, current.id, { date: requestedDate, ...(matchupId ? { matchupId } : {}) }, user.id) : null, focused && membershipValidated && !membershipError, { publicLive })
     const refreshView = view.refresh
     const data = view.data
+    const retainedRef = useRef<{ identity: string; value: HomePayload } | null>(null)
+    if (data) retainedRef.current = { identity, value: data }
+    const retained = !data && retainedRef.current?.identity === identity ? retainedRef.current.value : undefined
     const selectedDate = data?.selectedDate ?? requestedDate
     const live = usePublicLiveSnapshot(selectedDate, data?.liveGames ?? data?.todaysGames ?? [], Boolean(data?.liveBasis?.length)
         && focused && membershipValidated && !membershipError)
@@ -68,7 +71,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         return liveScoreView(data, live.snapshots ?? live.snapshot, settings, Date.now())
     }, [data, live.snapshot, live.snapshots, league?.scoring_settings])
     useEffect(() => { setPublicLive(live.active && (live.mode ?? live.snapshot?.mode) === 'public' && display?.delayed === false) }, [live.active, live.mode, live.snapshot?.mode, display?.delayed])
-    const matchup = display?.matchup ?? data?.matchup ?? null
+    const matchup = data ? display?.matchup ?? data.matchup : retained?.matchup ?? null
     const matchupRef = useRef(matchup)
     matchupRef.current = matchup
     const setSelectedDate = useCallback((date: string) => setSelection({ identity, date }), [identity])
@@ -78,7 +81,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
     const loadMyLineup = useCallback(async (_matchup: MatchupContext, date: string) => { if (latestSelection.current.identity !== identity || latestSelection.current.date !== requestedDate) return false; if (date !== requestedDate && date !== selectedDate) return false; return refreshView(true) }, [identity, requestedDate, selectedDate, refreshView])
     const loadLineups = loadMyLineup
     const refreshSilently = useCallback(async () => refreshView(false, false), [refreshView])
-    const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
+    const gameTimes = useMatchupGameTimes(display?.todaysGames ?? data?.todaysGames ?? retained?.todaysGames ?? [], (data?.context as HomePayload['context'] & { league?: { timezone?: string } })?.league?.timezone ?? timezone)
     const delayed = live.active && display?.delayed === true
     const matchupsRef = useRef<Map<string, MatchupGame>>(new Map())
     const verifiedPeriodsRef = useRef<{ key: string; periods: Map<string, string> }>({ key: '', periods: new Map() })
@@ -87,7 +90,7 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         if (verifiedPeriodsRef.current.key !== periodKey) verifiedPeriodsRef.current = { key: periodKey, periods: new Map() }
         const verifiedPeriods = verifiedPeriodsRef.current.periods
         const matchups = new Map<string, MatchupGame>(Object.entries(data?.teamMatchups ?? {}))
-        for (const game of display?.todaysGames ?? data?.todaysGames ?? []) {
+        for (const game of display?.todaysGames ?? data?.todaysGames ?? retained?.todaysGames ?? []) {
             const gameTime = gameTimes?.values.get(game.id)
             const timezone = gameTimes?.timezone
             const reported = gameClockLabel({ status: game.status, statusText: game.game_status_text })
@@ -113,27 +116,27 @@ export function useMatchupData(current: { id: string; team_name?: string | null;
         const stable = reuseValues(matchupsRef.current, matchups, sameMatchupGame)
         matchupsRef.current = stable
         return stable
-    }, [data, display, gameTimes, live.active, view.offline, identity, selectedDate])
+    }, [data, display, gameTimes, live.active, view.offline, identity, selectedDate, retained])
     const statsRef = useRef<Map<string, LiveStatLine>>(new Map())
     const liveStatsMap = useMemo(() => {
-        const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? {})), sameLiveStatLine)
+        const stable = reuseValues(statsRef.current, new Map(Object.entries(display?.liveStats ?? data?.liveStats ?? retained?.liveStats ?? {})), sameLiveStatLine)
         statsRef.current = stable
         return stable
-    }, [data, display])
+    }, [data, display, retained])
     const startedTeamsRef = useRef<Set<string>>(new Set())
     const startedTeams = useMemo(() => {
-        const stable = reuseSet(startedTeamsRef.current, new Set(data?.startedTeams ?? []))
+        const stable = reuseSet(startedTeamsRef.current, new Set(data?.startedTeams ?? retained?.startedTeams ?? []))
         startedTeamsRef.current = stable
         return stable
-    }, [data])
+    }, [data, retained])
     const onCourtRef = useRef<Set<string>>(new Set())
     const onCourt = useMemo(() => {
         const stable = reuseSet(onCourtRef.current, new Set(display?.onCourt ?? []))
         onCourtRef.current = stable
         return stable
     }, [display])
-    const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? [], liveStats: liveStatsMap, startedTeams, onCourt, teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, liveStatsMap, startedTeams, onCourt, view.offline, delayed])
-    const announcements = useMemo(() => ({ announcements: data?.announcements ?? [], loaded: view.loaded || Boolean(view.error), refreshing: view.refreshing, refresh }), [data, view.loaded, view.error, view.refreshing, refresh])
-    const forecastState = useMemo(() => ({ forecast: data?.forecast ?? null, pending: view.loading, error: Boolean(view.error), stale: data?.forecast?.stale === true || view.offline || view.refreshing }), [data, view.loading, view.error, view.offline, view.refreshing])
-    return { timezone: gameTimes?.timezone, emptyConfirmed: data?.matchup === null && !membershipError, matchup, leagueMatchups: display?.leagueMatchups ?? data?.leagueMatchups ?? [], weekDays: data?.weekDays ?? [], selectedDate, setSelectedDate, myLineup: data?.myLineup ?? null, oppLineup: data?.oppLineup ?? null, matchupLoading: !membershipError && view.loading, matchupRefreshing: view.refreshing, lineupLoading: view.loading, lineupError: Boolean(view.error), error: membershipError?.message ?? view.error?.message ?? null, refresh, loadMyLineup, loadLineups, refreshSilently, matchupRef, announcements, forecastState, liveSnapshot: gameSnapshot, liveDelayed: delayed }
+    const gameSnapshot = useMemo(() => ({ todaysGames: display?.todaysGames ?? data?.todaysGames ?? retained?.todaysGames ?? [], liveStats: liveStatsMap, startedTeams, onCourt, teamMatchups: displayMatchups, freshness: view.offline ? 'offline' as const : delayed ? 'failed' as const : data ? 'fresh' as const : 'refreshing' as const }), [data, display, displayMatchups, liveStatsMap, startedTeams, onCourt, view.offline, delayed, retained])
+    const announcements = useMemo(() => ({ announcements: data?.announcements ?? retained?.announcements ?? [], loaded: view.loaded || Boolean(view.error), refreshing: view.refreshing, refresh }), [data, retained, view.loaded, view.error, view.refreshing, refresh])
+    const forecastState = useMemo(() => ({ forecast: data?.forecast ?? retained?.forecast ?? null, pending: view.loading, error: Boolean(view.error), stale: (data ?? retained)?.forecast?.stale === true || view.offline || view.refreshing }), [data, retained, view.loading, view.error, view.offline, view.refreshing])
+    return { timezone: gameTimes?.timezone, emptyConfirmed: data?.matchup === null && !membershipError, matchup, leagueMatchups: display?.leagueMatchups ?? data?.leagueMatchups ?? retained?.leagueMatchups ?? [], weekDays: data?.weekDays ?? retained?.weekDays ?? [], selectedDate, setSelectedDate, myLineup: data?.myLineup ?? null, oppLineup: data?.oppLineup ?? null, matchupLoading: !membershipError && view.loading, matchupRefreshing: view.refreshing, lineupLoading: view.loading, lineupError: Boolean(view.error), error: membershipError?.message ?? view.error?.message ?? null, refresh, loadMyLineup, loadLineups, refreshSilently, matchupRef, announcements, forecastState, liveSnapshot: gameSnapshot, liveDelayed: delayed }
 }
