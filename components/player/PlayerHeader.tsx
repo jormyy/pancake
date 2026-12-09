@@ -7,7 +7,7 @@ import { View, Text, StyleSheet, Pressable } from 'react-native'
 import { useState, type ReactNode } from 'react'
 import type { PlayerRosterStatus } from '@/lib/roster'
 import { blockedActionProps } from '@/lib/a11y'
-import { borderWidth, colors, componentTokens, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { playerAgeDecimal, playerBirthdayAge } from '@/lib/player-context'
 import { formatLeagueDate, resolveLeagueTimezone } from '@/lib/timezone'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
@@ -121,14 +121,28 @@ export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
                 accessibilityLabel={`Dynasty rank #${rank}`}
                 accessibilityHint={rankExplanation?.text}
                 testID="player-rank-control"
+                hitSlop={spacing.sm}
                 style={styles.rankControl}
             >
-                <Text style={styles.rankControlText}>{`Dynasty rank #${rank}`}</Text>
+                <Text style={styles.summaryText} numberOfLines={1}>{`Dynasty rank #${rank}`}</Text>
             </Pressable>
             <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${rank}`}>
                 <Text style={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</Text>
             </Sheet>
         </>
+    )
+}
+
+export function PlayerSummaryRow({ player }: { player: PlayerHeaderPlayer }) {
+    const summary = playerSummaryLine(player)
+    const ranked = player.dynasty_rank != null
+    if (!summary && !ranked) return null
+    return (
+        <View style={styles.summaryRow} testID="player-summary-row">
+            {summary ? <Text style={styles.summaryText} numberOfLines={1} testID="player-summary-line">{summary}</Text> : null}
+            {summary && ranked ? <Text style={styles.summaryText} testID="player-summary-separator"> · </Text> : null}
+            <DynastyRankControl player={player} />
+        </View>
     )
 }
 
@@ -204,8 +218,9 @@ const styles = StyleSheet.create({
     name: { ...textStyles.pageTitle, flexShrink: 1 },
     nameCompact: { ...textStyles.rowTitle, ...typeScale.title },
     metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
-    rankControl: { minHeight: controlSize.minTouch, justifyContent: 'center', alignSelf: 'flex-start', paddingHorizontal: spacing.xs, borderRadius: radii.sm },
-    rankControlText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontWeight: '600' },
+    summaryRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'baseline' },
+    summaryText: { ...textStyles.rowTitle, color: colors.textSecondary, flexShrink: 1 },
+    rankControl: { flexShrink: 1 },
     rankExplanation: { ...textStyles.body, color: colors.textSecondary },
     actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
     placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },
