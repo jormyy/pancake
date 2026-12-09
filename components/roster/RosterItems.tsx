@@ -9,8 +9,9 @@ import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { isTaxiEligible } from '@pancake/core'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
+import { TradePlayerLink, useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
 import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { View, Text, StyleSheet, TextInput } from 'react-native'
+import { View, Text, StyleSheet, TextInput, Pressable } from 'react-native'
 import { alpha, colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
@@ -108,6 +109,8 @@ export const RosterClaimItem = memo(function RosterClaimItem({
     const editable = isPending && scheduledClaimRunAt(claim.processDate, timezone).getTime() > Date.now()
     const disabled = cancellingId !== null
     const usesFaab = waiverMode === 'faab'
+    const openPlayer = useTradePlayerNavigation()
+    const dropPlayer = claim.dropPlayerId && claim.dropPlayerName ? { playerId: claim.dropPlayerId, name: claim.dropPlayerName, nbaId: claim.dropPlayerNbaId } : null
     const [bidText, setBidText] = useState(String(claim.bidAmount ?? 0))
     useUnsentFormUpdate(editable && usesFaab && bidText !== String(claim.bidAmount ?? 0), 'pending claim bid')
     useEffect(() => {
@@ -125,17 +128,17 @@ export const RosterClaimItem = memo(function RosterClaimItem({
         <MotionView style={styles.claimRow} preset="rise">
             <View style={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
-                <PlayerRowContent locks={readAssetLocks(claim)} name={claim.playerName} nbaId={claim.playerNbaId} team={claim.playerTeam} positions={claim.playerPosition ? [claim.playerPosition] : []} injuryStatus={claim.playerInjuryStatus}
+                <TradePlayerLink name={claim.playerName} nbaId={claim.playerNbaId} team={claim.playerTeam} positions={claim.playerPosition ? [claim.playerPosition] : []} injuryStatus={claim.playerInjuryStatus}
                     playerId={claim.playerId} yearsExp={claim.playerYearsExp} careerGames={claim.playerCareerGames}
                     stats={<View>
                         <Text style={styles.meta} numberOfLines={2}>{[
                             claim.toTaxi ? 'To taxi' : claim.toIr ? 'To IR' : null,
-                            claim.dropPlayerName ? `Drop ${claim.dropPlayerName}` : null,
                             usesFaab ? `Bid $${claim.bidAmount}` : null,
                         ].filter(Boolean).join(' · ')}</Text>
                         <Text style={[styles.meta, { color: statusColor }]}>{statusText}</Text>
                         {claim.failureReason ? <Text style={[styles.meta, { color: colors.dangerDark }]}>{claim.failureReason}</Text> : null}
                     </View>} />
+                <LockedAssetNotice locks={readAssetLocks(claim)} />
                 {editable ? (
                     <MotionPressable
                         style={styles.actionButton}
@@ -148,6 +151,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     </MotionPressable>
                 ) : null}
             </View>
+            {dropPlayer ? <Pressable style={styles.claimDropLink} accessibilityRole="button" accessibilityLabel={`View ${dropPlayer.name} stats`}
+                onPress={() => openPlayer(dropPlayer)}>
+                <Text style={styles.meta} numberOfLines={1}>Drop <Text style={styles.claimDropName}>{dropPlayer.name}</Text></Text>
+            </Pressable> : null}
             {onTimeline ? <MotionPressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="What happened?" style={styles.actionButton}>
                 <Text style={styles.actionButtonText}>What happened?</Text>
             </MotionPressable> : null}
@@ -438,6 +445,8 @@ const styles = StyleSheet.create({
 
     claimRow: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
     claimTop: { flexDirection: 'row', alignItems: 'center', minHeight: controlSize.minTouch, gap: spacing.md },
+    claimDropLink: { alignSelf: 'flex-start', minHeight: controlSize.minTouch, justifyContent: 'center', marginLeft: componentTokens.playerRow.standard.avatarSize + componentTokens.playerRow.standard.gap },
+    claimDropName: { color: colors.primaryDark, fontWeight: fontWeight.semibold, textDecorationLine: 'underline' },
     claimEditRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
     claimBidInput: {
         width: 64,

@@ -1,9 +1,10 @@
-import './helpers/native-component-mocks'
+import { navigation } from './helpers/native-component-mocks'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { type WaiverClaim } from '@/lib/waivers'
+import { tradePlayerDetailRoute } from '@/components/player/navigation'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const claim: WaiverClaim = {
@@ -72,4 +73,27 @@ it('opens the history for a finished claim', async () => {
     })) })
     await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'What happened?' }).props.onPress() })
     expect(onTimeline).toHaveBeenCalledOnce()
+})
+
+it('opens the claimed and dropped players from their names without touching claim actions', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-10-08T12:00:00Z'))
+    navigation.push.mockClear()
+    const onCancel = vi.fn(), onReorder = vi.fn(), onEditBid = vi.fn()
+    const dropped = { ...claim, playerTeam: 'BOS', playerPosition: 'PG', dropPlayerId: 'drop', dropPlayerName: 'Player B', dropPlayerNbaId: '456' }
+    await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim: dropped, cancellingId: null, waiverMode: 'faab', onCancel, onReorder, onEditBid })) })
+    const claimed = renderer!.root.findByProps({ accessibilityLabel: 'View Player A stats' })
+    expect(claimed.findAllByProps({ testID: 'player-row-avatar' })).toHaveLength(1)
+    await act(async () => claimed.props.onPress())
+    await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'View Player B stats' }).props.onPress())
+    expect(navigation.push.mock.calls).toEqual([
+        [tradePlayerDetailRoute({ playerId: 'player', name: 'Player A', nbaId: null, team: 'BOS', positions: ['PG'], injuryStatus: undefined, yearsExp: undefined, careerGames: undefined })],
+        [tradePlayerDetailRoute({ playerId: 'drop', name: 'Player B', nbaId: '456' })],
+    ])
+    navigation.push.mockClear()
+    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Cancel claim for Player A' }).props.onPress() })
+    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Move Player A claim up' }).props.onPress() })
+    expect(navigation.push).not.toHaveBeenCalled()
+    expect(onCancel).toHaveBeenCalledWith('claim')
+    expect(onReorder).toHaveBeenCalledWith('claim', 'up')
 })
