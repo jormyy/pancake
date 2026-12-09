@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
+import { colors, controlSize, textStyles } from '@/constants/tokens'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
@@ -283,15 +284,24 @@ it('shows the publish date beside each player news item', async () => {
     expect(text.indexOf('Wire · Dec 6, 2026')).toBeLessThan(text.indexOf('Blog · Dec 4, 2026'))
 })
 
-it('shows age, experience, and rank inside Player info and absent from the header', async () => {
+it('shows age, experience, and rank as one row inside Player info and absent from the header', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
     state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3, height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 }), id: 'player' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const summary = screen!.root.findByProps({ testID: 'player-summary-line' })
-    expect(summary.findByProps({ children: 'Turns 27 today · Yr 4' })).toBeDefined()
-    expect(screen!.root.findByProps({ testID: 'player-rank-control' }).findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
-    const rankControl = screen!.root.findByProps({ testID: 'player-rank-control' })
+    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
+    expect(row.props.style).toEqual(expect.objectContaining({ flexDirection: 'row', alignItems: 'baseline' }))
+    expect(row.findAllByType('Text' as React.ElementType).slice(0, 3).map(node => node.props.children)).toEqual([
+        'Turns 27 today · Yr 4', ' · ', 'Dynasty rank #12',
+    ])
+    const summary = row.findByProps({ testID: 'player-summary-line' })
+    expect(summary.props.style.color).toBe(colors.textSecondary)
+    const rankControl = row.findByProps({ testID: 'player-rank-control' })
+    expect(rankControl.props.accessibilityRole).toBe('button')
+    expect(rankControl.findByProps({ children: 'Dynasty rank #12' }).props.style).toBe(summary.props.style)
+    expect(rankControl.props.hitSlop).toBeUndefined()
+    expect(rankControl.props.style.marginVertical).toBe(-rankControl.props.style.paddingVertical)
+    expect(textStyles.rowTitle.lineHeight + rankControl.props.style.paddingVertical * 2).toBeGreaterThanOrEqual(controlSize.minTouch)
     expect(rankControl.props.accessibilityLabel).toBe('Dynasty rank #12')
     expect(rankControl.props.accessibilityHint).toContain('Pancake does not compute it.')
     const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
@@ -303,4 +313,22 @@ it('shows age, experience, and rank inside Player info and absent from the heade
     expect(screen!.root.findByProps({ testID: 'player-availability' })).toBeDefined()
     expect(screen!.root.findByProps({ testID: 'player-bio-line' }).props.children).toBe('6′8″, 222 lb · 2026 draft · Rd 1, #21')
     vi.useRealTimers()
+})
+
+it('leaves no trailing separator when the player has no dynasty rank', async () => {
+    state.data.player = { ...headerPlayer({ dynasty_rank: null, years_exp: 2 }), id: 'player' }
+    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
+    expect(row.findByProps({ testID: 'player-summary-line' }).props.children).toBe('Yr 3')
+    expect(row.findAllByProps({ testID: 'player-summary-separator' })).toHaveLength(0)
+    expect(row.findAllByProps({ testID: 'player-rank-control' })).toHaveLength(0)
+})
+
+it('shows a lone dynasty rank without a leading separator when age and experience are unknown', async () => {
+    state.data.player = { ...headerPlayer({ dynasty_rank: 12, birthdate: null, years_exp: null }), id: 'player' }
+    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
+    expect(row.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
+    expect(row.findAllByProps({ testID: 'player-summary-separator' })).toHaveLength(0)
+    expect(row.findByProps({ testID: 'player-rank-control' }).findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
 })
