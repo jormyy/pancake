@@ -16,6 +16,8 @@ import { PlayerAvatar } from './PlayerAvatar'
 import { getEligiblePositions } from '@/lib/players'
 import { isTaxiEligible } from '@pancake/core'
 
+const rankTouchPadding = (controlSize.minTouch - textStyles.rowTitle.lineHeight) / 2
+
 type PlayerHeaderPlayer = {
     display_name: string
     nba_team: string | null
@@ -121,7 +123,6 @@ export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
                 accessibilityLabel={`Dynasty rank #${rank}`}
                 accessibilityHint={rankExplanation?.text}
                 testID="player-rank-control"
-                hitSlop={spacing.sm}
                 style={styles.rankControl}
             >
                 <Text style={styles.summaryText} numberOfLines={1}>{`Dynasty rank #${rank}`}</Text>
@@ -220,7 +221,7 @@ const styles = StyleSheet.create({
     metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
     summaryRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'baseline' },
     summaryText: { ...textStyles.rowTitle, color: colors.textSecondary, flexShrink: 1 },
-    rankControl: { flexShrink: 1 },
+    rankControl: { flexShrink: 1, paddingVertical: rankTouchPadding, marginVertical: -rankTouchPadding },
     rankExplanation: { ...textStyles.body, color: colors.textSecondary },
     actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
     placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
-import { colors } from '@/constants/tokens'
+import { colors, controlSize, textStyles } from '@/constants/tokens'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
@@ -299,6 +299,9 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     const rankControl = row.findByProps({ testID: 'player-rank-control' })
     expect(rankControl.props.accessibilityRole).toBe('button')
     expect(rankControl.findByProps({ children: 'Dynasty rank #12' }).props.style).toBe(summary.props.style)
+    expect(rankControl.props.hitSlop).toBeUndefined()
+    expect(rankControl.props.style.marginVertical).toBe(-rankControl.props.style.paddingVertical)
+    expect(textStyles.rowTitle.lineHeight + rankControl.props.style.paddingVertical * 2).toBeGreaterThanOrEqual(controlSize.minTouch)
     expect(rankControl.props.accessibilityLabel).toBe('Dynasty rank #12')
     expect(rankControl.props.accessibilityHint).toContain('Pancake does not compute it.')
     const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
