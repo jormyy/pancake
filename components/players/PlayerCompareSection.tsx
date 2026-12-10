@@ -55,6 +55,7 @@ function CompareSlot({
     index,
     player,
     loading,
+    active,
     onChoose,
     onChange,
     onOpen,
@@ -62,13 +63,14 @@ function CompareSlot({
     index: 1 | 2
     player: PlayerRow | null
     loading: boolean
+    active: boolean
     onChoose: () => void
     onChange: () => void
     onOpen: (player: PlayerRow) => void
 }) {
     return (
         <View
-            style={styles.slot}
+            style={[styles.slot, active && styles.slotActive]}
             role="group"
             aria-label={`Player ${index}`}
             accessibilityLabel={`Player ${index}`}
@@ -120,7 +122,7 @@ function CompareSlot({
                         size={controlSize.icon.lg}
                         color={colors.primary}
                     />
-                    <Text style={styles.chooseText}>Choose player</Text>
+                    <Text style={styles.chooseText}>{active ? 'Search below' : 'Choose player'}</Text>
                 </Pressable>
             )}
         </View>
@@ -290,6 +292,7 @@ export function PlayerCompareSection() {
                         index={1}
                         player={playerA}
                         loading={Boolean(aId) && !playerA && pairBusy}
+                        active={picking === 'a'}
                         onChoose={() => beginPicking('a')}
                         onChange={() => beginPicking('a')}
                         onOpen={(player) => push(playerDetailRoute(player))}
@@ -298,6 +301,7 @@ export function PlayerCompareSection() {
                         index={2}
                         player={playerB}
                         loading={Boolean(bId) && !playerB && pairBusy}
+                        active={picking === 'b'}
                         onChoose={() => beginPicking('b')}
                         onChange={() => beginPicking('b')}
                         onOpen={(player) => push(playerDetailRoute(player))}
@@ -515,6 +519,7 @@ const styles = StyleSheet.create({
         borderColor: colors.borderLight,
         backgroundColor: colors.bgCard,
     },
+    slotActive: { borderColor: colors.primary, borderWidth: 2 },
     slotProfile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.minTouch },
     slotCopy: { flex: 1, minWidth: 0 },
     slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
