@@ -1,4 +1,4 @@
-import { calculateFantasyPoints, gamePhase, snakeToStatLine, roundFantasyPoints, type ScoringSettings } from '@pancake/core'
+import { calculateFantasyPoints, fetchAllPages, gamePhase, snakeToStatLine, roundFantasyPoints, type ScoringSettings } from '@pancake/core'
 import { supabase } from '@/lib/supabase'
 import type { Database } from '@/types/database'
 import { TRANSACTION_LABELS } from '@/lib/shared/transaction-labels'
@@ -6,6 +6,7 @@ import {
     type PlayerSearchSortDir,
     type PlayerSearchSortMode,
 } from '@/lib/player-search-sort'
+import type { CompareBio, CompareGame, SeasonCoverage } from '@/lib/player-compare-types'
 
 export function getEligiblePositions(player: { eligible_positions?: string[] | null; position?: string | null }): string[] {
     if (player.eligible_positions?.length) return player.eligible_positions as string[]
@@ -382,4 +383,166 @@ export async function getPlayerRowMetadata(playerIds: string[]) {
         for (const player of data ?? []) metadata.set(player.id, player)
     }
     return metadata
+}
+
+type CompareGameSourceRow = Pick<
+    Database['public']['Tables']['player_game_stats']['Row'],
+    | 'id'
+    | 'game_date'
+    | 'season_year'
+    | 'did_not_play'
+    | 'minutes_played'
+    | 'points'
+    | 'rebounds'
+    | 'offensive_rebounds'
+    | 'defensive_rebounds'
+    | 'assists'
+    | 'steals'
+    | 'blocks'
+    | 'turnovers'
+    | 'personal_fouls'
+    | 'field_goals_made'
+    | 'field_goals_attempted'
+    | 'three_pointers_made'
+    | 'three_pointers_attempted'
+    | 'free_throws_made'
+    | 'free_throws_attempted'
+    | 'plus_minus'
+    | 'double_double'
+    | 'triple_double'
+    | 'is_home'
+> & {
+    nba_games: Pick<
+        Database['public']['Tables']['nba_games']['Row'],
+        'game_date' | 'home_team' | 'away_team' | 'status'
+    >
+}
+
+export async function getPlayerCompareGames(playerId: string): Promise<CompareGame[]> {
+    const rows = await fetchAllPages<CompareGameSourceRow>((from, to) =>
+        supabase
+            .from('player_game_stats')
+            .select(
+                `id, game_date, season_year, is_home, did_not_play, minutes_played,
+                points, rebounds, offensive_rebounds, defensive_rebounds, assists, steals, blocks,
+                turnovers, personal_fouls, field_goals_made, field_goals_attempted,
+                three_pointers_made, three_pointers_attempted, free_throws_made, free_throws_attempted,
+                plus_minus, double_double, triple_double,
+                nba_games!inner(game_date, home_team, away_team, status)`,
+            )
+            .eq('player_id', playerId)
+            .like('nba_games.nba_game_id', '002%')
+            .order('game_date', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to)
+            .returns<CompareGameSourceRow[]>(),
+    )
+    return rows.map((row) => ({
+        id: row.id,
+        gameDate: row.nba_games.game_date,
+        seasonYear: row.season_year,
+        didNotPlay: row.did_not_play,
+        gameFinal: row.nba_games.status === 'Final',
+        isHome: row.is_home,
+        homeTeam: row.nba_games.home_team,
+        awayTeam: row.nba_games.away_team,
+        minutesPlayed: row.minutes_played,
+        points: row.points,
+        rebounds: row.rebounds,
+        offensiveRebounds: row.offensive_rebounds,
+        defensiveRebounds: row.defensive_rebounds,
+        assists: row.assists,
+        steals: row.steals,
+        blocks: row.blocks,
+        turnovers: row.turnovers,
+        personalFouls: row.personal_fouls,
+        fieldGoalsMade: row.field_goals_made,
+        fieldGoalsAttempted: row.field_goals_attempted,
+        threePointersMade: row.three_pointers_made,
+        threePointersAttempted: row.three_pointers_attempted,
+        freeThrowsMade: row.free_throws_made,
+        freeThrowsAttempted: row.free_throws_attempted,
+        plusMinus: row.plus_minus,
+        doubleDouble: row.double_double ?? false,
+        tripleDouble: row.triple_double ?? false,
+    }))
+}
+
+export async function getPlayerCompareBio(playerId: string): Promise<CompareBio | null> {
+    const { data, error } = await supabase
+        .from('players')
+        .select(
+            `id, display_name, status, nba_id, nba_team, position, eligible_positions, jersey_number,
+            birthdate, height_inches, weight_lb, draft_status, draft_year, draft_round,
+            draft_overall_pick, years_exp, career_regular_season_games, injury_status,
+            injury_reason, injury_expected_return, dynasty_rank`,
+        )
+        .eq('id', playerId)
+        .maybeSingle()
+    if (error) throw error
+    if (!data) return null
+    return {
+        playerId: data.id,
+        displayName: data.display_name ?? '',
+        status: data.status,
+        nbaId: data.nba_id,
+        team: data.nba_team,
+        position: data.position,
+        eligiblePositions: data.eligible_positions ?? [],
+        jerseyNumber: data.jersey_number,
+        birthdate: data.birthdate,
+        heightInches: data.height_inches,
+        weightLb: data.weight_lb,
+        draftStatus: data.draft_status,
+        draftYear: data.draft_year,
+        draftRound: data.draft_round,
+        draftOverallPick: data.draft_overall_pick,
+        yearsExp: data.years_exp,
+        careerRegularSeasonGames: data.career_regular_season_games,
+        injuryStatus: data.injury_status,
+        injuryReason: data.injury_reason || null,
+        injuryExpectedReturn: data.injury_expected_return || null,
+        dynastyRank: data.dynasty_rank,
+    }
+}
+
+export async function getPlayerCompareCoverage(seasonYears: number[]): Promise<SeasonCoverage[]> {
+    const years = [...new Set(seasonYears)]
+    if (years.length === 0) return []
+    const columns = ['season_year', 'game_date', 'status'].join(', ')
+    const rows = await fetchAllPages<{
+        season_year: number
+        game_date: string
+        status: string
+    }>((from, to) =>
+        supabase
+            .from('nba_games')
+            .select(columns)
+            .like('nba_game_id', '002%')
+            .in('season_year', years)
+            .order('season_year', { ascending: true })
+            .order('game_date', { ascending: true })
+            .order('id', { ascending: true })
+            .range(from, to)
+            .returns<{ season_year: number; game_date: string; status: string }[]>(),
+    )
+    const grouped = new Map<number, { recorded: string[]; scheduled: number }>()
+    for (const year of years) grouped.set(year, { recorded: [], scheduled: 0 })
+    for (const row of rows) {
+        const bucket = grouped.get(row.season_year)
+        if (!bucket) continue
+        bucket.scheduled += 1
+        if (row.status === 'Final') bucket.recorded.push(row.game_date)
+    }
+    return years.map((year) => {
+        const bucket = grouped.get(year)!
+        const recorded = bucket.recorded.sort()
+        return {
+            seasonYear: year,
+            firstRecorded: recorded[0] ?? null,
+            lastRecorded: recorded.at(-1) ?? null,
+            recordedGames: recorded.length,
+            scheduledGames: bucket.scheduled,
+        }
+    })
 }
