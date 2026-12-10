@@ -3,6 +3,7 @@ import { useIsFocused } from '@react-navigation/native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { playerDetailRoute } from '@/components/player/navigation'
@@ -36,7 +37,7 @@ import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/s
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
-const PICKER_RESULT_LIMIT = 8
+const PICKER_LOAD_MORE_DISTANCE = 320
 const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
 
 type SlotKey = 'a' | 'b'
@@ -240,12 +241,25 @@ export function PlayerCompareSection() {
     const showComparison = Boolean(playerA && playerB)
     const otherId = picking === 'a' ? bId : aId
     const pickerRows = useMemo(
-        () =>
-            picker.results.players
-                .filter((player) => player.id !== otherId)
-                .slice(0, PICKER_RESULT_LIMIT),
+        () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
+    const pickerScroll = useRef({ offset: 0, height: 0, content: 0 })
+    const loadMorePicker = () => {
+        if (
+            !picking ||
+            !online ||
+            picker.results.error ||
+            picker.results.isSnapshot ||
+            picker.results.loading ||
+            picker.results.loadingMore
+        )
+            return
+        const { offset, height, content } = pickerScroll.current
+        if (height <= 0 || content <= 0) return
+        if (content - offset - height > PICKER_LOAD_MORE_DISTANCE) return
+        void picker.results.loadMore()
+    }
     const periodLabel =
         pair.statsWindow.days === null
             ? playerAverageLabel(playerA?.stats_season_year ?? playerB?.stats_season_year)
@@ -286,6 +300,27 @@ export function PlayerCompareSection() {
             contentContainerStyle={[styles.root, { paddingHorizontal: padX }]}
             keyboardShouldPersistTaps="handled"
             stickyHeaderIndices={[0]}
+            scrollEventThrottle={16}
+            onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                pickerScroll.current = {
+                    offset: contentOffset.y,
+                    height: layoutMeasurement.height,
+                    content: contentSize.height,
+                }
+                loadMorePicker()
+            }}
+            onContentSizeChange={(_width: number, height: number) => {
+                pickerScroll.current = { ...pickerScroll.current, content: height }
+                loadMorePicker()
+            }}
+            onLayout={(event: LayoutChangeEvent) => {
+                pickerScroll.current = {
+                    ...pickerScroll.current,
+                    height: event.nativeEvent.layout.height,
+                }
+                loadMorePicker()
+            }}
         >
             <View style={styles.stickySlots}>
                 <View style={styles.slotsRow}>
@@ -372,6 +407,14 @@ export function PlayerCompareSection() {
                                     </Pressable>
                                 ))
                             )}
+                            {picker.results.loadingMore ? (
+                                <Text
+                                    style={styles.pickerLoadingText}
+                                    accessibilityLiveRegion="polite"
+                                >
+                                    Loading more players…
+                                </Text>
+                            ) : null}
                         </View>
                         {bothFilled ? (
                             <Pressable
@@ -567,6 +610,12 @@ const styles = StyleSheet.create({
     resultCopy: { flex: 1, minWidth: 0 },
     resultName: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textPrimary },
     resultMeta: { ...typeScale.caption, color: colors.textMuted },
+    pickerLoadingText: {
+        ...textStyles.meta,
+        color: colors.textMuted,
+        paddingVertical: spacing.xs,
+        textAlign: 'center',
+    },
     cancelButton: {
         alignSelf: 'flex-end',
         minHeight: controlSize.minTouch,
