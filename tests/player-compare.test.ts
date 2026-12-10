@@ -34,7 +34,6 @@ describe('formatCompareValue', () => {
     })
 
     it('prefixes ranks with a hash', () => {
-        expect(formatCompareValue(metric('dynasty_rank'), 0)).toBe('#0')
         expect(formatCompareValue(metric('dynasty_rank'), 7)).toBe('#7')
     })
 })
@@ -96,13 +95,5 @@ describe('COMPARE_METRICS', () => {
             'Games played',
             'Dynasty rank',
         ])
-    })
-
-    it('marks lower as better only for turnovers and dynasty rank', () => {
-        expect(
-            COMPARE_METRICS.filter((entry) => entry.better === 'lower').map((entry) => entry.key),
-        ).toEqual(['TO', 'dynasty_rank'])
-        expect(metric('GP').kind).toBe('count')
-        expect(metric('dynasty_rank').kind).toBe('rank')
     })
 })

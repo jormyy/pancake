@@ -600,7 +600,7 @@ const styles = StyleSheet.create({
         borderTopColor: colors.separator,
     },
     valueColumn: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: spacing.sm },
-    metricColumn: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+    metricColumn: { position: 'absolute', left: spacing.none, right: spacing.none, alignItems: 'center' },
     metricLabel: { ...typeScale.caption, fontWeight: fontWeight.semibold, color: colors.textMuted },
     valuePill: {
         minWidth: controlSize.avatar.md,
