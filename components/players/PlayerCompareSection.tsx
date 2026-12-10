@@ -253,11 +253,6 @@ export function PlayerCompareSection() {
     const summary = playerA && playerB ? summarize(playerA, playerB) : ''
     const pairRetry = pair.results.retry
 
-    const resumePicking = (slot: SlotKey) => {
-        picker.search.setQuery('')
-        setPicking(slot)
-        pickerInput.current?.focus()
-    }
     const beginPicking = (slot: SlotKey) => {
         picker.search.setQuery('')
         setPicking(slot)
@@ -271,13 +266,13 @@ export function PlayerCompareSection() {
         if (slot === 'a') {
             setParams({ section: 'compare', a: player.id, ...(bId ? { b: bId } : {}) })
             if (!bId) {
-                resumePicking('b')
+                beginPicking('b')
                 return
             }
         } else {
             setParams({ section: 'compare', ...(aId ? { a: aId } : {}), b: player.id })
             if (!aId) {
-                resumePicking('a')
+                beginPicking('a')
                 return
             }
         }
