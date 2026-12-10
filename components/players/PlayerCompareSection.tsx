@@ -40,6 +40,25 @@ const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_LOAD_MORE_DISTANCE = 320
 const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
 
+function measureInWindow(node: unknown, callback: (y: number, height: number) => void) {
+    const target = node as
+        | { measureInWindow?: (done: (x: number, y: number, width: number, height: number) => void) => void }
+        | null
+    if (!target || typeof target.measureInWindow !== 'function') return false
+    target.measureInWindow((_x, y, _width, height) => callback(y, height))
+    return true
+}
+
+function measureViewport(node: unknown, fallback: unknown, callback: (y: number, height: number) => void) {
+    const element = node as { getBoundingClientRect?: () => { top: number; height: number } } | null
+    if (element && typeof element.getBoundingClientRect === 'function') {
+        const rect = element.getBoundingClientRect()
+        callback(rect.top, rect.height)
+        return true
+    }
+    return measureInWindow(fallback, callback)
+}
+
 type SlotKey = 'a' | 'b'
 
 function paramId(value: string | string[] | undefined): string | null {
@@ -244,7 +263,18 @@ export function PlayerCompareSection() {
         () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
-    const pickerScroll = useRef({ offset: 0, height: 0, content: 0 })
+    const scrollRef = useRef<ScrollView>(null)
+    const listRef = useRef<View>(null)
+    const pickerScroll = useRef({ offset: 0, height: 0 })
+    const listBottom = useRef<number | null>(null)
+    const measuring = useRef(false)
+    const mounted = useRef(true)
+    useEffect(() => {
+        mounted.current = true
+        return () => {
+            mounted.current = false
+        }
+    }, [])
     const loadMorePicker = () => {
         if (
             !picking ||
@@ -255,10 +285,30 @@ export function PlayerCompareSection() {
             picker.results.loadingMore
         )
             return
-        const { offset, height, content } = pickerScroll.current
-        if (height <= 0 || content <= 0) return
-        if (content - offset - height > PICKER_LOAD_MORE_DISTANCE) return
+        const bottom = listBottom.current
+        const { offset, height } = pickerScroll.current
+        if (bottom === null || height <= 0) return
+        if (bottom - offset - height > PICKER_LOAD_MORE_DISTANCE) return
         void picker.results.loadMore()
+    }
+    const measurePickerList = () => {
+        if (measuring.current) return
+        const scroll = scrollRef.current
+        const list = listRef.current
+        if (!scroll || !list) return
+        measuring.current = true
+        const offset = pickerScroll.current.offset
+        const scrollNode = (scroll as { getScrollableNode?: () => unknown }).getScrollableNode?.()
+        const listMeasured = measureInWindow(list, (listY, listHeight) => {
+            const scrollMeasured = measureViewport(scrollNode, scroll, (viewportY) => {
+                measuring.current = false
+                if (!mounted.current || listHeight <= 0) return
+                listBottom.current = listY + listHeight - viewportY + offset
+                loadMorePicker()
+            })
+            if (!scrollMeasured) measuring.current = false
+        })
+        if (!listMeasured) measuring.current = false
     }
     const periodLabel =
         pair.statsWindow.days === null
@@ -296,30 +346,27 @@ export function PlayerCompareSection() {
 
     return (
         <ScrollView
+            ref={scrollRef}
             style={styles.screen}
             contentContainerStyle={[styles.root, { paddingHorizontal: padX }]}
             keyboardShouldPersistTaps="handled"
             stickyHeaderIndices={[0]}
             scrollEventThrottle={16}
             onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
-                const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
+                const { contentOffset, layoutMeasurement } = event.nativeEvent
                 pickerScroll.current = {
                     offset: contentOffset.y,
                     height: layoutMeasurement.height,
-                    content: contentSize.height,
                 }
                 loadMorePicker()
             }}
-            onContentSizeChange={(_width: number, height: number) => {
-                pickerScroll.current = { ...pickerScroll.current, content: height }
-                loadMorePicker()
-            }}
+            onContentSizeChange={measurePickerList}
             onLayout={(event: LayoutChangeEvent) => {
                 pickerScroll.current = {
                     ...pickerScroll.current,
                     height: event.nativeEvent.layout.height,
                 }
-                loadMorePicker()
+                measurePickerList()
             }}
         >
             <View style={styles.stickySlots}>
@@ -361,7 +408,7 @@ export function PlayerCompareSection() {
                                 accessibilityLabel={`Search players to compare as player ${picking === 'a' ? 1 : 2}`}
                             />
                         </View>
-                        <View style={styles.pickerList}>
+                        <View ref={listRef} style={styles.pickerList} onLayout={measurePickerList}>
                             {picker.results.error ? (
                                 <EmptyState
                                     message="Players could not load."

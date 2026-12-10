@@ -59,9 +59,12 @@ vi.mock('@/components/player/navigation', () => ({
 }))
 
 function searchState(picker: boolean) {
+    const chosen = [state.params.a, state.params.b].filter((id): id is string => Boolean(id))
     return {
         results: {
-            players: picker ? state.players.slice(0, state.shown) : [],
+            players: picker
+                ? state.players.slice(0, state.shown)
+                : state.players.filter((player) => chosen.includes(player.id)),
             loading: false,
             refreshing: false,
             loadingMore: picker && state.loadingMore,
@@ -91,12 +94,35 @@ vi.mock('@/hooks/use-player-search', () => ({
 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
+type MeasureCallback = (x: number, y: number, width: number, height: number) => void
+const view = { listTop: 0, listHeight: 0, scrollTop: 0, viewportHeight: 844 }
+const createNodeMock = (element: React.ReactElement) => {
+    if (element.type === 'ScrollView')
+        return {
+            getScrollableNode: () => ({
+                getBoundingClientRect: () => ({
+                    top: view.scrollTop,
+                    height: view.viewportHeight,
+                }),
+            }),
+        }
+    if (element.type === 'View')
+        return {
+            measureInWindow: (done: MeasureCallback) => done(0, view.listTop, 390, view.listHeight),
+        }
+    if (element.type === 'TextInput') return { focus: () => {} }
+    return {}
+}
+
 let screen: ReactTestRenderer | undefined
 
 const render = async () => {
     await act(async () => {
         if (screen) screen.update(React.createElement(PlayerCompareSection))
-        else screen = create(React.createElement(PlayerCompareSection))
+        else
+            screen = create(React.createElement(PlayerCompareSection), {
+                createNodeMock,
+            })
     })
     return screen!.root
 }
@@ -111,18 +137,22 @@ const pickerRows = (root: ReactTestInstance) =>
 const pickerInput = (root: ReactTestInstance) =>
     root.findAllByType('TextInput' as React.ElementType)[0]
 
-const scrollTo = async (root: ReactTestInstance, distanceFromEnd: number) => {
+const layoutPage = async (root: ReactTestInstance) => {
     const scroll = root.findByType('ScrollView' as React.ElementType)
-    const content = 2000
-    const height = 500
     await act(async () => {
-        scroll.props.onLayout({ nativeEvent: { layout: { height } } })
-        scroll.props.onContentSizeChange(390, content)
+        scroll.props.onLayout({ nativeEvent: { layout: { height: view.viewportHeight } } })
+        scroll.props.onContentSizeChange(390, 4000)
+    })
+}
+
+const scrollTo = async (root: ReactTestInstance, offset: number) => {
+    const scroll = root.findByType('ScrollView' as React.ElementType)
+    await act(async () => {
         scroll.props.onScroll({
             nativeEvent: {
-                contentOffset: { y: content - height - distanceFromEnd },
-                contentSize: { height: content },
-                layoutMeasurement: { height },
+                contentOffset: { y: offset },
+                contentSize: { height: 4000 },
+                layoutMeasurement: { height: view.viewportHeight },
             },
         })
     })
@@ -141,6 +171,8 @@ beforeEach(() => {
             avg_fantasy_points: 10 + index,
         }),
     )
+    view.listTop = 0
+    view.listHeight = 0
 })
 
 afterEach(async () => {
@@ -151,15 +183,18 @@ afterEach(async () => {
     screen = undefined
 })
 
-it('renders every match and loads the next page when the manager scrolls to the end', async () => {
+it('renders every match and loads the next page at the end of the rows', async () => {
     let root = await render()
     expect(pickerRows(root)).toHaveLength(20)
     expect(pickerInput(root).props.value).toBe('pl')
 
-    await scrollTo(root, 900)
+    view.listTop = 500
+    view.listHeight = 880
+    await layoutPage(root)
+    await scrollTo(root, 0)
     expect(state.loadMore).not.toHaveBeenCalled()
 
-    await scrollTo(root, 40)
+    await scrollTo(root, 400)
     expect(state.loadMore).toHaveBeenCalledTimes(1)
 
     state.loadingMore = true
@@ -174,11 +209,55 @@ it('renders every match and loads the next page when the manager scrolls to the 
 
     state.loadingMore = false
     state.shown = 26
+    view.listHeight = 1144
     root = await render()
+    await layoutPage(root)
     const rows = pickerRows(root)
     expect(rows).toHaveLength(26)
     expect(rows.at(-1)!.props.accessibilityLabel).toBe('Compare E2E Player026')
     expect(pickerInput(root).props.value).toBe('pl')
+})
+
+it('pages from the rows in the Change flow, where the comparison table sits below the picker', async () => {
+    state.params = { a: 'player-1', b: 'player-2' }
+    const root = await render()
+    expect(root.findAllByType('SectionBand' as React.ElementType)).toHaveLength(1)
+
+    const change = root.findAll(
+        (node) => node.props.accessibilityLabel === 'Change E2E Player002',
+    )[0]
+    await act(async () => {
+        change.props.onPress()
+    })
+    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(pickerRows(root)).toHaveLength(19)
+
+    view.listTop = 700
+    view.listHeight = 836
+    await layoutPage(root)
+    await scrollTo(root, 0)
+    expect(state.loadMore).not.toHaveBeenCalled()
+
+    await scrollTo(root, 700)
+    expect(state.loadMore).toHaveBeenCalledTimes(1)
+
+    state.shown = 26
+    view.listHeight = 1100
+    await render()
+    await layoutPage(root)
+    const rows = pickerRows(root)
+    expect(rows).toHaveLength(25)
+    expect(rows.at(-1)!.props.accessibilityLabel).toBe('Compare E2E Player026')
+
+    await act(async () => {
+        rows.at(-1)!.props.onPress()
+    })
+    expect(state.setParams).toHaveBeenCalledWith({
+        section: 'compare',
+        a: 'player-1',
+        b: 'player-26',
+    })
+    expect(pickerInput(root)).toBeUndefined()
 })
 
 it('keeps the other slot out of the picker and fills the empty slot from the last match', async () => {
