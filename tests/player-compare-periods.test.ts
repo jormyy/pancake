@@ -12,6 +12,7 @@ import {
     seasonYearsBetween,
     seasonsForPeriod,
     spanDescription,
+    spanText,
     type ComparePeriod,
     type PeriodContext,
 } from '@/lib/player-compare-periods'
@@ -283,13 +284,18 @@ describe('period resolution', () => {
 
     it('describes the resolved span with games and dates', () => {
         const resolved = resolvePeriod({ kind: 'season', seasonYear: 2024 }, context())
-        expect(spanDescription(resolved, '2023-10-24', '2024-04-14', 82, 2025)).toBe(
-            '2023-24 · 82 G · Oct 24, 2023 – Apr 14, 2024',
-        )
-        expect(spanDescription(resolved, null, null, 0, 2025)).toBe('2023-24 · No games')
+        expect(spanDescription(resolved, '2023-10-24', '2024-04-14', 82, 2025)).toEqual({
+            label: '2023-24',
+            facts: '82 G · Oct 24, 2023 – Apr 14, 2024',
+        })
+        expect(spanText(spanDescription(resolved, null, null, 0, 2025))).toBe('2023-24 · No games')
         const all = resolvePeriod({ kind: 'all' }, context())
-        expect(spanDescription(all, '2024-11-05', '2026-12-08', 14, 2027)).toBe(
+        expect(spanText(spanDescription(all, '2024-11-05', '2026-12-08', 14, 2027))).toBe(
             'All records · 14 G · Nov 5, 2024 – Dec 8, 2026',
         )
+        expect(spanDescription(all, null, null, 0, 2027, 'no-records')).toEqual({
+            label: null,
+            facts: 'No records',
+        })
     })
 })

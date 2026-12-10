@@ -2,8 +2,9 @@ import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
 import { useIsFocused } from '@react-navigation/native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
+    Platform,
     Pressable,
     ScrollView,
     StyleSheet,
@@ -12,18 +13,18 @@ import {
     View,
     useWindowDimensions,
 } from 'react-native'
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewStyle } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
+import { matchupName } from '@/components/player/matchup-name'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { Card, usePageMetrics } from '@/components/ui'
-import { SectionBand } from '@/components/ui/SectionBand'
-import { playerListStyles } from '@/components/ui/playerListStyles'
 import {
     breakpoints,
     borderWidth,
     colors,
     controlSize,
+    fontFamily,
     fontWeight,
     layout,
     radii,
@@ -39,11 +40,11 @@ import { useScope } from '@/hooks/use-scope'
 import {
     buildCompareColumn,
     buildCompareGroups,
+    compareCoverage,
     compareRowLeader,
     decodePeriod,
     encodePeriod,
     loadCompareCoverage,
-    periodChoiceLabel,
     seasonsForPeriod,
     summarizeLeaders,
     type CompareColumn,
@@ -78,25 +79,38 @@ function playerLine(player: PlayerRow): string {
     return `${team} · ${position}`
 }
 
+function slotName(player: PlayerRow, compact: boolean): string {
+    return compact ? matchupName(player.display_name) : player.display_name
+}
+
 function CompareSlot({
     index,
     player,
     loading,
     active,
+    compact,
+    query,
+    inputRef,
+    onQuery,
     onChoose,
     onChange,
+    onCancel,
     onOpen,
 }: {
     index: 1 | 2
     player: PlayerRow | null
     loading: boolean
     active: boolean
+    compact: boolean
+    query: string
+    inputRef: RefObject<TextInput | null>
+    onQuery: (query: string) => void
     onChoose: () => void
     onChange: () => void
+    onCancel: () => void
     onOpen: (player: PlayerRow) => void
 }) {
-    const { width } = useWindowDimensions()
-    const showPhoto = width >= breakpoints.phone
+    const name = player ? slotName(player, compact) : ''
     return (
         <View
             style={[styles.slot, active && styles.slotActive]}
@@ -104,59 +118,93 @@ function CompareSlot({
             aria-label={`Player ${index}`}
             accessibilityLabel={`Player ${index}`}
         >
-            {player ? (
+            {active ? (
                 <>
-                    <View style={styles.slotTopRow}>
+                    <MaterialIcons
+                        name="search"
+                        size={controlSize.icon.md}
+                        color={colors.primary}
+                        style={styles.slotIcon}
+                        aria-hidden
+                    />
+                    <TextInput
+                        ref={inputRef}
+                        style={styles.slotInput}
+                        placeholder={`Search player ${index}`}
+                        placeholderTextColor={colors.inputPlaceholder}
+                        value={query}
+                        onChangeText={onQuery}
+                        autoCorrect={false}
+                        clearButtonMode="while-editing"
+                        autoFocus
+                        accessibilityLabel={`Search players to compare as player ${index}`}
+                    />
+                    {player ? (
                         <Pressable
-                            style={styles.slotProfile}
-                            onPress={() => onOpen(player)}
+                            style={styles.slotAction}
+                            onPress={onCancel}
                             accessibilityRole="button"
-                            accessibilityLabel={`Open ${player.display_name}`}
+                            accessibilityLabel={`Cancel replacing ${player.display_name}`}
                         >
-                            {showPhoto ? (
-                                <PlayerAvatar
-                                    name={player.display_name}
-                                    nbaId={player.nba_id}
-                                    size={controlSize.avatar.sm}
-                                />
-                            ) : null}
-                            <View style={styles.slotCopy}>
-                                <Text style={styles.slotName}>{player.display_name}</Text>
-                                <Text style={styles.slotMeta} numberOfLines={1}>
-                                    {playerLine(player)}
-                                </Text>
-                            </View>
-                        </Pressable>
-                        <Pressable
-                            style={styles.changeButton}
-                            onPress={onChange}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Change ${player.display_name}`}
-                        >
-                            <Text style={styles.changeText} numberOfLines={1}>
-                                Change
+                            <Text style={styles.slotActionText} numberOfLines={1}>
+                                Cancel
                             </Text>
                         </Pressable>
-                    </View>
+                    ) : null}
+                </>
+            ) : player ? (
+                <>
+                    <Pressable
+                        style={styles.slotProfile}
+                        onPress={() => onOpen(player)}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${player.display_name}`}
+                    >
+                        {compact ? null : (
+                            <PlayerAvatar
+                                name={player.display_name}
+                                nbaId={player.nba_id}
+                                size={controlSize.avatar.sm}
+                            />
+                        )}
+                        <View style={styles.slotCopy}>
+                            <Text style={styles.slotName} numberOfLines={1}>
+                                {name}
+                            </Text>
+                            <Text style={styles.slotMeta} numberOfLines={1}>
+                                {playerLine(player)}
+                            </Text>
+                        </View>
+                    </Pressable>
+                    <Pressable
+                        style={styles.slotAction}
+                        onPress={onChange}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Change ${player.display_name}`}
+                    >
+                        <Text style={styles.slotActionText} numberOfLines={1}>
+                            Change
+                        </Text>
+                    </Pressable>
                 </>
             ) : loading ? (
-                <View style={styles.chooseButton}>
-                    <Text style={styles.chooseText}>Loading…</Text>
-                </View>
+                <Text style={styles.slotEmptyText}>Loading…</Text>
             ) : (
                 <Pressable
-                    style={styles.chooseButton}
+                    style={styles.slotChoose}
                     onPress={onChoose}
                     accessibilityRole="button"
                     accessibilityLabel={`Choose player ${index}`}
-                    accessibilityState={{ selected: active }}
                 >
                     <MaterialIcons
                         name="add"
-                        size={controlSize.icon.lg}
+                        size={controlSize.icon.md}
                         color={colors.primary}
+                        aria-hidden
                     />
-                    <Text style={styles.chooseText}>{active ? 'Search below' : 'Choose player'}</Text>
+                    <Text style={styles.slotEmptyText} numberOfLines={1}>
+                        {`Player ${index}`}
+                    </Text>
                 </Pressable>
             )}
         </View>
@@ -230,15 +278,17 @@ function GroupSection({
     onToggle,
     nameA,
     nameB,
+    divided,
 }: {
     group: CompareGroup
     open: boolean
     onToggle: () => void
     nameA: string
     nameB: string
+    divided: boolean
 }) {
     return (
-        <View style={styles.group}>
+        <View style={divided && styles.groupDivided}>
             <Pressable
                 style={styles.groupHeader}
                 onPress={onToggle}
@@ -317,6 +367,7 @@ export function PlayerCompareSection() {
     const { push, setParams } = useRouter()
     const focused = useIsFocused()
     const { padX } = usePageMetrics()
+    const compact = useWindowDimensions().width < breakpoints.phone
     const { user } = useAuth()
     const { current, currentLeague, online, membershipValidated } = useLeagueContext()
     const leagueId = currentLeague?.id ?? null
@@ -521,19 +572,23 @@ export function PlayerCompareSection() {
         )
     }, [columnA, columnB, playerDataA, playerDataB, playerA, playerB, today])
 
-    const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-        perGame: true,
-        bio: true,
-        current: true,
-        shooting: false,
-        more: false,
-        totals: false,
-    })
+    const spans = useMemo(
+        () => (columnA && columnB ? compareCoverage(columnA, columnB) : null),
+        [columnA, columnB],
+    )
+    const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
     const perGameRows = groups?.find((group) => group.key === 'perGame')?.rows ?? []
-    const summary =
-        columnA && columnB && columnA.gamesPlayed > 0 && columnB.gamesPlayed > 0 && perGameRows.length
-            ? summarizeLeaders(perGameRows, playerA?.display_name ?? 'Player 1', playerB?.display_name ?? 'Player 2')
-            : ''
+    const hasSummary = Boolean(
+        columnA && columnB && columnA.gamesPlayed > 0 && columnB.gamesPlayed > 0 && perGameRows.length,
+    )
+    const leaders = (short: boolean) =>
+        summarizeLeaders(
+            perGameRows,
+            playerA ? slotName(playerA, short) : 'Player 1',
+            playerB ? slotName(playerB, short) : 'Player 2',
+        )
+    const summary = hasSummary ? leaders(compact) : ''
+    const summaryLabel = hasSummary ? leaders(false) : ''
     const hasPartial = Boolean(
         groups?.some((group) => group.rows.some((row) => row.a.partial || row.b.partial)),
     )
@@ -547,7 +602,7 @@ export function PlayerCompareSection() {
     }
     const cancelPicking = () => {
         picker.search.setQuery('')
-        setPicking(null)
+        setPicking(!aId ? 'a' : !bId ? 'b' : null)
     }
     const choosePlayer = (slot: SlotKey, player: PlayerRow) => {
         if (slot === 'a') {
@@ -631,24 +686,23 @@ export function PlayerCompareSection() {
         >
             <View style={styles.stickySlots}>
                 <View style={styles.slotsRow}>
-                    <CompareSlot
-                        index={1}
-                        player={playerA}
-                        loading={Boolean(aId) && !playerA && pairBusy}
-                        active={picking === 'a'}
-                        onChoose={() => beginPicking('a')}
-                        onChange={() => beginPicking('a')}
-                        onOpen={(player) => push(playerDetailRoute(player))}
-                    />
-                    <CompareSlot
-                        index={2}
-                        player={playerB}
-                        loading={Boolean(bId) && !playerB && pairBusy}
-                        active={picking === 'b'}
-                        onChoose={() => beginPicking('b')}
-                        onChange={() => beginPicking('b')}
-                        onOpen={(player) => push(playerDetailRoute(player))}
-                    />
+                    {(['a', 'b'] as const).map((slot) => (
+                        <CompareSlot
+                            key={slot}
+                            index={slot === 'a' ? 1 : 2}
+                            player={slot === 'a' ? playerA : playerB}
+                            loading={Boolean(slot === 'a' ? aId : bId) && !(slot === 'a' ? playerA : playerB) && pairBusy}
+                            active={picking === slot}
+                            compact={compact}
+                            query={picker.search.query}
+                            inputRef={pickerInput}
+                            onQuery={picker.search.setQuery}
+                            onChoose={() => beginPicking(slot)}
+                            onChange={() => beginPicking(slot)}
+                            onCancel={cancelPicking}
+                            onOpen={(player) => push(playerDetailRoute(player))}
+                        />
+                    ))}
                 </View>
             </View>
             <View
@@ -658,21 +712,7 @@ export function PlayerCompareSection() {
             >
                 {picking ? (
                     <View testID="compare-picker-card" onLayout={trackPickerEdge('cardY')}>
-                        <Card padding="lg" elevated="none" style={styles.pickerCard}>
-                            <View style={styles.pickerSearchRow}>
-                                <TextInput
-                                    ref={pickerInput}
-                                    style={playerListStyles.searchInput}
-                                    placeholder={`Search for player ${picking === 'a' ? 1 : 2}...`}
-                                    placeholderTextColor={colors.inputPlaceholder}
-                                    value={picker.search.query}
-                                    onChangeText={picker.search.setQuery}
-                                    autoCorrect={false}
-                                    autoFocus
-                                    clearButtonMode="while-editing"
-                                    accessibilityLabel={`Search players to compare as player ${picking === 'a' ? 1 : 2}`}
-                                />
-                            </View>
+                        <Card padding="xs" elevated="none">
                             <View
                                 testID="compare-picker-list"
                                 style={styles.pickerList}
@@ -732,16 +772,6 @@ export function PlayerCompareSection() {
                                     </Text>
                                 ) : null}
                             </View>
-                            {bothFilled ? (
-                                <Pressable
-                                    style={styles.cancelButton}
-                                    onPress={cancelPicking}
-                                    accessibilityRole="button"
-                                    accessibilityLabel="Cancel player search"
-                                >
-                                    <Text style={styles.cancelText}>Cancel</Text>
-                                </Pressable>
-                            ) : null}
                         </Card>
                     </View>
                 ) : null}
@@ -909,29 +939,44 @@ export function PlayerCompareSection() {
                             )}
                         </View>
 
-                        {columnA && columnB ? (
-                            <View style={styles.spanRow}>
-                                <View style={styles.spanColumn}>
-                                    <Text style={styles.spanText} numberOfLines={2}>
-                                        {columnA.span}
+                        {spans ? (
+                            <View style={styles.coverage}>
+                                {spans.shared.span || spans.shared.detail || spans.shared.note ? (
+                                    <Text style={styles.coverageShared}>
+                                        {[spans.shared.span, spans.shared.detail]
+                                            .filter(Boolean)
+                                            .join(' · ')}
+                                        {spans.shared.note ? (
+                                            <Text style={styles.spanNote}>
+                                                {`${spans.shared.span || spans.shared.detail ? ' · ' : ''}${spans.shared.note}`}
+                                            </Text>
+                                        ) : null}
                                     </Text>
-                                    {columnA.detail ? (
-                                        <Text style={styles.spanDetail}>{columnA.detail}</Text>
-                                    ) : null}
-                                    {columnA.note ? (
-                                        <Text style={styles.spanNote}>{columnA.note}</Text>
-                                    ) : null}
-                                </View>
-                                <View style={styles.spanColumn}>
-                                    <Text style={styles.spanText} numberOfLines={2}>
-                                        {columnB.span}
-                                    </Text>
-                                    {columnB.detail ? (
-                                        <Text style={styles.spanDetail}>{columnB.detail}</Text>
-                                    ) : null}
-                                    {columnB.note ? (
-                                        <Text style={styles.spanNote}>{columnB.note}</Text>
-                                    ) : null}
+                                ) : null}
+                                <View style={styles.spanRow}>
+                                    {[spans.a, spans.b].map((column, index) => (
+                                        <View
+                                            key={index}
+                                            style={styles.spanColumn}
+                                            accessible
+                                            accessibilityLabel={[
+                                                `Player ${index + 1}`,
+                                                column.span,
+                                                column.detail,
+                                                column.note,
+                                            ]
+                                                .filter(Boolean)
+                                                .join(', ')}
+                                        >
+                                            <Text style={styles.spanText}>{column.span}</Text>
+                                            {column.detail ? (
+                                                <Text style={styles.spanDetail}>{column.detail}</Text>
+                                            ) : null}
+                                            {column.note ? (
+                                                <Text style={styles.spanNote}>{column.note}</Text>
+                                            ) : null}
+                                        </View>
+                                    ))}
                                 </View>
                             </View>
                         ) : null}
@@ -950,30 +995,27 @@ export function PlayerCompareSection() {
 
                         {groups && !historyError ? (
                             <Card padding="none" elevated="none" style={styles.tableCard}>
-                                <SectionBand
-                                    label="Comparison"
-                                    detail={
-                                        <Text style={styles.bandDetail} numberOfLines={1}>
-                                            {separate ? 'Separate periods' : periodChoiceLabel(sharedPeriod)}
-                                        </Text>
-                                    }
-                                />
                                 {summary ? (
                                     <View style={styles.summaryRow}>
-                                        <Text style={styles.summaryText} numberOfLines={2}>
+                                        <Text
+                                            style={styles.summaryText}
+                                            numberOfLines={2}
+                                            accessibilityLabel={summaryLabel}
+                                        >
                                             {summary}
                                         </Text>
                                     </View>
                                 ) : null}
-                                {groups.map((group) => (
+                                {groups.map((group, index) => (
                                     <GroupSection
                                         key={group.key}
                                         group={group}
-                                        open={openGroups[group.key] ?? group.defaultOpen}
+                                        divided={index > 0 || Boolean(summary)}
+                                        open={!collapsed[group.key]}
                                         onToggle={() =>
-                                            setOpenGroups((previous) => ({
+                                            setCollapsed((previous) => ({
                                                 ...previous,
-                                                [group.key]: !(previous[group.key] ?? group.defaultOpen),
+                                                [group.key]: !previous[group.key],
                                             }))
                                         }
                                         nameA={playerA?.display_name ?? 'Player 1'}
@@ -1002,73 +1044,76 @@ const styles = StyleSheet.create({
         alignSelf: 'center',
         paddingVertical: spacing.md,
     },
-    content: { width: '100%', gap: spacing.md },
+    content: { width: '100%', gap: spacing.sm },
     stickySlots: { width: '100%', paddingBottom: spacing.sm, backgroundColor: colors.bgScreen },
-    slotsRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.md },
+    slotsRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
     slot: {
         flex: 1,
         minWidth: 0,
-        gap: spacing.xs,
-        paddingHorizontal: spacing.xs,
-        paddingVertical: spacing.sm,
-        borderRadius: radii.xl,
+        minHeight: controlSize.minTouch + borderWidth.thin * 2,
+        flexDirection: 'row',
+        alignItems: 'stretch',
+        overflow: 'hidden',
+        borderRadius: radii.lg,
         borderCurve: 'continuous',
         borderWidth: borderWidth.thin,
         borderColor: colors.borderLight,
         backgroundColor: colors.bgCard,
     },
-    slotActive: { borderColor: colors.primary },
-    slotTopRow: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        gap: spacing.xs,
-        minHeight: controlSize.minTouch,
+    slotActive: {
+        borderColor: colors.primary,
+        ...(Platform.OS === 'web' ? ({ boxShadow: `0 0 0 2px ${colors.primaryLight}` } as ViewStyle) : {}),
     },
     slotProfile: {
         flex: 1,
         minWidth: 0,
-        minHeight: controlSize.minTouch,
         flexDirection: 'row',
-        alignItems: 'flex-start',
+        alignItems: 'center',
         gap: spacing.xs,
-        justifyContent: 'flex-start',
+        paddingLeft: spacing.sm,
+        paddingRight: spacing.xs,
     },
-    slotCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
+    slotCopy: { flex: 1, minWidth: 0 },
     slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    slotMeta: { ...textStyles.meta },
-    changeButton: {
-        minWidth: controlSize.minTouch + spacing.xs,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.xs,
+    slotMeta: { ...typeScale.caption, color: colors.textMuted },
+    slotAction: {
+        minWidth: controlSize.minTouch,
+        paddingHorizontal: spacing.sm,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: radii.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.primaryBorder,
+        borderLeftWidth: borderWidth.thin,
+        borderLeftColor: colors.primaryBorder,
         backgroundColor: colors.primaryLight,
     },
-    changeText: {
+    slotActionText: {
         ...typeScale.caption,
         fontWeight: fontWeight.bold,
         color: colors.primaryDark,
     },
-    chooseButton: {
+    slotIcon: { alignSelf: 'center', marginLeft: spacing.sm },
+    slotInput: {
         flex: 1,
-        minHeight: controlSize.minTouch * 2,
+        minWidth: 0,
+        paddingHorizontal: spacing.xs,
+        fontSize: controlSize.field.fontSize,
+        fontFamily: fontFamily.control,
+        color: colors.textPrimary,
+        ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}),
+    },
+    slotChoose: {
+        flex: 1,
+        flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: spacing.xs,
+        gap: spacing.xxs,
         paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.primaryBorder,
         backgroundColor: colors.primaryLight,
     },
-    chooseText: {
+    slotEmptyText: {
         ...typeScale.row,
+        alignSelf: 'center',
         fontWeight: fontWeight.semibold,
         color: colors.primaryDark,
-        textAlign: 'center',
     },
     periodBar: { width: '100%', gap: spacing.xs },
     periodRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
@@ -1109,7 +1154,9 @@ const styles = StyleSheet.create({
         color: colors.textSecondary,
     },
     separateTextOn: { color: colors.primaryDark },
-    spanRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    coverage: { width: '100%', gap: spacing.xxs },
+    coverageShared: { ...typeScale.micro, color: colors.textMuted },
+    spanRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
     spanColumn: { flex: 1, minWidth: 0, gap: spacing.xxs },
     spanText: {
         ...typeScale.caption,
@@ -1118,8 +1165,6 @@ const styles = StyleSheet.create({
     },
     spanDetail: { ...typeScale.micro, color: colors.textMuted },
     spanNote: { ...typeScale.micro, color: colors.warningDark },
-    pickerCard: { gap: spacing.md },
-    pickerSearchRow: { flexDirection: 'row' },
     pickerList: { gap: spacing.xxs },
     resultRow: {
         flexDirection: 'row',
@@ -1138,29 +1183,16 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.xs,
         textAlign: 'center',
     },
-    cancelButton: {
-        alignSelf: 'flex-end',
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.lg,
-    },
-    cancelText: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textSecondary },
     offlineNote: { ...textStyles.meta, color: colors.warningDark, paddingVertical: spacing.xs },
     tableCard: { overflow: 'hidden' },
-    bandDetail: { ...typeScale.caption, color: colors.textMuted },
-    summaryRow: {
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        borderTopWidth: borderWidth.thin,
-        borderTopColor: colors.separator,
-    },
+    summaryRow: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
     summaryText: {
         ...textStyles.meta,
         fontWeight: fontWeight.semibold,
         color: colors.textSecondary,
         fontVariant: ['tabular-nums'],
     },
-    group: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
+    groupDivided: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
     groupHeader: {
         flexDirection: 'row',
         alignItems: 'center',

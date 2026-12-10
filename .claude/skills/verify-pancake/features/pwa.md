@@ -31,6 +31,14 @@ Preconditions:
 - **Update.** Serve build B at the same local origin after build A is cached. Use the app’s visible update control if offered, then reload. Require build B’s provenance and no missing chunks.
 - **Held update.** Enter an unsaved form before offering build B. Require the form to survive until the app permits the update. Verify the resulting saved value after reload.
 - **Standalone.** On a real iPhone, install from the local HTTPS origin, launch from Home, background, resume, rotate, and reopen offline. Capture safe areas, keyboard, and push behavior separately.
+- **Standalone simulator.** For installed-app UI and keyboard, but not push, use your own simulator. Create it with `xcrun simctl create <task name> "iPhone 17 Pro" <iOS 26.5 runtime>`; never reuse another simulator. Open the verify URL in Safari, then Share → View More → Add to Home Screen with Open as Web App on, and launch the icon. WebDriverAgent `/wda/activeAppInfo` must report `com.apple.webapp`; Safari reports `com.apple.mobilesafari`. Sign in inside the installed app. For automation:
+  - Build WebDriverAgent from a copy of `appium-xcuitest-driver`'s `appium-webdriveragent` with `build-for-testing`.
+  - Run it with `TEST_RUNNER_USE_PORT=<free port> xcodebuild test-without-building`.
+  - Read frames from `/source?format=json`. Point frames equal CSS px.
+  - On iOS 26.5 the keyboard may be missing from the tree. Confirm it from the screenshot instead (white keycap row and the accessory ✓) and reuse the Done bar y measured from the tree.
+  - The tree lags during sheet animations, so trust screenshots there.
+  - Use element clicks for share-sheet rows.
+  - Section choice is saved per user. To start Compare from a fresh mount, switch to Players search, terminate `com.apple.webapp`, and relaunch.
 
 ## Gotchas
 

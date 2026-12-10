@@ -51,7 +51,6 @@ vi.mock('@/components/ui', () => ({
     FilterSelect: 'FilterSelect',
     usePageMetrics: () => ({ padX: 16 }),
 }))
-vi.mock('@/components/ui/SectionBand', () => ({ SectionBand: 'SectionBand' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
 vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'PlayerAvatar' }))
 vi.mock('@/lib/players', () => ({
@@ -211,7 +210,19 @@ it('renders every match and loads the next page at the end of the rows', async (
 it('pages from the rows in the Change flow, where the comparison table sits below the picker', async () => {
     state.params = { a: 'player-1', b: 'player-2' }
     const root = await render()
-    expect(root.findAllByType('SectionBand' as React.ElementType)).toHaveLength(1)
+    const groupToggles = () =>
+        root
+            .findAll((node) => node.type === ('Pressable' as React.ElementType))
+            .map((node) => node.props.accessibilityLabel as string)
+            .filter((label) => /^(Hide|Show) /.test(label ?? ''))
+    expect(groupToggles()).toEqual([
+        'Hide Per game',
+        'Hide Shooting',
+        'Hide Rebounds, fouls, +/− & games',
+        'Hide Totals',
+        'Hide Current',
+        'Hide Bio',
+    ])
 
     const change = root.findAll(
         (node) => node.props.accessibilityLabel === 'Change E2E Player002',
@@ -220,6 +231,10 @@ it('pages from the rows in the Change flow, where the comparison table sits belo
         change.props.onPress()
     })
     expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(root.findAll((node) => node.props.accessibilityLabel === 'Change E2E Player002')).toHaveLength(0)
+    expect(
+        root.findAll((node) => node.props.accessibilityLabel === 'Cancel replacing E2E Player002').length,
+    ).toBeGreaterThan(0)
     expect(pickerRows(root)).toHaveLength(19)
 
     await layoutPicker(root, { listHeight: 1000 })
@@ -276,4 +291,39 @@ it('moves the picker to the second slot after the first match is chosen', async 
 
     expect(state.setParams).toHaveBeenCalledWith({ section: 'compare', a: 'player-26' })
     expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+})
+
+it('shows short names at phone width, keeps full labels and cancels back to the right slot', async () => {
+    state.params = { a: 'player-1', b: 'player-2' }
+    const root = await render()
+    const byLabel = (label: string) => root.findAll((node) => node.props.accessibilityLabel === label)
+    const slotText = root
+        .findAll((node) => node.type === ('Text' as React.ElementType))
+        .map((node) => React.Children.toArray(node.props.children).join(''))
+    expect(slotText).toContain('E. Player001')
+    expect(slotText).not.toContain('E2E Player001')
+    expect(byLabel('Open E2E Player001').length).toBeGreaterThan(0)
+
+    await act(async () => {
+        byLabel('Change E2E Player001')[0].props.onPress()
+    })
+    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 1')
+    expect(byLabel('Open E2E Player002').length).toBeGreaterThan(0)
+    await act(async () => {
+        byLabel('Cancel replacing E2E Player001')[0].props.onPress()
+    })
+    expect(pickerInput(root)).toBeUndefined()
+    expect(byLabel('Change E2E Player001').length).toBeGreaterThan(0)
+
+    state.params = { a: 'player-1' }
+    await render()
+    await act(async () => {
+        byLabel('Change E2E Player001')[0].props.onPress()
+    })
+    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 1')
+    await act(async () => {
+        byLabel('Cancel replacing E2E Player001')[0].props.onPress()
+    })
+    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(byLabel('Change E2E Player001').length).toBeGreaterThan(0)
 })
