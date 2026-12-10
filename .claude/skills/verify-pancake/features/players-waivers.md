@@ -7,6 +7,7 @@ Managers find players, inspect rankings and news, and submit or revise waiver cl
 - `players-search` searches and filters players.
 - `players-rankings` changes rankings, statistics, and season views.
 - `players-news` opens player news and marks rostered players as `Your team`.
+- `players-compare` puts two players side by side, marks the leader per metric, and replaces either player.
 - `waiver-claim` submits a claim with a FAAB bid.
 - `waiver-manage` edits or cancels a pending claim.
 - `waiver-claim-profile` opens the claimed and dropped players' profiles from a claim.
@@ -19,6 +20,7 @@ Managers find players, inspect rankings and news, and submit or revise waiver cl
 - Select a player’s claim action from search, a quick view, or the full player page.
 - Open pending waivers from the app’s waiver view or Home waiver summary.
 - Legacy `/dynasty` bookmarks lead to Players rankings.
+- Select Compare in the Players sections control; `/players?section=compare&a=<id>&b=<id>` restores a pair.
 
 ## Driving it with agent-browser
 
@@ -29,6 +31,7 @@ Preconditions:
 - **Search.** Select Players. Run `BROWSER fill '[aria-label="Search players"]' 'Player052'`. Require only matching rows.
 - **Filters.** Run `BROWSER click '[aria-label="Show filters"]'`. Snapshot Availability, Position, Team, Health, Game today, Experience, Sort, Statistics, and Season. Change one, require filtered rows, then choose `Clear all filters`.
 - **Sections.** Use the Players sections control to visit Rankings and News. Require ranked rows and news cards or an explicit empty state.
+- **Compare.** Choose Compare, then (if the search is not already open) `Choose player 1`, fill `[aria-label^="Search players to compare"]`, and choose `Compare <name>`; the picker moves to player 2. Require both slots, the period label, and one row per metric with the leader emphasized. Choose `Change <name>` on either slot and require only that slot to change. Cross-check each value against the same player's Players row and profile: averages one decimal, games whole, missing `—`, zero `0` or `0.0`. Repeat at 390×844 WebKit and 1440×1000.
 - **Team news.** Seed `node tools/verify/seed-usability.mjs "$EVIDENCE"`. In All news require only the printed rostered item to show `Your team` and the accent edge, with every item still in published order. Switch to My players and require the rostered feed.
 - **Result dates.** Open Waivers. Require `Succeeded · Dec 6` and `Failed: outbid · Dec 4` from the printed processed dates; pending claims keep `Processes <date>`.
 - **Claim.** Open Player052 and choose its visible Claim action. Require Waiver Claim. Run `BROWSER fill '[aria-label="FAAB bid amount"]' '2'`. Choose a legal drop if requested, then run `BROWSER click '[aria-label="Submit waiver claim"]'`.

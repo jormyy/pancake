@@ -54,6 +54,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { readsAllowed } from '@/lib/lifecycle'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
+import { PlayerCompareSection } from '@/components/players/PlayerCompareSection'
 
 const SEASON_YEAR = currentSeasonYear()
 const SEASON_FILTERS = playerSeasonFilterOptions(SEASON_YEAR)
@@ -498,8 +499,8 @@ function PlayerSearchSection({
     )
 }
 
-type PlayersSection = 'players' | 'saved' | 'waivers' | 'rankings' | 'news'
-const SECTIONS: PlayersSection[] = ['players', 'saved', 'waivers', 'rankings', 'news']
+type PlayersSection = 'players' | 'saved' | 'compare' | 'waivers' | 'rankings' | 'news'
+const SECTIONS: PlayersSection[] = ['players', 'saved', 'compare', 'waivers', 'rankings', 'news']
 
 function initialSection(value: string | string[] | undefined): PlayersSection {
     return SECTIONS.find((section) => section === value) ?? 'players'
@@ -559,6 +560,7 @@ function PlayersScreen() {
                                 badge: savedPlayers.savedIds.size || undefined,
                                 accessibilityLabel: savedPlayers.savedIds.size > 0 ? `Show saved players, ${savedPlayers.savedIds.size}` : 'Show saved players',
                             },
+                            { label: 'Compare', value: 'compare', accessibilityLabel: 'Compare players' },
                             { label: 'Waivers', value: 'waivers' },
                             { label: 'Rankings', value: 'rankings' },
                             { label: 'News', value: 'news' },
@@ -578,6 +580,11 @@ function PlayersScreen() {
                 {opened.has('saved') ? (
                     <RetainedPanel active={focused && section === 'saved'}>
                         <PlayerSearchSection mode="saved" savedPlayers={savedPlayers} onBrowsePlayers={() => openSection('players')} />
+                    </RetainedPanel>
+                ) : null}
+                {opened.has('compare') ? (
+                    <RetainedPanel active={focused && section === 'compare'}>
+                        <PlayerCompareSection />
                     </RetainedPanel>
                 ) : null}
                 {opened.has('waivers') ? <RetainedPanel active={focused && section === 'waivers'}><WaiversSection active={focused && section === 'waivers'} onFindPlayer={() => openSection('players')} /></RetainedPanel> : null}
