@@ -79,6 +79,10 @@ function playerLine(player: PlayerRow): string {
     return `${team} · ${position}`
 }
 
+function slotName(player: PlayerRow, compact: boolean): string {
+    return compact ? matchupName(player.display_name) : player.display_name
+}
+
 function CompareSlot({
     index,
     player,
@@ -106,7 +110,7 @@ function CompareSlot({
     onCancel: () => void
     onOpen: (player: PlayerRow) => void
 }) {
-    const name = player ? (compact ? matchupName(player.display_name) : player.display_name) : ''
+    const name = player ? slotName(player, compact) : ''
     return (
         <View
             style={[styles.slot, active && styles.slotActive]}
@@ -131,6 +135,7 @@ function CompareSlot({
                         value={query}
                         onChangeText={onQuery}
                         autoCorrect={false}
+                        clearButtonMode="while-editing"
                         autoFocus
                         accessibilityLabel={`Search players to compare as player ${index}`}
                     />
@@ -572,13 +577,18 @@ export function PlayerCompareSection() {
         [columnA, columnB],
     )
     const [collapsed, setCollapsed] = useState<Record<string, boolean>>({})
-    const shownName = (player: PlayerRow | null, fallback: string) =>
-        player ? (compact ? matchupName(player.display_name) : player.display_name) : fallback
     const perGameRows = groups?.find((group) => group.key === 'perGame')?.rows ?? []
-    const summary =
-        columnA && columnB && columnA.gamesPlayed > 0 && columnB.gamesPlayed > 0 && perGameRows.length
-            ? summarizeLeaders(perGameRows, shownName(playerA, 'Player 1'), shownName(playerB, 'Player 2'))
-            : ''
+    const hasSummary = Boolean(
+        columnA && columnB && columnA.gamesPlayed > 0 && columnB.gamesPlayed > 0 && perGameRows.length,
+    )
+    const leaders = (short: boolean) =>
+        summarizeLeaders(
+            perGameRows,
+            playerA ? slotName(playerA, short) : 'Player 1',
+            playerB ? slotName(playerB, short) : 'Player 2',
+        )
+    const summary = hasSummary ? leaders(compact) : ''
+    const summaryLabel = hasSummary ? leaders(false) : ''
     const hasPartial = Boolean(
         groups?.some((group) => group.rows.some((row) => row.a.partial || row.b.partial)),
     )
@@ -592,7 +602,7 @@ export function PlayerCompareSection() {
     }
     const cancelPicking = () => {
         picker.search.setQuery('')
-        setPicking(null)
+        setPicking(!aId ? 'a' : !bId ? 'b' : null)
     }
     const choosePlayer = (slot: SlotKey, player: PlayerRow) => {
         if (slot === 'a') {
@@ -987,7 +997,11 @@ export function PlayerCompareSection() {
                             <Card padding="none" elevated="none" style={styles.tableCard}>
                                 {summary ? (
                                     <View style={styles.summaryRow}>
-                                        <Text style={styles.summaryText} numberOfLines={2}>
+                                        <Text
+                                            style={styles.summaryText}
+                                            numberOfLines={2}
+                                            accessibilityLabel={summaryLabel}
+                                        >
                                             {summary}
                                         </Text>
                                     </View>

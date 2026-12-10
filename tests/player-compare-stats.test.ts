@@ -343,6 +343,61 @@ describe('coverage', () => {
             b: { span: 'No records', detail: null, note: null },
         })
     })
+
+    it('shares a rookie rule only when both players use the same one', () => {
+        const drafted = buildCompareColumn({ kind: 'rookie' }, context())
+        const alsoDrafted = buildCompareColumn({ kind: 'rookie' }, context())
+        const veteran = buildCompareColumn(
+            { kind: 'rookie' },
+            context({ bio: { draftStatus: 'undrafted', draftYear: null, yearsExp: 1 } }),
+        )
+        const same = compareCoverage(drafted, alsoDrafted)
+        expect(same.shared.detail).toBe(drafted.detail)
+        expect(same.a.detail).toBeNull()
+        const different = compareCoverage(drafted, veteran)
+        expect(different.shared.detail).toBeNull()
+        expect(different.a.detail).toBe(drafted.detail)
+        expect(different.b.detail).toBe(veteran.detail)
+        expect(drafted.detail).not.toBe(veteran.detail)
+    })
+
+    it('keeps player-specific notes and different coverage on each side', () => {
+        const unrecorded = buildCompareColumn(
+            { kind: 'all' },
+            context({ historyStart: null, historyEnd: null, games: [] }),
+        )
+        const recorded = buildCompareColumn({ kind: 'all' }, context())
+        expect(compareCoverage(unrecorded, recorded)).toMatchObject({
+            shared: { note: null },
+            a: { span: 'No records', note: 'Pancake has no game records for this player.' },
+            b: { note: recorded.note },
+        })
+        expect(compareCoverage(unrecorded, unrecorded)).toMatchObject({
+            shared: { note: null },
+            a: { note: 'Pancake has no game records for this player.' },
+            b: { note: 'Pancake has no game records for this player.' },
+        })
+
+        const unknown = context({ bio: { draftStatus: null, draftYear: null, yearsExp: null } })
+        const rookieA = buildCompareColumn({ kind: 'rookie' }, unknown)
+        expect(compareCoverage(rookieA, rookieA)).toMatchObject({
+            shared: { note: null },
+            a: { note: 'Rookie season is unknown for this player.' },
+            b: { note: 'Rookie season is unknown for this player.' },
+        })
+
+        const partial = buildCompareColumn({ kind: 'current' }, context())
+        const full = buildCompareColumn(
+            { kind: 'current' },
+            context({ coverage: { ...coverage, 2025: { ...coverage[2025], recordedGames: 82 } } }),
+        )
+        expect(compareCoverage(partial, full)).toMatchObject({
+            shared: { span: '2024-25', note: null },
+            a: { note: '80 of 82 scheduled games recorded' },
+            b: { note: full.note },
+        })
+        expect(full.note).not.toBe(partial.note)
+    })
 })
 
 describe('stat rows', () => {

@@ -927,10 +927,17 @@ function sameText(a: string | null, b: string | null): string | null {
     return a && a === b ? a : null
 }
 
+function playerNote(column: CompareColumn): boolean {
+    return (
+        column.state === 'unknown-rookie' ||
+        (column.state === 'no-records' && column.resolved.period.kind === 'all')
+    )
+}
+
 export function compareCoverage(a: CompareColumn, b: CompareColumn): CompareCoverage {
     const span = sameText(a.span.label, b.span.label)
     const detail = sameText(a.detail, b.detail)
-    const note = sameText(a.note, b.note)
+    const note = playerNote(a) || playerNote(b) ? null : sameText(a.note, b.note)
     const column = (c: CompareColumn): ColumnCoverage => ({
         span: span ? c.span.facts : spanText(c.span),
         detail: detail ? null : c.detail,
