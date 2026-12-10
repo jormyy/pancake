@@ -54,6 +54,12 @@ vi.mock('@/components/ui', () => ({
 vi.mock('@/components/ui/SectionBand', () => ({ SectionBand: 'SectionBand' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
 vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'PlayerAvatar' }))
+vi.mock('@/lib/players', () => ({
+    getPlayerCompareBio: vi.fn(async () => null),
+    getPlayerCompareCoverage: vi.fn(async () => []),
+    getPlayerCompareGames: vi.fn(async () => []),
+}))
+vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/player/navigation', () => ({
     playerDetailRoute: (player: PlayerRow) => `/player/${player.id}`,
 }))

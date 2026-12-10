@@ -1,16 +1,26 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
 import { useIsFocused } from '@react-navigation/native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+    Pressable,
+    ScrollView,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+    useWindowDimensions,
+} from 'react-native'
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { playerDetailRoute } from '@/components/player/navigation'
-import { Card, FilterSelect, usePageMetrics } from '@/components/ui'
+import { Card, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { playerListStyles } from '@/components/ui/playerListStyles'
 import {
+    breakpoints,
     borderWidth,
     colors,
     controlSize,
@@ -23,22 +33,37 @@ import {
 } from '@/constants/tokens'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
+import { useLeagueDay } from '@/hooks/use-league-day'
 import { usePlayerSearch } from '@/hooks/use-player-search'
+import { useScope } from '@/hooks/use-scope'
 import {
-    COMPARE_METRICS,
-    compareLeader,
-    formatCompareValue,
-    type CompareMetric,
+    buildCompareColumn,
+    buildCompareGroups,
+    compareRowLeader,
+    decodePeriod,
+    encodePeriod,
+    loadCompareCoverage,
+    periodChoiceLabel,
+    seasonsForPeriod,
+    summarizeLeaders,
+    type CompareColumn,
+    type CompareCurrent,
+    type CompareGroup,
+    type ComparePeriod,
+    type CompareRow,
+    type PeriodContext,
+    type SeasonCoverage,
 } from '@/lib/player-compare'
-import { playerAverageLabel } from '@/lib/player-search-state'
+import { formatStat } from '@/lib/format-points'
+import type { CompareBio, CompareGame } from '@/lib/player-compare-types'
 import type { PlayerRow } from '@/lib/players'
 import type { OwnedEntry } from '@/lib/roster'
-import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/stats-window'
+import { PlayerPeriodControl } from './PlayerPeriodControl'
+import { useComparePlayerData } from './useComparePlayerData'
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_LOAD_MORE_DISTANCE = 320
-const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
 
 type SlotKey = 'a' | 'b'
 
@@ -70,6 +95,8 @@ function CompareSlot({
     onChange: () => void
     onOpen: (player: PlayerRow) => void
 }) {
+    const { width } = useWindowDimensions()
+    const showPhoto = width >= breakpoints.phone
     return (
         <View
             style={[styles.slot, active && styles.slotActive]}
@@ -79,34 +106,38 @@ function CompareSlot({
         >
             {player ? (
                 <>
-                    <Pressable
-                        style={styles.slotProfile}
-                        onPress={() => onOpen(player)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${player.display_name}`}
-                    >
-                        <PlayerAvatar
-                            name={player.display_name}
-                            nbaId={player.nba_id}
-                            size={controlSize.avatar.sm}
-                        />
-                        <View style={styles.slotCopy}>
-                            <Text style={styles.slotName} numberOfLines={2}>
-                                {player.display_name}
+                    <View style={styles.slotTopRow}>
+                        <Pressable
+                            style={styles.slotProfile}
+                            onPress={() => onOpen(player)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Open ${player.display_name}`}
+                        >
+                            {showPhoto ? (
+                                <PlayerAvatar
+                                    name={player.display_name}
+                                    nbaId={player.nba_id}
+                                    size={controlSize.avatar.sm}
+                                />
+                            ) : null}
+                            <View style={styles.slotCopy}>
+                                <Text style={styles.slotName}>{player.display_name}</Text>
+                                <Text style={styles.slotMeta} numberOfLines={1}>
+                                    {playerLine(player)}
+                                </Text>
+                            </View>
+                        </Pressable>
+                        <Pressable
+                            style={styles.changeButton}
+                            onPress={onChange}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Change ${player.display_name}`}
+                        >
+                            <Text style={styles.changeText} numberOfLines={1}>
+                                Change
                             </Text>
-                            <Text style={styles.slotMeta} numberOfLines={1}>
-                                {playerLine(player)}
-                            </Text>
-                        </View>
-                    </Pressable>
-                    <Pressable
-                        style={styles.changeButton}
-                        onPress={onChange}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Change ${player.display_name}`}
-                    >
-                        <Text style={styles.changeText}>Change</Text>
-                    </Pressable>
+                        </Pressable>
+                    </View>
                 </>
             ) : loading ? (
                 <View style={styles.chooseButton}>
@@ -132,35 +163,43 @@ function CompareSlot({
     )
 }
 
-function ValuePill({ value, leader }: { value: string; leader: boolean }) {
+function cellAccessible(cell: CompareRow['a']): string {
+    const partial = cell.partial ? ', partial' : ''
+    const detail = cell.detail ? `, ${cell.detail}` : ''
+    return `${cell.display}${partial}${detail}`
+}
+
+function ValuePill({ cell, leader }: { cell: CompareRow['a']; leader: boolean }) {
     return (
         <View style={[styles.valuePill, leader && styles.valuePillLeader]}>
-            <Text style={[styles.valueText, leader && styles.valueTextLeader]} numberOfLines={1}>
-                {value}
+            <Text style={[styles.valueText, leader && styles.valueTextLeader]} numberOfLines={2}>
+                {cell.display}
+                {cell.partial ? '*' : ''}
             </Text>
+            {cell.detail ? (
+                <Text style={styles.valueDetail} numberOfLines={1}>
+                    {cell.detail}
+                </Text>
+            ) : null}
         </View>
     )
 }
 
-function CompareRow({
-    metric,
-    playerA,
-    playerB,
+function CompareRowView({
+    row,
+    nameA,
+    nameB,
 }: {
-    metric: CompareMetric
-    playerA: PlayerRow
-    playerB: PlayerRow
+    row: CompareRow
+    nameA: string
+    nameB: string
 }) {
-    const valueA = metric.value(playerA)
-    const valueB = metric.value(playerB)
-    const leader = compareLeader(metric, valueA, valueB)
-    const textA = formatCompareValue(metric, valueA)
-    const textB = formatCompareValue(metric, valueB)
+    const leader = compareRowLeader(row)
     const result =
         leader === 'a'
-            ? `${playerA.display_name} leads`
+            ? `${nameA} leads`
             : leader === 'b'
-              ? `${playerB.display_name} leads`
+              ? `${nameB} leads`
               : leader === 'tie'
                 ? 'Even'
                 : 'No comparison'
@@ -168,31 +207,120 @@ function CompareRow({
         <View
             style={styles.row}
             accessible
-            accessibilityLabel={`${metric.title}: ${playerA.display_name} ${textA}, ${playerB.display_name} ${textB}, ${result}`}
+            accessibilityLabel={`${row.title}: ${nameA} ${cellAccessible(row.a)}, ${nameB} ${cellAccessible(row.b)}, ${result}`}
         >
             <View style={styles.valueColumn}>
-                <ValuePill value={textA} leader={leader === 'a'} />
+                <ValuePill cell={row.a} leader={leader === 'a'} />
             </View>
             <View style={styles.metricColumn} pointerEvents="none">
-                <Text style={styles.metricLabel} numberOfLines={1}>
-                    {metric.label}
+                <Text style={styles.metricLabel} numberOfLines={2}>
+                    {row.label}
                 </Text>
             </View>
             <View style={styles.valueColumn}>
-                <ValuePill value={textB} leader={leader === 'b'} />
+                <ValuePill cell={row.b} leader={leader === 'b'} />
             </View>
         </View>
     )
 }
 
+function GroupSection({
+    group,
+    open,
+    onToggle,
+    nameA,
+    nameB,
+}: {
+    group: CompareGroup
+    open: boolean
+    onToggle: () => void
+    nameA: string
+    nameB: string
+}) {
+    return (
+        <View style={styles.group}>
+            <Pressable
+                style={styles.groupHeader}
+                onPress={onToggle}
+                accessibilityRole="button"
+                aria-expanded={open}
+                accessibilityLabel={`${open ? 'Hide' : 'Show'} ${group.label}`}
+            >
+                <Text style={styles.groupLabel}>{group.label}</Text>
+                {group.detail ? <Text style={styles.groupDetail}>{group.detail}</Text> : null}
+                <View style={styles.groupSpacer} />
+                <MaterialIcons
+                    name={open ? 'expand-less' : 'expand-more'}
+                    size={controlSize.icon.md}
+                    color={colors.textMuted}
+                    aria-hidden
+                />
+            </Pressable>
+            {open
+                ? group.rows.map((row) => (
+                      <CompareRowView key={row.key} row={row} nameA={nameA} nameB={nameB} />
+                  ))
+                : null}
+        </View>
+    )
+}
+
+function seasonsOf(games: CompareGame[]): number[] {
+    return [...new Set(games.map((game) => game.seasonYear))].sort((a, b) => a - b)
+}
+
+function compareContext(
+    bio: CompareBio | null,
+    games: CompareGame[],
+    today: string,
+    seasonYear: number,
+    coverage: Record<number, SeasonCoverage>,
+): PeriodContext {
+    const dates = games.map((game) => game.gameDate).sort()
+    return {
+        today,
+        currentSeasonYear: seasonYear,
+        seasonsWithRecords: seasonsOf(games),
+        coverage,
+        historyStart: dates[0] ?? null,
+        historyEnd: dates.at(-1) ?? null,
+        bio,
+    }
+}
+
+function currentSnapshot(player: PlayerRow | null): CompareCurrent | null {
+    if (!player) return null
+    return {
+        status: player.status,
+        jerseyNumber: null,
+        team: player.nba_team,
+        position: player.position,
+        eligiblePositions: player.eligible_positions,
+        injuryStatus: player.injury_status,
+        injuryReason: null,
+        injuryExpectedReturn: null,
+        dynastyRank: player.dynasty_rank ?? null,
+        projectionFantasyPoints: player.projection_fantasy_points ?? null,
+        projectionOpponent: player.projection_opponent ?? null,
+        projectionDate: player.projection_date ?? null,
+    }
+}
+
 export function PlayerCompareSection() {
-    const params = useLocalSearchParams<{ a?: string; b?: string }>()
+    const params = useLocalSearchParams<{
+        a?: string
+        b?: string
+        p?: string
+        pa?: string
+        pb?: string
+    }>()
     const { push, setParams } = useRouter()
     const focused = useIsFocused()
     const { padX } = usePageMetrics()
     const { user } = useAuth()
     const { current, currentLeague, online, membershipValidated } = useLeagueContext()
     const leagueId = currentLeague?.id ?? null
+    const today = useLeagueDay('America/New_York')
     const aId = paramId(params.a)
     const bId = paramId(params.b)
     const chosenIds = useMemo(
@@ -234,6 +362,8 @@ export function PlayerCompareSection() {
         () => pair.results.players.find((player) => player.id === bId) ?? null,
         [pair.results.players, bId],
     )
+    const seasonYear =
+        playerA?.stats_season_year ?? playerB?.stats_season_year ?? resolveCurrentSeasonYear()
     const bothFilled = Boolean(aId && bId)
     const pairError = pair.results.error
     const pairBusy =
@@ -272,12 +402,143 @@ export function PlayerCompareSection() {
         pickerLayout.current.listHeight = event.nativeEvent.layout.height
         loadMorePicker()
     }
-    const periodLabel =
-        pair.statsWindow.days === null
-            ? playerAverageLabel(playerA?.stats_season_year ?? playerB?.stats_season_year)
-            : statsWindowLabel(pair.statsWindow.range)
-    const summary = playerA && playerB ? summarize(playerA, playerB) : ''
-    const pairRetry = pair.results.retry
+
+    const sharedPeriod = useMemo<ComparePeriod>(
+        () => decodePeriod(paramId(params.p)) ?? { kind: 'current' },
+        [params.p],
+    )
+    const [separate, setSeparate] = useState(
+        () => Boolean(paramId(params.pa) || paramId(params.pb)),
+    )
+    useEffect(() => {
+        setSeparate(Boolean(paramId(params.pa) || paramId(params.pb)))
+    }, [params.pa, params.pb])
+    const periodA = useMemo<ComparePeriod>(
+        () => (separate ? decodePeriod(paramId(params.pa)) ?? sharedPeriod : sharedPeriod),
+        [separate, params.pa, sharedPeriod],
+    )
+    const periodB = useMemo<ComparePeriod>(
+        () => (separate ? decodePeriod(paramId(params.pb)) ?? sharedPeriod : sharedPeriod),
+        [separate, params.pb, sharedPeriod],
+    )
+
+    const {
+        data: playerDataA,
+        loading: playerLoadingA,
+        error: playerErrorA,
+        retry: retryPlayerA,
+    } = useComparePlayerData(aId, canSearch && Boolean(aId))
+    const {
+        data: playerDataB,
+        loading: playerLoadingB,
+        error: playerErrorB,
+        retry: retryPlayerB,
+    } = useComparePlayerData(bId, canSearch && Boolean(bId))
+
+    const seasonChoices = useMemo(
+        () =>
+            [
+                ...new Set([
+                    ...seasonsOf(playerDataA?.games ?? []),
+                    ...seasonsOf(playerDataB?.games ?? []),
+                ]),
+            ].sort((a, b) => b - a),
+        [playerDataA, playerDataB],
+    )
+
+    const coverageSeasons = useMemo(() => {
+        const years = new Set<number>([seasonYear])
+        const gamesA = playerDataA?.games ?? []
+        const gamesB = playerDataB?.games ?? []
+        for (const game of [...gamesA, ...gamesB]) years.add(game.seasonYear)
+        const add = (games: CompareGame[], bio: CompareBio | null, period: ComparePeriod) => {
+            for (const year of seasonsForPeriod(period, {
+                today,
+                currentSeasonYear: seasonYear,
+                seasonsWithRecords: seasonsOf(games),
+                coverage: {},
+                historyStart: null,
+                historyEnd: null,
+                bio,
+            })) {
+                years.add(year)
+            }
+        }
+        add(gamesA, playerDataA?.bio ?? null, periodA)
+        add(gamesB, playerDataB?.bio ?? null, periodB)
+        return [...years].sort((a, b) => a - b)
+    }, [playerDataA, playerDataB, periodA, periodB, seasonYear, today])
+    const coverageKey = coverageSeasons.join(',')
+
+    const [coverage, setCoverage] = useState<Record<number, SeasonCoverage>>({})
+    const [coverageError, setCoverageError] = useState<Error | null>(null)
+    const [coverageAttempt, setCoverageAttempt] = useState(0)
+    const coverageScope = useScope('compare-coverage', coverageKey, coverageAttempt)
+    useEffect(() => {
+        const years = coverageKey ? coverageKey.split(',').map(Number) : []
+        if (years.length === 0) return
+        const ticket = coverageScope.latest()
+        setCoverageError(null)
+        loadCompareCoverage(years)
+            .then((next) => {
+                ticket.commit(() => setCoverage((previous) => ({ ...previous, ...next })))
+            })
+            .catch((error: unknown) => {
+                ticket.commit(() => {
+                    setCoverageError(error instanceof Error ? error : new Error(String(error)))
+                })
+            })
+    }, [coverageKey, coverageScope])
+    const coverageReady = coverageSeasons.every((year) => Boolean(coverage[year]))
+
+    const columnA = useMemo<CompareColumn | null>(() => {
+        if (!playerDataA || !coverageReady) return null
+        return buildCompareColumn(periodA, {
+            ...compareContext(playerDataA.bio, playerDataA.games, today, seasonYear, coverage),
+            games: playerDataA.games,
+            scoring: currentLeague?.scoring_settings,
+        })
+    }, [playerDataA, coverageReady, periodA, today, seasonYear, coverage, currentLeague?.scoring_settings])
+    const columnB = useMemo<CompareColumn | null>(() => {
+        if (!playerDataB || !coverageReady) return null
+        return buildCompareColumn(periodB, {
+            ...compareContext(playerDataB.bio, playerDataB.games, today, seasonYear, coverage),
+            games: playerDataB.games,
+            scoring: currentLeague?.scoring_settings,
+        })
+    }, [playerDataB, coverageReady, periodB, today, seasonYear, coverage, currentLeague?.scoring_settings])
+
+    const groups = useMemo<CompareGroup[] | null>(() => {
+        if (!columnA || !columnB) return null
+        return buildCompareGroups(
+            columnA,
+            columnB,
+            playerDataA?.bio ?? null,
+            playerDataB?.bio ?? null,
+            currentSnapshot(playerA),
+            currentSnapshot(playerB),
+            today,
+        )
+    }, [columnA, columnB, playerDataA, playerDataB, playerA, playerB, today])
+
+    const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+        perGame: true,
+        bio: true,
+        current: true,
+        shooting: false,
+        more: false,
+        totals: false,
+    })
+    const perGameRows = groups?.find((group) => group.key === 'perGame')?.rows ?? []
+    const summary =
+        columnA && columnB && columnA.gamesPlayed > 0 && columnB.gamesPlayed > 0 && perGameRows.length
+            ? summarizeLeaders(perGameRows, playerA?.display_name ?? 'Player 1', playerB?.display_name ?? 'Player 2')
+            : ''
+    const hasPartial = Boolean(
+        groups?.some((group) => group.rows.some((row) => row.a.partial || row.b.partial)),
+    )
+    const historyLoading = playerLoadingA || playerLoadingB || !coverageReady
+    const historyError = playerErrorA ?? playerErrorB ?? coverageError
 
     const beginPicking = (slot: SlotKey) => {
         picker.search.setQuery('')
@@ -304,6 +565,45 @@ export function PlayerCompareSection() {
         }
         picker.search.setQuery('')
         setPicking(null)
+    }
+    const setSharedPeriod = (next: ComparePeriod) => {
+        setParams({
+            section: 'compare',
+            p: encodePeriod(next),
+            pa: undefined,
+            pb: undefined,
+        })
+    }
+    const setSlotPeriod = (slot: SlotKey, next: ComparePeriod) => {
+        setParams({
+            section: 'compare',
+            p: encodePeriod(sharedPeriod),
+            ...(slot === 'a' ? { pa: encodePeriod(next) } : { pb: encodePeriod(next) }),
+        })
+    }
+    const toggleSeparate = () => {
+        if (separate) {
+            setSeparate(false)
+            setParams({
+                section: 'compare',
+                p: encodePeriod(periodA),
+                pa: undefined,
+                pb: undefined,
+            })
+            return
+        }
+        setSeparate(true)
+        setParams({
+            section: 'compare',
+            p: encodePeriod(periodA),
+            pa: encodePeriod(periodA),
+            pb: encodePeriod(periodB),
+        })
+    }
+    const retryHistory = () => {
+        if (playerErrorA) retryPlayerA()
+        if (playerErrorB) retryPlayerB()
+        if (coverageError) setCoverageAttempt((value) => value + 1)
     }
 
     return (
@@ -417,7 +717,7 @@ export function PlayerCompareSection() {
                                                     {player.display_name}
                                                 </Text>
                                                 <Text style={styles.resultMeta} numberOfLines={1}>
-                                                    {`${playerLine(player)} · ${formatCompareValue(FP_METRIC, player.avg_fantasy_points)} FP`}
+                                                    {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
                                                 </Text>
                                             </View>
                                         </Pressable>
@@ -452,7 +752,7 @@ export function PlayerCompareSection() {
                         description={pairError.message}
                         actionLabel="Retry"
                         onAction={() => {
-                            pairRetry()
+                            pair.results.retry()
                         }}
                         fullScreen={false}
                     />
@@ -483,7 +783,7 @@ export function PlayerCompareSection() {
                         message="These players could not be found."
                         actionLabel="Retry"
                         onAction={() => {
-                            pairRetry()
+                            pair.results.retry()
                         }}
                         fullScreen={false}
                     />
@@ -498,63 +798,200 @@ export function PlayerCompareSection() {
                         description={pairError.message}
                         actionLabel="Retry"
                         onAction={() => {
-                            pairRetry()
+                            pair.results.retry()
                         }}
                         fullScreen={false}
                     />
                 ) : null}
 
-                {playerA && playerB ? (
-                    <Card padding="none" elevated="none" style={styles.tableCard}>
-                        <SectionBand
-                            label="Comparison"
-                            detail={
-                                <Text style={styles.bandDetail} numberOfLines={1}>
-                                    {periodLabel}
-                                </Text>
-                            }
-                        />
-                        <View style={styles.tableTools}>
-                            <FilterSelect
-                                variant="chip"
-                                label="Statistics"
-                                value={String(pair.statsWindow.days ?? 'season')}
-                                options={STATS_WINDOW_OPTIONS}
-                                onChange={(value) => {
-                                    pair.statsWindow.setDays(statsWindowDays(value))
-                                    pair.season.setValue(null)
-                                }}
-                            />
-                            <Text style={styles.summaryText} numberOfLines={2}>
-                                {summary}
-                            </Text>
+                {showComparison && !picking ? (
+                    <>
+                        <View style={styles.periodBar}>
+                            {separate ? (
+                                <>
+                                    <View style={styles.periodRow}>
+                                        <PlayerPeriodControl
+                                            period={periodA}
+                                            seasons={seasonChoices}
+                                            today={today}
+                                            label="Player 1 period"
+                                            onChange={(next) => setSlotPeriod('a', next)}
+                                        />
+                                        <PlayerPeriodControl
+                                            period={periodB}
+                                            seasons={seasonChoices}
+                                            today={today}
+                                            label="Player 2 period"
+                                            onChange={(next) => setSlotPeriod('b', next)}
+                                        />
+                                    </View>
+                                    <Pressable
+                                        style={[
+                                            styles.separateToggle,
+                                            separate && styles.separateToggleOn,
+                                        ]}
+                                        onPress={toggleSeparate}
+                                        accessibilityRole="switch"
+                                        aria-checked={separate}
+                                        accessibilityState={{ checked: separate }}
+                                        accessibilityLabel="Separate periods"
+                                    >
+                                        <View
+                                            style={[
+                                                styles.toggleIndicator,
+                                                separate && styles.toggleIndicatorOn,
+                                            ]}
+                                        >
+                                            {separate ? (
+                                                <MaterialIcons
+                                                    name="check"
+                                                    size={controlSize.icon.sm}
+                                                    color={colors.onAccent}
+                                                    aria-hidden
+                                                />
+                                            ) : null}
+                                        </View>
+                                        <Text
+                                            style={[
+                                                styles.separateText,
+                                                separate && styles.separateTextOn,
+                                            ]}
+                                        >
+                                            Separate periods
+                                        </Text>
+                                    </Pressable>
+                                </>
+                            ) : (
+                                <View style={styles.periodRow}>
+                                    <PlayerPeriodControl
+                                        period={sharedPeriod}
+                                        seasons={seasonChoices}
+                                        today={today}
+                                        label="Period"
+                                        onChange={setSharedPeriod}
+                                    />
+                                    <Pressable
+                                        style={[
+                                            styles.separateToggle,
+                                            separate && styles.separateToggleOn,
+                                        ]}
+                                        onPress={toggleSeparate}
+                                        accessibilityRole="switch"
+                                        aria-checked={separate}
+                                        accessibilityState={{ checked: separate }}
+                                        accessibilityLabel="Separate periods"
+                                    >
+                                        <View
+                                            style={[
+                                                styles.toggleIndicator,
+                                                separate && styles.toggleIndicatorOn,
+                                            ]}
+                                        >
+                                            {separate ? (
+                                                <MaterialIcons
+                                                    name="check"
+                                                    size={controlSize.icon.sm}
+                                                    color={colors.onAccent}
+                                                    aria-hidden
+                                                />
+                                            ) : null}
+                                        </View>
+                                        <Text
+                                            style={[
+                                                styles.separateText,
+                                                separate && styles.separateTextOn,
+                                            ]}
+                                        >
+                                            Separate periods
+                                        </Text>
+                                    </Pressable>
+                                </View>
+                            )}
                         </View>
-                        {COMPARE_METRICS.map((entry) => (
-                            <CompareRow
-                                key={entry.key}
-                                metric={entry}
-                                playerA={playerA}
-                                playerB={playerB}
+
+                        {columnA && columnB ? (
+                            <View style={styles.spanRow}>
+                                <View style={styles.spanColumn}>
+                                    <Text style={styles.spanText} numberOfLines={2}>
+                                        {columnA.span}
+                                    </Text>
+                                    {columnA.detail ? (
+                                        <Text style={styles.spanDetail}>{columnA.detail}</Text>
+                                    ) : null}
+                                    {columnA.note ? (
+                                        <Text style={styles.spanNote}>{columnA.note}</Text>
+                                    ) : null}
+                                </View>
+                                <View style={styles.spanColumn}>
+                                    <Text style={styles.spanText} numberOfLines={2}>
+                                        {columnB.span}
+                                    </Text>
+                                    {columnB.detail ? (
+                                        <Text style={styles.spanDetail}>{columnB.detail}</Text>
+                                    ) : null}
+                                    {columnB.note ? (
+                                        <Text style={styles.spanNote}>{columnB.note}</Text>
+                                    ) : null}
+                                </View>
+                            </View>
+                        ) : null}
+
+                        {historyError ? (
+                            <EmptyState
+                                message="Player history could not load."
+                                description={historyError.message}
+                                actionLabel="Retry"
+                                onAction={retryHistory}
+                                fullScreen={false}
                             />
-                        ))}
-                    </Card>
+                        ) : historyLoading ? (
+                            <EmptyState message="Loading player history…" fullScreen={false} />
+                        ) : null}
+
+                        {groups && !historyError ? (
+                            <Card padding="none" elevated="none" style={styles.tableCard}>
+                                <SectionBand
+                                    label="Comparison"
+                                    detail={
+                                        <Text style={styles.bandDetail} numberOfLines={1}>
+                                            {separate ? 'Separate periods' : periodChoiceLabel(sharedPeriod)}
+                                        </Text>
+                                    }
+                                />
+                                {summary ? (
+                                    <View style={styles.summaryRow}>
+                                        <Text style={styles.summaryText} numberOfLines={2}>
+                                            {summary}
+                                        </Text>
+                                    </View>
+                                ) : null}
+                                {groups.map((group) => (
+                                    <GroupSection
+                                        key={group.key}
+                                        group={group}
+                                        open={openGroups[group.key] ?? group.defaultOpen}
+                                        onToggle={() =>
+                                            setOpenGroups((previous) => ({
+                                                ...previous,
+                                                [group.key]: !(previous[group.key] ?? group.defaultOpen),
+                                            }))
+                                        }
+                                        nameA={playerA?.display_name ?? 'Player 1'}
+                                        nameB={playerB?.display_name ?? 'Player 2'}
+                                    />
+                                ))}
+                                {hasPartial ? (
+                                    <Text style={styles.legend}>
+                                        * Stat recorded in fewer games than GP
+                                    </Text>
+                                ) : null}
+                            </Card>
+                        ) : null}
+                    </>
                 ) : null}
             </View>
         </ScrollView>
     )
-}
-
-function summarize(playerA: PlayerRow, playerB: PlayerRow): string {
-    let aLeads = 0
-    let bLeads = 0
-    let even = 0
-    for (const metric of COMPARE_METRICS) {
-        const leader = compareLeader(metric, metric.value(playerA), metric.value(playerB))
-        if (leader === 'a') aLeads += 1
-        else if (leader === 'b') bLeads += 1
-        else if (leader === 'tie') even += 1
-    }
-    return `${playerA.display_name} leads ${aLeads} · ${playerB.display_name} leads ${bLeads} · ${even} even`
 }
 
 const styles = StyleSheet.create({
@@ -571,9 +1008,9 @@ const styles = StyleSheet.create({
     slot: {
         flex: 1,
         minWidth: 0,
-        justifyContent: 'space-between',
         gap: spacing.xs,
-        padding: spacing.sm,
+        paddingHorizontal: spacing.xs,
+        paddingVertical: spacing.sm,
         borderRadius: radii.xl,
         borderCurve: 'continuous',
         borderWidth: borderWidth.thin,
@@ -581,12 +1018,28 @@ const styles = StyleSheet.create({
         backgroundColor: colors.bgCard,
     },
     slotActive: { borderColor: colors.primary },
-    slotProfile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.minTouch },
-    slotCopy: { flex: 1, minWidth: 0 },
+    slotTopRow: {
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: spacing.xs,
+        minHeight: controlSize.minTouch,
+    },
+    slotProfile: {
+        flex: 1,
+        minWidth: 0,
+        minHeight: controlSize.minTouch,
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: spacing.xs,
+        justifyContent: 'flex-start',
+    },
+    slotCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
     slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
     slotMeta: { ...textStyles.meta },
     changeButton: {
+        minWidth: controlSize.minTouch + spacing.xs,
         minHeight: controlSize.minTouch,
+        paddingHorizontal: spacing.xs,
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: radii.md,
@@ -594,7 +1047,11 @@ const styles = StyleSheet.create({
         borderColor: colors.primaryBorder,
         backgroundColor: colors.primaryLight,
     },
-    changeText: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.primaryDark },
+    changeText: {
+        ...typeScale.caption,
+        fontWeight: fontWeight.bold,
+        color: colors.primaryDark,
+    },
     chooseButton: {
         flex: 1,
         minHeight: controlSize.minTouch * 2,
@@ -613,6 +1070,54 @@ const styles = StyleSheet.create({
         color: colors.primaryDark,
         textAlign: 'center',
     },
+    periodBar: { width: '100%', gap: spacing.xs },
+    periodRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
+    separateToggle: {
+        alignSelf: 'flex-start',
+        minHeight: controlSize.minTouch,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.xs,
+        justifyContent: 'center',
+        paddingHorizontal: spacing.sm,
+        borderRadius: radii.md,
+        borderWidth: borderWidth.thin,
+        borderColor: colors.borderLight,
+        backgroundColor: colors.bgCard,
+    },
+    separateToggleOn: {
+        borderColor: colors.primaryBorder,
+        backgroundColor: colors.primaryLight,
+    },
+    toggleIndicator: {
+        width: controlSize.badge.height,
+        height: controlSize.badge.height,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: radii.sm,
+        borderWidth: borderWidth.thin,
+        borderColor: colors.border,
+        backgroundColor: colors.bgCard,
+    },
+    toggleIndicatorOn: {
+        borderColor: colors.primary,
+        backgroundColor: colors.primary,
+    },
+    separateText: {
+        ...typeScale.caption,
+        fontWeight: fontWeight.semibold,
+        color: colors.textSecondary,
+    },
+    separateTextOn: { color: colors.primaryDark },
+    spanRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md },
+    spanColumn: { flex: 1, minWidth: 0, gap: spacing.xxs },
+    spanText: {
+        ...typeScale.caption,
+        fontWeight: fontWeight.semibold,
+        color: colors.textSecondary,
+    },
+    spanDetail: { ...typeScale.micro, color: colors.textMuted },
+    spanNote: { ...typeScale.micro, color: colors.warningDark },
     pickerCard: { gap: spacing.md },
     pickerSearchRow: { flexDirection: 'row' },
     pickerList: { gap: spacing.xxs },
@@ -643,40 +1148,79 @@ const styles = StyleSheet.create({
     offlineNote: { ...textStyles.meta, color: colors.warningDark, paddingVertical: spacing.xs },
     tableCard: { overflow: 'hidden' },
     bandDetail: { ...typeScale.caption, color: colors.textMuted },
-    tableTools: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
+    summaryRow: {
         paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
+        borderTopWidth: borderWidth.thin,
+        borderTopColor: colors.separator,
     },
     summaryText: {
-        flex: 1,
-        minWidth: 0,
         ...textStyles.meta,
         fontWeight: fontWeight.semibold,
         color: colors.textSecondary,
         fontVariant: ['tabular-nums'],
     },
+    group: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
+    groupHeader: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: spacing.sm,
+        minHeight: controlSize.minTouch,
+        paddingHorizontal: spacing.md,
+    },
+    groupLabel: {
+        ...typeScale.row,
+        fontWeight: fontWeight.bold,
+        color: colors.textPrimary,
+    },
+    groupDetail: { ...typeScale.micro, color: colors.textMuted },
+    groupSpacer: { flex: 1 },
     row: {
-        position: 'relative',
         flexDirection: 'row',
         alignItems: 'center',
         minHeight: controlSize.avatar.md,
         borderTopWidth: borderWidth.thin,
         borderTopColor: colors.separator,
     },
-    valueColumn: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: spacing.sm },
-    metricColumn: { position: 'absolute', left: spacing.none, right: spacing.none, alignItems: 'center' },
-    metricLabel: { ...typeScale.caption, fontWeight: fontWeight.semibold, color: colors.textMuted },
+    valueColumn: {
+        flex: 1,
+        minWidth: 0,
+        alignItems: 'center',
+        paddingHorizontal: spacing.xxs,
+    },
+    metricColumn: {
+        width: controlSize.avatar.lg * 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    metricLabel: {
+        ...typeScale.caption,
+        fontWeight: fontWeight.semibold,
+        color: colors.textMuted,
+        textAlign: 'center',
+    },
     valuePill: {
         minWidth: controlSize.avatar.md,
-        paddingHorizontal: spacing.sm,
+        maxWidth: '100%',
+        paddingHorizontal: spacing.xs,
         paddingVertical: spacing.xxs,
         borderRadius: radii.sm,
         alignItems: 'center',
     },
     valuePillLeader: { backgroundColor: colors.primaryLight },
-    valueText: { ...textStyles.tableCell, color: colors.textSecondary },
+    valueText: { ...textStyles.tableCell, color: colors.textSecondary, textAlign: 'center' },
     valueTextLeader: { color: colors.primaryDark, fontWeight: fontWeight.bold },
+    valueDetail: {
+        ...typeScale.micro,
+        color: colors.textMuted,
+        textAlign: 'center',
+    },
+    legend: {
+        ...typeScale.micro,
+        color: colors.textMuted,
+        paddingHorizontal: spacing.md,
+        paddingVertical: spacing.sm,
+        borderTopWidth: borderWidth.thin,
+        borderTopColor: colors.separator,
+    },
 })
