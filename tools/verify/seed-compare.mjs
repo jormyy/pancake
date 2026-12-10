@@ -107,11 +107,11 @@ const shapes = [
                 turnovers: 3,
                 threePointersMade: 3,
                 minutes: 34,
-                fieldGoalsMade: 7,
-                fieldGoalsAttempted: 15,
+                fieldGoalsMade: 9,
+                fieldGoalsAttempted: 16,
                 threePointersAttempted: 8,
-                freeThrowsMade: 2,
-                freeThrowsAttempted: 2,
+                freeThrowsMade: 4,
+                freeThrowsAttempted: 5,
             },
             {
                 points: 18,
@@ -122,7 +122,7 @@ const shapes = [
                 turnovers: 2,
                 threePointersMade: 1,
                 minutes: 31,
-                fieldGoalsMade: 6,
+                fieldGoalsMade: 7,
                 fieldGoalsAttempted: 13,
                 threePointersAttempted: 4,
                 freeThrowsMade: 3,
@@ -137,8 +137,8 @@ const shapes = [
                 turnovers: 4,
                 threePointersMade: 4,
                 minutes: 36.5,
-                fieldGoalsMade: 7,
-                fieldGoalsAttempted: 16,
+                fieldGoalsMade: 11,
+                fieldGoalsAttempted: 18,
                 threePointersAttempted: 9,
                 freeThrowsMade: 4,
                 freeThrowsAttempted: 5,
@@ -219,9 +219,9 @@ INSERT INTO public.nba_games(nba_game_id, season_year, week_number, game_date, h
   VALUES ${gameRows.join(',\n    ')};
 INSERT INTO public.player_game_stats(player_id, game_id, game_date, season_year, week_number, minutes_played, points, rebounds, assists, steals, blocks, turnovers, field_goals_made, field_goals_attempted, three_pointers_made, three_pointers_attempted, free_throws_made, free_throws_attempted, did_not_play)
   VALUES ${statRows.join(',\n    ')};
-UPDATE public.players SET dynasty_rank = 12 WHERE id = ${q(playerA.playerId)};
-UPDATE public.players SET dynasty_rank = 27 WHERE id = ${q(playerB.playerId)};
-UPDATE public.players SET dynasty_rank = NULL WHERE id = ${q(noStats.playerId)};
+UPDATE public.players SET dynasty_rank = 12, dynasty_rank_source = 'hashtagbasketball.com', dynasty_rank_fetched_at = now() WHERE id = ${q(playerA.playerId)};
+UPDATE public.players SET dynasty_rank = 27, dynasty_rank_source = 'hashtagbasketball.com', dynasty_rank_fetched_at = now() WHERE id = ${q(playerB.playerId)};
+UPDATE public.players SET dynasty_rank = NULL, dynasty_rank_source = NULL, dynasty_rank_fetched_at = NULL WHERE id = ${q(noStats.playerId)};
 INSERT INTO private.screen_average_dirty(league_season_id, player_id)
   VALUES (${q(ctx.seasonId)}, ${q(playerA.playerId)}), (${q(ctx.seasonId)}, ${q(playerB.playerId)})
   ON CONFLICT DO NOTHING;
