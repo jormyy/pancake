@@ -114,7 +114,7 @@ function CompareSlot({
                     accessibilityLabel={`Choose player ${index}`}
                 >
                     <MaterialIcons
-                        name="person-add"
+                        name="add"
                         size={controlSize.icon.lg}
                         color={colors.primary}
                     />
