@@ -3,6 +3,7 @@ import { useIsFocused } from '@react-navigation/native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { playerDetailRoute } from '@/components/player/navigation'
@@ -36,7 +37,7 @@ import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/s
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
-const PICKER_RESULT_LIMIT = 8
+const PICKER_LOAD_MORE_DISTANCE = 320
 const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
 
 type SlotKey = 'a' | 'b'
@@ -240,12 +241,37 @@ export function PlayerCompareSection() {
     const showComparison = Boolean(playerA && playerB)
     const otherId = picking === 'a' ? bId : aId
     const pickerRows = useMemo(
-        () =>
-            picker.results.players
-                .filter((player) => player.id !== otherId)
-                .slice(0, PICKER_RESULT_LIMIT),
+        () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
+    const pickerScroll = useRef({ offset: 0, height: 0 })
+    const pickerLayout = useRef({ contentY: 0, cardY: 0, listY: 0, listHeight: 0 })
+    const loadMorePicker = () => {
+        if (
+            !picking ||
+            !online ||
+            picker.results.error ||
+            picker.results.isSnapshot ||
+            picker.results.loading ||
+            picker.results.loadingMore
+        )
+            return
+        const { contentY, cardY, listY, listHeight } = pickerLayout.current
+        const { offset, height } = pickerScroll.current
+        if (listHeight <= 0 || height <= 0) return
+        const bottom = contentY + cardY + listY + listHeight
+        if (bottom - offset - height > PICKER_LOAD_MORE_DISTANCE) return
+        void picker.results.loadMore()
+    }
+    const trackPickerEdge = (key: 'contentY' | 'cardY' | 'listY') => (event: LayoutChangeEvent) => {
+        pickerLayout.current[key] = event.nativeEvent.layout.y
+        loadMorePicker()
+    }
+    const trackPickerList = (event: LayoutChangeEvent) => {
+        pickerLayout.current.listY = event.nativeEvent.layout.y
+        pickerLayout.current.listHeight = event.nativeEvent.layout.height
+        loadMorePicker()
+    }
     const periodLabel =
         pair.statsWindow.days === null
             ? playerAverageLabel(playerA?.stats_season_year ?? playerB?.stats_season_year)
@@ -286,6 +312,22 @@ export function PlayerCompareSection() {
             contentContainerStyle={[styles.root, { paddingHorizontal: padX }]}
             keyboardShouldPersistTaps="handled"
             stickyHeaderIndices={[0]}
+            scrollEventThrottle={16}
+            onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                const { contentOffset, layoutMeasurement } = event.nativeEvent
+                pickerScroll.current = {
+                    offset: contentOffset.y,
+                    height: layoutMeasurement.height,
+                }
+                loadMorePicker()
+            }}
+            onLayout={(event: LayoutChangeEvent) => {
+                pickerScroll.current = {
+                    ...pickerScroll.current,
+                    height: event.nativeEvent.layout.height,
+                }
+                loadMorePicker()
+            }}
         >
             <View style={styles.stickySlots}>
                 <View style={styles.slotsRow}>
@@ -309,81 +351,99 @@ export function PlayerCompareSection() {
                     />
                 </View>
             </View>
-            <View style={styles.content}>
+            <View
+                testID="compare-picker-content"
+                style={styles.content}
+                onLayout={trackPickerEdge('contentY')}
+            >
                 {picking ? (
-                    <Card padding="lg" elevated="none" style={styles.pickerCard}>
-                        <View style={styles.pickerSearchRow}>
-                            <TextInput
-                                ref={pickerInput}
-                                style={playerListStyles.searchInput}
-                                placeholder={`Search for player ${picking === 'a' ? 1 : 2}...`}
-                                placeholderTextColor={colors.inputPlaceholder}
-                                value={picker.search.query}
-                                onChangeText={picker.search.setQuery}
-                                autoCorrect={false}
-                                autoFocus
-                                clearButtonMode="while-editing"
-                                accessibilityLabel={`Search players to compare as player ${picking === 'a' ? 1 : 2}`}
-                            />
-                        </View>
-                        <View style={styles.pickerList}>
-                            {picker.results.error ? (
-                                <EmptyState
-                                    message="Players could not load."
-                                    description={picker.results.error.message}
-                                    actionLabel="Retry"
-                                    onAction={() => {
-                                        picker.results.retry()
-                                    }}
-                                    fullScreen={false}
+                    <View testID="compare-picker-card" onLayout={trackPickerEdge('cardY')}>
+                        <Card padding="lg" elevated="none" style={styles.pickerCard}>
+                            <View style={styles.pickerSearchRow}>
+                                <TextInput
+                                    ref={pickerInput}
+                                    style={playerListStyles.searchInput}
+                                    placeholder={`Search for player ${picking === 'a' ? 1 : 2}...`}
+                                    placeholderTextColor={colors.inputPlaceholder}
+                                    value={picker.search.query}
+                                    onChangeText={picker.search.setQuery}
+                                    autoCorrect={false}
+                                    autoFocus
+                                    clearButtonMode="while-editing"
+                                    accessibilityLabel={`Search players to compare as player ${picking === 'a' ? 1 : 2}`}
                                 />
-                            ) : !online ? (
-                                <EmptyState
-                                    message="Offline. No player results."
-                                    description="Reconnect to search players."
-                                    fullScreen={false}
-                                />
-                            ) : picker.results.isSnapshot || picker.results.loading ? (
-                                <EmptyState message="Loading players…" fullScreen={false} />
-                            ) : pickerRows.length === 0 ? (
-                                <EmptyState message="No players found." fullScreen={false} />
-                            ) : (
-                                pickerRows.map((player) => (
-                                    <Pressable
-                                        key={player.id}
-                                        style={styles.resultRow}
-                                        onPress={() => choosePlayer(picking, player)}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Compare ${player.display_name}`}
-                                    >
-                                        <PlayerAvatar
-                                            name={player.display_name}
-                                            nbaId={player.nba_id}
-                                            size={controlSize.avatar.sm}
-                                        />
-                                        <View style={styles.resultCopy}>
-                                            <Text style={styles.resultName} numberOfLines={1}>
-                                                {player.display_name}
-                                            </Text>
-                                            <Text style={styles.resultMeta} numberOfLines={1}>
-                                                {`${playerLine(player)} · ${formatCompareValue(FP_METRIC, player.avg_fantasy_points)} FP`}
-                                            </Text>
-                                        </View>
-                                    </Pressable>
-                                ))
-                            )}
-                        </View>
-                        {bothFilled ? (
-                            <Pressable
-                                style={styles.cancelButton}
-                                onPress={cancelPicking}
-                                accessibilityRole="button"
-                                accessibilityLabel="Cancel player search"
+                            </View>
+                            <View
+                                testID="compare-picker-list"
+                                style={styles.pickerList}
+                                onLayout={trackPickerList}
                             >
-                                <Text style={styles.cancelText}>Cancel</Text>
-                            </Pressable>
-                        ) : null}
-                    </Card>
+                                {picker.results.error ? (
+                                    <EmptyState
+                                        message="Players could not load."
+                                        description={picker.results.error.message}
+                                        actionLabel="Retry"
+                                        onAction={() => {
+                                            picker.results.retry()
+                                        }}
+                                        fullScreen={false}
+                                    />
+                                ) : !online ? (
+                                    <EmptyState
+                                        message="Offline. No player results."
+                                        description="Reconnect to search players."
+                                        fullScreen={false}
+                                    />
+                                ) : picker.results.isSnapshot || picker.results.loading ? (
+                                    <EmptyState message="Loading players…" fullScreen={false} />
+                                ) : pickerRows.length === 0 ? (
+                                    <EmptyState message="No players found." fullScreen={false} />
+                                ) : (
+                                    pickerRows.map((player) => (
+                                        <Pressable
+                                            key={player.id}
+                                            style={styles.resultRow}
+                                            onPress={() => choosePlayer(picking, player)}
+                                            accessibilityRole="button"
+                                            accessibilityLabel={`Compare ${player.display_name}`}
+                                        >
+                                            <PlayerAvatar
+                                                name={player.display_name}
+                                                nbaId={player.nba_id}
+                                                size={controlSize.avatar.sm}
+                                            />
+                                            <View style={styles.resultCopy}>
+                                                <Text style={styles.resultName} numberOfLines={1}>
+                                                    {player.display_name}
+                                                </Text>
+                                                <Text style={styles.resultMeta} numberOfLines={1}>
+                                                    {`${playerLine(player)} · ${formatCompareValue(FP_METRIC, player.avg_fantasy_points)} FP`}
+                                                </Text>
+                                            </View>
+                                        </Pressable>
+                                    ))
+                                )}
+                                {picker.results.loadingMore ? (
+                                    <Text
+                                        style={styles.pickerLoadingText}
+                                        accessibilityLiveRegion="polite"
+                                    >
+                                        Loading more players…
+                                    </Text>
+                                ) : null}
+                            </View>
+                            {bothFilled ? (
+                                <Pressable
+                                    style={styles.cancelButton}
+                                    onPress={cancelPicking}
+                                    accessibilityRole="button"
+                                    accessibilityLabel="Cancel player search"
+                                >
+                                    <Text style={styles.cancelText}>Cancel</Text>
+                                </Pressable>
+                            ) : null}
+                        </Card>
+                    </View>
                 ) : null}
 
                 {!showComparison && pairError ? (
@@ -567,6 +627,12 @@ const styles = StyleSheet.create({
     resultCopy: { flex: 1, minWidth: 0 },
     resultName: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textPrimary },
     resultMeta: { ...typeScale.caption, color: colors.textMuted },
+    pickerLoadingText: {
+        ...textStyles.meta,
+        color: colors.textMuted,
+        paddingVertical: spacing.xs,
+        textAlign: 'center',
+    },
     cancelButton: {
         alignSelf: 'flex-end',
         minHeight: controlSize.minTouch,
