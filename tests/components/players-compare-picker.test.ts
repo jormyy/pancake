@@ -94,35 +94,12 @@ vi.mock('@/hooks/use-player-search', () => ({
 }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-type MeasureCallback = (x: number, y: number, width: number, height: number) => void
-const view = { listTop: 0, listHeight: 0, scrollTop: 0, viewportHeight: 844 }
-const createNodeMock = (element: React.ReactElement) => {
-    if (element.type === 'ScrollView')
-        return {
-            getScrollableNode: () => ({
-                getBoundingClientRect: () => ({
-                    top: view.scrollTop,
-                    height: view.viewportHeight,
-                }),
-            }),
-        }
-    if (element.type === 'View')
-        return {
-            measureInWindow: (done: MeasureCallback) => done(0, view.listTop, 390, view.listHeight),
-        }
-    if (element.type === 'TextInput') return { focus: () => {} }
-    return {}
-}
-
 let screen: ReactTestRenderer | undefined
 
 const render = async () => {
     await act(async () => {
         if (screen) screen.update(React.createElement(PlayerCompareSection))
-        else
-            screen = create(React.createElement(PlayerCompareSection), {
-                createNodeMock,
-            })
+        else screen = create(React.createElement(PlayerCompareSection))
     })
     return screen!.root
 }
@@ -137,11 +114,23 @@ const pickerRows = (root: ReactTestInstance) =>
 const pickerInput = (root: ReactTestInstance) =>
     root.findAllByType('TextInput' as React.ElementType)[0]
 
-const layoutPage = async (root: ReactTestInstance) => {
+const layoutPicker = async (
+    root: ReactTestInstance,
+    geometry: { contentY?: number; cardY?: number; listY?: number; listHeight: number },
+) => {
     const scroll = root.findByType('ScrollView' as React.ElementType)
+    const node = (testID: string) => root.findAll((item) => item.props.testID === testID)[0]
     await act(async () => {
-        scroll.props.onLayout({ nativeEvent: { layout: { height: view.viewportHeight } } })
-        scroll.props.onContentSizeChange(390, 4000)
+        scroll.props.onLayout({ nativeEvent: { layout: { height: 844 } } })
+        node('compare-picker-content').props.onLayout({
+            nativeEvent: { layout: { y: geometry.contentY ?? 260 } },
+        })
+        node('compare-picker-card').props.onLayout({
+            nativeEvent: { layout: { y: geometry.cardY ?? 0 } },
+        })
+        node('compare-picker-list').props.onLayout({
+            nativeEvent: { layout: { y: geometry.listY ?? 120, height: geometry.listHeight } },
+        })
     })
 }
 
@@ -152,7 +141,7 @@ const scrollTo = async (root: ReactTestInstance, offset: number) => {
             nativeEvent: {
                 contentOffset: { y: offset },
                 contentSize: { height: 4000 },
-                layoutMeasurement: { height: view.viewportHeight },
+                layoutMeasurement: { height: 844 },
             },
         })
     })
@@ -171,8 +160,6 @@ beforeEach(() => {
             avg_fantasy_points: 10 + index,
         }),
     )
-    view.listTop = 0
-    view.listHeight = 0
 })
 
 afterEach(async () => {
@@ -188,13 +175,11 @@ it('renders every match and loads the next page at the end of the rows', async (
     expect(pickerRows(root)).toHaveLength(20)
     expect(pickerInput(root).props.value).toBe('pl')
 
-    view.listTop = 500
-    view.listHeight = 880
-    await layoutPage(root)
+    await layoutPicker(root, { listHeight: 880 })
     await scrollTo(root, 0)
     expect(state.loadMore).not.toHaveBeenCalled()
 
-    await scrollTo(root, 400)
+    await scrollTo(root, 100)
     expect(state.loadMore).toHaveBeenCalledTimes(1)
 
     state.loadingMore = true
@@ -209,9 +194,8 @@ it('renders every match and loads the next page at the end of the rows', async (
 
     state.loadingMore = false
     state.shown = 26
-    view.listHeight = 1144
     root = await render()
-    await layoutPage(root)
+    await layoutPicker(root, { listHeight: 1144 })
     const rows = pickerRows(root)
     expect(rows).toHaveLength(26)
     expect(rows.at(-1)!.props.accessibilityLabel).toBe('Compare E2E Player026')
@@ -232,19 +216,16 @@ it('pages from the rows in the Change flow, where the comparison table sits belo
     expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
     expect(pickerRows(root)).toHaveLength(19)
 
-    view.listTop = 700
-    view.listHeight = 836
-    await layoutPage(root)
+    await layoutPicker(root, { listHeight: 1000 })
     await scrollTo(root, 0)
     expect(state.loadMore).not.toHaveBeenCalled()
 
-    await scrollTo(root, 700)
+    await scrollTo(root, 520)
     expect(state.loadMore).toHaveBeenCalledTimes(1)
 
     state.shown = 26
-    view.listHeight = 1100
     await render()
-    await layoutPage(root)
+    await layoutPicker(root, { listHeight: 1100 })
     const rows = pickerRows(root)
     expect(rows).toHaveLength(25)
     expect(rows.at(-1)!.props.accessibilityLabel).toBe('Compare E2E Player026')
