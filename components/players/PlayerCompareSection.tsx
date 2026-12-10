@@ -10,6 +10,7 @@ import { Card, FilterSelect, usePageMetrics } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { playerListStyles } from '@/components/ui/playerListStyles'
 import {
+    borderWidth,
     colors,
     controlSize,
     fontWeight,
@@ -37,7 +38,6 @@ const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_RESULT_LIMIT = 8
 const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
-const PICKER_INPUT_LABEL = 'Search players to compare'
 
 type SlotKey = 'a' | 'b'
 
@@ -261,6 +261,7 @@ export function PlayerCompareSection() {
     const beginPicking = (slot: SlotKey) => {
         picker.search.setQuery('')
         setPicking(slot)
+        pickerInput.current?.focus()
     }
     const cancelPicking = () => {
         picker.search.setQuery('')
@@ -327,7 +328,7 @@ export function PlayerCompareSection() {
                                 autoCorrect={false}
                                 autoFocus
                                 clearButtonMode="while-editing"
-                                accessibilityLabel={PICKER_INPUT_LABEL}
+                                accessibilityLabel={`Search players to compare as player ${picking === 'a' ? 1 : 2}`}
                             />
                         </View>
                         <View style={styles.pickerList}>
@@ -520,11 +521,11 @@ const styles = StyleSheet.create({
         padding: spacing.sm,
         borderRadius: radii.xl,
         borderCurve: 'continuous',
-        borderWidth: 1,
+        borderWidth: borderWidth.thin,
         borderColor: colors.borderLight,
         backgroundColor: colors.bgCard,
     },
-    slotActive: { borderColor: colors.primary, borderWidth: 2 },
+    slotActive: { borderColor: colors.primary },
     slotProfile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.minTouch },
     slotCopy: { flex: 1, minWidth: 0 },
     slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
@@ -534,7 +535,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: radii.md,
-        borderWidth: 1,
+        borderWidth: borderWidth.thin,
         borderColor: colors.primaryBorder,
         backgroundColor: colors.primaryLight,
     },
@@ -547,7 +548,7 @@ const styles = StyleSheet.create({
         gap: spacing.xs,
         paddingHorizontal: spacing.sm,
         borderRadius: radii.md,
-        borderWidth: 1,
+        borderWidth: borderWidth.thin,
         borderColor: colors.primaryBorder,
         backgroundColor: colors.primaryLight,
     },
@@ -601,7 +602,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         minHeight: controlSize.avatar.md,
-        borderTopWidth: 1,
+        borderTopWidth: borderWidth.thin,
         borderTopColor: colors.separator,
     },
     valueColumn: { flex: 1, minWidth: 0, alignItems: 'center', paddingHorizontal: spacing.sm },
