@@ -55,7 +55,7 @@ Use `eval` only to observe rendered state, geometry, or browser capabilities; ne
 Read fixture IDs and dates from `fixture.json`.
 Repeat journeys at 375×812 with separate screenshots; check document overflow and inspect every screenshot.
 Chromium at iPhone size does not prove iOS Safari or home-screen standalone behavior.
-Report physical installation, safe areas, keyboard, push, and standalone lifecycle as unverified until tested on a device.
+Report physical installation, safe areas, keyboard, push, and standalone lifecycle as unverified until tested on a device. A task-owned iOS Simulator with Pancake added to its Home Screen (`features/pwa.md`, Standalone simulator) proves installed standalone UI and the keyboard. It does not prove physical safe areas or push.
 
 ## Desktop Web Push
 

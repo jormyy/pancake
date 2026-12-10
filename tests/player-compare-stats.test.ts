@@ -5,6 +5,7 @@ import {
     buildCompareGroups,
     buildCurrentRows,
     buildPeriodSummary,
+    compareCoverage,
     compareRowLeader,
     summarizeLeaders,
     type CompareColumn,
@@ -246,7 +247,7 @@ describe('compare columns', () => {
         )
         expect(noRecords.state).toBe('no-records')
         expect(noRecords.note).toBe('Pancake has no records for 2022-23')
-        expect(noRecords.span).toBe('No records for 2022-23')
+        expect(noRecords.span).toEqual({ label: '2022-23', facts: 'No records' })
         const noRecordGroups = buildCompareGroups(noRecords, noRecords, null, null, null, null, '2025-01-15')
         expect(row(noRecordGroups, 'GP').a.display).toBe('—')
         expect(row(noRecordGroups, 'TOTAL:GP').a.display).toBe('—')
@@ -254,7 +255,7 @@ describe('compare columns', () => {
         const noGames = buildCompareColumn({ kind: 'current' }, context({ games: [] }))
         expect(noGames.state).toBe('no-games')
         expect(noGames.note).toBe('No games in this span')
-        expect(noGames.span).toBe('2024-25 · No games')
+        expect(noGames.span).toEqual({ label: '2024-25', facts: 'No games' })
         const noGameGroups = buildCompareGroups(noGames, noGames, null, null, null, null, '2025-01-15')
         expect(row(noGameGroups, 'GP').a.display).toBe('0')
 
@@ -299,6 +300,48 @@ describe('compare columns', () => {
         const emptyGroups = buildCompareGroups(empty, empty, null, null, null, null, '2025-01-15')
         expect(row(emptyGroups, 'PTS').a.display).toBe('—')
         expect(row(emptyGroups, 'PTS').a.raw).toBeNull()
+    })
+})
+
+describe('coverage', () => {
+    it('shows a shared season and coverage once and keeps each span distinct', () => {
+        const a = buildCompareColumn({ kind: 'current' }, context())
+        const b = buildCompareColumn(
+            { kind: 'current' },
+            context({ games: [game({ id: 'g1' }), game({ id: 'g2', gameDate: '2024-12-03' })] }),
+        )
+        expect(compareCoverage(a, b)).toEqual({
+            shared: { span: '2024-25', detail: null, note: '80 of 82 scheduled games recorded' },
+            a: { span: '1 G · Nov 1 – Nov 1', detail: null, note: null },
+            b: { span: '2 G · Nov 1 – Dec 3', detail: null, note: null },
+        })
+    })
+
+    it('keeps a real zero, independent periods and missing history per player', () => {
+        const played = buildCompareColumn({ kind: 'current' }, context())
+        const zero = buildCompareColumn({ kind: 'current' }, context({ games: [] }))
+        expect(compareCoverage(played, zero)).toMatchObject({
+            shared: { span: '2024-25', note: null },
+            a: { span: '1 G · Nov 1 – Nov 1', note: '80 of 82 scheduled games recorded' },
+            b: { span: 'No games', note: 'No games in this span' },
+        })
+
+        const earlier = buildCompareColumn(
+            { kind: 'season', seasonYear: 2024 },
+            context({ games: [game({ seasonYear: 2024, gameDate: '2024-01-10' })] }),
+        )
+        expect(compareCoverage(earlier, played)).toMatchObject({
+            shared: { span: null },
+            a: { span: '2023-24 · 1 G · Jan 10, 2024 – Jan 10, 2024', note: null },
+            b: { span: '2024-25 · 1 G · Nov 1 – Nov 1', note: '80 of 82 scheduled games recorded' },
+        })
+
+        const missing = buildCompareColumn({ kind: 'season', seasonYear: 2023 }, context({ games: [] }))
+        expect(compareCoverage(missing, missing)).toEqual({
+            shared: { span: '2022-23', detail: null, note: 'Pancake has no records for 2022-23' },
+            a: { span: 'No records', detail: null, note: null },
+            b: { span: 'No records', detail: null, note: null },
+        })
     })
 })
 
@@ -352,8 +395,15 @@ describe('stat rows', () => {
             }),
         )
         const groups = buildCompareGroups(column, column, null, null, null, null, '2025-01-15')
-        expect(groups[0].key).toBe('perGame')
-        expect(groups[0].rows[0].key).toBe('GP')
+        expect(groups.map((group) => [group.key, group.label])).toEqual([
+            ['perGame', 'Per game'],
+            ['shooting', 'Shooting'],
+            ['more', 'Rebounds, fouls, +/− & games'],
+            ['totals', 'Totals'],
+            ['current', 'Current'],
+            ['bio', 'Bio'],
+        ])
+        expect(groups[0].rows.slice(0, 2).map((item) => item.key)).toEqual(['FP', 'GP'])
         expect(groups.find((group) => group.key === 'totals')?.rows[0].key).toBe('TOTAL:GP')
         expect(row(groups, 'TOTAL:PTS').a.display).toBe('60')
         expect(row(groups, 'TOTAL:3PA').a.display).toBe('15')
@@ -399,7 +449,7 @@ describe('stat rows', () => {
             gamesInSpan: 1,
             firstGameDate: '2024-11-01',
             lastGameDate: '2024-11-01',
-            span: 'This season · 1 G · Nov 1 – Nov 1',
+            span: { label: 'This season', facts: '1 G · Nov 1 – Nov 1' },
             summary,
         })
         const groups = buildCompareGroups(column(summaryA), column(summaryB), null, null, null, null, '2025-01-15')

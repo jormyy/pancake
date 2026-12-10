@@ -4,9 +4,11 @@ import {
     formatShortDate,
     resolvePeriod,
     spanDescription,
+    spanText,
     type ComparePeriod,
     type PeriodContext,
     type ResolvedPeriod,
+    type SpanDescription,
 } from './player-compare-periods'
 import type { CompareBio, CompareGame } from './player-compare-types'
 
@@ -76,7 +78,7 @@ export type CompareColumn = {
     gamesInSpan: number
     firstGameDate: string | null
     lastGameDate: string | null
-    span: string
+    span: SpanDescription
     summary: PeriodSummary | null
 }
 
@@ -103,7 +105,6 @@ export type CompareGroup = {
     key: 'perGame' | 'bio' | 'current' | 'shooting' | 'more' | 'totals'
     label: string
     detail: string | null
-    defaultOpen: boolean
     rows: CompareRow[]
 }
 
@@ -525,13 +526,13 @@ function buildPeriodGroups(a: CompareColumn, b: CompareColumn): CompareGroup[] {
         b: sb ? cell(sb, gpB) : MISSING_CELL,
     })
     const perGame: CompareRow[] = [
+        row('FP', 'FP', 'Fantasy points', 'higher', 'decimal', (s, gp) => fantasyCell(s, gp)),
         row('GP', 'GP', 'Games played', 'higher', 'integer', (s, gp) => ({
             display: String(gp),
             raw: gp,
             partial: false,
             detail: null,
         })),
-        row('FP', 'FP', 'Fantasy points', 'higher', 'decimal', (s, gp) => fantasyCell(s, gp)),
         row('MIN', 'MIN', 'Minutes', 'higher', 'decimal', (s, gp) => decimalCell(s.minutes, gp)),
         row('PTS', 'PTS', 'Points', 'higher', 'decimal', (s, gp) => decimalCell(s.points, gp)),
         row('REB', 'REB', 'Rebounds', 'higher', 'decimal', (s, gp) => decimalCell(s.rebounds, gp)),
@@ -689,10 +690,10 @@ function buildPeriodGroups(a: CompareColumn, b: CompareColumn): CompareGroup[] {
         })),
     ]
     return [
-        { key: 'perGame', label: 'Per game', detail: null, defaultOpen: true, rows: perGame },
-        { key: 'shooting', label: 'Shooting', detail: null, defaultOpen: false, rows: shooting },
-        { key: 'more', label: 'More', detail: null, defaultOpen: false, rows: more },
-        { key: 'totals', label: 'Totals', detail: null, defaultOpen: false, rows: totals },
+        { key: 'perGame', label: 'Per game', detail: null, rows: perGame },
+        { key: 'shooting', label: 'Shooting', detail: null, rows: shooting },
+        { key: 'more', label: 'Rebounds, fouls, +/− & games', detail: null, rows: more },
+        { key: 'totals', label: 'Totals', detail: null, rows: totals },
     ]
 }
 
@@ -902,21 +903,40 @@ export function buildCompareGroups(
     currentB: CompareCurrent | null,
     today: string,
 ): CompareGroup[] {
-    const periodGroups = buildPeriodGroups(a, b)
     return [
-        periodGroups[0],
-        { key: 'bio', label: 'Bio', detail: 'Today', defaultOpen: true, rows: buildBioRows(bioA, bioB, today) },
+        ...buildPeriodGroups(a, b),
         {
             key: 'current',
             label: 'Current',
             detail: 'Today',
-            defaultOpen: true,
             rows: buildCurrentRows(bioA, bioB, currentA, currentB),
         },
-        periodGroups[1],
-        periodGroups[2],
-        periodGroups[3],
+        { key: 'bio', label: 'Bio', detail: 'Today', rows: buildBioRows(bioA, bioB, today) },
     ]
+}
+
+export type ColumnCoverage = { span: string; detail: string | null; note: string | null }
+
+export type CompareCoverage = {
+    shared: { span: string | null; detail: string | null; note: string | null }
+    a: ColumnCoverage
+    b: ColumnCoverage
+}
+
+function sameText(a: string | null, b: string | null): string | null {
+    return a && a === b ? a : null
+}
+
+export function compareCoverage(a: CompareColumn, b: CompareColumn): CompareCoverage {
+    const span = sameText(a.span.label, b.span.label)
+    const detail = sameText(a.detail, b.detail)
+    const note = sameText(a.note, b.note)
+    const column = (c: CompareColumn): ColumnCoverage => ({
+        span: span ? c.span.facts : spanText(c.span),
+        detail: detail ? null : c.detail,
+        note: note ? null : c.note,
+    })
+    return { shared: { span, detail, note }, a: column(a), b: column(b) }
 }
 
 export function compareRowLeader(row: CompareRow): 'a' | 'b' | 'tie' | null {

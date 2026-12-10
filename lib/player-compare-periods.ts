@@ -480,6 +480,12 @@ export function seasonsForPeriod(period: ComparePeriod, ctx: PeriodContext): num
     }
 }
 
+export type SpanDescription = { label: string | null; facts: string }
+
+export function spanText(span: SpanDescription): string {
+    return span.label ? `${span.label} · ${span.facts}` : span.facts
+}
+
 export function spanDescription(
     resolved: ResolvedPeriod,
     firstGameDate: string | null,
@@ -487,22 +493,22 @@ export function spanDescription(
     gamesPlayed: number,
     currentSeasonYear: number | null = null,
     state: string = resolved.state,
-): string {
+): SpanDescription {
     const label =
         resolved.period.kind === 'current' && resolved.seasonYear != null
             ? seasonLabel(resolved.seasonYear)
             : resolved.label
     if (gamesPlayed === 0 || !firstGameDate || !lastGameDate) {
         if (state === 'no-records' || state === 'unknown-rookie') {
-            if (resolved.period.kind === 'all') return 'No records'
+            if (resolved.period.kind === 'all') return { label: null, facts: 'No records' }
             const subject =
                 resolved.seasonYear != null ? seasonLabel(resolved.seasonYear) : resolved.label
-            return `No records for ${subject}`
+            return { label: subject, facts: 'No records' }
         }
-        return `${label} · No games`
+        return { label, facts: 'No games' }
     }
     if (resolved.period.kind === 'custom') {
-        return `${label} · ${gamesPlayed} G`
+        return { label, facts: `${gamesPlayed} G` }
     }
     const spansCalendarYears = firstGameDate.slice(0, 4) !== lastGameDate.slice(0, 4)
     const outsideCurrentSeason =
@@ -510,5 +516,8 @@ export function spanDescription(
         (seasonYearForDate(firstGameDate) !== currentSeasonYear ||
             seasonYearForDate(lastGameDate) !== currentSeasonYear)
     const withYear = spansCalendarYears || outsideCurrentSeason
-    return `${label} · ${gamesPlayed} G · ${formatShortDate(firstGameDate, withYear)} – ${formatShortDate(lastGameDate, withYear)}`
+    return {
+        label,
+        facts: `${gamesPlayed} G · ${formatShortDate(firstGameDate, withYear)} – ${formatShortDate(lastGameDate, withYear)}`,
+    }
 }
