@@ -1,7 +1,7 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { useIsFocused } from '@react-navigation/native'
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
@@ -36,6 +36,7 @@ import { STATS_WINDOW_OPTIONS, statsWindowDays, statsWindowLabel } from '@/lib/s
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_RESULT_LIMIT = 8
+const FP_METRIC = COMPARE_METRICS.find((metric) => metric.key === 'FP') ?? COMPARE_METRICS[0]
 const PICKER_INPUT_LABEL = 'Search players to compare'
 
 type SlotKey = 'a' | 'b'
@@ -116,6 +117,7 @@ function CompareSlot({
                     onPress={onChoose}
                     accessibilityRole="button"
                     accessibilityLabel={`Choose player ${index}`}
+                    accessibilityState={{ selected: active }}
                 >
                     <MaterialIcons
                         name="add"
@@ -197,6 +199,9 @@ export function PlayerCompareSection() {
         [aId, bId],
     )
     const [picking, setPicking] = useState<SlotKey | null>(() => (!aId ? 'a' : !bId ? 'b' : null))
+    useEffect(() => {
+        if (aId && bId) setPicking(null)
+    }, [aId, bId])
     const pickerInput = useRef<TextInput>(null)
     const canSearch =
         membershipValidated && Boolean(user) && Boolean(current?.id) && Boolean(leagueId)
@@ -263,13 +268,13 @@ export function PlayerCompareSection() {
     }
     const choosePlayer = (slot: SlotKey, player: PlayerRow) => {
         if (slot === 'a') {
-            setParams({ section: 'compare', a: player.id, b: bId ?? '' })
+            setParams({ section: 'compare', a: player.id, ...(bId ? { b: bId } : {}) })
             if (!bId) {
                 resumePicking('b')
                 return
             }
         } else {
-            setParams({ section: 'compare', a: aId ?? '', b: player.id })
+            setParams({ section: 'compare', ...(aId ? { a: aId } : {}), b: player.id })
             if (!aId) {
                 resumePicking('a')
                 return
@@ -365,7 +370,7 @@ export function PlayerCompareSection() {
                                                 {player.display_name}
                                             </Text>
                                             <Text style={styles.resultMeta} numberOfLines={1}>
-                                                {`${playerLine(player)} · ${formatCompareValue(COMPARE_METRICS[0], player.avg_fantasy_points)} FP`}
+                                                {`${playerLine(player)} · ${formatCompareValue(FP_METRIC, player.avg_fantasy_points)} FP`}
                                             </Text>
                                         </View>
                                     </Pressable>
