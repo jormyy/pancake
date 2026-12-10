@@ -84,14 +84,16 @@ function CompareSlot({
                         <PlayerAvatar
                             name={player.display_name}
                             nbaId={player.nba_id}
-                            size={controlSize.avatar.lg}
+                            size={controlSize.avatar.sm}
                         />
-                        <Text style={styles.slotName} numberOfLines={2}>
-                            {player.display_name}
-                        </Text>
-                        <Text style={styles.slotMeta} numberOfLines={1}>
-                            {playerLine(player)}
-                        </Text>
+                        <View style={styles.slotCopy}>
+                            <Text style={styles.slotName} numberOfLines={2}>
+                                {player.display_name}
+                            </Text>
+                            <Text style={styles.slotMeta} numberOfLines={1}>
+                                {playerLine(player)}
+                            </Text>
+                        </View>
                     </Pressable>
                     <Pressable
                         style={styles.changeButton}
@@ -192,7 +194,7 @@ export function PlayerCompareSection() {
         () => [aId, bId].filter((id): id is string => Boolean(id)),
         [aId, bId],
     )
-    const [picking, setPicking] = useState<SlotKey | null>(null)
+    const [picking, setPicking] = useState<SlotKey | null>(() => (!aId ? 'a' : !bId ? 'b' : null))
     const pickerInput = useRef<TextInput>(null)
     const canSearch =
         membershipValidated && Boolean(user) && Boolean(current?.id) && Boolean(leagueId)
@@ -247,7 +249,7 @@ export function PlayerCompareSection() {
     const resumePicking = (slot: SlotKey) => {
         picker.search.setQuery('')
         setPicking(slot)
-        requestAnimationFrame(() => pickerInput.current?.focus())
+        pickerInput.current?.focus()
     }
     const beginPicking = (slot: SlotKey) => {
         picker.search.setQuery('')
@@ -280,8 +282,9 @@ export function PlayerCompareSection() {
             style={styles.screen}
             contentContainerStyle={[styles.root, { paddingHorizontal: padX }]}
             keyboardShouldPersistTaps="handled"
+            stickyHeaderIndices={[0]}
         >
-            <View style={styles.content}>
+            <View style={styles.stickySlots}>
                 <View style={styles.slotsRow}>
                     <CompareSlot
                         index={1}
@@ -300,14 +303,15 @@ export function PlayerCompareSection() {
                         onOpen={(player) => push(playerDetailRoute(player))}
                     />
                 </View>
-
+            </View>
+            <View style={styles.content}>
                 {picking ? (
                     <Card padding="lg" elevated="none" style={styles.pickerCard}>
                         <View style={styles.pickerSearchRow}>
                             <TextInput
                                 ref={pickerInput}
                                 style={playerListStyles.searchInput}
-                                placeholder="Search players..."
+                                placeholder={`Search for player ${picking === 'a' ? 1 : 2}...`}
                                 placeholderTextColor={colors.inputPlaceholder}
                                 value={picker.search.query}
                                 onChangeText={picker.search.setQuery}
@@ -447,6 +451,7 @@ export function PlayerCompareSection() {
                         />
                         <View style={styles.tableTools}>
                             <FilterSelect
+                                variant="chip"
                                 label="Statistics"
                                 value={String(pair.statsWindow.days ?? 'season')}
                                 options={STATS_WINDOW_OPTIONS}
@@ -455,14 +460,7 @@ export function PlayerCompareSection() {
                                     pair.season.setValue(null)
                                 }}
                             />
-                        </View>
-                        <View style={styles.summaryRow}>
-                            <Text
-                                style={styles.summaryText}
-                                numberOfLines={1}
-                                adjustsFontSizeToFit
-                                minimumFontScale={0.7}
-                            >
+                            <Text style={styles.summaryText} numberOfLines={2}>
                                 {summary}
                             </Text>
                         </View>
@@ -503,27 +501,24 @@ const styles = StyleSheet.create({
         paddingVertical: spacing.md,
     },
     content: { width: '100%', gap: spacing.md },
+    stickySlots: { width: '100%', paddingBottom: spacing.sm, backgroundColor: colors.bgScreen },
     slotsRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.md },
     slot: {
         flex: 1,
         minWidth: 0,
         justifyContent: 'space-between',
-        gap: spacing.sm,
-        padding: spacing.md,
+        gap: spacing.xs,
+        padding: spacing.sm,
         borderRadius: radii.xl,
         borderCurve: 'continuous',
         borderWidth: 1,
         borderColor: colors.borderLight,
         backgroundColor: colors.bgCard,
     },
-    slotProfile: { alignItems: 'center', gap: spacing.xs, minHeight: controlSize.minTouch * 2 },
-    slotName: {
-        ...typeScale.row,
-        fontWeight: fontWeight.bold,
-        color: colors.textPrimary,
-        textAlign: 'center',
-    },
-    slotMeta: { ...textStyles.meta, textAlign: 'center' },
+    slotProfile: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.minTouch },
+    slotCopy: { flex: 1, minWidth: 0 },
+    slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
+    slotMeta: { ...textStyles.meta },
     changeButton: {
         minHeight: controlSize.minTouch,
         alignItems: 'center',
@@ -577,21 +572,15 @@ const styles = StyleSheet.create({
     tableCard: { overflow: 'hidden' },
     bandDetail: { ...typeScale.caption, color: colors.textMuted },
     tableTools: {
-        width: '100%',
-        maxWidth: layout.railWidth,
         flexDirection: 'row',
-        flexWrap: 'wrap',
+        alignItems: 'center',
         gap: spacing.md,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-    },
-    summaryRow: {
-        paddingHorizontal: spacing.lg,
+        paddingHorizontal: spacing.md,
         paddingVertical: spacing.sm,
-        borderTopWidth: 1,
-        borderTopColor: colors.separator,
     },
     summaryText: {
+        flex: 1,
+        minWidth: 0,
         ...textStyles.meta,
         fontWeight: fontWeight.semibold,
         color: colors.textSecondary,
@@ -601,7 +590,7 @@ const styles = StyleSheet.create({
         position: 'relative',
         flexDirection: 'row',
         alignItems: 'center',
-        minHeight: controlSize.minTouch,
+        minHeight: controlSize.avatar.md,
         borderTopWidth: 1,
         borderTopColor: colors.separator,
     },
