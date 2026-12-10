@@ -183,6 +183,12 @@ Seed birthday, dynasty rank, news, and waiver result dates with `node tools/veri
 It prints ids, the birthday player's real headshot id, and expected dates and writes `usability-fixture.json`.
 Journeys: [Player](features/player.md) and [Players and Waivers](features/players-waivers.md).
 
+## Players compare fixtures
+
+Seed two players with different fractional season averages, a true zero, and a no-games player with `node tools/verify/seed-compare.mjs "$EVIDENCE"`.
+It prints each player's expected and stored averages and dynasty ranks and writes `compare-fixture.json`.
+Journeys: [Players and Waivers](features/players-waivers.md).
+
 ## Weekly roster floor
 
 Use [Weekly roster floor](features/roster-floor.md); it owns the counts, expected results, and journey.
