@@ -443,6 +443,7 @@ export async function getPlayerCompareGames(playerId: string): Promise<CompareGa
         seasonYear: row.season_year,
         didNotPlay: row.did_not_play,
         gameFinal: row.nba_games.status === 'Final',
+        started: false,
         isHome: row.is_home,
         homeTeam: row.nba_games.home_team,
         awayTeam: row.nba_games.away_team,
@@ -504,6 +505,26 @@ export async function getPlayerCompareBio(playerId: string): Promise<CompareBio 
         injuryExpectedReturn: data.injury_expected_return || null,
         dynastyRank: data.dynasty_rank,
     }
+}
+
+export async function getPlayerCompareStarts(leagueId: string, playerId: string): Promise<string[]> {
+    const rows = await fetchAllPages<{ game_date: string; slot_type: string }>((from, to) =>
+        supabase
+            .from('weekly_lineups')
+            .select('game_date, slot_type')
+            .eq('league_id', leagueId)
+            .eq('player_id', playerId)
+            .order('game_date', { ascending: true })
+            .range(from, to)
+            .returns<{ game_date: string; slot_type: string }[]>(),
+    )
+    return [
+        ...new Set(
+            rows
+                .filter((row) => row.slot_type !== 'BE' && row.slot_type !== 'IR')
+                .map((row) => row.game_date),
+        ),
+    ]
 }
 
 export async function getPlayerCompareCoverage(seasonYears: number[]): Promise<SeasonCoverage[]> {

@@ -45,6 +45,16 @@ assert.ok(ctx, 'Fixture league and current season must exist')
 const seasonYear = Number(ctx.seasonYear)
 const previousSeasonYear = seasonYear - 1
 const noRecordsSeasonYear = seasonYear - 2
+const leagueMember = json(`
+SELECT json_build_object('memberId', member.id)
+FROM public.league_members member
+WHERE member.id = ${q(fixture.memberId)} AND member.league_id = ${q(ctx.leagueId)};`)
+assert.ok(leagueMember, 'Fixture member must belong to the fixture league')
+const previousSeason = json(`
+SELECT json_build_object('seasonId', season.id)
+FROM public.league_seasons season
+WHERE season.league_id = ${q(ctx.leagueId)} AND season.season_year = ${previousSeasonYear};`)
+assert.ok(previousSeason, 'Previous fixture league season must exist')
 
 const splitName = (name) => {
     const parts = name.trim().split(/\s+/)
@@ -208,8 +218,43 @@ for (const [index, date] of noRecordDates.entries()) {
     )
 }
 
+const startedDates = {
+    [seasonYear]: new Set(),
+    [previousSeasonYear]: new Set(),
+}
+const seasonWeeks = json(`
+SELECT COALESCE(json_agg(json_build_object('seasonYear', season_year, 'weekStart', week_start, 'weekEnd', week_end)), '[]'::json)
+FROM public.season_weeks
+WHERE season_year IN (${seasonYear}, ${previousSeasonYear});`)
+const inSeason = (year, date) =>
+    seasonWeeks.some((week) => week.seasonYear === year && week.weekStart <= date && week.weekEnd >= date)
+const lineupRows = []
+let benchRows = 0
+for (const [key, seasonId] of [['s', ctx.seasonId], ['p', previousSeason.seasonId]]) {
+    const eligible = teamGames.filter((entry) => entry.key === key && inSeason(entry.seasonYear, entry.line.date))
+    const starters = eligible.slice(-(eligible.length >= 3 ? 2 : Math.max(1, eligible.length - 1)))
+    const bench = eligible.length >= 2 ? eligible.find((entry) => !starters.includes(entry)) : null
+    for (const entry of starters) {
+        startedDates[entry.seasonYear].add(entry.line.date)
+        lineupRows.push(
+            `(${q(ctx.leagueId)}, ${q(seasonId)}, ${q(leagueMember.memberId)}, ${q(playerA.playerId)}, ${q(entry.line.date)}::date, 'SG')`,
+        )
+    }
+    if (bench && !starters.includes(bench)) {
+        benchRows += 1
+        lineupRows.push(
+            `(${q(ctx.leagueId)}, ${q(seasonId)}, ${q(leagueMember.memberId)}, ${q(playerA.playerId)}, ${q(bench.line.date)}::date, 'BE')`,
+        )
+    }
+}
+assert.ok(startedDates[seasonYear].size + startedDates[previousSeasonYear].size > 0, 'Player 1 must have a starter-slot lineup row')
+assert.ok(benchRows > 0, 'Player 1 must have a bench lineup row')
+
 const seededGameList = seededGameIds.map(q).join(', ')
 sql(`BEGIN;
+SELECT private.correct_lineup_history(true);
+DELETE FROM public.weekly_lineups WHERE league_id = ${q(ctx.leagueId)}
+   AND player_id IN (${q(playerA.playerId)}, ${q(playerB.playerId)});
 DELETE FROM public.player_game_stats WHERE player_id IN (${q(playerA.playerId)}, ${q(playerB.playerId)})
    OR game_id IN (SELECT id FROM public.nba_games WHERE nba_game_id IN (${seededGameList}) OR sportsdata_game_id LIKE 'verify-compare-%' OR sportsdata_game_id LIKE 'vc-%');
 DELETE FROM public.nba_games WHERE nba_game_id IN (${seededGameList}) OR sportsdata_game_id LIKE 'verify-compare-%' OR sportsdata_game_id LIKE 'vc-%';
@@ -217,6 +262,8 @@ INSERT INTO public.nba_games(sportsdata_game_id, nba_game_id, season_year, week_
   VALUES ${[...gameRows, ...scheduledRows].join(',\n    ')};
 INSERT INTO public.player_game_stats(player_id, game_id, game_date, season_year, week_number, minutes_played, points, rebounds, offensive_rebounds, defensive_rebounds, assists, steals, blocks, turnovers, personal_fouls, field_goals_made, field_goals_attempted, three_pointers_made, three_pointers_attempted, free_throws_made, free_throws_attempted, plus_minus, double_double, triple_double, is_home, did_not_play)
   VALUES ${statRows.join(',\n    ')};
+INSERT INTO public.weekly_lineups(league_id, league_season_id, member_id, player_id, game_date, slot_type)
+  VALUES ${lineupRows.join(',\n    ')};
 INSERT INTO private.screen_average_dirty(league_season_id, player_id)
   VALUES (${q(ctx.seasonId)}, ${q(playerA.playerId)}), (${q(ctx.seasonId)}, ${q(playerB.playerId)})
   ON CONFLICT DO NOTHING;
@@ -316,6 +363,7 @@ function summarize(games) {
     return {
         hasScoring,
         gamesPlayed: played.length,
+        gamesStarted: played.filter((game) => game.started).length,
         gamesInSpan: games.length,
         totals: Object.fromEntries(fieldStats.map(([name]) => [name, aggregates[name].total])),
         averages: Object.fromEntries(fieldStats.map(([name]) => [name, aggregates[name].average])),
@@ -347,20 +395,21 @@ function summarize(games) {
     }
 }
 
-const gameModel = (line, gameId, year) => ({
+const gameModel = (line, gameId, year, starts) => ({
     ...line,
     key: gameId,
     seasonYear: year,
     gameFinal: true,
     didNotPlay: false,
+    started: starts.has(line.date),
 })
 const gamesA = {
-    [seasonYear]: teamGames.filter((entry) => entry.key === 's').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear)),
-    [previousSeasonYear]: teamGames.filter((entry) => entry.key === 'p').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear)),
+    [seasonYear]: teamGames.filter((entry) => entry.key === 's').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear, startedDates[seasonYear])),
+    [previousSeasonYear]: teamGames.filter((entry) => entry.key === 'p').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear, startedDates[previousSeasonYear])),
 }
 const gamesB = {
-    [seasonYear]: teamGames.filter((entry) => entry.key === 'bs').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear)),
-    [previousSeasonYear]: teamGames.filter((entry) => entry.key === 'bp').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear)),
+    [seasonYear]: teamGames.filter((entry) => entry.key === 'bs').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear, new Set())),
+    [previousSeasonYear]: teamGames.filter((entry) => entry.key === 'bp').map((entry) => gameModel(entry.line, entry.gameId, entry.seasonYear, new Set())),
 }
 const customFrom = `${previousSeasonYear - 1}-12-01`
 const customTo = ctx.today

@@ -23,6 +23,7 @@ function game(overrides: Partial<CompareGame> = {}): CompareGame {
         seasonYear: 2025,
         didNotPlay: false,
         gameFinal: true,
+        started: false,
         isHome: true,
         homeTeam: 'ATL',
         awayTeam: 'BOS',
@@ -229,6 +230,64 @@ describe('period summary', () => {
             partial: true,
             detail: 'missing stats in 1 of 3 games',
         })
+    })
+
+    it('counts starts only in played final games and ignores bench, IR and DNP entries', () => {
+        const column = buildCompareColumn(
+            { kind: 'season', seasonYear: 2025 },
+            context({
+                games: [
+                    game({ id: '1', started: true }),
+                    game({ id: '2', started: false }),
+                    game({ id: '3', started: true, didNotPlay: true }),
+                    game({ id: '4', started: true, gameFinal: false }),
+                ],
+            }),
+        )
+        expect(column.summary?.gamesStarted).toBe(1)
+        const groups = buildCompareGroups(column, column, null, null, null, null, '2025-01-15')
+        expect(row(groups, 'GS').a).toMatchObject({ display: '1', raw: 1, partial: false })
+        const keys = groups.find((group) => group.key === 'perGame')!.rows.map((item) => item.key)
+        expect(keys.indexOf('GS')).toBe(keys.indexOf('GP') + 1)
+    })
+
+    it('shows zero games started for a player with games but no starts', () => {
+        const column = buildCompareColumn(
+            { kind: 'season', seasonYear: 2025 },
+            context({ games: [game({ id: '1' }), game({ id: '2' })] }),
+        )
+        expect(column.summary?.gamesStarted).toBe(0)
+        const groups = buildCompareGroups(column, column, null, null, null, null, '2025-01-15')
+        expect(row(groups, 'GS').a).toMatchObject({ display: '0', raw: 0, partial: false })
+        expect(row(groups, 'GP').a.display).toBe('2')
+    })
+
+    it('uses each column period for its own games started count', () => {
+        const games = [
+            game({ id: '1', seasonYear: 2025, gameDate: '2024-11-01', started: true }),
+            game({ id: '2', seasonYear: 2025, gameDate: '2024-11-02', started: true }),
+            game({ id: '3', seasonYear: 2024, gameDate: '2023-11-01', started: true }),
+            game({ id: '4', seasonYear: 2024, gameDate: '2023-11-02', started: false }),
+        ]
+        const current = buildCompareColumn(
+            { kind: 'season', seasonYear: 2025 },
+            context({ games }),
+        )
+        const previous = buildCompareColumn(
+            { kind: 'season', seasonYear: 2024 },
+            context({ games }),
+        )
+        const groups = buildCompareGroups(
+            current,
+            previous,
+            null,
+            null,
+            null,
+            null,
+            '2025-01-15',
+        )
+        expect(row(groups, 'GS').a).toMatchObject({ display: '2', raw: 2 })
+        expect(row(groups, 'GS').b).toMatchObject({ display: '1', raw: 1 })
     })
 })
 

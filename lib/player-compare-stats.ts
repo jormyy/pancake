@@ -36,6 +36,7 @@ type PercentageAggregate = {
 export type PeriodSummary = {
     hasScoring: boolean
     gamesPlayed: number
+    gamesStarted: number
     gamesInSpan: number
     dnpGames: number
     teams: string[]
@@ -256,6 +257,7 @@ export function buildPeriodSummary(
     const teams = [...new Set(finalGames.map(teamFor).filter((team): team is string => Boolean(team)))].sort()
     return {
         gamesPlayed: played.length,
+        gamesStarted: played.filter((game) => game.started).length,
         gamesInSpan: finalGames.length,
         hasScoring,
         dnpGames: finalGames.filter((game) => game.didNotPlay).length,
@@ -530,6 +532,12 @@ function buildPeriodGroups(a: CompareColumn, b: CompareColumn): CompareGroup[] {
         row('GP', 'GP', 'Games played', 'higher', 'integer', (s, gp) => ({
             display: String(gp),
             raw: gp,
+            partial: false,
+            detail: null,
+        })),
+        row('GS', 'GS', 'Games started', 'higher', 'integer', (s) => ({
+            display: String(s.gamesStarted),
+            raw: s.gamesStarted,
             partial: false,
             detail: null,
         })),

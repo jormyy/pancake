@@ -478,13 +478,13 @@ export function PlayerCompareSection() {
         loading: playerLoadingA,
         error: playerErrorA,
         retry: retryPlayerA,
-    } = useComparePlayerData(aId, canSearch && Boolean(aId))
+    } = useComparePlayerData(aId, leagueId, canSearch && Boolean(aId))
     const {
         data: playerDataB,
         loading: playerLoadingB,
         error: playerErrorB,
         retry: retryPlayerB,
-    } = useComparePlayerData(bId, canSearch && Boolean(bId))
+    } = useComparePlayerData(bId, leagueId, canSearch && Boolean(bId))
 
     const seasonChoices = useMemo(
         () =>
