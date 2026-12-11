@@ -189,6 +189,11 @@ Seed two players with different fractional season averages, a true zero, and a n
 It prints each player's expected and stored averages, dynasty ranks, and `gamesStarted` for every period, seeds starter-slot lineup rows for player 1 and none for player 2, and writes `compare-fixture.json`.
 Journeys: [Players and Waivers](features/players-waivers.md).
 
+## Activity moves
+
+Seed a claim and a drop for each of two managers with `node tools/verify/seed-activity-moves.mjs "$EVIDENCE"`, once per run. It writes `activity-moves.json` with each player's id, name, team and profile path.
+Journey: [League](features/league.md), Activity player profiles.
+
 ## Weekly roster floor
 
 Use [Weekly roster floor](features/roster-floor.md); it owns the counts, expected results, and journey.
