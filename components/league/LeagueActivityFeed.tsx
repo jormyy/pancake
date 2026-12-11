@@ -20,6 +20,8 @@ import { Badge } from '@/components/Badge'
 
 import { usePageMetrics } from '@/components/ui'
 
+const PLAYER_LINK_TYPES = new Set(['trade_in', 'trade_out', 'waiver_add', 'fa_add', 'waiver_drop', 'fa_drop'])
+
 function ActivityRow({ item, isMe, myMemberId, padX = spacing.lg }: { item: TransactionRow; isMe: boolean; myMemberId?: string; padX?: number }) {
     const timezone = useLeagueTimezone()
     const color = TX_COLORS[item.transactionType] ?? colors.textMuted
@@ -63,7 +65,7 @@ function ActivityRow({ item, isMe, myMemberId, padX = spacing.lg }: { item: Tran
         stats: `${item.teamName}${isMe ? ' (you)' : ''}` }
     return (
         <View style={[styles.txRow, { paddingHorizontal: padX }, isMe && styles.txRowMe]}>
-            {(item.transactionType === 'trade_in' || item.transactionType === 'trade_out') && item.playerId
+            {PLAYER_LINK_TYPES.has(item.transactionType) && item.playerId
                 ? <TradePlayerLink {...playerProps} playerId={item.playerId} />
                 : <PlayerRowContent {...playerProps} playerId={item.playerId} />}
             <View style={styles.txRight}>

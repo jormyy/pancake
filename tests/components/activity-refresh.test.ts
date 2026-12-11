@@ -90,7 +90,7 @@ it.each(['trade_completed', 'commissioner_announcement'])('links grouped players
     }
 })
 
-it.each(['trade_in', 'trade_out', 'fa_add'])('opens individual stats only for trade activity: %s', async transactionType => {
+it.each(['trade_in', 'trade_out', 'fa_add', 'waiver_add', 'waiver_drop', 'fa_drop'])('opens individual stats for player activity: %s', async transactionType => {
     const item: React.ComponentProps<typeof ActivityFeed>['transactions'][number] = {
         id: 'event', memberId: 'a', teamName: 'A', playerId: 'player', playerName: 'Player', position: 'PG',
         eligiblePositions: ['PG'], nbaId: null, transactionType, occurredAt: '2026-11-10T12:00:00Z',
@@ -103,7 +103,7 @@ it.each(['trade_in', 'trade_out', 'fa_add'])('opens individual stats only for tr
         const renderItem = screen.root.findByType('FlashList' as React.ElementType).props.renderItem
         await act(async () => { row = create(renderItem({ item })) })
         const links = row.root.findAllByType('Pressable' as React.ElementType)
-        expect(links).toHaveLength(transactionType === 'fa_add' ? 0 : 1)
+        expect(links).toHaveLength(1)
         if (links.length) {
             expect(links[0].props.accessibilityLabel).toBe('View Player stats')
             await act(async () => links[0].props.onPress())
