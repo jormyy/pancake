@@ -186,7 +186,7 @@ Journeys: [Player](features/player.md) and [Players and Waivers](features/player
 ## Players compare fixtures
 
 Seed two players with different fractional season averages, a true zero, and a no-games player with `node tools/verify/seed-compare.mjs "$EVIDENCE"`.
-It prints each player's expected and stored averages and dynasty ranks and writes `compare-fixture.json`.
+It prints each player's expected and stored averages, dynasty ranks, and `gamesStarted` for every period, seeds starter-slot lineup rows for player 1 and none for player 2, and writes `compare-fixture.json`.
 Journeys: [Players and Waivers](features/players-waivers.md).
 
 ## Weekly roster floor

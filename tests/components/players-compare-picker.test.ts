@@ -57,6 +57,7 @@ vi.mock('@/lib/players', () => ({
     getPlayerCompareBio: vi.fn(async () => null),
     getPlayerCompareCoverage: vi.fn(async () => []),
     getPlayerCompareGames: vi.fn(async () => []),
+    getPlayerCompareStarts: vi.fn(async () => []),
 }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/player/navigation', () => ({

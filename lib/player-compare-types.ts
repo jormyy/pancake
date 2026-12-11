@@ -1,9 +1,11 @@
 export type CompareGame = {
     id: string
     gameDate: string
+    statsDate: string | null
     seasonYear: number
     didNotPlay: boolean
     gameFinal: boolean
+    started: boolean
     isHome: boolean | null
     homeTeam: string
     awayTeam: string

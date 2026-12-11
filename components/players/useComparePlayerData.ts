@@ -9,23 +9,27 @@ type ComparePlayerState = {
     retry: () => void
 }
 
-export function useComparePlayerData(playerId: string | null, enabled: boolean): ComparePlayerState {
+export function useComparePlayerData(
+    playerId: string | null,
+    leagueId: string | null,
+    enabled: boolean,
+): ComparePlayerState {
     const [attempt, setAttempt] = useState(0)
     const [state, setState] = useState<{ data: ComparePlayerData | null; loading: boolean; error: Error | null }>({
         data: null,
         loading: false,
         error: null,
     })
-    const scope = useScope(playerId, enabled, attempt)
+    const scope = useScope(playerId, leagueId, enabled, attempt)
 
     useEffect(() => {
-        if (!playerId || !enabled) {
+        if (!playerId || !leagueId || !enabled) {
             setState({ data: null, loading: false, error: null })
             return
         }
         const ticket = scope.latest()
         setState({ data: null, loading: true, error: null })
-        loadComparePlayer(playerId)
+        loadComparePlayer(leagueId, playerId)
             .then((data) => {
                 ticket.commit(() => setState({ data, loading: false, error: null }))
             })
@@ -38,7 +42,7 @@ export function useComparePlayerData(playerId: string | null, enabled: boolean):
                     })
                 })
             })
-    }, [playerId, enabled, scope])
+    }, [playerId, leagueId, enabled, scope])
 
     return { ...state, retry: () => setAttempt((value) => value + 1) }
 }

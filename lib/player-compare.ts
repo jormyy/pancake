@@ -3,6 +3,7 @@ import {
     getPlayerCompareBio,
     getPlayerCompareCoverage,
     getPlayerCompareGames,
+    getPlayerCompareStarts,
 } from '@/lib/players'
 import type { CompareBio, CompareGame, SeasonCoverage } from '@/lib/player-compare-types'
 
@@ -19,16 +20,30 @@ onSessionCachesCleared(() => {
     coverageCache.clear()
 })
 
-export function loadComparePlayer(playerId: string): Promise<ComparePlayerData> {
-    const hit = playerCache.get(playerId)
+export function loadComparePlayer(leagueId: string, playerId: string): Promise<ComparePlayerData> {
+    const cacheKey = `${leagueId}:${playerId}`
+    const hit = playerCache.get(cacheKey)
     if (hit) return hit
-    const promise = Promise.all([getPlayerCompareBio(playerId), getPlayerCompareGames(playerId)])
-        .then(([bio, games]) => ({ bio, games }))
+    const promise = Promise.all([
+        getPlayerCompareBio(playerId),
+        getPlayerCompareGames(playerId),
+        getPlayerCompareStarts(leagueId, playerId),
+    ])
+        .then(([bio, games, startedDates]) => {
+            const starts = new Set(startedDates)
+            return {
+                bio,
+                games: games.map((game) => ({
+                    ...game,
+                    started: starts.has(game.statsDate ?? game.gameDate),
+                })),
+            }
+        })
         .catch((error: unknown) => {
-            if (playerCache.get(playerId) === promise) playerCache.delete(playerId)
+            if (playerCache.get(cacheKey) === promise) playerCache.delete(cacheKey)
             throw error
         })
-    playerCache.set(playerId, promise)
+    playerCache.set(cacheKey, promise)
     return promise
 }
 
