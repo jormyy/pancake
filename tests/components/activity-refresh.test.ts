@@ -114,3 +114,21 @@ it.each(['trade_in', 'trade_out', 'fa_add', 'waiver_add', 'waiver_drop', 'fa_dro
         if (screen) await act(async () => screen.unmount())
     }
 })
+
+it('keeps an IR designation row non-tappable', async () => {
+    const item: React.ComponentProps<typeof ActivityFeed>['transactions'][number] = {
+        id: 'event', memberId: 'a', teamName: 'A', playerId: 'player', playerName: 'Player', position: 'PG',
+        eligiblePositions: ['PG'], nbaId: null, transactionType: 'ir_designate', occurredAt: '2026-11-10T12:00:00Z',
+    }
+    let screen!: ReactTestRenderer
+    let row!: ReactTestRenderer
+    try {
+        await act(async () => { screen = create(React.createElement(ActivityFeed, { transactions: [item] })) })
+        const renderItem = screen.root.findByType('FlashList' as React.ElementType).props.renderItem
+        await act(async () => { row = create(renderItem({ item })) })
+        expect(row.root.findAllByType('Pressable' as React.ElementType)).toHaveLength(0)
+    } finally {
+        if (row) await act(async () => row.unmount())
+        if (screen) await act(async () => screen.unmount())
+    }
+})
