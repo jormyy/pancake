@@ -20,6 +20,7 @@ function game(overrides: Partial<CompareGame> = {}): CompareGame {
     return {
         id: 'g1',
         gameDate: '2024-11-01',
+        statsDate: '2024-11-01',
         seasonYear: 2025,
         didNotPlay: false,
         gameFinal: true,

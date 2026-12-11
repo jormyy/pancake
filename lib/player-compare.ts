@@ -33,7 +33,10 @@ export function loadComparePlayer(leagueId: string, playerId: string): Promise<C
             const starts = new Set(startedDates)
             return {
                 bio,
-                games: games.map((game) => ({ ...game, started: starts.has(game.gameDate) })),
+                games: games.map((game) => ({
+                    ...game,
+                    started: starts.has(game.statsDate ?? game.gameDate),
+                })),
             }
         })
         .catch((error: unknown) => {

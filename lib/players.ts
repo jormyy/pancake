@@ -440,6 +440,7 @@ export async function getPlayerCompareGames(playerId: string): Promise<CompareGa
     return rows.map((row) => ({
         id: row.id,
         gameDate: row.nba_games.game_date,
+        statsDate: row.game_date,
         seasonYear: row.season_year,
         didNotPlay: row.did_not_play,
         gameFinal: row.nba_games.status === 'Final',
@@ -508,23 +509,19 @@ export async function getPlayerCompareBio(playerId: string): Promise<CompareBio 
 }
 
 export async function getPlayerCompareStarts(leagueId: string, playerId: string): Promise<string[]> {
-    const rows = await fetchAllPages<{ game_date: string; slot_type: string }>((from, to) =>
+    const rows = await fetchAllPages<{ game_date: string }>((from, to) =>
         supabase
             .from('weekly_lineups')
-            .select('game_date, slot_type')
+            .select('game_date')
             .eq('league_id', leagueId)
             .eq('player_id', playerId)
+            .not('slot_type', 'in', '(BE,IR)')
             .order('game_date', { ascending: true })
+            .order('id', { ascending: true })
             .range(from, to)
-            .returns<{ game_date: string; slot_type: string }[]>(),
+            .returns<{ game_date: string }[]>(),
     )
-    return [
-        ...new Set(
-            rows
-                .filter((row) => row.slot_type !== 'BE' && row.slot_type !== 'IR')
-                .map((row) => row.game_date),
-        ),
-    ]
+    return [...new Set(rows.map((row) => row.game_date))]
 }
 
 export async function getPlayerCompareCoverage(seasonYears: number[]): Promise<SeasonCoverage[]> {
