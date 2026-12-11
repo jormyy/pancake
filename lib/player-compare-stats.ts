@@ -923,7 +923,7 @@ export function buildCompareGroups(
     ]
 }
 
-export type ColumnCoverage = { span: string; detail: string | null; note: string | null }
+type ColumnCoverage = { span: string; detail: string | null; note: string | null }
 
 export type CompareCoverage = {
     shared: { span: string | null; detail: string | null; note: string | null }
