@@ -13,7 +13,8 @@ const maximumBytes = 2 * 1024 * 1024
 const defaultApiUrl = 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api'
 const exitCodes = { success: 0, usage: 2, missing: 4, limited: 5, network: 6, server: 7 }
 const resources = Object.keys(contract.resources)
-const filters = ['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction']
+const filters = [...new Set(['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction',
+  ...Object.values(supported).flatMap(item => item.filters)])]
 const idLookups = { league: 'leagues', team: 'teams', player: 'players', draft: 'drafts', trade: 'trades' }
 const values = new Set([...filters, 'api-url', 'fixture', 'cache-dir'])
 const flags = new Set(['json', 'text', 'no-cache', 'help', 'version'])
@@ -88,6 +89,7 @@ function queryOptions(options, name) {
   numberOption(options.limit, 25, 50)
   numberOption(options.week, 1, 60)
   numberOption(options.season, 1, 2200)
+  if (options.days !== undefined && !['7', '15'].includes(options.days)) throw new CliError('Invalid numeric filter', 2)
   if (name !== 'leagues' && !options.league) throw new CliError('--league is required; run `pancake leagues` to find league IDs', 2)
   if (name === 'rosters' && !options.team) throw new CliError('--team is required; run `pancake teams --league ID` to find team IDs', 2)
   for (const key of Object.keys(idLookups)) {
@@ -101,7 +103,8 @@ function queryOptions(options, name) {
     if (!['league','limit','cursor','sort','direction'].includes(key) && !supported[name].filters.includes(key)) throw new CliError(`--${key} is not supported for ${name}`, 2)
     if (key === 'sort' && !supported[name].sorts.includes(options[key])) throw new CliError('Invalid sort field', 2)
     if (key === 'direction' && !['asc','desc'].includes(options[key])) throw new CliError('Invalid sort direction', 2)
-    if (['query','position'].includes(key) && (options[key].length > 100 || /[\u0000-\u001f]/.test(options[key]))) throw new CliError('Invalid text filter', 2)
+    if (key === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(options[key])) throw new CliError('Invalid text filter', 2)
+    if (['query','position','source','tier'].includes(key) && (options[key].length > 100 || /[\u0000-\u001f]/.test(options[key]))) throw new CliError('Invalid text filter', 2)
     params.set(key, options[key])
   }
   params.sort()

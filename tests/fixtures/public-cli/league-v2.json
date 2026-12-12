@@ -473,6 +473,436 @@
         }
       ],
       "nextCursor": null
+    },
+    "player-games": {
+      "$schema": "urn:pancake:public:v2:player-games",
+      "version": 2,
+      "resource": "player-games",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "playerId": "sample",
+          "playerName": "sample",
+          "seasonYear": 1,
+          "weekNumber": 1,
+          "gameDate": "sample",
+          "opponent": "sample",
+          "isHome": false,
+          "homeTeam": "sample",
+          "awayTeam": "sample",
+          "didNotPlay": false,
+          "minutesPlayed": 1,
+          "points": 1,
+          "rebounds": 1,
+          "offensiveRebounds": 1,
+          "defensiveRebounds": 1,
+          "assists": 1,
+          "steals": 1,
+          "blocks": 1,
+          "turnovers": 1,
+          "personalFouls": 1,
+          "fieldGoalsMade": 1,
+          "fieldGoalsAttempted": 1,
+          "threePointersMade": 1,
+          "threePointersAttempted": 1,
+          "freeThrowsMade": 1,
+          "freeThrowsAttempted": 1,
+          "plusMinus": 1,
+          "doubleDouble": false,
+          "tripleDouble": false,
+          "fantasyPoints": 1,
+          "gameStatus": "sample",
+          "gameStatusText": "sample",
+          "gameTime": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "nba-games": {
+      "$schema": "urn:pancake:public:v2:nba-games",
+      "version": 2,
+      "resource": "nba-games",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "nbaGameId": "sample",
+          "seasonYear": 1,
+          "weekNumber": 1,
+          "gameDate": "sample",
+          "gameTime": "sample",
+          "startedAt": "sample",
+          "endedAt": "sample",
+          "status": "sample",
+          "statusText": "sample",
+          "homeTeam": "sample",
+          "awayTeam": "sample",
+          "homeScore": 1,
+          "awayScore": 1
+        }
+      ],
+      "nextCursor": null
+    },
+    "player-season-totals": {
+      "$schema": "urn:pancake:public:v2:player-season-totals",
+      "version": 2,
+      "resource": "player-season-totals",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "playerId": "sample",
+          "playerName": "sample",
+          "nbaTeam": "sample",
+          "position": "sa",
+          "seasonYear": 1,
+          "gamesPlayed": 1,
+          "minutesPlayed": 1,
+          "points": 1,
+          "rebounds": 1,
+          "offensiveRebounds": 1,
+          "defensiveRebounds": 1,
+          "assists": 1,
+          "steals": 1,
+          "blocks": 1,
+          "turnovers": 1,
+          "personalFouls": 1,
+          "fieldGoalsMade": 1,
+          "fieldGoalsAttempted": 1,
+          "threePointersMade": 1,
+          "threePointersAttempted": 1,
+          "freeThrowsMade": 1,
+          "freeThrowsAttempted": 1,
+          "plusMinus": 1,
+          "doubleDoubles": 1,
+          "tripleDoubles": 1
+        }
+      ],
+      "nextCursor": null
+    },
+    "player-windows": {
+      "$schema": "urn:pancake:public:v2:player-windows",
+      "version": 2,
+      "resource": "player-windows",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "playerId": "sample",
+          "playerName": "sample",
+          "nbaTeam": "sample",
+          "position": "sa",
+          "seasonYear": 1,
+          "days": 1,
+          "startDate": "sample",
+          "endDate": "sample",
+          "avgFantasyPoints": 1,
+          "avgPoints": 1,
+          "avgRebounds": 1,
+          "avgAssists": 1,
+          "avgSteals": 1,
+          "avgBlocks": 1,
+          "avgTurnovers": 1,
+          "avgThreePointersMade": 1,
+          "avgMinutesPlayed": 1,
+          "gamesPlayed": 1
+        }
+      ],
+      "nextCursor": null
+    },
+    "weekly-standings": {
+      "$schema": "urn:pancake:public:v2:weekly-standings",
+      "version": 2,
+      "resource": "weekly-standings",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "weekNumber": 1,
+          "teamId": "sample",
+          "teamName": "sample",
+          "wins": 1,
+          "losses": 1,
+          "ties": 1,
+          "pointsFor": 1,
+          "pointsAgainst": 1,
+          "maxPossiblePoints": 1
+        }
+      ],
+      "nextCursor": null
+    },
+    "weeks": {
+      "$schema": "urn:pancake:public:v2:weeks",
+      "version": 2,
+      "resource": "weeks",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "weekNumber": 1,
+          "weekStart": "sample",
+          "weekEnd": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "league-history": {
+      "$schema": "urn:pancake:public:v2:league-history",
+      "version": 2,
+      "resource": "league-history",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "championId": "sample",
+          "championName": "sample",
+          "runnerUpId": "sample",
+          "runnerUpName": "sample",
+          "teamCount": 1,
+          "gameCount": 1,
+          "pointsFor": 1,
+          "standings": []
+        }
+      ],
+      "nextCursor": null
+    },
+    "playoff-bracket": {
+      "$schema": "urn:pancake:public:v2:playoff-bracket",
+      "version": 2,
+      "resource": "playoff-bracket",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "weekNumber": 1,
+          "endWeekNumber": 1,
+          "matchupType": "sample",
+          "playoffRound": 1,
+          "playoffPosition": 1,
+          "homeTeamId": "sample",
+          "homeTeamName": "sample",
+          "homeSeed": 1,
+          "awayTeamId": "sample",
+          "awayTeamName": "sample",
+          "awaySeed": 1,
+          "homePoints": 1,
+          "awayPoints": 1,
+          "finalized": false,
+          "winnerTeamId": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "playoff-seeds": {
+      "$schema": "urn:pancake:public:v2:playoff-seeds",
+      "version": 2,
+      "resource": "playoff-seeds",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "seed": 1,
+          "teamId": "sample",
+          "teamName": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "season-settings": {
+      "$schema": "urn:pancake:public:v2:season-settings",
+      "version": 2,
+      "resource": "season-settings",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "isCurrent": false,
+          "playoffStartWeek": 1,
+          "playoffEntrants": 1,
+          "playoffRoundWeeks": [],
+          "skippedWeeks": [],
+          "tradeDeadline": "sample",
+          "regularSeasonStart": "sample",
+          "regularSeasonEnd": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "dynasty-rankings": {
+      "$schema": "urn:pancake:public:v2:dynasty-rankings",
+      "version": 2,
+      "resource": "dynasty-rankings",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "playerId": "sample",
+          "playerName": "sample",
+          "nbaTeam": "sample",
+          "positions": [],
+          "source": "sample",
+          "scoringFormat": "sample",
+          "sourceRank": 1,
+          "dynastyRank": 1,
+          "rankChange": 1,
+          "tradeValue": 1,
+          "age": 1,
+          "fetchedAt": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "dynasty-pick-values": {
+      "$schema": "urn:pancake:public:v2:dynasty-pick-values",
+      "version": 2,
+      "resource": "dynasty-pick-values",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "draftYear": 1,
+          "round": 1,
+          "tier": "sample",
+          "tradeValue": 1,
+          "source": "sample",
+          "derived": false,
+          "fetchedAt": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "pick-values": {
+      "$schema": "urn:pancake:public:v2:pick-values",
+      "version": 2,
+      "resource": "pick-values",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "round": 1,
+          "teamId": "sample",
+          "teamName": "sample",
+          "originalTeamId": "sample",
+          "originalTeamName": "sample",
+          "isUsed": false,
+          "usedAt": "sample",
+          "predictedTradeValue": 1,
+          "predictedValueBands": {
+            "early": 1,
+            "mid": 1,
+            "late": 1
+          },
+          "predictedTierOdds": {
+            "early": 1,
+            "mid": 1,
+            "late": 1
+          },
+          "predictedAt": "sample",
+          "predictionVersion": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "draft-order": {
+      "$schema": "urn:pancake:public:v2:draft-order",
+      "version": 2,
+      "resource": "draft-order",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "draftId": "sample",
+          "draftType": "sample",
+          "position": 1,
+          "teamId": "sample",
+          "teamName": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "draft-swaps": {
+      "$schema": "urn:pancake:public:v2:draft-swaps",
+      "version": 2,
+      "resource": "draft-swaps",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "seasonYear": 1,
+          "round": 1,
+          "status": "sample",
+          "holderTeamId": "sample",
+          "holderTeamName": "sample",
+          "counterpartyTeamId": "sample",
+          "counterpartyTeamName": "sample",
+          "holderOverallPick": 1,
+          "counterpartyOverallPick": 1,
+          "draftId": "sample",
+          "resolvedAt": "sample",
+          "createdAt": "sample"
+        }
+      ],
+      "nextCursor": null
+    },
+    "trade-terms": {
+      "$schema": "urn:pancake:public:v2:trade-terms",
+      "version": 2,
+      "resource": "trade-terms",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "tradeId": "sample",
+          "seasonYear": 1,
+          "completedAt": "sample",
+          "fromTeamId": "sample",
+          "fromTeamName": "sample",
+          "toTeamId": "sample",
+          "toTeamName": "sample",
+          "side": "sample",
+          "playerId": "sample",
+          "playerName": "sample",
+          "pickId": "sample",
+          "pickSeasonYear": 1,
+          "pickRound": 1,
+          "faabAmount": 1,
+          "toIR": false,
+          "toTaxi": false
+        }
+      ],
+      "nextCursor": null
+    },
+    "rookie-prospects": {
+      "$schema": "urn:pancake:public:v2:rookie-prospects",
+      "version": 2,
+      "resource": "rookie-prospects",
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "leagueId": "11111111-1111-4111-8111-111111111111",
+          "draftId": "sample",
+          "playerName": "sample",
+          "nbaTeam": "sample",
+          "position": "sa",
+          "eligiblePositions": [],
+          "nbaId": "sample",
+          "draftYear": 1,
+          "draftRound": 1,
+          "draftOverallPick": 1,
+          "injuryStatus": "sample",
+          "headshotUrl": "sample"
+        }
+      ],
+      "nextCursor": null
     }
   }
 }

@@ -37,7 +37,7 @@ Release the database first, then Edge, then merge the frontend. A merge to main 
 
 ## Public CLI
 
-The `pancake` CLI reads public data from every league and needs no account or token. The same data is readable without tools from the [public league pages](https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/web).
+The `pancake` CLI reads public data from every league, including game logs, league history, playoff brackets, dynasty values and draft order, and needs no account or token. The same data is readable without tools from the [public league pages](https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/web).
 
 ```sh
 npm install -g ./packages/pancake-cli

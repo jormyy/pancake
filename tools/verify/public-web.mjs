@@ -101,16 +101,18 @@ if (!options.ambiguous) receipt.skipped.push('ambiguous search needs --ambiguous
 const home = await get(homeLink ?? `${api}/public/web/league?league=${leagueId}`)
 check('league home names the league, season and freshness', home.status === 200 && home.text.startsWith(`# ${leagueName}: League settings`) && /^- Season: \d{4}/m.test(home.text))
 const linked = [...home.text.matchAll(/^- [^:]+: (https?:\S+\/public\/web\/([a-z-]+)\?\S+)$/gm)].map(match => match[2])
-check('league home links every league resource', ['seasons', 'teams', 'players', 'free-agents', 'standings', 'matchups', 'scores', 'schedule', 'player-stats', 'projections', 'drafts', 'draft-results', 'picks', 'trades', 'transactions'].every(name => linked.includes(name)))
+check('league home links every league resource', Object.keys(contract.resources).filter(name => !['leagues', 'league', 'rosters', 'trade-assets'].includes(name)).every(name => linked.includes(name)))
 
 const base = { league: leagueId }
 const first = async (resource, params = {}) => (await json(resource, { ...base, ...params, limit: 50 })).items ?? []
 const teams = await first('teams'), players = await first('players'), seasons = await first('seasons')
-const drafts = await first('drafts'), trades = await first('trades')
+const drafts = await first('drafts'), trades = await first('trades'), games = await first('nba-games')
+const rankings = await first('dynasty-rankings'), pickValues = await first('dynasty-pick-values')
 const values = {
   team: teams[0]?.id, player: players[0]?.id, draft: drafts[0]?.id, trade: trades[0]?.id, week: 1,
   position: players.find(item => item.position)?.position, query: (players[0]?.name ?? teams[0]?.name ?? leagueName).slice(0, 3),
-  season: seasons.find(item => item.isCurrent)?.seasonYear ?? seasons[0]?.seasonYear,
+  season: seasons.find(item => item.isCurrent)?.seasonYear ?? seasons[0]?.seasonYear, days: 7,
+  date: games[0]?.gameDate, source: rankings[0]?.source, tier: pickValues[0]?.tier,
 }
 for (const [resource, choice] of Object.entries(choices)) {
   if (resource === 'leagues') continue

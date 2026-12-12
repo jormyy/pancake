@@ -12,6 +12,13 @@ pancake rosters --league "$LEAGUE_ID" --team "$TEAM_ID" --json
 pancake free-agents --league "$LEAGUE_ID" --query Jokic
 pancake trades --league "$LEAGUE_ID"
 pancake trade-assets --league "$LEAGUE_ID" --trade "$TRADE_ID"
+pancake player-games --league "$LEAGUE_ID" --player "$PLAYER_ID" --season 2027
+pancake player-windows --league "$LEAGUE_ID" --days 7
+pancake league-history --league "$LEAGUE_ID"
+pancake playoff-bracket --league "$LEAGUE_ID"
+pancake dynasty-rankings --league "$LEAGUE_ID"
+pancake weeks --league "$LEAGUE_ID"
+pancake rookie-prospects --league "$LEAGUE_ID"
 pancake describe
 pancake explain trades.completedAt
 ```
@@ -24,7 +31,10 @@ Every data command except `leagues` requires `--league`. Use `describe` for comm
 The JSON contract is `schemas/v2.json`. Continue pagination with the returned `nextCursor` and unchanged options.
 Version two replaces token-scoped access. Version one routes return HTTP 410.
 
+Beyond the original league, roster, schedule, stats, draft, and trade reads, the CLI exposes player game logs and NBA games, season totals and recent 7- or 15-day form, weekly standings and the week calendar, league history, playoff brackets and seeds, season rules, dynasty rankings and pick values, draft order and pick swaps, completed trade terms, and the rookie prospect pool.
+
 Only completed trades with a completion time are public. Pending offers, accepted unexecuted trades, bids, claims, messages, account data, and lineups are excluded.
+FAAB amounts in completed trades are public; waiver bids, budget balances, and weekly add counts are excluded.
 Waiver eligibility describes an unrostered player. It does not reveal a manager's pending claims or legal roster capacity.
 No share token, Supabase key, database connection, or commissioner action is required.
 The package contains no operator command and performs no mutations.

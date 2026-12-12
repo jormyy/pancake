@@ -66,6 +66,13 @@ Every data command except `leagues` requires `--league`.
 ```sh
 pancake teams --league faab8d8f-6a60-4bbc-8f5d-44050b652cdd --limit 2 --json
 pancake rosters --league "$LEAGUE_ID" --team "$TEAM_ID" --json
+pancake player-games --league "$LEAGUE_ID" --player "$PLAYER_ID" --season 2027
+pancake player-windows --league "$LEAGUE_ID" --days 7
+pancake league-history --league "$LEAGUE_ID"
+pancake playoff-bracket --league "$LEAGUE_ID"
+pancake dynasty-rankings --league "$LEAGUE_ID"
+pancake weeks --league "$LEAGUE_ID"
+pancake rookie-prospects --league "$LEAGUE_ID"
 pancake describe teams
 pancake explain trades.completedAt
 ```
@@ -77,6 +84,8 @@ The [option definitions](https://github.com/jormyy/pancake/blob/main/packages/pa
 
 Resources include `leagues`, `league`, `seasons`, `teams`, `players`, `free-agents`, `rosters`, `standings`, `matchups`, `scores`, and `schedule`.
 They also include `player-stats`, `projections`, `drafts`, `draft-results`, `picks`, `trades`, `trade-assets`, and `transactions`.
+They also include `player-games`, `nba-games`, `player-season-totals`, `player-windows`, `weekly-standings`, `weeks`, `league-history`, `playoff-bracket`, `playoff-seeds`, and `season-settings`.
+Round out discovery with `dynasty-rankings`, `dynasty-pick-values`, `pick-values`, `draft-order`, `draft-swaps`, `trade-terms`, and `rookie-prospects`.
 
 ## Call the API
 
@@ -150,7 +159,7 @@ CLI JSON errors use `$schema: "urn:pancake:cli:v2:error"` and an exit code in `e
 The API excludes accounts, emails, profiles, invite codes, notifications, messages, and lineup assignments.
 It excludes claims, private bids, pending trade offers, negotiations, notes, veto votes, and trade estimates.
 Only completed trades with a completion timestamp are public. Accepted trades awaiting execution are excluded.
-Completed auction sale prices are public. Budget-transfer amounts are excluded.
+Completed auction sale prices and FAAB amounts in completed trades are public. Waiver bid amounts and budget balances are excluded.
 `free-agents` includes unrostered players on waivers.
 `waiverEligible` describes public availability, not whether a manager's claim can succeed.
 
