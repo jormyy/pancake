@@ -5,9 +5,10 @@ import { PlayerDetailsLine } from './PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
 import { View, Text, StyleSheet, Pressable } from 'react-native'
 import { useState, type ReactNode } from 'react'
+import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import type { PlayerRosterStatus } from '@/lib/roster'
 import { blockedActionProps } from '@/lib/a11y'
-import { borderWidth, colors, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { playerAgeDecimal, playerBirthdayAge } from '@/lib/player-context'
 import { formatLeagueDate, resolveLeagueTimezone } from '@/lib/timezone'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
@@ -88,6 +89,10 @@ type Props = {
     actionsReady?: boolean
     dropDisabled?: boolean
     onDrop?: () => void
+    saved?: boolean
+    saveDisabled?: boolean
+    saveError?: string | null
+    onToggleSave?: () => void
     compact?: boolean
     padX?: number
     detail?: ReactNode
@@ -160,7 +165,8 @@ export function playerAvailability(rosterStatus: Props['rosterStatus'], ownTeamN
 }
 
 export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, action, backControl,
-    leagueActive, actionsReady = true, dropDisabled = false, onDrop, compact = false,
+    leagueActive, actionsReady = true, dropDisabled = false, onDrop, saved = false, saveDisabled = false,
+    saveError = null, onToggleSave, compact = false,
     padX = spacing.none, detail }: Props) {
     const headshotSize = compact ? controlSize.avatar.md : controlSize.avatar.lg
     const eligiblePositions = getEligiblePositions(player)
@@ -183,6 +189,24 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                 </View>
                 {leagueActive ? (
                     <View style={styles.actionWrap} aria-busy={busy} accessibilityState={{ busy }} testID="player-action-slot">
+                        {onToggleSave ? (
+                            <Pressable
+                                onPress={onToggleSave}
+                                disabled={saveDisabled}
+                                accessibilityRole="button"
+                                accessibilityLabel={saved ? `Remove ${player.display_name} from saved list` : `Save ${player.display_name} to saved list`}
+                                accessibilityState={{ selected: saved, disabled: saveDisabled }}
+                                style={styles.saveTarget}
+                            >
+                                <View style={[styles.saveBtn, saved && styles.saveBtnActive]}>
+                                    <MaterialIcons
+                                        name={saved ? 'bookmark' : 'bookmark-border'}
+                                        size={18}
+                                        color={saved ? colors.primaryDark : colors.textSecondary}
+                                    />
+                                </View>
+                            </Pressable>
+                        ) : null}
                         {action ? (
                             <Button size="sm" title={action.label}
                                 variant={action.blockedReason ? 'secondary' : 'primary'}
@@ -200,6 +224,7 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                     </View>
                 ) : null}
             </View>
+            {onToggleSave && saveError ? <Text accessibilityRole="alert" style={styles.saveError}>{saveError}</Text> : null}
             {detail}
         </View>
     )
@@ -225,4 +250,18 @@ const styles = StyleSheet.create({
     rankExplanation: { ...textStyles.body, color: colors.textSecondary },
     actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
     placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },
+    saveTarget: { width: controlSize.minTouch, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
+    saveBtn: {
+        width: spacing['3xl'] + spacing.md,
+        height: spacing['3xl'] + spacing.md,
+        borderRadius: radii.md,
+        borderCurve: 'continuous' as const,
+        backgroundColor: colors.transparent,
+        borderWidth: borderWidth.thin,
+        borderColor: colors.borderLight,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    saveBtnActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
+    saveError: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
 })
