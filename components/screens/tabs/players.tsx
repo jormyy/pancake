@@ -21,6 +21,7 @@ import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale 
 import { EmptyState } from '@/components/EmptyState'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
+import { TeamLogo } from '@/components/TeamLogo'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { Card, FilterSelect, MultiSelect, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
 import { Badge } from '@/components/ui/Badge'
@@ -66,6 +67,7 @@ const STAT_LABELS: Record<string, string> = {
 
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
+const renderTeamLogo = (team: string) => <TeamLogo team={team} size={20} fallback={false} />
 
 function PlayerTableHeader({
     activeSort,
@@ -300,6 +302,7 @@ function PlayerSearchSection({
                 onChange={search.teamPicker.setSelectedTeams}
                 pluralLabel="teams"
                 clearAccessibilityLabel="Clear teams"
+                renderLeading={renderTeamLogo}
             />
             <FilterSelect
                 variant={variant}

@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { Sheet } from './Sheet'
@@ -119,6 +119,7 @@ export function MultiSelect<T extends string>({
     onChange,
     pluralLabel = 'selected',
     clearAccessibilityLabel,
+    renderLeading,
     variant = 'field',
 }: {
     label: string
@@ -127,6 +128,7 @@ export function MultiSelect<T extends string>({
     onChange: (values: T[]) => void
     pluralLabel?: string
     clearAccessibilityLabel?: string
+    renderLeading?: (key: T) => ReactNode
     variant?: Variant
 }) {
     const [open, setOpen] = useState(false)
@@ -162,6 +164,7 @@ export function MultiSelect<T extends string>({
                                 accessibilityState={{ checked: active }}
                                 accessibilityLabel={option.label}
                             >
+                                {renderLeading?.(option.key)}
                                 <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
                             </Pressable>
                         )
@@ -232,6 +235,8 @@ const styles = StyleSheet.create({
     multiChip: {
         minWidth: 56,
         minHeight: controlSize.minTouch,
+        flexDirection: 'row',
+        gap: spacing.xs,
         alignItems: 'center',
         justifyContent: 'center',
         paddingHorizontal: spacing.md,

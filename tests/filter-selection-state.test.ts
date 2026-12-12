@@ -20,10 +20,13 @@ it('announces each team checkbox state after selection and Clear', async () => {
     const Probe = () => {
         const [selected, setSelected] = useState<string[]>([])
         return React.createElement(MultiSelect, { label: 'Team', selected, onChange: setSelected,
-            options: [{ key: 'ATL', label: 'Atlanta' }, { key: 'BOS', label: 'Boston' }] })
+            options: [{ key: 'ATL', label: 'Atlanta' }, { key: 'BOS', label: 'Boston' }],
+            renderLeading: (team: string) => React.createElement('Image', { testID: `logo-${team}` }) })
     }
     await act(async () => { screen = create(React.createElement(Probe)) })
     await press(named('Team: All'))
+    expect(named('Atlanta').findAllByType('Image' as React.ElementType).map((logo) => logo.props.testID)).toEqual(['logo-ATL'])
+    expect(named('Boston').findAllByType('Image' as React.ElementType).map((logo) => logo.props.testID)).toEqual(['logo-BOS'])
     expect(named('Atlanta').props['aria-checked']).toBe(false)
     await press(named('Atlanta'))
     expect(named('Atlanta').props['aria-checked']).toBe(true)
