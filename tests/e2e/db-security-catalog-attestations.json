@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20261231220000",
+  "candidateVersion": "20270101000000",
   "common": {
     "functions": [
       {
@@ -2919,6 +2919,10 @@
     {
       "filename": "20261231220000_view_claims_processed_at.sql",
       "sha256": "0690f356ea6561ca34d0e81916a269c6b332cdba79a842d691cf50eaa5303892"
+    },
+    {
+      "filename": "20270101000000_public_read_catch_up.sql",
+      "sha256": "ee674aed3bbd5fe4dc54a5647f3ad86025351cb1320b20beefcece1c1f911f48"
     }
   ],
   "preMigration": {

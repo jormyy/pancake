@@ -3970,6 +3970,13 @@
       "statementCount": 3,
       "statementsSha256": "76d499953690c6282b2b009708e6c2ebc4008088a2fa94f0d459d1711eea073f",
       "sha256": "0690f356ea6561ca34d0e81916a269c6b332cdba79a842d691cf50eaa5303892"
+    },
+    {
+      "name": "public_read_catch_up",
+      "version": "20270101000000",
+      "statementCount": 11,
+      "statementsSha256": "7cbaf2e15adbcec9a82fe91bc4130dafa29315d909268ec05053144f40e3c683",
+      "sha256": "ee674aed3bbd5fe4dc54a5647f3ad86025351cb1320b20beefcece1c1f911f48"
     }
   ]
 }
