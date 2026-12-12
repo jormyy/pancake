@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20261231220000_view_claims_processed_at.sql",
-    "sha256": "c9147116f34158ab5a01c57b5adbf0b62c988c35df03b931e9c0869550db476d"
+    "through": "20270101000000_public_read_catch_up.sql",
+    "sha256": "ce8109c093573b0c22d454cae24fe39bd2aeb208206c8a76b330717392a94055"
   }
 }
