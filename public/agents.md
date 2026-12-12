@@ -87,6 +87,7 @@ They also include `player-stats`, `projections`, `drafts`, `draft-results`, `pic
 They also include `player-games`, `nba-games`, `player-season-totals`, `player-windows`, `weekly-standings`, `weeks`, `league-history`, `playoff-bracket`, `playoff-seeds`, and `season-settings`.
 Round out discovery with `dynasty-rankings`, `dynasty-pick-values`, `pick-values`, `draft-order`, `draft-swaps`, `trade-terms`, and `rookie-prospects`.
 `player-windows` accepts `--days 7` or `--days 15`; `nba-games` accepts `--date YYYY-MM-DD`; `dynasty-rankings` accepts `--source`; `dynasty-pick-values` accepts `--source` and `--tier`.
+`player-games` requires `--player` or `--week`; the game log example above uses `--player`.
 
 ## Call the API
 

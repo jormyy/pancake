@@ -33,6 +33,7 @@ Version two replaces token-scoped access. Version one routes return HTTP 410.
 
 Beyond the original league, roster, schedule, stats, draft, and trade reads, the CLI exposes `player-games`, `nba-games`, `player-season-totals`, `player-windows`, `weekly-standings`, `weeks`, `league-history`, `playoff-bracket`, `playoff-seeds`, `season-settings`, `dynasty-rankings`, `dynasty-pick-values`, `pick-values`, `draft-order`, `draft-swaps`, `trade-terms`, and `rookie-prospects`.
 The new options are `--days 7|15` for recent form, `--date YYYY-MM-DD` for NBA games, `--source` for dynasty rankings, and `--source` and `--tier` for dynasty pick values.
+`player-games` needs `--player` or `--week`; run `pancake players --league ID` to find player IDs.
 
 Only completed trades with a completion time are public. Pending offers, accepted unexecuted trades, bids, claims, messages, account data, and lineups are excluded.
 Waiver eligibility describes an unrostered player. It does not reveal a manager's pending claims or legal roster capacity.

@@ -6,6 +6,7 @@ Every non-deleted league is public through `GET /public/v2/<resource>`, and `GET
 The homepage links there from a `noscript` block, and the `pancake` CLI in `packages/pancake-cli` reads it and performs no writes; [the agent guide](../public/agents.md) covers commands and schemas.
 `supabase/functions/api/public/policy.json` is the source of truth for public fields, source queries, and record rules; `tools/verify/public-policy.mjs` generates the response schemas and SQL reader, and `--check` detects drift.
 The reader covers the original league, roster, schedule, statistics, draft, and trade resources plus player game logs and NBA games, season totals and recent form, weekly standings and the week calendar, league history, playoff brackets and seeds, season rules, dynasty rankings and pick values, draft order and pick swaps, completed trade terms, and the rookie prospect pool.
+Player game logs require a player or week filter so an unfiltered read cannot exceed the reader timeout.
 The reader is a security definer function that only the Edge service role can call, and it applies record rules and field projection before filters, sorting, and paging.
 The privacy boundary excludes accounts, emails, invites, notifications, claims, bids, lineups, offers, votes, and estimates; only completed trades with a `completed_at` are public.
 Admission allows 240 reads per client IP per minute in a separate `public_admit_read` transaction, which never updates rate counters or holds their row locks.
