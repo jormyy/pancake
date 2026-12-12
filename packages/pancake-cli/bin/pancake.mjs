@@ -44,9 +44,10 @@ function parse(args) {
 function description(name) {
   const selected = name ? { [name]: contract.resources[name] } : contract.resources
   if (name && !contract.resources[name]) throw new CliError('Unknown resource', 2)
+  const requires = Object.fromEntries(Object.entries(supported).filter(([, item]) => item.requiredAny).map(([key, item]) => [key, item.requiredAny]))
   return { $schema: 'urn:pancake:cli:v2:description', version: 2,
     commands: [...resources, 'describe', 'explain'], filters, defaultApiUrl,
-    options: [...values, ...flags], exitCodes, schemas: selected }
+    options: [...values, ...flags], exitCodes, requires, schemas: selected }
 }
 function explain(target) {
   if (!target) throw new CliError('Use explain <resource> or explain <resource.field>', 2)
@@ -99,6 +100,10 @@ function queryOptions(options, name) {
   if (options.days !== undefined && !['7', '15'].includes(options.days)) throw new CliError('Invalid numeric filter', 2)
   if (name !== 'leagues' && !options.league) throw new CliError('--league is required; run `pancake leagues` to find league IDs', 2)
   if (name === 'rosters' && !options.team) throw new CliError('--team is required; run `pancake teams --league ID` to find team IDs', 2)
+  if (supported[name].requiredAny && !supported[name].requiredAny.some(key => options[key] !== undefined)) {
+    const hint = name === 'player-games' ? '; run `pancake players --league ID` to find player IDs' : ''
+    throw new CliError(`${name} needs ${supported[name].requiredAny.map(key => `--${key}`).join(' or ')}${hint}`, 2)
+  }
   for (const key of Object.keys(idLookups)) {
     if (options[key] && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options[key])) {
       throw new CliError(`--${key} must be a UUID; run \`pancake ${idLookups[key]}${key === 'league' ? '' : ' --league ID'}\` to find IDs`, 2)

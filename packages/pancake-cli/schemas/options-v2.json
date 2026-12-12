@@ -758,6 +758,10 @@
       "direction": "asc"
     },
     "direction": "desc",
+    "requiredAny": [
+      "player",
+      "week"
+    ],
     "sorts": [
       "id",
       "leagueId",

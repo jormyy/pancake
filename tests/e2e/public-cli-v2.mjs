@@ -35,7 +35,7 @@ export async function verifyInstalled() {
     const base=`http://127.0.0.1:${address.port}`
     const league='11111111-1111-4111-8111-111111111111'
     for(const name of Object.keys(fixture.resources)){
-      const args=[name,'--json','--no-cache','--api-url',base,...(name==='leagues'?[]:['--league',league]),...(name==='rosters'?['--team',league]:[])]
+      const args=[name,'--json','--no-cache','--api-url',base,...(name==='leagues'?[]:['--league',league]),...(name==='rosters'?['--team',league]:[]),...(name==='player-games'?['--week','1']:[])]
       const result=await execute(bin,args)
       assert.equal(result.stderr,'')
       assert.deepEqual(JSON.parse(result.stdout),fixture.resources[name])
@@ -47,6 +47,7 @@ export async function verifyInstalled() {
     await assert.rejects(execute(bin,['teams','--league','bad']),{code:2,stdout:''})
     await assert.rejects(execute(bin,['standings','--json']),error=>typeof error==='object'&&error!==null&&'code' in error&&error.code===2&&'stderr' in error&&String(error.stderr).includes('pancake leagues'))
     await assert.rejects(execute(bin,['rosters','--league',league]),error=>typeof error==='object'&&error!==null&&'code' in error&&error.code===2&&'stderr' in error&&String(error.stderr).includes('pancake teams'))
+    await assert.rejects(execute(bin,['player-games','--league',league]),error=>typeof error==='object'&&error!==null&&'code' in error&&error.code===2&&'stderr' in error&&String(error.stderr).includes('pancake players'))
     await assert.rejects(execute(bin,['teams','--league','00000000-0000-4000-8000-000000000000','--api-url',base]),{code:4,stdout:''})
     assert.equal(observed.length,Object.keys(fixture.resources).length+1)
   } finally { await new Promise(resolve=>server.close(resolve));await rm(temporary,{recursive:true,force:true}) }

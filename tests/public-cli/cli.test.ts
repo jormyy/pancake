@@ -17,7 +17,7 @@ async function invoke(args:string[],extra:Record<string,unknown>={}) {
 const args=['teams','--league',league,'--api-url','http://localhost:58921','--no-cache']
 describe('public CLI v2',()=>{
   it.each(Object.keys(contract.resources))('reads %s without credentials',async name=>{
-    const result=await invoke([name,'--fixture','tests/fixtures/public-cli/league-v2.json',...(name==='leagues'?[]:['--league',league]),...(name==='rosters'?['--team',league]:[])])
+    const result=await invoke([name,'--fixture','tests/fixtures/public-cli/league-v2.json',...(name==='leagues'?[]:['--league',league]),...(name==='rosters'?['--team',league]:[]),...(name==='player-games'?['--week','1']:[])])
     expect(result.code).toBe(0)
     expect(JSON.parse(result.stdout).version).toBe(2)
     expect(JSON.parse(result.stdout).items).toHaveLength(1)

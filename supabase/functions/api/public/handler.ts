@@ -108,6 +108,7 @@ async function parse(url: URL, resource: Resource): Promise<Query | number> {
     }
   }
   if (resource === 'rosters' && !params.team) return 400
+  if (resource === 'player-games' && !params.player && !params.week) return 400
   const scope = (await digest(JSON.stringify([league,resource,Object.entries(params).sort()]))).slice(0,24)
   let offset = 0
   const cursor = url.searchParams.get('cursor')

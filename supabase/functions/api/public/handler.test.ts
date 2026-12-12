@@ -14,7 +14,7 @@ function sample(shape: Shape): unknown {
 }
 const source=(read: PublicRead)=>({admit:async()=>({status:200}),read})
 function request(resource: string, extra = '', headers: Record<string,string> = {}) {
-  return new Request(`http://localhost/public/v2/${resource}?${resource === 'leagues' ? '' : `league=${league}`}${resource === 'rosters' ? `&team=${league}` : ''}${extra}`,{headers})
+  return new Request(`http://localhost/public/v2/${resource}?${resource === 'leagues' ? '' : `league=${league}`}${resource === 'rosters' ? `&team=${league}` : ''}${resource === 'player-games' ? '&week=1' : ''}${extra}`,{headers})
 }
 for (const resource of resourceNames) Deno.test(`public v2 ${resource} omits private fields without login`,async () => {
   const item = sample(publicContract.resources[resource].properties.items.items) as Record<string,unknown>

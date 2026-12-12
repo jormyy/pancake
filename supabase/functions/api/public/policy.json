@@ -3254,7 +3254,11 @@
         "player": "s.player_id=(params->>'player')::uuid",
         "season": "s.season_year=(params->>'season')::integer",
         "week": "s.week_number=(params->>'week')::integer"
-      }
+      },
+      "requiredAny": [
+        "player",
+        "week"
+      ]
     },
     "nba-games": {
       "source": "public.nba_games g",

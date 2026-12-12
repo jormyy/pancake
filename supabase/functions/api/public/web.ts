@@ -89,10 +89,11 @@ export function renderPage(page: WebPage): string {
     lines.push('## League pages', '')
     const season: Record<string, string> = options.season ? { season: options.season } : {}
     for (const target of resourceNames.filter(name => !['leagues', 'league', 'rosters', 'trade-assets'].includes(name))) {
-      lines.push(`- ${titles[target]}: ${web(target, seasonScoped(target) ? season : {})}`)
+      lines.push(`- ${titles[target]}: ${target === 'player-games' ? web(target, { ...season, week: '1' }) : web(target, seasonScoped(target) ? season : {})}`)
     }
     lines.push('- Team rosters: open Teams or Standings and follow a team\'s Roster link.')
-    lines.push('- Trade assets: open Completed trades and follow a trade\'s Assets link.', '')
+    lines.push('- Trade assets: open Completed trades and follow a trade\'s Assets link.')
+    lines.push('- Player game logs need a player or week filter; the game log link above opens week 1.', '')
     lines.push('Standings rank 1 is the league leader. A team\'s Schedule link lists its matchups by week; the first week with finalized=false is its current or next matchup.', '')
   }
   lines.push(`## ${titles[resource]}`, '')
