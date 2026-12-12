@@ -64,14 +64,16 @@ BEGIN
   INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,source,derived,fetched_at)
     VALUES(2026,1,'early',400,'catch-up-source',false,now());
 
-  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status,accepted_at,completed_at,notes)
-    VALUES(trade,league,season,members[1],members[2],'completed',now(),now(),'PRIVATE_SENTINEL'),
-      (pending,league,season,members[1],members[2],'pending',NULL,NULL,'PRIVATE_SENTINEL');
+  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status,accepted_at,completed_at,notes,proposer_faab_amount,recipient_faab_amount)
+    VALUES(trade,league,season,members[1],members[2],'completed',now(),now(),'PRIVATE_SENTINEL',654321098,543210987),
+      (pending,league,season,members[1],members[2],'pending',NULL,NULL,'PRIVATE_SENTINEL',0,0);
   INSERT INTO public.trade_items(trade_id,league_id,from_member_id,to_member_id,side,player_id,faab_amount,to_ir,to_taxi)
     VALUES(trade,league,members[1],members[2],'proposer',player2,0,true,false),(trade,league,members[1],members[2],'proposer',NULL,987654321,false,false);
 
   INSERT INTO public.waiver_claims(league_id,league_season_id,member_id,player_id,status,priority_at_submission,process_date,bid_amount)
-    VALUES(league,season,members[1],player2,'pending',1,current_date,999);
+    VALUES(league,season,members[1],player2,'pending',1,current_date,876543210);
+  INSERT INTO public.faab_balances(league_id,league_season_id,member_id,balance)
+    VALUES(league,season,members[1],765432109);
   PERFORM set_config('request.jwt.claim.sub',users[1]::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',users[1],'role','authenticated')::text,true);
 
@@ -169,7 +171,7 @@ BEGIN
 
   FOR name IN SELECT unnest(ARRAY['player-games','nba-games','player-season-totals','player-windows','weekly-standings','weeks','league-history','playoff-bracket','playoff-seeds','season-settings','dynasty-rankings','dynasty-pick-values','pick-values','draft-order','draft-swaps','trade-terms','rookie-prospects']) LOOP
     r:=public.public_read_v2(league,name,'{}',token_key);
-    PERFORM pg_temp.check_rules(r::text NOT LIKE '%PRIVATE_SENTINEL%' AND r::text NOT LIKE '%ABCDEFGHIJKLMNOP%' AND r::text NOT LIKE '%987654321%' AND r::text NOT LIKE '%bid_amount%' AND r::text NOT LIKE '%waiver_priority%' AND r::text NOT LIKE '%email%' AND r::text NOT LIKE '%lineup%','private values absent from catch-up resource '||name);
+    PERFORM pg_temp.check_rules(r::text NOT LIKE '%PRIVATE_SENTINEL%' AND r::text NOT LIKE '%ABCDEFGHIJKLMNOP%' AND r::text NOT LIKE '%987654321%' AND r::text NOT LIKE '%876543210%' AND r::text NOT LIKE '%765432109%' AND r::text NOT LIKE '%654321098%' AND r::text NOT LIKE '%543210987%' AND r::text NOT LIKE '%bid_amount%' AND r::text NOT LIKE '%waiver_priority%' AND r::text NOT LIKE '%email%' AND r::text NOT LIKE '%lineup%','private values absent from catch-up resource '||name);
   END LOOP;
 
   PERFORM pg_temp.check_rules(NOT has_function_privilege('anon','public.public_read_v2(uuid,text,jsonb,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.public_read_v2(uuid,text,jsonb,text)','EXECUTE'),'reader remains service-only');
