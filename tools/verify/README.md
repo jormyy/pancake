@@ -57,7 +57,7 @@ Pass a zero-based seed index after `login` to use another generated manager.
 
 `trade-grouping.mjs` drives Propose Trade and Review in its own WebKit touch context, compares grouped routes with the stored draft, and never sends a trade.
 `capture.mjs` saves a snapshot, screenshot, layout, and database observation together.
-The seeding and trigger helpers (`tools/verify/seed-auto-ir.mjs`, `tools/verify/trigger-lineup-optimizer.mjs`, `tools/verify/seed-roster-floor.mjs`, `tools/verify/trigger-roster-floor.mjs`, `tools/verify/seed-compare.mjs`, the rookie-draft helpers, and `tools/verify/pick-years.mjs`) validate cases, counts, and flag combinations; their assertion messages list accepted values.
+The seeding and trigger helpers (`tools/verify/seed-auto-ir.mjs`, `tools/verify/trigger-lineup-optimizer.mjs`, `tools/verify/seed-roster-floor.mjs`, `tools/verify/trigger-roster-floor.mjs`, `tools/verify/seed-compare.mjs`, `tools/verify/seed-activity-moves.mjs`, the rookie-draft helpers, and `tools/verify/pick-years.mjs`) validate cases, counts, and flag combinations; their assertion messages list accepted values.
 
 ## Isolation and evidence
 
