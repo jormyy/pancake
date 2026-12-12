@@ -4,7 +4,7 @@ import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const policyPath = 'supabase/functions/api/public/policy.json'
-const migrationPath = 'supabase/migrations/20261214010700_public_projection_batch.sql'
+const migrationPath = 'supabase/migrations/20270101000000_public_read_catch_up.sql'
 const quote = value => `'${value.replaceAll("'", "''")}'`
 
 function contractFor(policy) {
@@ -78,11 +78,12 @@ function sqlFor(policy, projection) {
     const rest = [...definition.order.slice(1).filter(key=>key!==policy.tieBreaker.field),policy.tieBreaker.field].map(key => `data->${quote(key)} ${policy.tieBreaker.direction.toUpperCase()}`).join(', ')
     const order = `CASE WHEN COALESCE(params->>'direction',${quote(definition.direction ?? 'asc')})='asc' THEN nullif(data->COALESCE(params->>'sort',${quote(first)}),'null'::jsonb) END ASC NULLS LAST,
         CASE WHEN COALESCE(params->>'direction',${quote(definition.direction ?? 'asc')})='desc' THEN nullif(data->COALESCE(params->>'sort',${quote(first)}),'null'::jsonb) END DESC NULLS LAST${rest ? ', '+rest : ''}`
+    const prefilters = Object.entries(definition.prefilters ?? {}).map(([key, sql]) => `(params->>${quote(key)} IS NULL OR (${sql}))`)
     return `WHEN ${quote(name)} THEN
       WITH visible AS MATERIALIZED (
         SELECT jsonb_build_object(${fields}) AS data
         FROM ${definition.source}
-        WHERE (${definition.where})${visibility.map(condition => ' AND '+condition).join('')}
+        WHERE (${definition.where})${prefilters.map(condition => ' AND '+condition).join('')}${visibility.map(condition => ' AND '+condition).join('')}
       ), filtered AS (
         SELECT data FROM visible WHERE ${filters.join(' AND ') || 'true'}
       ), page AS (
@@ -99,29 +100,6 @@ SET LOCAL lock_timeout='3s';
 SET LOCAL statement_timeout='30s';
 
 ${projection}
-CREATE INDEX IF NOT EXISTS public_api_buckets_minute ON private.public_api_buckets(minute);
-
-CREATE OR REPLACE FUNCTION public.public_admit_read(p_client_key text)
-RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='1s' SET statement_timeout='2s' AS $$
-DECLARE
-  used integer;
-  current_minute timestamptz:=date_trunc('minute',clock_timestamp());
-BEGIN
-  IF p_client_key IS NULL OR p_client_key !~ '^[a-f0-9]{64}$' THEN RETURN jsonb_build_object('status',400); END IF;
-  INSERT INTO private.public_api_buckets(bucket_key,minute,reads) VALUES(p_client_key,current_minute,1)
-    ON CONFLICT(bucket_key,minute) DO UPDATE SET reads=private.public_api_buckets.reads+1
-    WHERE private.public_api_buckets.reads<60 RETURNING reads INTO used;
-  IF used IS NULL THEN RETURN jsonb_build_object('status',429,'retryAfter',60); END IF;
-  DELETE FROM private.public_api_buckets WHERE (bucket_key,minute) IN (
-    SELECT bucket_key,minute FROM private.public_api_buckets WHERE minute<current_minute-interval '2 minutes'
-    ORDER BY minute LIMIT 128 FOR UPDATE SKIP LOCKED
-  );
-  RETURN jsonb_build_object('status',200);
-END;
-$$;
-REVOKE ALL ON FUNCTION public.public_admit_read(text) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.public_admit_read(text) TO service_role;
-
 CREATE OR REPLACE FUNCTION public.public_read_v2(p_league_id uuid,p_resource text,p_params jsonb DEFAULT '{}',p_client_key text DEFAULT '')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' SET lock_timeout='1s' SET statement_timeout='5s' AS $$
 DECLARE
@@ -144,8 +122,16 @@ BEGIN
     IF field_name IN ('team','player','draft','trade') THEN
       IF jsonb_typeof(field_value)<>'string' OR (params->>field_name) !~* '^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$' THEN RETURN jsonb_build_object('status',400); END IF;
       params:=jsonb_set(params,ARRAY[field_name],to_jsonb(lower(params->>field_name)));
-    ELSIF field_name IN ('limit','offset','season','week') THEN
+    ELSIF field_name IN ('limit','offset','season','week','days') THEN
       IF jsonb_typeof(field_value) NOT IN ('string','number') OR (params->>field_name) !~ '^[0-9]+$' OR length(params->>field_name)>9 THEN RETURN jsonb_build_object('status',400); END IF;
+      IF field_name='days' AND (params->>'days')::integer NOT IN (7,15) THEN RETURN jsonb_build_object('status',400); END IF;
+    ELSIF field_name='date' THEN
+      IF jsonb_typeof(field_value)<>'string' OR (params->>'date') !~ '^\\d{4}-\\d{2}-\\d{2}$' THEN RETURN jsonb_build_object('status',400); END IF;
+      BEGIN
+        PERFORM (params->>'date')::date;
+      EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN
+        RETURN jsonb_build_object('status',400);
+      END;
     ELSE
       IF jsonb_typeof(field_value)<>'string' OR length(params->>field_name)>100 OR (params->>field_name) ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('status',400); END IF;
     END IF;
@@ -187,16 +173,16 @@ export async function generate(check = false) {
   const contract = JSON.stringify(contractFor(policy), null, 2)+'\n'
   const projection = projectionSql(policy, await readFile(path.join(root, 'supabase/sql/functions/by-name', ...policy.projectionSource.function.split('.'))+'.sql', 'utf8'))
   const sql = sqlFor(policy, projection)
-  const baseline = await readFile(path.join(root,'supabase/migrations/20261214010600_public_sort_ties.sql'),'utf8')
+  const baseline = await readFile(path.join(root,'supabase/migrations/20261214010700_public_projection_batch.sql'),'utf8')
   const oldRead = baseline.slice(baseline.indexOf('CREATE OR REPLACE FUNCTION public.public_read_v2'),baseline.indexOf('\nREVOKE ALL ON FUNCTION public.public_read_v2'))
-  const rollback = `BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n${oldRead}\nREVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;\nGRANT EXECUTE ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) TO service_role;\nDROP FUNCTION private.public_projection_rows(uuid,integer,date);\nNOTIFY pgrst,'reload schema';\nCOMMIT;\n`
+  const rollback = `BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n${oldRead}\nREVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;\nGRANT EXECUTE ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) TO service_role;\nNOTIFY pgrst,'reload schema';\nCOMMIT;\n`
   const outputs = {
     'supabase/sql/functions/by-name/private/public_projection_rows.sql': projection.slice(0,projection.indexOf('\nREVOKE ALL'))+'\n',
     [migrationPath]: sql,
-    'supabase/rollbacks/20261214010700_public_projection_batch.sql': rollback,
+    'supabase/rollbacks/20270101000000_public_read_catch_up.sql': rollback,
     'supabase/functions/api/public/schema-v2.json': contract,
     'packages/pancake-cli/schemas/v2.json': contract,
-    'packages/pancake-cli/schemas/options-v2.json': JSON.stringify(Object.fromEntries(Object.entries(policy.resources).map(([name, item]) => [name, { filters: Object.keys(item.filters), filterFields: item.filters, order: item.order, tieBreaker: policy.tieBreaker, direction: item.direction ?? 'asc', sorts: Object.entries(item.fields).filter(([, field]) => !(Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(type))).map(([key]) => key) }])), null, 2)+'\n',
+    'packages/pancake-cli/schemas/options-v2.json': JSON.stringify(Object.fromEntries(Object.entries(policy.resources).map(([name, item]) => [name, { filters: Object.keys(item.filters), filterFields: item.filters, order: item.order, tieBreaker: policy.tieBreaker, direction: item.direction ?? 'asc', ...(item.requiredAny ? { requiredAny: item.requiredAny } : {}), sorts: Object.entries(item.fields).filter(([, field]) => !(Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(type))).map(([key]) => key) }])), null, 2)+'\n',
   }
   for (const name of ['public_read_v2']) {
     const start = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`)

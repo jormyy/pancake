@@ -36,7 +36,7 @@ it.each(resourceNames)('bounds every public string in %s without losing the reco
   const shape=publicContract.resources[resource].properties.items.items
   const row=fill(shape) as Record<string,unknown>
   const handler=createPublicHandler({admit:async()=>({status:200}),read:async()=>({status:200,items:[row],hasMore:false})},()=>0)
-  const query=resource==='leagues'?'':`league=${league}${resource==='rosters'?`&team=${league}`:''}`
+  const query=resource==='leagues'?'':`league=${league}${resource==='rosters'?`&team=${league}`:''}${resource==='player-games'?'&week=1':''}`
   const response=(await handler(new Request(`http://localhost/public/v2/${resource}?${query}`),`/public/v2/${resource}`))!
   expect(response.status).toBe(200)
   const body=await response.json()

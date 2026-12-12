@@ -22,6 +22,13 @@ const webHeaders = { ...headers, 'Content-Type': 'text/markdown; charset=utf-8',
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const messages: Record<number, string> = { 400: 'Invalid request', 404: 'Public resource not found', 405: 'Read-only endpoint', 410: 'API version retired; use public v2', 429: 'Read limit reached', 503: 'Public data unavailable' }
 const knownStatus = (status: number) => messages[status] ? status : 503
+function calendarDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+  const [year, month, day] = value.split('-').map(Number)
+  if (year < 1 || month < 1 || month > 12 || day < 1) return false
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+  return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+}
 function retryHeader(outcome: Outcome): Record<string, string> {
   return outcome.status === 429 ? { 'Retry-After': String(Math.min(60, Math.max(1, Math.ceil(outcome.retryAfter ?? 60)))) } : {}
 }
@@ -81,9 +88,13 @@ async function parse(url: URL, resource: Resource): Promise<Query | number> {
     if (['team','player','draft','trade'].includes(key)) {
       if (!uuid.test(value)) return 400
       params[key] = value.toLowerCase()
-    } else if (key === 'season' || key === 'week') {
+    } else if (key === 'season' || key === 'week' || key === 'days') {
       if (!/^\d+$/.test(value) || Number(value)<1 || Number(value)>(key==='week'?60:2200)) return 400
+      if (key === 'days' && ![7,15].includes(Number(value))) return 400
       params[key] = Number(value)
+    } else if (key === 'date') {
+      if (!calendarDate(value)) return 400
+      params[key] = value
     } else if (key === 'sort') {
       const field = spec.fields[value]
       if (!field || (Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(String(type)))) return 400
@@ -97,6 +108,7 @@ async function parse(url: URL, resource: Resource): Promise<Query | number> {
     }
   }
   if (resource === 'rosters' && !params.team) return 400
+  if (resource === 'player-games' && !params.player && !params.week) return 400
   const scope = (await digest(JSON.stringify([league,resource,Object.entries(params).sort()]))).slice(0,24)
   let offset = 0
   const cursor = url.searchParams.get('cursor')

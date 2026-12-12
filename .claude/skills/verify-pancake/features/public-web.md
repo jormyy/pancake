@@ -11,6 +11,9 @@ The pages are Markdown served by the `api` Edge function at `/public/web` and `/
 - `public-web-privacy` never shows deleted leagues, account emails, invite codes, pending trades, notes, or claims.
 - `public-read-limit` admits a fixed per-IP read budget for JSON, CLI, and page reads per minute, then returns 429 with `Retry-After`.
 
+The league home links every shipped resource, including game logs and NBA games, season totals and recent form, weekly standings and the week calendar, league history, playoff brackets and seeds, season rules, dynasty rankings and pick values, draft order and swaps, completed trade terms, and rookie prospects.
+The game log link opens week 1 because player game logs require a player or week filter.
+
 ## How to get to it (user POV)
 
 - Open the homepage without JavaScript and follow Browse public leagues.

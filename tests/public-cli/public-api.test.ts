@@ -17,7 +17,7 @@ describe('public v2 projection',()=>{
   it.each(resourceNames)('%s is independent of random private fields',async resource=>{
     const raw=sample(publicContract.resources[resource].properties.items.items) as Record<string,unknown>
     const handler=createPublicHandler({admit:async()=>({status:200}),read:async()=>({status:200,items:[raw],hasMore:false})},()=>0)
-    const url=`http://localhost/public/v2/${resource}?${resource==='leagues'?'':`league=${league}`}${resource==='rosters'?`&team=${league}`:''}`
+    const url=`http://localhost/public/v2/${resource}?${resource==='leagues'?'':`league=${league}`}${resource==='rosters'?`&team=${league}`:''}${resource==='player-games'?'&week=1':''}`
     const expected=await (await handler(new Request(url),`/public/v2/${resource}`))!.text()
     let seed=73491
     for(let i=0;i<50;i++){

@@ -101,20 +101,22 @@ if (!options.ambiguous) receipt.skipped.push('ambiguous search needs --ambiguous
 const home = await get(homeLink ?? `${api}/public/web/league?league=${leagueId}`)
 check('league home names the league, season and freshness', home.status === 200 && home.text.startsWith(`# ${leagueName}: League settings`) && /^- Season: \d{4}/m.test(home.text))
 const linked = [...home.text.matchAll(/^- [^:]+: (https?:\S+\/public\/web\/([a-z-]+)\?\S+)$/gm)].map(match => match[2])
-check('league home links every league resource', ['seasons', 'teams', 'players', 'free-agents', 'standings', 'matchups', 'scores', 'schedule', 'player-stats', 'projections', 'drafts', 'draft-results', 'picks', 'trades', 'transactions'].every(name => linked.includes(name)))
+check('league home links every league resource', Object.keys(contract.resources).filter(name => !['leagues', 'league', 'rosters', 'trade-assets'].includes(name)).every(name => linked.includes(name)))
 
 const base = { league: leagueId }
 const first = async (resource, params = {}) => (await json(resource, { ...base, ...params, limit: 50 })).items ?? []
 const teams = await first('teams'), players = await first('players'), seasons = await first('seasons')
-const drafts = await first('drafts'), trades = await first('trades')
+const drafts = await first('drafts'), trades = await first('trades'), games = await first('nba-games')
+const rankings = await first('dynasty-rankings'), pickValues = await first('dynasty-pick-values')
 const values = {
   team: teams[0]?.id, player: players[0]?.id, draft: drafts[0]?.id, trade: trades[0]?.id, week: 1,
   position: players.find(item => item.position)?.position, query: (players[0]?.name ?? teams[0]?.name ?? leagueName).slice(0, 3),
-  season: seasons.find(item => item.isCurrent)?.seasonYear ?? seasons[0]?.seasonYear,
+  season: seasons.find(item => item.isCurrent)?.seasonYear ?? seasons[0]?.seasonYear, days: 7,
+  date: games[0]?.gameDate, source: rankings[0]?.source, tier: pickValues[0]?.tier,
 }
 for (const [resource, choice] of Object.entries(choices)) {
   if (resource === 'leagues') continue
-  const scope = { ...base, ...(resource === 'rosters' ? { team: values.team } : {}) }
+  const scope = { ...base, ...(resource === 'rosters' ? { team: values.team } : {}), ...(resource === 'player-games' ? { player: values.player } : {}) }
   await parity(resource, scope, `${resource} defaults`)
   const paged = await parity(resource, { ...scope, limit: 2 }, `${resource} limit=2`)
   if (paged?.data?.nextCursor) await parity(resource, { ...scope, limit: 2, cursor: paged.data.nextCursor }, `${resource} second page`)
@@ -129,6 +131,7 @@ for (const [resource, choice] of Object.entries(choices)) {
 for (const [label, url, status] of [
   ['unknown option', `${api}/public/web/teams?league=${leagueId}&bid=1`, 400],
   ['missing league', `${api}/public/web/teams`, 400],
+  ['player games without a player or week', `${api}/public/web/player-games?league=${leagueId}`, 400],
   ['unknown resource', `${api}/public/web/claims?league=${leagueId}`, 404],
   ['unknown league', `${api}/public/web/league?league=00000000-0000-4000-8000-000000000000`, 404],
 ]) { const page = await get(url); check(`${label} returns ${status}`, page.status === status && page.text.startsWith('# Pancake public data: error')) }

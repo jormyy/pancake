@@ -13,7 +13,8 @@ const maximumBytes = 2 * 1024 * 1024
 const defaultApiUrl = 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api'
 const exitCodes = { success: 0, usage: 2, missing: 4, limited: 5, network: 6, server: 7 }
 const resources = Object.keys(contract.resources)
-const filters = ['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction']
+const filters = [...new Set(['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction',
+  ...Object.values(supported).flatMap(item => item.filters)])]
 const idLookups = { league: 'leagues', team: 'teams', player: 'players', draft: 'drafts', trade: 'trades' }
 const values = new Set([...filters, 'api-url', 'fixture', 'cache-dir'])
 const flags = new Set(['json', 'text', 'no-cache', 'help', 'version'])
@@ -43,9 +44,10 @@ function parse(args) {
 function description(name) {
   const selected = name ? { [name]: contract.resources[name] } : contract.resources
   if (name && !contract.resources[name]) throw new CliError('Unknown resource', 2)
+  const requires = Object.fromEntries(Object.entries(supported).filter(([, item]) => item.requiredAny).map(([key, item]) => [key, item.requiredAny]))
   return { $schema: 'urn:pancake:cli:v2:description', version: 2,
     commands: [...resources, 'describe', 'explain'], filters, defaultApiUrl,
-    options: [...values, ...flags], exitCodes, schemas: selected }
+    options: [...values, ...flags], exitCodes, requires, schemas: selected }
 }
 function explain(target) {
   if (!target) throw new CliError('Use explain <resource> or explain <resource.field>', 2)
@@ -84,12 +86,24 @@ function numberOption(value, fallback, max) {
   return Number(value)
 }
 function queryOptions(options, name) {
+  const calendarDate = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+    const [year, month, day] = value.split('-').map(Number)
+    if (year < 1 || month < 1 || month > 12 || day < 1) return false
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+  }
   const params = new URLSearchParams()
   numberOption(options.limit, 25, 50)
   numberOption(options.week, 1, 60)
   numberOption(options.season, 1, 2200)
+  if (options.days !== undefined && !['7', '15'].includes(options.days)) throw new CliError('Invalid numeric filter', 2)
   if (name !== 'leagues' && !options.league) throw new CliError('--league is required; run `pancake leagues` to find league IDs', 2)
   if (name === 'rosters' && !options.team) throw new CliError('--team is required; run `pancake teams --league ID` to find team IDs', 2)
+  if (supported[name].requiredAny && !supported[name].requiredAny.some(key => options[key] !== undefined)) {
+    const hint = name === 'player-games' ? '; run `pancake players --league ID` to find player IDs' : ''
+    throw new CliError(`${name} needs ${supported[name].requiredAny.map(key => `--${key}`).join(' or ')}${hint}`, 2)
+  }
   for (const key of Object.keys(idLookups)) {
     if (options[key] && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(options[key])) {
       throw new CliError(`--${key} must be a UUID; run \`pancake ${idLookups[key]}${key === 'league' ? '' : ' --league ID'}\` to find IDs`, 2)
@@ -101,7 +115,8 @@ function queryOptions(options, name) {
     if (!['league','limit','cursor','sort','direction'].includes(key) && !supported[name].filters.includes(key)) throw new CliError(`--${key} is not supported for ${name}`, 2)
     if (key === 'sort' && !supported[name].sorts.includes(options[key])) throw new CliError('Invalid sort field', 2)
     if (key === 'direction' && !['asc','desc'].includes(options[key])) throw new CliError('Invalid sort direction', 2)
-    if (['query','position'].includes(key) && (options[key].length > 100 || /[\u0000-\u001f]/.test(options[key]))) throw new CliError('Invalid text filter', 2)
+    if (key === 'date' && !calendarDate(options[key])) throw new CliError('Invalid text filter', 2)
+    if (['query','position','source','tier'].includes(key) && (options[key].length > 100 || /[\u0000-\u001f]/.test(options[key]))) throw new CliError('Invalid text filter', 2)
     params.set(key, options[key])
   }
   params.sort()

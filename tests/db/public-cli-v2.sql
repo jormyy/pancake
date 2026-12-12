@@ -48,14 +48,14 @@ BEGIN
   UPDATE public.waiver_claims SET bid_amount=999999,claim_order=10 WHERE league_id=league;
   after_rows:=public.public_read_v2(league,'free-agents',jsonb_build_object('query','Public','limit',1,'sort','name'),token_key);
   PERFORM pg_temp.check_rules(after_rows=before_rows,'private bid and claim order do not change free-agent page');
-  FOREACH resource IN ARRAY ARRAY['leagues','league','seasons','teams','rosters','players','player-stats','projections','free-agents','standings','matchups','scores','schedule','drafts','draft-results','picks','trades','trade-assets','transactions'] LOOP
+  FOREACH resource IN ARRAY ARRAY['leagues','league','seasons','teams','rosters','players','player-stats','projections','free-agents','standings','matchups','scores','schedule','drafts','draft-results','picks','trades','trade-assets','transactions','player-games','nba-games','player-season-totals','player-windows','weekly-standings','weeks','league-history','playoff-bracket','playoff-seeds','season-settings','dynasty-rankings','dynasty-pick-values','pick-values','draft-order','draft-swaps','trade-terms','rookie-prospects'] LOOP
     IF resource<>'leagues' THEN
       after_rows:=public.public_read_v2(league,resource,CASE WHEN resource='rosters' THEN jsonb_build_object('team',members[1]) ELSE '{}' END,encode(extensions.digest(resource,'sha256'),'hex'));
     ELSE
       after_rows:=public.public_read_v2(NULL,resource,'{}',encode(extensions.digest(resource,'sha256'),'hex'));
     END IF;
     PERFORM pg_temp.check_rules((after_rows->>'status')::integer=200,'resource reads '||resource);
-    PERFORM pg_temp.check_rules(after_rows::text NOT LIKE '%PRIVATE_SENTINEL%' AND after_rows::text NOT LIKE '%user_id%' AND after_rows::text NOT LIKE '%bid_amount%','private fields absent '||resource);
+    PERFORM pg_temp.check_rules(after_rows::text NOT LIKE '%PRIVATE_SENTINEL%' AND after_rows::text NOT LIKE '%user_id%' AND after_rows::text NOT LIKE '%bid_amount%' AND after_rows::text NOT LIKE '%waiver_priority%','private fields absent '||resource);
   END LOOP;
 END;
 $$;

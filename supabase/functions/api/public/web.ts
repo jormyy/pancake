@@ -13,7 +13,11 @@ const titles: Record<Resource, string> = {
   'free-agents': 'Free agents', rosters: 'Team roster', standings: 'Standings', matchups: 'Matchups', scores: 'Scores',
   schedule: 'Schedule', 'player-stats': 'Player season statistics', projections: 'Player projections', drafts: 'Drafts',
   'draft-results': 'Draft results', picks: 'Draft picks', trades: 'Completed trades', 'trade-assets': 'Completed trade assets',
-  transactions: 'Transactions',
+  transactions: 'Transactions', 'player-games': 'Player game logs', 'nba-games': 'NBA games', 'player-season-totals': 'Player season totals',
+  'player-windows': 'Recent player form', 'weekly-standings': 'Weekly standings', weeks: 'Week calendar', 'league-history': 'League history',
+  'playoff-bracket': 'Playoff bracket', 'playoff-seeds': 'Playoff seeds', 'season-settings': 'Season rules', 'dynasty-rankings': 'Dynasty rankings',
+  'dynasty-pick-values': 'Dynasty pick values', 'pick-values': 'Draft pick values', 'draft-order': 'Draft order', 'draft-swaps': 'Pick swaps',
+  'trade-terms': 'Completed trade terms', 'rookie-prospects': 'Rookie prospects',
 }
 const seasonScoped = (resource: Resource) => definition(resource).filters.season?.length === 0
 const teamLinks = (row: Row): Link[] => [
@@ -85,10 +89,11 @@ export function renderPage(page: WebPage): string {
     lines.push('## League pages', '')
     const season: Record<string, string> = options.season ? { season: options.season } : {}
     for (const target of resourceNames.filter(name => !['leagues', 'league', 'rosters', 'trade-assets'].includes(name))) {
-      lines.push(`- ${titles[target]}: ${web(target, seasonScoped(target) ? season : {})}`)
+      lines.push(`- ${titles[target]}: ${target === 'player-games' ? web(target, { ...season, week: '1' }) : web(target, seasonScoped(target) ? season : {})}`)
     }
     lines.push('- Team rosters: open Teams or Standings and follow a team\'s Roster link.')
-    lines.push('- Trade assets: open Completed trades and follow a trade\'s Assets link.', '')
+    lines.push('- Trade assets: open Completed trades and follow a trade\'s Assets link.')
+    lines.push('- Player game logs need a player or week filter; the game log link above opens week 1.', '')
     lines.push('Standings rank 1 is the league leader. A team\'s Schedule link lists its matchups by week; the first week with finalized=false is its current or next matchup.', '')
   }
   lines.push(`## ${titles[resource]}`, '')
@@ -128,6 +133,9 @@ function filterHelp(filter: string, fields: string[]) {
   if (filter === 'season') return fields.length ? `season year (${fields.join(', ')}).` : 'season year; defaults to the league\'s current season.'
   if (filter === 'week') return 'week number within the season.'
   if (filter === 'position') return 'player position, exactly as listed.'
+  if (filter === 'days') return '7 or 15 days back.'
+  if (filter === 'date') return 'game date (YYYY-MM-DD).'
+  if (filter === 'source' || filter === 'tier') return `${filter}, exactly as listed.`
   return `${filter} id (${fields.join(' or ')}).`
 }
 

@@ -99,6 +99,7 @@ It registers retention policies for six bounded tables that had none and revokes
 Rollback: `DELETE FROM private.retention_rules` for the six relations, and `GRANT EXECUTE` on the function to `PUBLIC`.
 `20261231200000_perf_sub10ms_rpc_views.sql` (829) and `20261231210000_perf_cold_rpc_views.sql` (830) follow, adding targeted indexes and redefining screen `view_*` RPCs in place with unchanged signatures and shapes. They need no Edge or frontend release.
 `20261231220000_view_claims_processed_at.sql` follows them, for 831 migrations. It redefines `public.view_claims` in place with the same signature and adds `processedAt` to each claim; the frontend falls back to the scheduled date until it is applied, so it needs no Edge release.
+`20270101000000_public_read_catch_up.sql` follows it, for 832 migrations. It replaces the read-only `public.public_read_v2` and its `private.public_projection_rows` helper to serve the catch-up public resources, keeps the existing resource shapes, and needs no Edge or frontend release.
 Database, then Edge, then merge the frontend.
 
 1. **Migrations.** Apply all five through the guarded dry run and push. They change no roster, lineup, dispatch, or notice. `floor_activated_at` and `ir_activated_at` stay NULL, so the floor defers and the league-wide Auto IR admission stays off. The shared `pre-tipoff` fingerprint keeps its old body, so applying the migrations reopens no open window. After activation, the official league and the other leagues never reopen each other's completed windows.

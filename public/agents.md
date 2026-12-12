@@ -66,6 +66,13 @@ Every data command except `leagues` requires `--league`.
 ```sh
 pancake teams --league faab8d8f-6a60-4bbc-8f5d-44050b652cdd --limit 2 --json
 pancake rosters --league "$LEAGUE_ID" --team "$TEAM_ID" --json
+pancake player-games --league "$LEAGUE_ID" --player "$PLAYER_ID" --season 2027
+pancake player-windows --league "$LEAGUE_ID" --days 7
+pancake league-history --league "$LEAGUE_ID"
+pancake playoff-bracket --league "$LEAGUE_ID"
+pancake dynasty-rankings --league "$LEAGUE_ID"
+pancake weeks --league "$LEAGUE_ID"
+pancake rookie-prospects --league "$LEAGUE_ID"
 pancake describe teams
 pancake explain trades.completedAt
 ```
@@ -77,6 +84,10 @@ The [option definitions](https://github.com/jormyy/pancake/blob/main/packages/pa
 
 Resources include `leagues`, `league`, `seasons`, `teams`, `players`, `free-agents`, `rosters`, `standings`, `matchups`, `scores`, and `schedule`.
 They also include `player-stats`, `projections`, `drafts`, `draft-results`, `picks`, `trades`, `trade-assets`, and `transactions`.
+They also include `player-games`, `nba-games`, `player-season-totals`, `player-windows`, `weekly-standings`, `weeks`, `league-history`, `playoff-bracket`, `playoff-seeds`, and `season-settings`.
+Round out discovery with `dynasty-rankings`, `dynasty-pick-values`, `pick-values`, `draft-order`, `draft-swaps`, `trade-terms`, and `rookie-prospects`.
+`player-windows` accepts `--days 7` or `--days 15`; `nba-games` accepts `--date YYYY-MM-DD`; `dynasty-rankings` accepts `--source`; `dynasty-pick-values` accepts `--source` and `--tier`.
+`player-games` requires `--player` or `--week`; the game log example above uses `--player`.
 
 ## Call the API
 
