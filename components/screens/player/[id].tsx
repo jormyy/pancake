@@ -20,6 +20,8 @@ import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { useQuickAdd, type PickupClaimSelection } from '@/hooks/use-quick-add'
+import { useAuth } from '@/hooks/use-auth'
+import { useSavedPlayers } from '@/hooks/use-saved-players'
 import { QuickAddModals } from '@/components/QuickAddModals'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
@@ -51,6 +53,7 @@ export default function PlayerDetailScreen() {
     const timezone = useLeagueTimezone()
     const taxiSlots = useContext(PlayerEligibilityContext)
     const online = useOnlineStatus()
+    const { user } = useAuth()
     const router = useRouter()
     const { push } = router
     const { padX, usableWidth } = usePageMetrics()
@@ -62,6 +65,15 @@ export default function PlayerDetailScreen() {
     const locks = readAssetLocks(lockView.data?.roster.find(row => row.players.id === id))
     const memberId = current?.id
     const leagueId = currentLeague?.id ?? null
+    const savedPlayers = useSavedPlayers({
+        accountId: user?.id,
+        leagueId,
+        memberId,
+        enabled: membershipValidated && !!user && !!current?.id && !!leagueId,
+        online,
+    })
+    const { toggleSave } = savedPlayers
+    const toggleSavePlayer = useCallback(() => { void toggleSave(id) }, [toggleSave, id])
     const claimsRevision = useSyncExternalStore(
         useCallback(listener => memberId ? listenForMemberClaimsChanges(memberId, listener) : () => {}, [memberId]),
         useCallback(() => memberId ? memberClaimsRevision(memberId) : 0, [memberId]),
@@ -340,6 +352,10 @@ export default function PlayerDetailScreen() {
                     onDrop={handleDrop}
                     actionsReady={actionsReady}
                     dropDisabled={dropping}
+                    saved={savedPlayers.savedIds.has(id)}
+                    saveDisabled={savedPlayers.pendingIds.has(id) || !online}
+                    saveError={savedPlayers.error}
+                    onToggleSave={leagueId && current?.id ? toggleSavePlayer : undefined}
                     backControl={<BackButton onPress={goBack} />}
                     compact={usableWidth < 600}
                     padX={padX}
