@@ -135,6 +135,15 @@ BEGIN
       FROM public.standings st WHERE st.league_id=league AND st.league_season_id=season AND st.week_number=1)
     =(SELECT jsonb_agg(jsonb_build_object('team',x->>'teamId','week',(x->>'weekNumber')::integer,'wins',(x->>'wins')::integer,'losses',(x->>'losses')::integer,'ties',(x->>'ties')::integer,'pf',(x->>'pointsFor')::numeric,'pa',(x->>'pointsAgainst')::numeric,'max',(x->>'maxPossiblePoints')::numeric) ORDER BY (x->>'weekNumber')::integer,x->>'teamId') FROM jsonb_array_elements(r->'items') x),
     'weekly standings match standings');
+  r:=public.public_read_v2(league,'weekly-standings',jsonb_build_object('limit',50),token_key);
+  PERFORM pg_temp.check_rules(
+    (SELECT jsonb_agg(jsonb_build_object('season',s.season_year,'week',st.week_number,'team',st.member_id) ORDER BY s.season_year,st.week_number,st.member_id)
+      FROM public.standings st JOIN public.league_seasons s ON s.id=st.league_season_id WHERE st.league_id=league)
+    =(SELECT jsonb_agg(jsonb_build_object('season',(x.value->>'seasonYear')::integer,'week',(x.value->>'weekNumber')::integer,'team',x.value->>'teamId') ORDER BY x.ordinality) FROM jsonb_array_elements(r->'items') WITH ORDINALITY x(value,ordinality))
+    AND r->'items'->0->>'seasonYear'='2026','weekly standings order seasons before weeks');
+  r:=public.public_read_v2(league,'weekly-standings',jsonb_build_object('limit',3),token_key);
+  v:=public.public_read_v2(league,'weekly-standings',jsonb_build_object('limit',3,'offset',3),token_key);
+  PERFORM pg_temp.check_rules((r->'items')||(v->'items')=public.public_read_v2(league,'weekly-standings',jsonb_build_object('limit',6),token_key)->'items' AND (r->>'hasMore')::boolean AND NOT (v->>'hasMore')::boolean,'weekly standings page walk is stable');
 
   r:=public.public_read_v2(league,'weeks','{}',token_key);
   PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')=2 AND r->'items'->0->>'weekStart'='2026-10-20','weeks match season_weeks');

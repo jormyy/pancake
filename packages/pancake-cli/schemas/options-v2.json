@@ -980,6 +980,7 @@
       ]
     },
     "order": [
+      "seasonYear",
       "weekNumber",
       "teamId"
     ],

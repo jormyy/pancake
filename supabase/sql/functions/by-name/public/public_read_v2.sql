@@ -1108,10 +1108,10 @@ BEGIN
       ), filtered AS (
         SELECT data FROM visible WHERE (params->>'team' IS NULL OR data->>'teamId'=params->>'team') AND (params->>'week' IS NULL OR (params->>'week')::integer BETWEEN (data->>'weekNumber')::integer AND (data->>'weekNumber')::integer) AND (params->>'season' IS NULL OR data->>'seasonYear'=params->>'season')
       ), page AS (
-        SELECT data, row_number() OVER (ORDER BY CASE WHEN COALESCE(params->>'direction','asc')='asc' THEN nullif(data->COALESCE(params->>'sort','weekNumber'),'null'::jsonb) END ASC NULLS LAST,
-        CASE WHEN COALESCE(params->>'direction','asc')='desc' THEN nullif(data->COALESCE(params->>'sort','weekNumber'),'null'::jsonb) END DESC NULLS LAST, data->'teamId' ASC, data->'id' ASC) AS ordinal
-        FROM filtered ORDER BY CASE WHEN COALESCE(params->>'direction','asc')='asc' THEN nullif(data->COALESCE(params->>'sort','weekNumber'),'null'::jsonb) END ASC NULLS LAST,
-        CASE WHEN COALESCE(params->>'direction','asc')='desc' THEN nullif(data->COALESCE(params->>'sort','weekNumber'),'null'::jsonb) END DESC NULLS LAST, data->'teamId' ASC, data->'id' ASC LIMIT page_limit+1 OFFSET page_offset
+        SELECT data, row_number() OVER (ORDER BY CASE WHEN COALESCE(params->>'direction','asc')='asc' THEN nullif(data->COALESCE(params->>'sort','seasonYear'),'null'::jsonb) END ASC NULLS LAST,
+        CASE WHEN COALESCE(params->>'direction','asc')='desc' THEN nullif(data->COALESCE(params->>'sort','seasonYear'),'null'::jsonb) END DESC NULLS LAST, data->'weekNumber' ASC, data->'teamId' ASC, data->'id' ASC) AS ordinal
+        FROM filtered ORDER BY CASE WHEN COALESCE(params->>'direction','asc')='asc' THEN nullif(data->COALESCE(params->>'sort','seasonYear'),'null'::jsonb) END ASC NULLS LAST,
+        CASE WHEN COALESCE(params->>'direction','asc')='desc' THEN nullif(data->COALESCE(params->>'sort','seasonYear'),'null'::jsonb) END DESC NULLS LAST, data->'weekNumber' ASC, data->'teamId' ASC, data->'id' ASC LIMIT page_limit+1 OFFSET page_offset
       )
       SELECT coalesce(jsonb_agg(data ORDER BY ordinal) FILTER (WHERE ordinal<=page_offset+page_limit),'[]'::jsonb),
         count(*)>page_limit INTO result_rows, more FROM page;
