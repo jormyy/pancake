@@ -13,7 +13,11 @@ const titles: Record<Resource, string> = {
   'free-agents': 'Free agents', rosters: 'Team roster', standings: 'Standings', matchups: 'Matchups', scores: 'Scores',
   schedule: 'Schedule', 'player-stats': 'Player season statistics', projections: 'Player projections', drafts: 'Drafts',
   'draft-results': 'Draft results', picks: 'Draft picks', trades: 'Completed trades', 'trade-assets': 'Completed trade assets',
-  transactions: 'Transactions',
+  transactions: 'Transactions', 'player-games': 'Player game logs', 'nba-games': 'NBA games', 'player-season-totals': 'Player season totals',
+  'player-windows': 'Recent player form', 'weekly-standings': 'Weekly standings', weeks: 'Week calendar', 'league-history': 'League history',
+  'playoff-bracket': 'Playoff bracket', 'playoff-seeds': 'Playoff seeds', 'season-settings': 'Season rules', 'dynasty-rankings': 'Dynasty rankings',
+  'dynasty-pick-values': 'Dynasty pick values', 'pick-values': 'Draft pick values', 'draft-order': 'Draft order', 'draft-swaps': 'Pick swaps',
+  'trade-terms': 'Completed trade terms', 'rookie-prospects': 'Rookie prospects',
 }
 const seasonScoped = (resource: Resource) => definition(resource).filters.season?.length === 0
 const teamLinks = (row: Row): Link[] => [
@@ -128,6 +132,9 @@ function filterHelp(filter: string, fields: string[]) {
   if (filter === 'season') return fields.length ? `season year (${fields.join(', ')}).` : 'season year; defaults to the league\'s current season.'
   if (filter === 'week') return 'week number within the season.'
   if (filter === 'position') return 'player position, exactly as listed.'
+  if (filter === 'days') return '7 or 15 days back.'
+  if (filter === 'date') return 'game date (YYYY-MM-DD).'
+  if (filter === 'source' || filter === 'tier') return `${filter}, exactly as listed.`
   return `${filter} id (${fields.join(' or ')}).`
 }
 

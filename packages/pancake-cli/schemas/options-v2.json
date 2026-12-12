@@ -726,5 +726,744 @@
       "occurredAt",
       "tradeId"
     ]
+  },
+  "player-games": {
+    "filters": [
+      "player",
+      "season",
+      "week",
+      "query"
+    ],
+    "filterFields": {
+      "player": [
+        "playerId"
+      ],
+      "season": [
+        "seasonYear"
+      ],
+      "week": [
+        "weekNumber",
+        "weekNumber"
+      ],
+      "query": [
+        "playerName"
+      ]
+    },
+    "order": [
+      "gameDate",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "desc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "playerId",
+      "playerName",
+      "seasonYear",
+      "weekNumber",
+      "gameDate",
+      "opponent",
+      "isHome",
+      "homeTeam",
+      "awayTeam",
+      "didNotPlay",
+      "minutesPlayed",
+      "points",
+      "rebounds",
+      "offensiveRebounds",
+      "defensiveRebounds",
+      "assists",
+      "steals",
+      "blocks",
+      "turnovers",
+      "personalFouls",
+      "fieldGoalsMade",
+      "fieldGoalsAttempted",
+      "threePointersMade",
+      "threePointersAttempted",
+      "freeThrowsMade",
+      "freeThrowsAttempted",
+      "plusMinus",
+      "doubleDouble",
+      "tripleDouble",
+      "fantasyPoints",
+      "gameStatus",
+      "gameStatusText",
+      "gameTime"
+    ]
+  },
+  "nba-games": {
+    "filters": [
+      "season",
+      "week",
+      "date",
+      "query"
+    ],
+    "filterFields": {
+      "season": [
+        "seasonYear"
+      ],
+      "week": [
+        "weekNumber",
+        "weekNumber"
+      ],
+      "date": [
+        "gameDate"
+      ],
+      "query": [
+        "homeTeam",
+        "awayTeam"
+      ]
+    },
+    "order": [
+      "gameDate",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "nbaGameId",
+      "seasonYear",
+      "weekNumber",
+      "gameDate",
+      "gameTime",
+      "startedAt",
+      "endedAt",
+      "status",
+      "statusText",
+      "homeTeam",
+      "awayTeam",
+      "homeScore",
+      "awayScore"
+    ]
+  },
+  "player-season-totals": {
+    "filters": [
+      "player",
+      "season",
+      "query",
+      "position"
+    ],
+    "filterFields": {
+      "player": [
+        "playerId"
+      ],
+      "season": [
+        "seasonYear"
+      ],
+      "query": [
+        "playerName"
+      ],
+      "position": [
+        "position"
+      ]
+    },
+    "order": [
+      "playerName",
+      "playerId"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "playerId",
+      "playerName",
+      "nbaTeam",
+      "position",
+      "seasonYear",
+      "gamesPlayed",
+      "minutesPlayed",
+      "points",
+      "rebounds",
+      "offensiveRebounds",
+      "defensiveRebounds",
+      "assists",
+      "steals",
+      "blocks",
+      "turnovers",
+      "personalFouls",
+      "fieldGoalsMade",
+      "fieldGoalsAttempted",
+      "threePointersMade",
+      "threePointersAttempted",
+      "freeThrowsMade",
+      "freeThrowsAttempted",
+      "plusMinus",
+      "doubleDoubles",
+      "tripleDoubles"
+    ]
+  },
+  "player-windows": {
+    "filters": [
+      "player",
+      "season",
+      "query",
+      "position",
+      "days"
+    ],
+    "filterFields": {
+      "player": [
+        "playerId"
+      ],
+      "season": [
+        "seasonYear"
+      ],
+      "query": [
+        "playerName"
+      ],
+      "position": [
+        "position"
+      ],
+      "days": []
+    },
+    "order": [
+      "avgFantasyPoints",
+      "playerId"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "desc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "playerId",
+      "playerName",
+      "nbaTeam",
+      "position",
+      "seasonYear",
+      "days",
+      "startDate",
+      "endDate",
+      "avgFantasyPoints",
+      "avgPoints",
+      "avgRebounds",
+      "avgAssists",
+      "avgSteals",
+      "avgBlocks",
+      "avgTurnovers",
+      "avgThreePointersMade",
+      "avgMinutesPlayed",
+      "gamesPlayed"
+    ]
+  },
+  "weekly-standings": {
+    "filters": [
+      "team",
+      "week",
+      "season"
+    ],
+    "filterFields": {
+      "team": [
+        "teamId"
+      ],
+      "week": [
+        "weekNumber",
+        "weekNumber"
+      ],
+      "season": [
+        "seasonYear"
+      ]
+    },
+    "order": [
+      "weekNumber",
+      "teamId"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "weekNumber",
+      "teamId",
+      "teamName",
+      "wins",
+      "losses",
+      "ties",
+      "pointsFor",
+      "pointsAgainst",
+      "maxPossiblePoints"
+    ]
+  },
+  "weeks": {
+    "filters": [
+      "week",
+      "season"
+    ],
+    "filterFields": {
+      "week": [
+        "weekNumber",
+        "weekNumber"
+      ],
+      "season": []
+    },
+    "order": [
+      "weekNumber",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "weekNumber",
+      "weekStart",
+      "weekEnd"
+    ]
+  },
+  "league-history": {
+    "filters": [
+      "season"
+    ],
+    "filterFields": {
+      "season": [
+        "seasonYear"
+      ]
+    },
+    "order": [
+      "seasonYear",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "desc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "championId",
+      "championName",
+      "runnerUpId",
+      "runnerUpName",
+      "teamCount",
+      "gameCount",
+      "pointsFor"
+    ]
+  },
+  "playoff-bracket": {
+    "filters": [
+      "team",
+      "week",
+      "season"
+    ],
+    "filterFields": {
+      "team": [
+        "homeTeamId",
+        "awayTeamId"
+      ],
+      "week": [
+        "weekNumber",
+        "weekNumber"
+      ],
+      "season": []
+    },
+    "order": [
+      "playoffRound",
+      "playoffPosition",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "weekNumber",
+      "endWeekNumber",
+      "matchupType",
+      "playoffRound",
+      "playoffPosition",
+      "homeTeamId",
+      "homeTeamName",
+      "homeSeed",
+      "awayTeamId",
+      "awayTeamName",
+      "awaySeed",
+      "homePoints",
+      "awayPoints",
+      "finalized",
+      "winnerTeamId"
+    ]
+  },
+  "playoff-seeds": {
+    "filters": [
+      "team",
+      "season"
+    ],
+    "filterFields": {
+      "team": [
+        "teamId"
+      ],
+      "season": []
+    },
+    "order": [
+      "seed",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "seed",
+      "teamId",
+      "teamName"
+    ]
+  },
+  "season-settings": {
+    "filters": [
+      "season"
+    ],
+    "filterFields": {
+      "season": []
+    },
+    "order": [
+      "seasonYear",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "isCurrent",
+      "playoffStartWeek",
+      "playoffEntrants",
+      "tradeDeadline",
+      "regularSeasonStart",
+      "regularSeasonEnd"
+    ]
+  },
+  "dynasty-rankings": {
+    "filters": [
+      "player",
+      "query",
+      "position",
+      "source"
+    ],
+    "filterFields": {
+      "player": [
+        "playerId"
+      ],
+      "query": [
+        "playerName"
+      ],
+      "position": [
+        "positions"
+      ],
+      "source": [
+        "source"
+      ]
+    },
+    "order": [
+      "sourceRank",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "playerId",
+      "playerName",
+      "nbaTeam",
+      "source",
+      "scoringFormat",
+      "sourceRank",
+      "dynastyRank",
+      "rankChange",
+      "tradeValue",
+      "age",
+      "fetchedAt"
+    ]
+  },
+  "dynasty-pick-values": {
+    "filters": [
+      "season",
+      "tier",
+      "source"
+    ],
+    "filterFields": {
+      "season": [
+        "draftYear"
+      ],
+      "tier": [
+        "tier"
+      ],
+      "source": [
+        "source"
+      ]
+    },
+    "order": [
+      "draftYear",
+      "round",
+      "tier",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "draftYear",
+      "round",
+      "tier",
+      "tradeValue",
+      "source",
+      "derived",
+      "fetchedAt"
+    ]
+  },
+  "pick-values": {
+    "filters": [
+      "team",
+      "season",
+      "query"
+    ],
+    "filterFields": {
+      "team": [
+        "teamId",
+        "originalTeamId"
+      ],
+      "season": [
+        "seasonYear"
+      ],
+      "query": [
+        "teamName",
+        "originalTeamName"
+      ]
+    },
+    "order": [
+      "seasonYear",
+      "round",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "round",
+      "teamId",
+      "teamName",
+      "originalTeamId",
+      "originalTeamName",
+      "isUsed",
+      "usedAt",
+      "predictedTradeValue",
+      "predictedAt",
+      "predictionVersion"
+    ]
+  },
+  "draft-order": {
+    "filters": [
+      "draft",
+      "team",
+      "season"
+    ],
+    "filterFields": {
+      "draft": [
+        "draftId"
+      ],
+      "team": [
+        "teamId"
+      ],
+      "season": []
+    },
+    "order": [
+      "draftId",
+      "position",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "draftId",
+      "draftType",
+      "position",
+      "teamId",
+      "teamName"
+    ]
+  },
+  "draft-swaps": {
+    "filters": [
+      "team",
+      "season"
+    ],
+    "filterFields": {
+      "team": [
+        "holderTeamId",
+        "counterpartyTeamId"
+      ],
+      "season": [
+        "seasonYear"
+      ]
+    },
+    "order": [
+      "seasonYear",
+      "round",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "seasonYear",
+      "round",
+      "status",
+      "holderTeamId",
+      "holderTeamName",
+      "counterpartyTeamId",
+      "counterpartyTeamName",
+      "holderOverallPick",
+      "counterpartyOverallPick",
+      "draftId",
+      "resolvedAt",
+      "createdAt"
+    ]
+  },
+  "trade-terms": {
+    "filters": [
+      "trade",
+      "team",
+      "season"
+    ],
+    "filterFields": {
+      "trade": [
+        "tradeId"
+      ],
+      "team": [
+        "fromTeamId",
+        "toTeamId"
+      ],
+      "season": [
+        "seasonYear"
+      ]
+    },
+    "order": [
+      "tradeId",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "tradeId",
+      "seasonYear",
+      "completedAt",
+      "fromTeamId",
+      "fromTeamName",
+      "toTeamId",
+      "toTeamName",
+      "side",
+      "playerId",
+      "playerName",
+      "pickId",
+      "pickSeasonYear",
+      "pickRound",
+      "faabAmount",
+      "toIR",
+      "toTaxi"
+    ]
+  },
+  "rookie-prospects": {
+    "filters": [
+      "player",
+      "query",
+      "position"
+    ],
+    "filterFields": {
+      "player": [
+        "id"
+      ],
+      "query": [
+        "playerName"
+      ],
+      "position": [
+        "eligiblePositions"
+      ]
+    },
+    "order": [
+      "draftOverallPick",
+      "id"
+    ],
+    "tieBreaker": {
+      "field": "id",
+      "direction": "asc"
+    },
+    "direction": "asc",
+    "sorts": [
+      "id",
+      "leagueId",
+      "draftId",
+      "playerName",
+      "nbaTeam",
+      "position",
+      "nbaId",
+      "draftYear",
+      "draftRound",
+      "draftOverallPick",
+      "injuryStatus",
+      "headshotUrl"
+    ]
   }
 }

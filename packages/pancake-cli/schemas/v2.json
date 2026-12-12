@@ -2773,6 +2773,2280 @@
           "maxLength": 256
         }
       }
+    },
+    "player-games": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:player-games",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:player-games"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "player-games"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": "string",
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "weekNumber": {
+                "type": "integer"
+              },
+              "gameDate": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "opponent": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "isHome": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "homeTeam": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "awayTeam": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "didNotPlay": {
+                "type": "boolean"
+              },
+              "minutesPlayed": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "points": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "rebounds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "offensiveRebounds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "defensiveRebounds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "assists": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "steals": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "blocks": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "turnovers": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "personalFouls": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fieldGoalsMade": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fieldGoalsAttempted": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "threePointersMade": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "threePointersAttempted": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "freeThrowsMade": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "freeThrowsAttempted": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "plusMinus": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "doubleDouble": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "tripleDouble": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "fantasyPoints": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "gameStatus": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "gameStatusText": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 128
+              },
+              "gameTime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "playerId",
+              "playerName",
+              "seasonYear",
+              "weekNumber",
+              "gameDate",
+              "opponent",
+              "isHome",
+              "homeTeam",
+              "awayTeam",
+              "didNotPlay",
+              "minutesPlayed",
+              "points",
+              "rebounds",
+              "offensiveRebounds",
+              "defensiveRebounds",
+              "assists",
+              "steals",
+              "blocks",
+              "turnovers",
+              "personalFouls",
+              "fieldGoalsMade",
+              "fieldGoalsAttempted",
+              "threePointersMade",
+              "threePointersAttempted",
+              "freeThrowsMade",
+              "freeThrowsAttempted",
+              "plusMinus",
+              "doubleDouble",
+              "tripleDouble",
+              "fantasyPoints",
+              "gameStatus",
+              "gameStatusText",
+              "gameTime"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "nba-games": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:nba-games",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:nba-games"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "nba-games"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "nbaGameId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 32
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "weekNumber": {
+                "type": "integer"
+              },
+              "gameDate": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "gameTime": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "startedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "endedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "statusText": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 128
+              },
+              "homeTeam": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "awayTeam": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "homeScore": {
+                "type": "integer"
+              },
+              "awayScore": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "nbaGameId",
+              "seasonYear",
+              "weekNumber",
+              "gameDate",
+              "gameTime",
+              "startedAt",
+              "endedAt",
+              "status",
+              "statusText",
+              "homeTeam",
+              "awayTeam",
+              "homeScore",
+              "awayScore"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "player-season-totals": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:player-season-totals",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:player-season-totals"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "player-season-totals"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": "string",
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "nbaTeam": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "position": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 2
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "gamesPlayed": {
+                "type": "integer"
+              },
+              "minutesPlayed": {
+                "type": "number"
+              },
+              "points": {
+                "type": "number"
+              },
+              "rebounds": {
+                "type": "number"
+              },
+              "offensiveRebounds": {
+                "type": "number"
+              },
+              "defensiveRebounds": {
+                "type": "number"
+              },
+              "assists": {
+                "type": "number"
+              },
+              "steals": {
+                "type": "number"
+              },
+              "blocks": {
+                "type": "number"
+              },
+              "turnovers": {
+                "type": "number"
+              },
+              "personalFouls": {
+                "type": "number"
+              },
+              "fieldGoalsMade": {
+                "type": "number"
+              },
+              "fieldGoalsAttempted": {
+                "type": "number"
+              },
+              "threePointersMade": {
+                "type": "number"
+              },
+              "threePointersAttempted": {
+                "type": "number"
+              },
+              "freeThrowsMade": {
+                "type": "number"
+              },
+              "freeThrowsAttempted": {
+                "type": "number"
+              },
+              "plusMinus": {
+                "type": "number"
+              },
+              "doubleDoubles": {
+                "type": "integer"
+              },
+              "tripleDoubles": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "playerId",
+              "playerName",
+              "nbaTeam",
+              "position",
+              "seasonYear",
+              "gamesPlayed",
+              "minutesPlayed",
+              "points",
+              "rebounds",
+              "offensiveRebounds",
+              "defensiveRebounds",
+              "assists",
+              "steals",
+              "blocks",
+              "turnovers",
+              "personalFouls",
+              "fieldGoalsMade",
+              "fieldGoalsAttempted",
+              "threePointersMade",
+              "threePointersAttempted",
+              "freeThrowsMade",
+              "freeThrowsAttempted",
+              "plusMinus",
+              "doubleDoubles",
+              "tripleDoubles"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "player-windows": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:player-windows",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:player-windows"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "player-windows"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": "string",
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "nbaTeam": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "position": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 2
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "days": {
+                "type": "integer"
+              },
+              "startDate": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "endDate": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "avgFantasyPoints": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgPoints": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgRebounds": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgAssists": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgSteals": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgBlocks": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgTurnovers": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgThreePointersMade": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "avgMinutesPlayed": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "gamesPlayed": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "playerId",
+              "playerName",
+              "nbaTeam",
+              "position",
+              "seasonYear",
+              "days",
+              "startDate",
+              "endDate",
+              "avgFantasyPoints",
+              "avgPoints",
+              "avgRebounds",
+              "avgAssists",
+              "avgSteals",
+              "avgBlocks",
+              "avgTurnovers",
+              "avgThreePointersMade",
+              "avgMinutesPlayed",
+              "gamesPlayed"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "weekly-standings": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:weekly-standings",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:weekly-standings"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "weekly-standings"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "weekNumber": {
+                "type": "integer"
+              },
+              "teamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "teamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "wins": {
+                "type": "integer"
+              },
+              "losses": {
+                "type": "integer"
+              },
+              "ties": {
+                "type": "integer"
+              },
+              "pointsFor": {
+                "type": "number"
+              },
+              "pointsAgainst": {
+                "type": "number"
+              },
+              "maxPossiblePoints": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "weekNumber",
+              "teamId",
+              "teamName",
+              "wins",
+              "losses",
+              "ties",
+              "pointsFor",
+              "pointsAgainst",
+              "maxPossiblePoints"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "weeks": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:weeks",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:weeks"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "weeks"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "weekNumber": {
+                "type": "integer"
+              },
+              "weekStart": {
+                "type": "string",
+                "maxLength": 10
+              },
+              "weekEnd": {
+                "type": "string",
+                "maxLength": 10
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "weekNumber",
+              "weekStart",
+              "weekEnd"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "league-history": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:league-history",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:league-history"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "league-history"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "championId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "championName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "runnerUpId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "runnerUpName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 40
+              },
+              "teamCount": {
+                "type": "integer"
+              },
+              "gameCount": {
+                "type": "integer"
+              },
+              "pointsFor": {
+                "type": "number"
+              },
+              "standings": {
+                "type": "array",
+                "maxItems": 50,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "memberId": {
+                      "type": "string",
+                      "maxLength": 36
+                    },
+                    "teamName": {
+                      "type": "string",
+                      "maxLength": 40
+                    },
+                    "finalRank": {
+                      "type": "integer"
+                    },
+                    "regularSeasonRank": {
+                      "type": "integer"
+                    },
+                    "wins": {
+                      "type": "integer"
+                    },
+                    "losses": {
+                      "type": "integer"
+                    },
+                    "ties": {
+                      "type": "integer"
+                    },
+                    "pointsFor": {
+                      "type": "number"
+                    },
+                    "pointsAgainst": {
+                      "type": "number"
+                    },
+                    "playoffResult": {
+                      "type": "string",
+                      "maxLength": 32
+                    }
+                  },
+                  "required": [
+                    "memberId",
+                    "teamName",
+                    "finalRank",
+                    "regularSeasonRank",
+                    "wins",
+                    "losses",
+                    "ties",
+                    "pointsFor",
+                    "pointsAgainst",
+                    "playoffResult"
+                  ]
+                },
+                "x-overflow": "truncate"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "championId",
+              "championName",
+              "runnerUpId",
+              "runnerUpName",
+              "teamCount",
+              "gameCount",
+              "pointsFor",
+              "standings"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "playoff-bracket": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:playoff-bracket",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:playoff-bracket"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "playoff-bracket"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "weekNumber": {
+                "type": "integer"
+              },
+              "endWeekNumber": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "matchupType": {
+                "type": "string",
+                "maxLength": 32
+              },
+              "playoffRound": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "playoffPosition": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "homeTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "homeTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "homeSeed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "awayTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "awayTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "awaySeed": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "homePoints": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "awayPoints": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "finalized": {
+                "type": "boolean"
+              },
+              "winnerTeamId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "weekNumber",
+              "endWeekNumber",
+              "matchupType",
+              "playoffRound",
+              "playoffPosition",
+              "homeTeamId",
+              "homeTeamName",
+              "homeSeed",
+              "awayTeamId",
+              "awayTeamName",
+              "awaySeed",
+              "homePoints",
+              "awayPoints",
+              "finalized",
+              "winnerTeamId"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "playoff-seeds": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:playoff-seeds",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:playoff-seeds"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "playoff-seeds"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "seed": {
+                "type": "integer"
+              },
+              "teamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "teamName": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "seed",
+              "teamId",
+              "teamName"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "season-settings": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:season-settings",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:season-settings"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "season-settings"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "isCurrent": {
+                "type": "boolean"
+              },
+              "playoffStartWeek": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "playoffEntrants": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "playoffRoundWeeks": {
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "integer"
+                },
+                "x-overflow": "truncate"
+              },
+              "skippedWeeks": {
+                "type": "array",
+                "maxItems": 60,
+                "items": {
+                  "type": "integer"
+                },
+                "x-overflow": "truncate"
+              },
+              "tradeDeadline": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 10
+              },
+              "regularSeasonStart": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "regularSeasonEnd": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "isCurrent",
+              "playoffStartWeek",
+              "playoffEntrants",
+              "playoffRoundWeeks",
+              "skippedWeeks",
+              "tradeDeadline",
+              "regularSeasonStart",
+              "regularSeasonEnd"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "dynasty-rankings": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:dynasty-rankings",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:dynasty-rankings"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "dynasty-rankings"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": "string",
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "nbaTeam": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "positions": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "x-overflow": "truncate"
+                },
+                "x-overflow": "truncate"
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 128,
+                "x-overflow": "truncate"
+              },
+              "scoringFormat": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "sourceRank": {
+                "type": "integer"
+              },
+              "dynastyRank": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "rankChange": {
+                "type": "integer"
+              },
+              "tradeValue": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "age": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "playerId",
+              "playerName",
+              "nbaTeam",
+              "positions",
+              "source",
+              "scoringFormat",
+              "sourceRank",
+              "dynastyRank",
+              "rankChange",
+              "tradeValue",
+              "age",
+              "fetchedAt"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "dynasty-pick-values": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:dynasty-pick-values",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:dynasty-pick-values"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "dynasty-pick-values"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "draftYear": {
+                "type": "integer"
+              },
+              "round": {
+                "type": "integer"
+              },
+              "tier": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "tradeValue": {
+                "type": "number"
+              },
+              "source": {
+                "type": "string",
+                "maxLength": 128,
+                "x-overflow": "truncate"
+              },
+              "derived": {
+                "type": "boolean"
+              },
+              "fetchedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "draftYear",
+              "round",
+              "tier",
+              "tradeValue",
+              "source",
+              "derived",
+              "fetchedAt"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "pick-values": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:pick-values",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:pick-values"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "pick-values"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "round": {
+                "type": "integer"
+              },
+              "teamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "teamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "originalTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "originalTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "isUsed": {
+                "type": "boolean"
+              },
+              "usedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "predictedTradeValue": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "predictedValueBands": {
+                "type": "object",
+                "properties": {
+                  "early": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "mid": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "late": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "early",
+                  "mid",
+                  "late"
+                ]
+              },
+              "predictedTierOdds": {
+                "type": "object",
+                "properties": {
+                  "early": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "mid": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "late": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  }
+                },
+                "required": [
+                  "early",
+                  "mid",
+                  "late"
+                ]
+              },
+              "predictedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "predictionVersion": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 32
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "round",
+              "teamId",
+              "teamName",
+              "originalTeamId",
+              "originalTeamName",
+              "isUsed",
+              "usedAt",
+              "predictedTradeValue",
+              "predictedValueBands",
+              "predictedTierOdds",
+              "predictedAt",
+              "predictionVersion"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "draft-order": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:draft-order",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:draft-order"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "draft-order"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "draftId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "draftType": {
+                "type": "string",
+                "maxLength": 16
+              },
+              "position": {
+                "type": "integer"
+              },
+              "teamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "teamName": {
+                "type": "string",
+                "maxLength": 40
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "draftId",
+              "draftType",
+              "position",
+              "teamId",
+              "teamName"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "draft-swaps": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:draft-swaps",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:draft-swaps"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "draft-swaps"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "round": {
+                "type": "integer"
+              },
+              "status": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "holderTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "holderTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "counterpartyTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "counterpartyTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "holderOverallPick": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "counterpartyOverallPick": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "draftId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "resolvedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "createdAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "seasonYear",
+              "round",
+              "status",
+              "holderTeamId",
+              "holderTeamName",
+              "counterpartyTeamId",
+              "counterpartyTeamName",
+              "holderOverallPick",
+              "counterpartyOverallPick",
+              "draftId",
+              "resolvedAt",
+              "createdAt"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "trade-terms": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:trade-terms",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:trade-terms"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "trade-terms"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "tradeId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "seasonYear": {
+                "type": "integer"
+              },
+              "completedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64
+              },
+              "fromTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "fromTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "toTeamId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "toTeamName": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "side": {
+                "type": "string",
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "playerId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "pickId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 36
+              },
+              "pickSeasonYear": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "pickRound": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "faabAmount": {
+                "type": "integer"
+              },
+              "toIR": {
+                "type": "boolean"
+              },
+              "toTaxi": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "tradeId",
+              "seasonYear",
+              "completedAt",
+              "fromTeamId",
+              "fromTeamName",
+              "toTeamId",
+              "toTeamName",
+              "side",
+              "playerId",
+              "playerName",
+              "pickId",
+              "pickSeasonYear",
+              "pickRound",
+              "faabAmount",
+              "toIR",
+              "toTaxi"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
+    },
+    "rookie-prospects": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:pancake:public:v2:rookie-prospects",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "$schema",
+        "version",
+        "resource",
+        "items",
+        "nextCursor"
+      ],
+      "properties": {
+        "$schema": {
+          "const": "urn:pancake:public:v2:rookie-prospects"
+        },
+        "version": {
+          "const": 2
+        },
+        "resource": {
+          "const": "rookie-prospects"
+        },
+        "items": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "leagueId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "draftId": {
+                "type": "string",
+                "maxLength": 36
+              },
+              "playerName": {
+                "type": "string",
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              },
+              "nbaTeam": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "position": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 2
+              },
+              "eligiblePositions": {
+                "type": "array",
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "maxLength": 16,
+                  "x-overflow": "truncate"
+                },
+                "x-overflow": "truncate"
+              },
+              "nbaId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 32
+              },
+              "draftYear": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "draftRound": {
+                "type": "integer"
+              },
+              "draftOverallPick": {
+                "type": "integer"
+              },
+              "injuryStatus": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 64,
+                "x-overflow": "truncate"
+              },
+              "headshotUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1024,
+                "x-overflow": "truncate"
+              }
+            },
+            "required": [
+              "id",
+              "leagueId",
+              "draftId",
+              "playerName",
+              "nbaTeam",
+              "position",
+              "eligiblePositions",
+              "nbaId",
+              "draftYear",
+              "draftRound",
+              "draftOverallPick",
+              "injuryStatus",
+              "headshotUrl"
+            ]
+          }
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 256
+        }
+      }
     }
   }
 }

@@ -81,9 +81,13 @@ async function parse(url: URL, resource: Resource): Promise<Query | number> {
     if (['team','player','draft','trade'].includes(key)) {
       if (!uuid.test(value)) return 400
       params[key] = value.toLowerCase()
-    } else if (key === 'season' || key === 'week') {
+    } else if (key === 'season' || key === 'week' || key === 'days') {
       if (!/^\d+$/.test(value) || Number(value)<1 || Number(value)>(key==='week'?60:2200)) return 400
+      if (key === 'days' && ![7,15].includes(Number(value))) return 400
       params[key] = Number(value)
+    } else if (key === 'date') {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return 400
+      params[key] = value
     } else if (key === 'sort') {
       const field = spec.fields[value]
       if (!field || (Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(String(type)))) return 400
