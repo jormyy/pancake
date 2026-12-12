@@ -3249,7 +3249,12 @@
         "id"
       ],
       "direction": "desc",
-      "visibility": []
+      "visibility": [],
+      "prefilters": {
+        "player": "s.player_id=(params->>'player')::uuid",
+        "season": "s.season_year=(params->>'season')::integer",
+        "week": "s.week_number=(params->>'week')::integer"
+      }
     },
     "nba-games": {
       "source": "public.nba_games g",
@@ -3395,7 +3400,12 @@
         "gameDate",
         "id"
       ],
-      "visibility": []
+      "visibility": [],
+      "prefilters": {
+        "season": "g.season_year=(params->>'season')::integer",
+        "week": "g.week_number=(params->>'week')::integer",
+        "date": "g.game_date=(params->>'date')::date"
+      }
     },
     "player-season-totals": {
       "source": "analytics.player_season_totals t JOIN public.players p ON p.id=t.player_id",
@@ -5131,6 +5141,18 @@
             "x-overflow": "truncate"
           }
         },
+        "kind": {
+          "sql": "CASE WHEN i.player_id IS NOT NULL THEN 'player' WHEN i.pick_id IS NOT NULL THEN 'pick' ELSE 'budget' END",
+          "schema": {
+            "type": "string",
+            "enum": [
+              "player",
+              "pick",
+              "budget"
+            ],
+            "maxLength": 6
+          }
+        },
         "playerId": {
           "sql": "i.player_id",
           "schema": {
@@ -5178,12 +5200,6 @@
               "integer",
               "null"
             ]
-          }
-        },
-        "faabAmount": {
-          "sql": "i.faab_amount",
-          "schema": {
-            "type": "integer"
           }
         },
         "toIR": {

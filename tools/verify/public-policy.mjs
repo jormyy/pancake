@@ -78,11 +78,12 @@ function sqlFor(policy, projection) {
     const rest = [...definition.order.slice(1).filter(key=>key!==policy.tieBreaker.field),policy.tieBreaker.field].map(key => `data->${quote(key)} ${policy.tieBreaker.direction.toUpperCase()}`).join(', ')
     const order = `CASE WHEN COALESCE(params->>'direction',${quote(definition.direction ?? 'asc')})='asc' THEN nullif(data->COALESCE(params->>'sort',${quote(first)}),'null'::jsonb) END ASC NULLS LAST,
         CASE WHEN COALESCE(params->>'direction',${quote(definition.direction ?? 'asc')})='desc' THEN nullif(data->COALESCE(params->>'sort',${quote(first)}),'null'::jsonb) END DESC NULLS LAST${rest ? ', '+rest : ''}`
+    const prefilters = Object.entries(definition.prefilters ?? {}).map(([key, sql]) => `(params->>${quote(key)} IS NULL OR (${sql}))`)
     return `WHEN ${quote(name)} THEN
       WITH visible AS MATERIALIZED (
         SELECT jsonb_build_object(${fields}) AS data
         FROM ${definition.source}
-        WHERE (${definition.where})${visibility.map(condition => ' AND '+condition).join('')}
+        WHERE (${definition.where})${prefilters.map(condition => ' AND '+condition).join('')}${visibility.map(condition => ' AND '+condition).join('')}
       ), filtered AS (
         SELECT data FROM visible WHERE ${filters.join(' AND ') || 'true'}
       ), page AS (
@@ -126,6 +127,11 @@ BEGIN
       IF field_name='days' AND (params->>'days')::integer NOT IN (7,15) THEN RETURN jsonb_build_object('status',400); END IF;
     ELSIF field_name='date' THEN
       IF jsonb_typeof(field_value)<>'string' OR (params->>'date') !~ '^\\d{4}-\\d{2}-\\d{2}$' THEN RETURN jsonb_build_object('status',400); END IF;
+      BEGIN
+        PERFORM (params->>'date')::date;
+      EXCEPTION WHEN datetime_field_overflow OR invalid_datetime_format THEN
+        RETURN jsonb_build_object('status',400);
+      END;
     ELSE
       IF jsonb_typeof(field_value)<>'string' OR length(params->>field_name)>100 OR (params->>field_name) ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('status',400); END IF;
     END IF;

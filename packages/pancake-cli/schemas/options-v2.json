@@ -1415,12 +1415,12 @@
       "toTeamId",
       "toTeamName",
       "side",
+      "kind",
       "playerId",
       "playerName",
       "pickId",
       "pickSeasonYear",
       "pickRound",
-      "faabAmount",
       "toIR",
       "toTaxi"
     ]

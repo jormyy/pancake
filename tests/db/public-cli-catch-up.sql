@@ -68,7 +68,7 @@ BEGIN
     VALUES(trade,league,season,members[1],members[2],'completed',now(),now(),'PRIVATE_SENTINEL'),
       (pending,league,season,members[1],members[2],'pending',NULL,NULL,'PRIVATE_SENTINEL');
   INSERT INTO public.trade_items(trade_id,league_id,from_member_id,to_member_id,side,player_id,faab_amount,to_ir,to_taxi)
-    VALUES(trade,league,members[1],members[2],'proposer',player2,0,true,false),(trade,league,members[1],members[2],'proposer',NULL,25,false,false);
+    VALUES(trade,league,members[1],members[2],'proposer',player2,0,true,false),(trade,league,members[1],members[2],'proposer',NULL,987654321,false,false);
 
   INSERT INTO public.waiver_claims(league_id,league_season_id,member_id,player_id,status,priority_at_submission,process_date,bid_amount)
     VALUES(league,season,members[1],player2,'pending',1,current_date,999);
@@ -95,6 +95,11 @@ BEGIN
     (SELECT jsonb_agg(jsonb_build_object('id',g.id,'date',g.game_date,'home',g.home_team,'away',g.away_team,'homeScore',g.home_score,'awayScore',g.away_score) ORDER BY g.game_date,g.id)::jsonb FROM public.nba_games g WHERE g.nba_game_id LIKE '002%')
     =(SELECT jsonb_agg(jsonb_build_object('id',x.value->>'id','date',x.value->>'gameDate','home',x.value->>'homeTeam','away',x.value->>'awayTeam','homeScore',(x.value->>'homeScore')::integer,'awayScore',(x.value->>'awayScore')::integer) ORDER BY x.value->>'gameDate',x.value->>'id')::jsonb FROM (SELECT value FROM jsonb_array_elements(r->'items') UNION ALL SELECT value FROM jsonb_array_elements(v->'items')) x),
     'nba games match nba_games');
+  r:=public.public_read_v2(league,'nba-games',jsonb_build_object('date','2026-12-01'),token_key);
+  PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')>0 AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'items') x WHERE x->>'gameDate'<>'2026-12-01'),'nba games date filter matches');
+  r:=public.public_read_v2(league,'player-games',jsonb_build_object('player',player1,'season',2027,'week',1),token_key);
+  PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')=2 AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(r->'items') x WHERE x->>'playerId'<>player1::text OR (x->>'weekNumber')::integer<>1),'player game filters match');
+  PERFORM pg_temp.check_rules((public.public_read_v2(league,'nba-games',jsonb_build_object('date','2026-02-30'),token_key)->>'status')::integer=400,'impossible date rejected');
 
   r:=public.public_read_v2(league,'league-history','{}',token_key);
   v:=public.view_league_history(league,members[1],'{}');
@@ -156,7 +161,7 @@ BEGIN
   PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')=1 AND (r->'items'->0->>'holderOverallPick')::integer=1,'pick swaps match draft_pick_swaps');
 
   r:=public.public_read_v2(league,'trade-terms',jsonb_build_object('trade',trade),token_key);
-  PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')=2 AND (SELECT sum((x->>'faabAmount')::integer) FROM jsonb_array_elements(r->'items') x)=25 AND r->'items'->0->>'toIR' IN ('true','false'),'completed trade terms expose FAAB and roster destinations');
+  PERFORM pg_temp.check_rules((r->>'status')::integer=200 AND jsonb_array_length(r->'items')=2 AND (SELECT count(*) FROM jsonb_array_elements(r->'items') x WHERE x->>'kind'='budget' AND x->>'side'='proposer' AND NOT (x ? 'faabAmount'))=1 AND r->'items'->0->>'toIR' IN ('true','false') AND r::text NOT LIKE '%987654321%','completed trade terms expose roster destinations without budget amounts');
   PERFORM pg_temp.check_rules(public.public_read_v2(league,'trade-terms',jsonb_build_object('trade',pending),token_key)=public.public_read_v2(league,'trade-terms',jsonb_build_object('trade',gen_random_uuid()),token_key),'pending trade terms stay private');
 
   r:=public.public_read_v2(league,'rookie-prospects','{}',token_key);
@@ -164,7 +169,7 @@ BEGIN
 
   FOR name IN SELECT unnest(ARRAY['player-games','nba-games','player-season-totals','player-windows','weekly-standings','weeks','league-history','playoff-bracket','playoff-seeds','season-settings','dynasty-rankings','dynasty-pick-values','pick-values','draft-order','draft-swaps','trade-terms','rookie-prospects']) LOOP
     r:=public.public_read_v2(league,name,'{}',token_key);
-    PERFORM pg_temp.check_rules(r::text NOT LIKE '%PRIVATE_SENTINEL%' AND r::text NOT LIKE '%ABCDEFGHIJKLMNOP%' AND r::text NOT LIKE '%bid_amount%' AND r::text NOT LIKE '%waiver_priority%' AND r::text NOT LIKE '%email%' AND r::text NOT LIKE '%lineup%','private values absent from catch-up resource '||name);
+    PERFORM pg_temp.check_rules(r::text NOT LIKE '%PRIVATE_SENTINEL%' AND r::text NOT LIKE '%ABCDEFGHIJKLMNOP%' AND r::text NOT LIKE '%987654321%' AND r::text NOT LIKE '%bid_amount%' AND r::text NOT LIKE '%waiver_priority%' AND r::text NOT LIKE '%email%' AND r::text NOT LIKE '%lineup%','private values absent from catch-up resource '||name);
   END LOOP;
 
   PERFORM pg_temp.check_rules(NOT has_function_privilege('anon','public.public_read_v2(uuid,text,jsonb,text)','EXECUTE') AND NOT has_function_privilege('authenticated','public.public_read_v2(uuid,text,jsonb,text)','EXECUTE'),'reader remains service-only');

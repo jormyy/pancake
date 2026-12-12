@@ -85,6 +85,13 @@ function numberOption(value, fallback, max) {
   return Number(value)
 }
 function queryOptions(options, name) {
+  const calendarDate = (value) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
+    const [year, month, day] = value.split('-').map(Number)
+    if (year < 1 || month < 1 || month > 12 || day < 1) return false
+    const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0
+    return day <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+  }
   const params = new URLSearchParams()
   numberOption(options.limit, 25, 50)
   numberOption(options.week, 1, 60)
@@ -103,7 +110,7 @@ function queryOptions(options, name) {
     if (!['league','limit','cursor','sort','direction'].includes(key) && !supported[name].filters.includes(key)) throw new CliError(`--${key} is not supported for ${name}`, 2)
     if (key === 'sort' && !supported[name].sorts.includes(options[key])) throw new CliError('Invalid sort field', 2)
     if (key === 'direction' && !['asc','desc'].includes(options[key])) throw new CliError('Invalid sort direction', 2)
-    if (key === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(options[key])) throw new CliError('Invalid text filter', 2)
+    if (key === 'date' && !calendarDate(options[key])) throw new CliError('Invalid text filter', 2)
     if (['query','position','source','tier'].includes(key) && (options[key].length > 100 || /[\u0000-\u001f]/.test(options[key]))) throw new CliError('Invalid text filter', 2)
     params.set(key, options[key])
   }

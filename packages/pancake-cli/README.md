@@ -35,7 +35,6 @@ Beyond the original league, roster, schedule, stats, draft, and trade reads, the
 The new options are `--days 7|15` for recent form, `--date YYYY-MM-DD` for NBA games, and `--source` and `--tier` for dynasty and pick values.
 
 Only completed trades with a completion time are public. Pending offers, accepted unexecuted trades, bids, claims, messages, account data, and lineups are excluded.
-FAAB amounts in completed trades are public; waiver bids, budget balances, and weekly add counts are excluded.
 Waiver eligibility describes an unrostered player. It does not reveal a manager's pending claims or legal roster capacity.
 No share token, Supabase key, database connection, or commissioner action is required.
 The package contains no operator command and performs no mutations.

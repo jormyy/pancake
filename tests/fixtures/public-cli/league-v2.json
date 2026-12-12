@@ -869,12 +869,12 @@
           "toTeamId": "sample",
           "toTeamName": "sample",
           "side": "sample",
+          "kind": "player",
           "playerId": "sample",
           "playerName": "sample",
           "pickId": "sample",
           "pickSeasonYear": 1,
           "pickRound": 1,
-          "faabAmount": 1,
           "toIR": false,
           "toTaxi": false
         }

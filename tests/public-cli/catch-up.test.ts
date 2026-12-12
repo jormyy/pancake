@@ -31,7 +31,7 @@ describe('public read catch-up', () => {
   })
 
   it('rejects invalid window and date filters before reading', async () => {
-    for (const [resource, query] of [['player-windows', 'days=3'], ['nba-games', 'date=2026-1-1'], ['nba-games', 'date=not-a-date']]) {
+    for (const [resource, query] of [['player-windows', 'days=3'], ['nba-games', 'date=2026-1-1'], ['nba-games', 'date=not-a-date'], ['nba-games', 'date=2026-02-30']]) {
       const response = (await handler()(new Request(`http://localhost/public/v2/${resource}?league=${league}&${query}`), `/public/v2/${resource}`))!
       expect(response.status).toBe(400)
     }
@@ -44,6 +44,7 @@ describe('public read catch-up', () => {
   it('validates the new options locally', async () => {
     expect((await invoke(['player-windows', '--league', league, '--days', '3', '--fixture', 'tests/fixtures/public-cli/league-v2.json'])).code).toBe(2)
     expect((await invoke(['nba-games', '--league', league, '--date', '2026-1-1', '--fixture', 'tests/fixtures/public-cli/league-v2.json'])).code).toBe(2)
+    expect((await invoke(['nba-games', '--league', league, '--date', '2026-02-30', '--fixture', 'tests/fixtures/public-cli/league-v2.json'])).code).toBe(2)
     expect((await invoke(['teams', '--league', league, '--days', '7', '--fixture', 'tests/fixtures/public-cli/league-v2.json'])).code).toBe(2)
     expect((await invoke(['player-windows', '--league', league, '--days', '7', '--fixture', 'tests/fixtures/public-cli/league-v2.json'])).code).toBe(0)
   })

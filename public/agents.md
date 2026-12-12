@@ -160,7 +160,7 @@ CLI JSON errors use `$schema: "urn:pancake:cli:v2:error"` and an exit code in `e
 The API excludes accounts, emails, profiles, invite codes, notifications, messages, and lineup assignments.
 It excludes claims, private bids, pending trade offers, negotiations, notes, veto votes, and trade estimates.
 Only completed trades with a completion timestamp are public. Accepted trades awaiting execution are excluded.
-Completed auction sale prices and FAAB amounts in completed trades are public. Waiver bid amounts and budget balances are excluded.
+Completed auction sale prices are public. Budget-transfer amounts are excluded.
 `free-agents` includes unrostered players on waivers.
 `waiverEligible` describes public availability, not whether a manager's claim can succeed.
 

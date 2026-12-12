@@ -4840,6 +4840,15 @@
                 "maxLength": 64,
                 "x-overflow": "truncate"
               },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "player",
+                  "pick",
+                  "budget"
+                ],
+                "maxLength": 6
+              },
               "playerId": {
                 "type": [
                   "string",
@@ -4874,9 +4883,6 @@
                   "null"
                 ]
               },
-              "faabAmount": {
-                "type": "integer"
-              },
               "toIR": {
                 "type": "boolean"
               },
@@ -4895,12 +4901,12 @@
               "toTeamId",
               "toTeamName",
               "side",
+              "kind",
               "playerId",
               "playerName",
               "pickId",
               "pickSeasonYear",
               "pickRound",
-              "faabAmount",
               "toIR",
               "toTaxi"
             ]
