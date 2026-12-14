@@ -59,7 +59,7 @@ npm run release -- --candidate <full-sha> --config evidence/live-release-inputs.
 Running this command, or its rollback, is the consent for its live writes: the Supabase CLI cannot ask anyone inside the runner.
 Every hosted Supabase command names `projectRef`, so a project exported in the shell cannot redirect it.
 The runner passes `--yes` to its queries, which only read, and to the Edge deploys and the migration push.
-The dumps and the migration dry run go without it: they need no consent, and with it the CLI may also lift the project's network bans.
+The dumps and the migration dry run need no consent and go without it, because CLI 3 reads `--yes` on a dump as leave to lift network bans.
 
 This runner is Edge-first, unlike the manual order in the [database runbook](../../supabase/RELEASE-DB.md), so replay evidence must cover Edge compatibility with the old database.
 Smoke needs healthy Edge, a fake chunk that returns `404` with `no-store`, and zero recent invocation errors.

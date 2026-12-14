@@ -366,7 +366,7 @@ it('finishes an unattended live release when the CLI demands a target and consen
   expect(hosted.deployed).toEqual(['api', 'api'])
 })
 
-it('gives no consent to the live dump or migration dry run, where the CLI would also lift network bans', async () => {
+it('gives no consent to the live dumps or the migration dry runs, which need none', async () => {
   const { hosted, options, dependencies } = await liveFixture()
   await release(options, dependencies)
   const readOnly = hosted.commands.filter(args => args[1] === 'dump' || args.includes('--dry-run'))
