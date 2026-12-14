@@ -36,7 +36,7 @@ export type PlayerRowProps = {
     metadata?: ReactNode
     live?: boolean
     compact?: boolean
-    variant?: 'compact' | 'standard'
+    variant?: 'compact' | 'standard' | 'table'
     showTags?: boolean
 }
 
@@ -77,6 +77,7 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
         detailsNode = <PlayerDetailsLine team={team} positions={positions} jersey={resolvedJersey} />
     }
     const showEligibility = showTags && (Boolean(onTaxi) || isTaxiEligible(yearsExp ?? null, careerGames ?? null))
+    const statsStyle = variant === 'table' ? styles.tableStats : showTags ? styles.statsWithTags : styles.stats
     return <View style={compact ? styles.rowCompact : styles.row} testID="player-row-content">
         <View testID="player-row-avatar"><BirthdayAvatar name={name} uri={avatarUri} size={avatarSize} birthdate={birthdate} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</View>
         <View style={compact ? styles.copyCompact : styles.copy}>
@@ -90,9 +91,9 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
                 {lineupPin ? <LineupPinTag pin={lineupPin} /> : null}
                 {metadata}
             </View>
-            {stats != null || showEligibility ? <View style={showTags ? styles.statsWithTags : styles.stats} testID="player-stats-line">
+            {stats != null || showEligibility ? <View style={statsStyle} testID="player-stats-line">
                 {stats == null ? null : showEligibility ? <View style={styles.statsContent}>{statsContent}</View> : statsContent}
-                {showEligibility ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null} /> : null}
+                {showEligibility ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null && variant !== 'table'} /> : null}
             </View> : null}
         </View>
     </View>
@@ -140,6 +141,7 @@ const styles = StyleSheet.create({
     metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
     stats: { minHeight: textStyles.meta.lineHeight, minWidth: 0 },
     statsWithTags: { minHeight: textStyles.meta.lineHeight, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap },
+    tableStats: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' },
     statsContent: { flexShrink: 1, minWidth: 0 },
     statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
     statLive: { ...componentTokens.playerRow.metadata, color: colors.success, fontVariant: ['tabular-nums'] },
