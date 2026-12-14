@@ -1,7 +1,8 @@
 # Release from a Mac
 
 The runner reads evidence/release-inputs.json by default; `--config <file>` selects another file.
-It needs Node 22, Git, Supabase CLI, gh, Deno, and tar; database dumps also need Docker.
+It needs Node 22, Git, Supabase CLI 2.122, gh, Deno, and tar; database dumps also need Docker.
+Do not run a live release with Supabase CLI 3: it refuses unattended hosted queries and function deploys without `--yes`, and the runner does not pass it there.
 Use the logged-in Supabase and gh CLIs for a live release.
 Do not put production credentials in input files or receipts.
 The production Supabase project is `ceeytbfmwsnzalxlkalc`.

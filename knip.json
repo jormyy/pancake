@@ -19,8 +19,7 @@
     "expo-asset",
     "expo-updates",
     "npm",
-    "playwright-core",
-    "prettier"
+    "playwright-core"
   ],
   "ignoreBinaries": [
     "psql",

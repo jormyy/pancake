@@ -10,7 +10,15 @@ const generator = path.resolve('scripts/generate-database-types.mjs')
 
 const enums = ['league_status', 'league_member_role', 'draft_type', 'draft_status', 'nomination_status', 'roster_slot_type', 'nba_position', 'waiver_claim_status', 'trade_status', 'trade_side', 'veto_type', 'matchup_type']
 
-const baseTables: Record<string, string> = Object.fromEntries(['profiles', 'leagues', 'league_members', 'league_seasons', 'players', 'roster_players', 'weekly_lineups', 'player_game_stats', 'matchups', 'drafts', 'draft_picks'].map(name => [name, name === 'roster_players' ? '{ Row: { id: string; player_id: string } }' : '{ Row: unknown }']))
+// As printed by Supabase CLI 2.122.1, 3.0.0 and 3.6.0, cut to the columns around the computed one.
+const rosterPlayers = `{
+                  Row: {
+                    "player_id": string,"taxi_start_season_year": number | null,"locked_until_slate_end": boolean | null
+                  }
+                  ComputedFields: "locked_until_slate_end"
+                }`
+
+const baseTables: Record<string, string> = Object.fromEntries(['profiles', 'leagues', 'league_members', 'league_seasons', 'players', 'roster_players', 'weekly_lineups', 'player_game_stats', 'matchups', 'drafts', 'draft_picks'].map(name => [name, name === 'roster_players' ? rosterPlayers : '{ Row: unknown }']))
 
 const partitionParents = ['edge_invocations', 'league_events', 'perf_beacons']
 
@@ -20,7 +28,9 @@ const rpcFunctions = `set_lineup_player_pin: { Args: { p_pin?: string } }; activ
 
 const schema = (tables: Record<string, string>, graphqlTables = `{
       [_ in never]: never
-    }`) => `export type Database = {
+    }`) => `export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
+
+export type Database = {
   graphql_public: {
     Tables: ${graphqlTables}
     Views: {
@@ -81,8 +91,10 @@ const withGenerator = async (run: (directory: string) => Promise<void>) => {
   }
 }
 
-const provide = (directory: string, generated: string) =>
-  writeFile(path.join(directory, 'supabase'), `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(generated)})\n`, { mode: 0o700 })
+const provide = (directory: string, generated: string, version = '3.6.0') =>
+  writeFile(path.join(directory, 'supabase'), `#!/usr/bin/env node
+process.stdout.write(process.argv[2] === '--version' ? ${JSON.stringify(`${version}\n`)} : ${JSON.stringify(generated)})
+`, { mode: 0o700 })
 
 const record = async (directory: string, generated: string) => {
   await provide(directory, generated)
@@ -104,29 +116,39 @@ const assertCheckFails = (directory: string) => {
 }
 
 test('database type generation compiles after retired enums leave the schema', async () => {
-  const directory = await mkdtemp(path.join(tmpdir(), 'pancake-type-generator-'))
-  try {
-    await mkdir(path.join(directory, 'types'))
-    const generated = `export type Database = { public: {
-      Enums: { ${enums.map(name => `${name}: string`).join('; ')} }
-      Tables: { ${Object.entries(baseTables).map(([name, type]) => `${name}: ${type}`).join('; ')} }
-      Functions: { ${rpcFunctions} }
-    } }`
-    await provide(directory, generated)
-    execFileSync(process.execPath, [generator], {
-      cwd: directory, env: { ...process.env, PATH: `${directory}${path.delimiter}${process.env.PATH}` },
-    })
+  await withGenerator(async directory => {
+    await record(directory, schema(baseTables))
     const output = await readFile(path.join(directory, 'types/database.ts'), 'utf8')
     assert.match(output, /p_pin\?: string \| null/)
     assert.match(output, /checkpoint_at: string \| null/)
     assert.match(output, /checked_at: string \| null/)
     assert.match(output, /game_time: string \| null/)
-    assert.match(output, /id: string;?\s*locked_until_slate_end: boolean \| null;?\s*player_id: string/)
     const program = ts.createProgram([path.join(directory, 'types/database.ts')], { noEmit: true, noLib: true, strict: true, types: [] })
     assert.deepEqual(program.getSemanticDiagnostics().map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')), [])
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  })
+})
+
+test('the roster lock column appears once, as the CLI generates it', async () => {
+  await withGenerator(async directory => {
+    await record(directory, schema(baseTables))
+    const output = await readFile(path.join(directory, 'types/database.ts'), 'utf8')
+    assert.deepEqual(output.match(/.*locked_until_slate_end.*/g)?.map(line => line.trim()), [
+      'locked_until_slate_end: boolean | null',
+      'ComputedFields: "locked_until_slate_end"',
+    ])
+    assertCheckPasses(directory)
+  })
+})
+
+test('a CLI that leaves computed columns out is refused and the recorded types stay', async () => {
+  await withGenerator(async directory => {
+    await record(directory, schema(baseTables))
+    const recorded = await readFile(path.join(directory, 'types/database.ts'), 'utf8')
+    await provide(directory, schema({ ...baseTables, roster_players: '{ Row: { player_id: string } }' }), '2.114.0')
+    assert.throws(() => generate(directory), /Supabase CLI 2\.114\.0 is too old/)
+    assertCheckFails(directory)
+    assert.equal(await readFile(path.join(directory, 'types/database.ts'), 'utf8'), recorded)
+  })
 })
 
 test('check accepts unchanged schemas across month boundaries', async () => {

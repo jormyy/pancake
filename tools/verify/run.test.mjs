@@ -55,6 +55,11 @@ test('isolated config replaces all exposed ports and only the temporary project 
   assert.match(isolated, /\[functions.api\]\nverify_jwt = false/)
 })
 
+test('a config from a revision that says [inbucket] starts as [local_smtp] on its own port', () => {
+  const isolated = stackConfig('[studio]\nport = 54323\n[inbucket]\nenabled = true\nport = 54324\n[storage]\nenabled = true', 'pancake-rev-test', 54120)
+  assert.equal(isolated, '[studio]\nport = 54122\n[local_smtp]\nenabled = true\nport = 54123\n[storage]\nenabled = true')
+})
+
 test('feature map has the generator shape and covers every required area', async () => {
   const root = new URL('../../.claude/skills/verify-pancake/', import.meta.url)
   const skill = await readFile(new URL('SKILL.md', root), 'utf8')

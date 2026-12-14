@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stackConfig } from '../../tools/verify/run.mjs'
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const baselineRef = process.env.R8_BASELINE_REF ?? '33069cfc'
@@ -17,20 +18,6 @@ else if (process.env.DOCKER_HOST) cleanEnv.DOCKER_HOST = process.env.DOCKER_HOST
 const output = (command, args, cwd = repo) =>
   execFileSync(command, args, { cwd, env: cleanEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
 const run = (command, args, cwd = repo) => execFileSync(command, args, { cwd, env: cleanEnv, stdio: 'inherit' })
-
-const stackConfig = (source, id, base) => {
-  const portOffsets = { api: 0, db: 1, studio: 2, inbucket: 3, analytics: 6, 'db.pooler': 8 }
-  let section = ''
-  return source.split('\n').map(line => {
-    const header = line.match(/^\[([^\]]+)\]/)
-    if (header) section = header[1]
-    if (/^project_id\s*=/.test(line)) return `project_id = "${id}"`
-    if (/^port\s*=/.test(line) && section in portOffsets) return `port = ${base + portOffsets[section]}`
-    if (/^shadow_port\s*=/.test(line)) return `shadow_port = ${base - 1}`
-    if (/^inspector_port\s*=/.test(line)) return `inspector_port = ${base + 9}`
-    return line
-  }).join('\n')
-}
 
 const freeBlock = async () => {
   for (let attempt = 0; attempt < 100; attempt++) {

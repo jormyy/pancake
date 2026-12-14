@@ -12,7 +12,7 @@ The client uses Expo Router, React Native Web, and TypeScript. Supabase provides
 
 ## Local development
 
-Requires Node 22.12+, npm, Docker, and the Supabase CLI.
+Requires Node 22.12+, npm, Docker, and Supabase CLI 2.122 or newer.
 
 ```sh
 npm ci && cp .env.example .env
