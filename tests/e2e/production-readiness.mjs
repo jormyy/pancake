@@ -74,7 +74,8 @@ const runHosted = (projectRef, args, options) => projectRef
   ? run('supabase', [...args, '--project-ref', projectRef], options)
   : { status: null, stdout: '', stderr: 'No Supabase project is linked, so no hosted command ran.' }
 
-// Supabase CLI 3 refuses an unattended hosted query without `--yes`. Every query here only reads.
+// Supabase CLI 3 refuses an unattended hosted query without consent. Every query here only reads, but
+// `--read-only` cannot decrypt the Vault token that the cron probe looks for, and CLI 2.122 rejects it.
 const queryLinkedDb = (projectRef, sql) =>
   runHosted(projectRef, ['db', 'query', '--linked', '--yes', '--agent=no', '-o', 'json', sql], { timeout: 45000 })
 
