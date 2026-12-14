@@ -29,7 +29,7 @@ BEGIN
   FOREACH relation IN ARRAY ARRAY['public.standings_current','public.matchup_totals','public.player_season_averages',
     'public.trade_value_cache','private.trade_value_publications','public.league_change_hints','private.league_version_pending',
     'public.nba_games','public.player_game_stats','private.score_input_revisions','private.work_items',
-    'public.edge_invocations','public.league_events','cron.job_run_details','net._http_response'] LOOP
+    'public.edge_invocations','public.league_events','net._http_response'] LOOP
     EXECUTE format('CREATE TRIGGER io_observe AFTER INSERT OR UPDATE OR DELETE ON %s FOR EACH ROW EXECUTE FUNCTION pg_temp.observe_io()',relation);
   END LOOP;
 END;
