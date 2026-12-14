@@ -17,6 +17,9 @@ BEGIN
     INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id,acquired_via)
       VALUES(f.league_id,f.season_id,f.member_ids[1],player,'draft') RETURNING id INTO rostered;
     INSERT INTO public.league_seasons(league_id,season_year,is_current) VALUES(f.league_id,9573,false);
+    -- A league in use already has these hint rows, so a new hint updates one and checks no foreign key.
+    INSERT INTO public.league_change_hints(league_id,topic,revision,updated_at)
+      VALUES(f.league_id,'inventory',1,now()-interval '1 hour'),(f.league_id,'score',1,now()-interval '1 hour') ON CONFLICT DO NOTHING;
     INSERT INTO private.league_hint_pending(league_id) VALUES(f.league_id);
     INSERT INTO private.player_stats_hint_pending(league_id) VALUES(f.league_id);
     INSERT INTO private.league_version_pending(transaction_id,league_id,topics,sources) VALUES('3',f.league_id,ARRAY['score'],ARRAY['matchups']);
@@ -46,13 +49,13 @@ BEGIN
   RETURN pid;
 END;
 $$;
--- The limits are those of the cron job. Its transaction sees only this test's work and is always rolled back.
-CREATE FUNCTION pg_temp.start_dispatcher(p_publication uuid) RETURNS void LANGUAGE plpgsql AS $$
+-- The default limits are those of the cron job. Its transaction sees only this test's work and is always rolled back.
+CREATE FUNCTION pg_temp.start_dispatcher(p_publication uuid,p_lock_timeout text DEFAULT '250ms') RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM extensions.dblink_exec('dispatcher',format($sql$
     BEGIN;
     SET LOCAL statement_timeout='5s';
-    SET LOCAL lock_timeout='250ms';
+    SET LOCAL lock_timeout=%2$L;
     SET LOCAL app.supabase_url='http://127.0.0.1:1';
     SET LOCAL app.edge_internal_token='lock-order-fixture';
     DELETE FROM private.work_items;
@@ -60,7 +63,7 @@ BEGIN
     UPDATE private.worker_controls SET paused=false,scheduler_level='normal' WHERE id;
     UPDATE private.work_kinds SET cadence=NULL,due_offset=NULL,cadence_zone=NULL WHERE cadence IS NOT NULL;
     DO $do$ BEGIN PERFORM private.work_enqueue('trade-publication',%1$L,now(),jsonb_build_object('publicationId',%1$L)); END $do$;
-  $sql$,p_publication));
+  $sql$,p_publication,p_lock_timeout));
 END;
 $$;
 CREATE FUNCTION pg_temp.start_drop(f order_fixture,p_lock_timeout text) RETURNS void LANGUAGE plpgsql AS $$
@@ -87,10 +90,12 @@ BEGIN
   RETURN answer;
 END;
 $$;
-CREATE FUNCTION pg_temp.wait_until_blocked(p_waiter integer,p_holder integer) RETURNS void LANGUAGE plpgsql AS $$
+-- With a session name, the wait also ends when that session's query does.
+CREATE FUNCTION pg_temp.wait_until_blocked(p_waiter integer,p_holder integer,p_session text DEFAULT NULL) RETURNS void LANGUAGE plpgsql AS $$
 DECLARE deadline timestamptz:=clock_timestamp()+interval '4 seconds';
 BEGIN
   WHILE NOT p_holder=ANY(pg_blocking_pids(p_waiter)) LOOP
+    EXIT WHEN p_session IS NOT NULL AND extensions.dblink_is_busy(p_session)=0;
     IF clock_timestamp()>deadline THEN RAISE EXCEPTION 'FAIL: the second session never waited for the first'; END IF;
     PERFORM pg_sleep(0.01);
   END LOOP;
@@ -98,6 +103,36 @@ END;
 $$;
 CREATE FUNCTION pg_temp.refresh_outcome() RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.ask('dispatcher',$sql$SELECT string_agg(concat_ws(': ',status,last_error),'; ') FROM private.work_items WHERE kind='refresh-views'$sql$);
+$$;
+
+-- The cron job's 250 ms limit hides a wrong order in a step that gives up its locks at the limit and leaves the work for
+-- later. Without that limit, a step that holds a row the drop needs makes the drop fail.
+DO $$
+DECLARE f order_fixture; step text; drop_pid integer; dispatcher_pid integer;
+BEGIN
+  SELECT * INTO f FROM order_fixture WHERE scenario='drop first';
+  drop_pid:=pg_temp.connect('drop');
+  dispatcher_pid:=pg_temp.connect('dispatcher');
+  FOREACH step IN ARRAY ARRAY['flush_player_stats_hints()','flush_league_inventory_hints(1000)','flush_deferred_league_versions(1000)',
+    format('publish_trade_changes(%L)',f.publication_id),'enqueue_screen_views(now())'] LOOP
+    PERFORM pg_temp.start_drop(f,'500ms');
+    PERFORM pg_temp.take_first_drop_locks(f);
+    PERFORM pg_temp.start_dispatcher(f.publication_id,'0');
+    PERFORM extensions.dblink_send_query('dispatcher','SELECT private.'||step);
+    PERFORM pg_temp.wait_until_blocked(dispatcher_pid,drop_pid,'dispatcher');
+    BEGIN
+      PERFORM pg_temp.ask('drop',format('SELECT public.drop_player_atomic(%L)',f.roster_player_id));
+      PERFORM extensions.dblink_exec('drop','SET CONSTRAINTS ALL IMMEDIATE');
+    EXCEPTION WHEN OTHERS THEN
+      RAISE EXCEPTION 'FAIL: % holds a row that a drop in progress needs (%)',step,SQLERRM;
+    END;
+    PERFORM extensions.dblink_exec('drop','ROLLBACK');
+    PERFORM * FROM extensions.dblink_get_result('dispatcher') AS t(done text);
+    PERFORM * FROM extensions.dblink_get_result('dispatcher') AS t(done text);
+    PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
+  END LOOP;
+  PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('dispatcher');
+END;
 $$;
 
 EXECUTE make_next('drop first');
