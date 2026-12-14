@@ -50,7 +50,9 @@ A cron startup timeout does not name the slow inner statement, and an empty fail
 A roster write locks the league, its season, its `private.screen_refresh_queue` row, then its `public.league_versions` row.
 Dispatcher work takes the same order, and holds those locks until its turn ends.
 A refresh or a hint leaves a league that a write holds for a later turn; a trade publication waits for it and is retried after a lock timeout.
-After changing this order, run `tests/db/drop-dispatcher-lock-order.sql` only against the local stack.
+A trade write shares the league lock with the dispatcher, and takes the other two rows in this order when it commits.
+When the dispatcher keeps either row for more than 100 ms, the trade still saves, and the dispatcher's next turn publishes its locked assets.
+After changing this order, run `npm run test:db:trade-write-contention`, `tests/db/drop-dispatcher-lock-order.sql` and `tests/db/trade-offer-dispatcher-locks.sql` only against the local stack.
 
 ### Lock waits during live scoring
 

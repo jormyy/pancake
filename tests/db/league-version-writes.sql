@@ -10,7 +10,8 @@ SELECT :'HOST' IN ('127.0.0.1','localhost') AND :'PORT'=:'version_db_port' AS ve
   DO $$ BEGIN RAISE EXCEPTION 'Use the private loopback version test database.'; END $$;
 \endif
 SET statement_timeout='60s';
--- The minute dispatcher updates this league's screen refresh row, and a trade offer waits only 100 ms for that lock.
+-- The minute dispatcher updates this league's screen refresh row, and a trade offer that waits 100 ms for that lock leaves its
+-- version change to the dispatcher, which would change the counts below.
 -- Holding the cron job's own guard makes the job skip its turns until this session ends.
 SELECT pg_advisory_lock(hashtext('work-dispatcher'));
 SET lock_timeout='5s';
