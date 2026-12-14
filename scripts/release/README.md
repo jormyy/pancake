@@ -1,8 +1,7 @@
 # Release from a Mac
 
 The runner reads evidence/release-inputs.json by default; `--config <file>` selects another file.
-It needs Node 22, Git, Supabase CLI 2.122, gh, Deno, and tar; database dumps also need Docker.
-Do not run a live release with Supabase CLI 3: it refuses unattended hosted queries and function deploys without `--yes`, and the runner does not pass it there.
+It needs Node 22, Git, Supabase CLI 2.122 or newer (including 3.x), gh, Deno, and tar; database dumps also need Docker.
 Use the logged-in Supabase and gh CLIs for a live release.
 Do not put production credentials in input files or receipts.
 The production Supabase project is `ceeytbfmwsnzalxlkalc`.
@@ -57,6 +56,11 @@ A planned function absent from the deployed list stays deployed on rollback.
 npm run release -- --candidate <full-sha> --config evidence/live-release-inputs.json
 ```
 
+Running this command, or its rollback, is the consent for its live writes: the Supabase CLI cannot ask anyone inside the runner.
+Every hosted Supabase command names `projectRef`, so a project exported in the shell cannot redirect it.
+The runner passes `--yes` to its queries, which only read, and to the Edge deploys and the migration push.
+The dumps and the migration dry run go without it: they need no consent, and with it the CLI may also lift the project's network bans.
+
 This runner is Edge-first, unlike the manual order in the [database runbook](../../supabase/RELEASE-DB.md), so replay evidence must cover Edge compatibility with the old database.
 Smoke needs healthy Edge, a fake chunk that returns `404` with `no-store`, and zero recent invocation errors.
 
@@ -73,6 +77,7 @@ npm run release -- --rollback --candidate <full-sha>
 Rollback reads its inputs from state, verifies the backup, redeploys the saved previous Edge source, and prints the saved recovery SQL path without executing it or reversing database migrations.
 Unstamped backups redeploy each function from its own verified commit tree and record `restoredFunctions`; a live rollback then requires an unstamped healthy marker and an active deployed function.
 New functions that the previous release lacks stay deployed and appear in the receipt.
+Supabase CLI 3 refuses a config that says `[inbucket]`, as releases before its rename do, so the runner deploys those from a copy that says `[local_smtp]` and leaves the verified backup unchanged.
 Verification runs before any deploy: changed, missing, or wrong-version backup files and metadata refuse the rollback with no function deployed.
 Roll back the frontend yourself; a rolled-back state cannot resume promotion.
 `--dry-run --rollback` checks the saved artifact without a deploy.

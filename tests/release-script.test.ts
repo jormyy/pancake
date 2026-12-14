@@ -299,6 +299,81 @@ it('refuses a corrupted rollback artifact before running any commands', async ()
 })
 
 
+const projectRef = 'standinproductionref'
+const squash = 'e'.repeat(40)
+
+// Stands in for Supabase CLI 3 with nobody at the terminal and another project in SUPABASE_PROJECT_ID.
+function unattendedHostedCli() {
+  const hosted = { applied: new Array<string>(), deployed: new Array<string>(), commands: new Array<string[]>() }
+  const supabase = async (args: string[]) => {
+    hosted.commands.push(args)
+    const valueOf = (flag: string) => args[args.indexOf(flag) + 1]
+    const named = args.includes('--project-ref') ? valueOf('--project-ref') : 'anotherprojectinenvs'
+    if (args[0] === 'projects') return ''
+    if (args[0] === 'db' && !args.includes('--linked')) throw new Error('This command would use the local stack')
+    if (named !== projectRef) throw new Error(`Project not found: ${named}`)
+    const dryRun = args.includes('--dry-run')
+    const writes = (args[0] === 'db' && (args[1] === 'query' || (args[1] === 'push' && !dryRun))) || (args[0] === 'functions' && args[1] === 'deploy')
+    if (writes && !args.includes('--yes')) throw new Error('Confirmation required: rerun with --yes')
+    if (args[1] === 'dump') await writeFile(valueOf('--file'), 'mock dump')
+    if (args[1] === 'query') return args.at(-1)?.includes('edge_invocations') ? '[{"errors":0}]' : JSON.stringify(hosted.applied.map(file => ({ version: file.split('_')[0] })))
+    if (args[1] === 'push' && dryRun) return hosted.applied.includes(migration) ? '' : `Would push these migrations:\n • ${migration}\n`
+    if (args[1] === 'push') hosted.applied.push(migration)
+    if (args[1] === 'deploy') hosted.deployed.push(args[2])
+    return ''
+  }
+  return { hosted, supabase }
+}
+
+async function liveFixture() {
+  const fixture = await rehearsalFixture()
+  const { root, cfg } = fixture
+  await writeFile(path.join(root, 'supabase/migrations', migration), 'select 1;')
+  await mkdir(path.join(root, 'supabase/.temp'), { recursive: true })
+  await writeFile(path.join(root, 'supabase/.temp/project-ref'), projectRef)
+  const rehearsal = path.join(root, `evidence/releases/${candidate}/dry-run`)
+  await mkdir(rehearsal, { recursive: true })
+  await writeFile(path.join(rehearsal, 'state.json'), JSON.stringify({ candidate, completed: { receipt: {} } }))
+  const { stackRoot: _stackRoot, pullRequestReceipt: _receipt, ...inputs } = cfg
+  await writeFile(path.join(root, 'live.json'), JSON.stringify({ ...inputs, frontendUrl: 'https://app.example', edgeUrl: 'https://edge.example/functions/v1/api', projectRef, pr: 1 }))
+  const { hosted, supabase } = unattendedHostedCli()
+  let merged = false
+  const run = vi.fn(async (bin: string, args: string[], cwd: string) => {
+    if (bin === 'supabase') return { stdout: await supabase(args), stderr: '' }
+    if (bin === 'gh') {
+      if (args[1] === 'merge') merged = true
+      if (args[0] === 'api') return { stdout: JSON.stringify({ sha: squash, parents: [{ sha: main }], tree: { sha: main } }), stderr: '' }
+      return { stdout: JSON.stringify({ ...pr(), ...(merged ? { state: 'MERGED', mergeCommit: { oid: squash } } : {}) }), stderr: '' }
+    }
+    if (bin === 'git' && args[0] === 'ls-remote') return { stdout: `${main}\trefs/heads/main`, stderr: '' }
+    if (bin !== 'git' && bin !== 'tar') throw new Error(`Unexpected live command: ${bin}`)
+    return (fixture.run as (bin: string, args: string[], cwd: string) => Promise<{ stdout: string; stderr: string }>)(bin, args, cwd)
+  })
+  const edgeCommit = () => hosted.deployed.length === 0 ? main : merged ? squash : candidate
+  const fetch = vi.fn(async (url: URL) => {
+    if (url.pathname.endsWith('/health')) return new Response(JSON.stringify({ ok: true, commitSha: edgeCommit(), edgeArtifactDigest: 'd'.repeat(64) }))
+    if (url.pathname.endsWith('release-provenance.json')) return new Response(JSON.stringify({ commitSha: merged ? squash : main, bundleDigest: 'c'.repeat(64) }))
+    return new Response('missing', { status: 404, headers: { 'cache-control': 'no-store' } })
+  })
+  return { hosted, options: { root, candidate, dryRun: false, configFile: 'live.json' }, dependencies: { run, fetch } }
+}
+
+it('finishes an unattended live release when the CLI demands a target and consent', async () => {
+  const { hosted, options, dependencies } = await liveFixture()
+  const result = await release(options, dependencies)
+  expect(JSON.parse(await readFile(result.file, 'utf8'))).toMatchObject({ dryRun: false, productionWrites: true, steps: STEP_ORDER.slice(0, -1) })
+  expect(hosted.applied).toEqual([migration])
+  expect(hosted.deployed).toEqual(['api', 'api'])
+})
+
+it('gives no consent to the live dump or migration dry run, where the CLI would also lift network bans', async () => {
+  const { hosted, options, dependencies } = await liveFixture()
+  await release(options, dependencies)
+  const readOnly = hosted.commands.filter(args => args[1] === 'dump' || args.includes('--dry-run'))
+  expect(readOnly.map(args => args[1])).toEqual(['dump', 'dump', 'push', 'push'])
+  expect(readOnly.filter(args => args.includes('--yes'))).toEqual([])
+})
+
 it.each([
   ['gh', ['pr', 'merge', '1', '--squash']],
   ['vercel', ['deploy', '--prod']],
@@ -609,8 +684,8 @@ it('deploys each unstamped function from its own verified root in live rollback'
   expect(events.map(([bin]) => bin)).toEqual(['deno', 'deno', 'supabase', 'supabase'])
   expect(events.map(([, args]) => args[0])).toEqual(['bundle', 'bundle', 'functions', 'functions'])
   expect(events.filter(([bin]) => bin === 'supabase').map(([, args, cwd]) => [args, cwd])).toEqual([
-    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/api')], path.join(root, 'previous-edge/deploy/api')],
-    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api', '--workdir', path.join(root, 'previous-edge/deploy/live-poll')], path.join(root, 'previous-edge/deploy/live-poll')],
+    [['functions', 'deploy', 'api', '--project-ref', 'a'.repeat(20), '--use-api', '--yes', '--workdir', path.join(root, 'previous-edge/deploy/api')], path.join(root, 'previous-edge/deploy/api')],
+    [['functions', 'deploy', 'live-poll', '--project-ref', 'a'.repeat(20), '--use-api', '--yes', '--workdir', path.join(root, 'previous-edge/deploy/live-poll')], path.join(root, 'previous-edge/deploy/live-poll')],
   ])
   for (const slug of ['api', 'live-poll']) {
     const record = ctx.state.completed.backup.edge.functions[slug]
@@ -742,8 +817,8 @@ it('refuses a changed archived function file before deploying either function', 
   expect(run).not.toHaveBeenCalled()
 })
 
-async function stampedEdgeFixture(stampDigest: string) {
-  const { root, edgeMain } = await edgeRepository()
+async function stampedEdgeFixture(stampDigest: string, configToml = edgeConfig) {
+  const { root, edgeMain } = await edgeRepository(configToml)
   await writeRelative(root, 'scripts/stamp-edge-release-provenance.mjs', `import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -768,6 +843,34 @@ export const stampEdgeReleaseProvenance = async ({ commitSha }) => ({
   }
   return { root, edgeMain, ctx }
 }
+
+// Supabase CLI 3 loads the config beside a function before it deploys, and stops at a renamed section.
+const deployRefusingInbucket = (deployed: string[]) => vi.fn(async (bin: string, args: string[], _cwd: string) => {
+  if (bin !== 'supabase') return { stdout: '', stderr: '' }
+  if (args[1] === 'list') return { stdout: JSON.stringify(previousMetadata), stderr: '' }
+  const workdir = args[args.indexOf('--workdir') + 1]
+  if ((await readFile(path.join(workdir, 'supabase/config.toml'), 'utf8')).includes('[inbucket]')) throw new Error('inbucket in supabase/config.toml is no longer supported')
+  deployed.push(await readFile(path.join(workdir, `supabase/functions/${args[2]}/index.ts`), 'utf8'))
+  return { stdout: '', stderr: '' }
+})
+const inbucketConfig = `[inbucket]\nport = 54324\n\n${edgeConfig}`
+
+it('restores a stamped release whose config still says [inbucket], twice, without touching its backup', async () => {
+  const { root, ctx } = await stampedEdgeFixture('d'.repeat(64), inbucketConfig)
+  ctx.state.completed.backup = await backup(ctx)
+  const deployed: string[] = []
+  const live = { ...ctx, dryRun: false, config: { ...ctx.config, projectRef }, run: deployRefusingInbucket(deployed) }
+  for (let attempt = 0; attempt < 2; attempt++) await rollback(live)
+  expect(deployed).toEqual([apiSource('v2'), pollSource('v1'), apiSource('v2'), pollSource('v1')])
+  expect(await readFile(path.join(root, 'previous-edge/supabase/config.toml'), 'utf8')).toBe(inbucketConfig)
+})
+
+it('restores unstamped functions whose configs still say [inbucket]', async () => {
+  const { ctx } = await preparedMixedBackup(inbucketConfig)
+  const deployed: string[] = []
+  await rollback({ ...ctx, dryRun: false, config: { ...ctx.config, projectRef }, run: deployRefusingInbucket(deployed) })
+  expect(deployed).toEqual([apiSource('v2'), pollSource('v1')])
+})
 
 it('keeps the strict stamped backup path and archives the deployed commit', async () => {
   const { root, edgeMain, ctx } = await stampedEdgeFixture('d'.repeat(64))

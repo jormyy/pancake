@@ -1,10 +1,10 @@
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { changedFunctions, configuredFunctions } from './changed-functions.mjs'
 import { checkSource } from './preflight.mjs'
-import { checkedFetch, digest, fullSha, marker, nonempty, readJson, requireValue, saveJson, sha256, sql, unstampedEdgeIdentity, verifyFiles } from './runtime.mjs'
+import { checkedFetch, databaseTarget, digest, fullSha, marker, nonempty, readJson, requireValue, saveJson, sha256, sql, unstampedEdgeIdentity, verifyFiles } from './runtime.mjs'
 
 const migrationQuery = 'select version from supabase_migrations.schema_migrations order by version'
 const invocationQuery = `select count(*)::int as errors from public.edge_invocations
@@ -232,7 +232,7 @@ export async function backup(ctx) {
   await saveJson(localFile(ctx, 'migration-list.json'), migrations)
   for (const [name, extra] of [['schema.sql', []], ['data.sql', ['--data-only', '--use-copy', '--schema', 'public,private,analytics']]]) {
     const file = localFile(ctx, name)
-    await ctx.run('supabase', ['db', 'dump', ctx.dryRun ? '--local' : '--linked', ...extra, '--file', file], ctx.databaseRoot)
+    await ctx.run('supabase', ['db', 'dump', ...databaseTarget(ctx), ...extra, '--file', file], ctx.databaseRoot)
     await nonempty(file)
   }
   await saveJson(localFile(ctx, 'frontend-before.json'), frontend)
@@ -324,6 +324,23 @@ export async function verifyBackup(ctx) {
   }
 }
 
+// Supabase CLI 3 refuses to deploy beside a config that says [inbucket], as every release before the
+// rename does. The section only names the local mail server, so a restored function is unaffected.
+const deployableConfig = config => config.replace(/^\[inbucket\]/m, '[local_smtp]')
+
+async function prepareStampedDeployRoot(ctx) {
+  const backupRoot = localFile(ctx, 'previous-edge')
+  const config = await readFile(path.join(backupRoot, 'supabase/config.toml'), 'utf8')
+  const deployable = deployableConfig(config)
+  if (deployable === config) return backupRoot
+  // A repeated rollback verifies the backup again, so the rename goes into a copy.
+  const deployRoot = localFile(ctx, 'previous-edge-deploy')
+  await rm(deployRoot, { recursive: true, force: true })
+  await cp(backupRoot, deployRoot, { recursive: true })
+  await writeFile(path.join(deployRoot, 'supabase/config.toml'), deployable)
+  return deployRoot
+}
+
 function reconcileVerifyJwt(config, slug, verifyJwt) {
   const lines = config.split('\n')
   const header = `[functions.${slug}]`
@@ -346,8 +363,8 @@ async function prepareUnstampedDeployRoot(ctx, record) {
   await mkdir(path.join(deployRoot, 'supabase'), { recursive: true, mode: 0o700 })
   const config = await readFile(path.join(sourceRoot, 'supabase/config.toml'))
   requireValue(sha256(config) === record.fileHashes['supabase/config.toml'], `Edge source config changed: ${record.slug}`)
-  const configBytes = typeof record.verifyJwt === 'boolean' ? Buffer.from(reconcileVerifyJwt(config.toString('utf8'), record.slug, record.verifyJwt)) : config
-  await writeFile(path.join(deployRoot, 'supabase/config.toml'), configBytes)
+  const deployable = deployableConfig(config.toString('utf8'))
+  await writeFile(path.join(deployRoot, 'supabase/config.toml'), typeof record.verifyJwt === 'boolean' ? reconcileVerifyJwt(deployable, record.slug, record.verifyJwt) : deployable)
   for (const [file, expectedHash] of Object.entries(record.downloadedFiles).sort(([a], [b]) => a.localeCompare(b))) {
     requireValue(!path.isAbsolute(file) && file.startsWith('supabase/functions/') && !file.split('/').includes('..'), `Edge deploy path is invalid: ${file}`)
     const bytes = await readFile(path.join(sourceRoot, file))
@@ -443,7 +460,7 @@ async function installFunctions(ctx, targets) {
       requireValue(response.ok, `Local function deploy returned HTTP ${response.status}`)
     }
   } else if (!ctx.dryRun) {
-    for (const { slug, root } of targets) await ctx.run('supabase', ['functions', 'deploy', slug, '--project-ref', ctx.config.projectRef, '--use-api', '--workdir', root], root)
+    for (const { slug, root } of targets) await ctx.run('supabase', ['functions', 'deploy', slug, '--project-ref', ctx.config.projectRef, '--use-api', '--yes', '--workdir', root], root)
   }
 }
 
@@ -469,7 +486,7 @@ export async function databasePlan(ctx) {
   const versions = files.map(file => file.split('_')[0])
   requireValue(rows.every(row => versions.includes(row.version)), 'Database history includes migrations absent from the candidate')
   const pending = files.filter(file => !rows.some(row => row.version === file.split('_')[0]))
-  const { stdout, stderr } = await ctx.run('supabase', ['db', 'push', ctx.dryRun ? '--local' : '--linked', '--dry-run'], ctx.databaseRoot)
+  const { stdout, stderr } = await ctx.run('supabase', ['db', 'push', ...databaseTarget(ctx), '--dry-run'], ctx.databaseRoot)
   const output = `${stdout}\n${stderr}`
   await writeFile(localFile(ctx, 'db-push-dry-run.txt'), output, { mode: 0o600 })
   const listed = [...new Set(output.match(/\b\d{14}_[\w-]+\.sql\b/g) ?? [])].sort()
@@ -482,7 +499,7 @@ export async function databasePush(ctx) {
   const plan = await databasePlan(ctx)
   const approved = resultOf(ctx, 'db-dry-run')
   requireValue(plan.pending.every(file => approved.pending.includes(file)), 'Migration plan changed after approval')
-  if (!ctx.dryRun) await ctx.run('supabase', ['db', 'push', '--linked', '--yes'], ctx.databaseRoot)
+  if (!ctx.dryRun) await ctx.run('supabase', ['db', 'push', ...databaseTarget(ctx), '--yes'], ctx.databaseRoot)
   const versions = (await sql(ctx, migrationQuery)).map(row => row.version)
   const expected = ctx.dryRun ? approved.versions.filter(version => !approved.pending.some(file => file.startsWith(`${version}_`))) : approved.versions
   requireValue(JSON.stringify(versions) === JSON.stringify(expected), 'Database history differs after push')
@@ -591,8 +608,9 @@ export async function rollback(ctx) {
     }
     await installFunctions(ctx, targets)
   } else {
-    for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge' })
-    await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: localFile(ctx, 'previous-edge') })))
+    const deployRoot = await prepareStampedDeployRoot(ctx)
+    for (const slug of backup.previousFunctions) restoredFunctions.push({ slug, commitSha: backup.edge.commitSha, root: 'previous-edge', deployRoot: path.basename(deployRoot) })
+    await installFunctions(ctx, backup.previousFunctions.map(slug => ({ slug, root: deployRoot })))
   }
   if (!ctx.dryRun || localTarget(ctx)) {
     if (backup.edge?.stamped === false) {

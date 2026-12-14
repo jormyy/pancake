@@ -108,8 +108,15 @@ export async function marker(ctx, url, kind, expectedSha, expectedDigest, { allo
   return value
 }
 
+// `--linked` alone follows SUPABASE_PROJECT_ID before the checkout's link, so a live command also
+// names the project that preflight checked.
+export const databaseTarget = ctx => ctx.dryRun ? ['--local'] : ['--linked', '--project-ref', ctx.config.projectRef]
+
 export async function sql(ctx, query) {
-  const args = ['db', 'query', ctx.dryRun ? '--local' : '--linked', '--agent=no', '-o', 'json', query]
+  // Supabase CLI 3 refuses an unattended hosted query without `--yes`. Its `--read-only` needs no
+  // consent, but CLI 2.122 rejects that flag.
+  const consent = ctx.dryRun ? [] : ['--yes']
+  const args = ['db', 'query', ...databaseTarget(ctx), ...consent, '--agent=no', '-o', 'json', query]
   const { stdout } = await ctx.run('supabase', args, ctx.databaseRoot)
   const result = JSON.parse(stdout)
   requireValue(Array.isArray(result), 'Unexpected Supabase query output')

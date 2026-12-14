@@ -68,8 +68,18 @@ const legacyKeyNames = (rows) => {
 
 const startsWith = (value, prefix) => typeof value === 'string' && value.startsWith(prefix)
 
-const linkedDbRows = (label, sql) => {
-  const result = run('supabase', ['db', 'query', '--linked', '-o', 'json', sql], { timeout: 45000 })
+// Every hosted command names the linked project. Without a target, Supabase CLI 3 checks the local
+// stack, and SUPABASE_PROJECT_ID redirects `--linked` on every version.
+const runHosted = (projectRef, args, options) => projectRef
+  ? run('supabase', [...args, '--project-ref', projectRef], options)
+  : { status: null, stdout: '', stderr: 'No Supabase project is linked, so no hosted command ran.' }
+
+// Supabase CLI 3 refuses an unattended hosted query without `--yes`. Every query here only reads.
+const queryLinkedDb = (projectRef, sql) =>
+  runHosted(projectRef, ['db', 'query', '--linked', '--yes', '--agent=no', '-o', 'json', sql], { timeout: 45000 })
+
+const linkedDbRows = (projectRef, label, sql) => {
+  const result = queryLinkedDb(projectRef, sql)
   if (result.status !== 0) {
     return {
       ok: false,
@@ -79,7 +89,7 @@ const linkedDbRows = (label, sql) => {
   }
 
   const parsed = parseJson(result.stdout)
-  if (!Array.isArray(parsed?.rows)) {
+  if (!Array.isArray(parsed)) {
     return {
       ok: false,
       rows: null,
@@ -87,7 +97,7 @@ const linkedDbRows = (label, sql) => {
     }
   }
 
-  return { ok: true, rows: parsed.rows, evidence: `${label} completed.` }
+  return { ok: true, rows: parsed, evidence: `${label} completed.` }
 }
 
 const decodeSupabaseKeychainValue = (value) => {
@@ -204,7 +214,7 @@ const main = async () => {
     evidence: projectRef ? '[linked-project-ref-present]' : 'supabase/.temp/project-ref is missing',
   })
 
-  const secrets = run('supabase', ['secrets', 'list', '-o', 'json'])
+  const secrets = runHosted(projectRef, ['secrets', 'list', '-o', 'json'])
   const hasSecretKeys = secrets.status === 0 && hasSecretName(secrets.stdout, 'SUPABASE_SECRET_KEYS')
   const hasInternalToken = secrets.status === 0 &&
     (hasSecretName(secrets.stdout, 'PANCAKE_EDGE_INTERNAL_TOKEN') ||
@@ -232,7 +242,7 @@ const main = async () => {
       : `Missing verify_jwt = false config for: ${missingNoJwt.join(', ')}`,
   })
 
-  const apiKeys = run('supabase', ['projects', 'api-keys', '-o', 'json'])
+  const apiKeys = runHosted(projectRef, ['projects', 'api-keys', '-o', 'json'])
   const apiKeyRows = parseJson(apiKeys.stdout)
   const hasPublishableKey = hasKeyType(apiKeyRows, 'publishable')
   const hasSecretKey = hasKeyType(apiKeyRows, 'secret')
@@ -287,7 +297,7 @@ const main = async () => {
     evidence: adminKeyProbe.evidence,
   })
 
-  const dbQuery = run('supabase', ['db', 'query', '--linked', 'select now();'], { timeout: 45000 })
+  const dbQuery = queryLinkedDb(projectRef, 'select now();')
   rows.push({
     requirement: 'Linked Supabase DB query access',
     status: statusFrom(dbQuery.status === 0),
@@ -296,7 +306,7 @@ const main = async () => {
       : cleanMessage(dbQuery.stderr || dbQuery.stdout || String(dbQuery.error), { maxLines: 6 }),
   })
 
-  const cronTokenProbe = linkedDbRows('DB cron internal token probe', `
+  const cronTokenProbe = linkedDbRows(projectRef, 'DB cron internal token probe', `
 SELECT
   COALESCE(
     NULLIF(current_setting('app.edge_internal_token', true), ''),
@@ -333,12 +343,12 @@ SELECT
       : cronTokenProbe.evidence,
   })
 
-  const dbPush = run('supabase', ['db', 'push', '--dry-run'], { timeout: 45000 })
+  const dbPush = runHosted(projectRef, ['db', 'push', '--linked', '--dry-run'], { timeout: 45000 })
   rows.push({
     requirement: 'Linked Supabase migration dry-run',
     status: statusFrom(dbPush.status === 0),
     evidence: dbPush.status === 0
-      ? 'supabase db push --dry-run completed.'
+      ? 'supabase db push --linked --dry-run completed.'
       : cleanMessage(dbPush.stderr || dbPush.stdout || String(dbPush.error), { maxLines: 6 }),
   })
 
@@ -418,7 +428,7 @@ SELECT
     '- Manual flags are only accepted for host/dashboard operations that are not readable through local repo, Supabase CLI state, or the Supabase Management API.',
     '- Before disabling legacy Supabase JWT keys, deploy the Supabase `api`, `process-trades`, and `close-expired-nominations` Edge Functions and verify `/functions/v1/api/health`.',
     '- To disable legacy Supabase JWT keys after Supabase Edge API verification, use the Supabase Management API endpoint: `PUT https://api.supabase.com/v1/projects/{ref}/api-keys/legacy?enabled=false`.',
-    '- If linked Supabase DB access fails, provide `SUPABASE_DB_PASSWORD` or restore Supabase temporary login-role creation, then rerun `supabase db query --linked "select now();"` and `supabase db push --dry-run`.',
+    '- If linked Supabase DB access fails, provide `SUPABASE_DB_PASSWORD` or restore Supabase temporary login-role creation, then rerun `supabase db query --linked "select now();"` and `supabase db push --linked --dry-run`.',
   ]
 
   await writeReportIfChanged(REPORT_PATH, `${lines.join('\n')}\n`)
