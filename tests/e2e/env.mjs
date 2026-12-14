@@ -86,13 +86,35 @@ const extractJson = (text) => {
   return JSON.parse(text.slice(start, end + 1))
 }
 
-/** @param {string} target @param {string} label @param {string} sql @param {number} [timeout] */
-export const querySupabaseDb = (target, label, sql, timeout = 45000) => {
+export const linkedProjectRef = () => {
+  const refPath = path.join(ROOT, 'supabase/.temp/project-ref')
+  return existsSync(refPath) ? readFileSync(refPath, 'utf8').trim() : ''
+}
+
+const cliTakesReadOnly = () => Number.parseInt(runCommand('supabase', ['--version']).stdout, 10) >= 3
+
+/** @param {boolean} consent */
+const hostedQueryArgs = (consent) => {
+  const projectRef = linkedProjectRef()
+  if (!projectRef) throw new Error('No Supabase project is linked, so no hosted query ran.')
+  // SUPABASE_PROJECT_ID outranks the checkout's link when `--linked` stands alone.
+  const target = ['--linked', '--project-ref', projectRef]
+  if (consent) return [...target, '--yes']
+  return cliTakesReadOnly() ? [...target, '--read-only'] : target
+}
+
+/**
+ * Runs one statement. `consent` approves it on a hosted project, so pass it only for a statement that
+ * needs it. Without it, Supabase CLI 3 runs a hosted statement with `--read-only`, which refuses every
+ * write; CLI 2.122 has no such mode and runs whatever it is given.
+ * @param {string} target @param {string} label @param {string} sql @param {{ consent?: boolean }} [options]
+ */
+export const querySupabaseDb = (target, label, sql, { consent = false } = {}) => {
   const args = ['db', 'query', '--output', 'json', '--agent', 'yes']
-  if (target === 'linked') args.push('--linked')
+  if (target === 'linked') args.push(...hostedQueryArgs(consent))
   args.push(sql)
 
-  const result = runCommand('supabase', args, { timeout })
+  const result = runCommand('supabase', args, { timeout: 45000 })
   if (result.status !== 0) {
     throw new Error(`${target} ${label}: ${cleanMessage(result.stderr || result.stdout || result.error?.message)}`)
   }

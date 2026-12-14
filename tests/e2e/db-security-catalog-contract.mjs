@@ -9,17 +9,24 @@ const phases = ['pre-migration', 'post-migration']
 export const parseCatalogOptions = (args) => {
   const phaseArgs = args.filter((arg) => arg.startsWith('--phase='))
   const targets = args.filter((arg) => ['--local', '--linked'].includes(arg))
+  const flags = args.filter((arg) => ['--catalog-only', '--allow-probe-cleanup'].includes(arg))
   if (phaseArgs.length !== 1 || !phases.includes(phaseArgs[0].slice(8))) {
     throw new Error('Exactly one --phase=pre-migration or --phase=post-migration is required')
   }
-  if (targets.length > 1 || args.filter((arg) => arg === '--catalog-only').length > 1 ||
-      args.some((arg) => ![...phaseArgs, ...targets, '--catalog-only'].includes(arg))) {
+  if (targets.length > 1 || new Set(flags).size !== flags.length ||
+      args.length !== phaseArgs.length + targets.length + flags.length) {
     throw new Error('Unknown or duplicate catalog option')
+  }
+  const catalogOnly = flags.includes('--catalog-only')
+  const allowProbeCleanup = flags.includes('--allow-probe-cleanup')
+  if (allowProbeCleanup && (catalogOnly || targets[0] !== '--linked')) {
+    throw new Error('--allow-probe-cleanup applies only to a --linked run that includes the signup probe')
   }
   return {
     phase: phaseArgs[0].slice(8),
     targets: [targets[0] === '--linked' ? 'linked' : 'local'],
-    catalogOnly: args.includes('--catalog-only'),
+    catalogOnly,
+    allowProbeCleanup,
   }
 }
 
