@@ -18,7 +18,7 @@ Start it with `npm run verify:launch`.
 
 ## Local stack
 
-Use Node 22, Docker, the Supabase CLI, and PostgreSQL client 15 or newer.
+Use Node 22, Docker, Supabase CLI 2.122 or newer (including 3.x), and PostgreSQL client 15 or newer.
 
 1. Set the isolated project ID and all ports in `supabase/config.toml`.
 2. Run `supabase start`.

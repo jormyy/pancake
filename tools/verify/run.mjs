@@ -44,11 +44,16 @@ export function requireLocal(value, protocol = 'http:') {
 }
 
 export function stackConfig(source, id, base) {
-  const portOffsets = { api: 0, db: 1, studio: 2, inbucket: 3, analytics: 6, 'db.pooler': 8 }
+  const portOffsets = { api: 0, db: 1, studio: 2, local_smtp: 3, analytics: 6, 'db.pooler': 8 }
   let section = ''
   return source.split('\n').map(line => {
-    const header = line.match(/^\[([^\]]+)\]/)
-    if (header) section = header[1]
+    const header = line.match(/^\[([^\]]+)\]/)?.[1]
+    // Configs from older revisions say [inbucket], which Supabase CLI 3 refuses.
+    if (header === 'inbucket') {
+      section = 'local_smtp'
+      return '[local_smtp]'
+    }
+    if (header) section = header
     if (/^project_id\s*=/.test(line)) return `project_id = "${id}"`
     if (/^port\s*=/.test(line) && section in portOffsets) return `port = ${base + portOffsets[section]}`
     if (/^shadow_port\s*=/.test(line)) return `shadow_port = ${base - 1}`

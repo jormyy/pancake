@@ -48,6 +48,7 @@ export type Database = {
           status: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           created_at?: string
@@ -101,6 +102,7 @@ export type Database = {
           placed_at: string
           to_taxi: boolean
         }
+        ComputedFields: never
         Insert: {
           amount: number
           id?: string
@@ -135,13 +137,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "bids_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "bids_member_id_fkey"
             columns: ["member_id"]
             isOneToOne: false
@@ -165,8 +160,9 @@ export type Database = {
           draft_id: string
           id: string
           league_id: string
-          metadata: Json
+          metadata: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_user_id?: string | null
@@ -174,7 +170,7 @@ export type Database = {
           draft_id: string
           id?: string
           league_id: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Update: {
           action?: string
@@ -183,7 +179,7 @@ export type Database = {
           draft_id?: string
           id?: string
           league_id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -207,13 +203,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "draft_audit_logs_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       draft_budgets: {
@@ -224,6 +213,7 @@ export type Database = {
           member_id: string
           remaining: number
         }
+        ComputedFields: never
         Insert: {
           draft_id: string
           id?: string
@@ -262,6 +252,7 @@ export type Database = {
           member_id: string
           position: number
         }
+        ComputedFields: never
         Insert: {
           draft_id: string
           id?: string
@@ -306,6 +297,7 @@ export type Database = {
           season_year: number
           status: string
         }
+        ComputedFields: never
         Insert: {
           counterparty_member_id: string
           counterparty_overall_pick?: number | null
@@ -370,13 +362,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "draft_pick_swaps_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       draft_picks: {
@@ -399,6 +384,7 @@ export type Database = {
           season_year: number
           used_at: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           current_owner_id: string
@@ -460,13 +446,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "draft_picks_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "draft_picks_original_owner_id_fkey"
             columns: ["original_owner_id"]
             isOneToOne: false
@@ -488,6 +467,7 @@ export type Database = {
           joined_at: string
           member_id: string
         }
+        ComputedFields: never
         Insert: {
           draft_id: string
           joined_at?: string
@@ -541,6 +521,7 @@ export type Database = {
           timer_expiry_behavior: string
           timer_paused_remaining_seconds: number | null
         }
+        ComputedFields: never
         Insert: {
           budget_per_team?: number | null
           completed_at?: string | null
@@ -614,13 +595,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "drafts_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "drafts_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -640,6 +614,7 @@ export type Database = {
           title: string
           url: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -680,6 +655,7 @@ export type Database = {
           tier: string
           trade_value: number
         }
+        ComputedFields: never
         Insert: {
           derived: boolean
           draft_year: number
@@ -718,7 +694,7 @@ export type Database = {
           rebounds: number | null
           scoring_format: string
           source: string
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           source_player_id: string | null
           source_player_name: string
           source_positions: string[]
@@ -731,6 +707,7 @@ export type Database = {
           turnovers: number | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           age?: number | null
           assists?: number | null
@@ -748,7 +725,7 @@ export type Database = {
           rebounds?: number | null
           scoring_format?: string
           source: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           source_player_id?: string | null
           source_player_name: string
           source_positions?: string[]
@@ -778,7 +755,7 @@ export type Database = {
           rebounds?: number | null
           scoring_format?: string
           source?: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           source_player_id?: string | null
           source_player_name?: string
           source_positions?: string[]
@@ -821,6 +798,7 @@ export type Database = {
           worker_started_at: string | null
           worker_status: string | null
         }
+        ComputedFields: never
         Insert: {
           dispatch_claimed_at?: string | null
           dispatch_job_key?: string | null
@@ -881,66 +859,7 @@ export type Database = {
           worker_started_at: string | null
           worker_status: string | null
         }
-        Insert: {
-          dispatch_claimed_at?: string | null
-          dispatch_job_key?: string | null
-          dispatch_period_key?: string | null
-          error_message?: string | null
-          function_name: string
-          id?: never
-          invocation_key?: string | null
-          queued_at?: string
-          reconciled_at?: string | null
-          request_id?: number | null
-          status_code?: number | null
-          sync_run_id?: string | null
-          work_item_id?: number | null
-          work_lease_token?: string | null
-          worker_finished_at?: string | null
-          worker_started_at?: string | null
-          worker_status?: string | null
-        }
-        Update: {
-          dispatch_claimed_at?: string | null
-          dispatch_job_key?: string | null
-          dispatch_period_key?: string | null
-          error_message?: string | null
-          function_name?: string
-          id?: never
-          invocation_key?: string | null
-          queued_at?: string
-          reconciled_at?: string | null
-          request_id?: number | null
-          status_code?: number | null
-          sync_run_id?: string | null
-          work_item_id?: number | null
-          work_lease_token?: string | null
-          worker_finished_at?: string | null
-          worker_started_at?: string | null
-          worker_status?: string | null
-        }
-        Relationships: []
-      }
-      edge_invocations_y2026m11: {
-        Row: {
-          dispatch_claimed_at: string | null
-          dispatch_job_key: string | null
-          dispatch_period_key: string | null
-          error_message: string | null
-          function_name: string
-          id: number
-          invocation_key: string | null
-          queued_at: string
-          reconciled_at: string | null
-          request_id: number | null
-          status_code: number | null
-          sync_run_id: string | null
-          work_item_id: number | null
-          work_lease_token: string | null
-          worker_finished_at: string | null
-          worker_started_at: string | null
-          worker_status: string | null
-        }
+        ComputedFields: never
         Insert: {
           dispatch_claimed_at?: string | null
           dispatch_job_key?: string | null
@@ -1001,6 +920,7 @@ export type Database = {
           worker_started_at: string | null
           worker_status: string | null
         }
+        ComputedFields: never
         Insert: {
           dispatch_claimed_at?: string | null
           dispatch_job_key?: string | null
@@ -1061,6 +981,68 @@ export type Database = {
           worker_started_at: string | null
           worker_status: string | null
         }
+        ComputedFields: never
+        Insert: {
+          dispatch_claimed_at?: string | null
+          dispatch_job_key?: string | null
+          dispatch_period_key?: string | null
+          error_message?: string | null
+          function_name: string
+          id?: never
+          invocation_key?: string | null
+          queued_at?: string
+          reconciled_at?: string | null
+          request_id?: number | null
+          status_code?: number | null
+          sync_run_id?: string | null
+          work_item_id?: number | null
+          work_lease_token?: string | null
+          worker_finished_at?: string | null
+          worker_started_at?: string | null
+          worker_status?: string | null
+        }
+        Update: {
+          dispatch_claimed_at?: string | null
+          dispatch_job_key?: string | null
+          dispatch_period_key?: string | null
+          error_message?: string | null
+          function_name?: string
+          id?: never
+          invocation_key?: string | null
+          queued_at?: string
+          reconciled_at?: string | null
+          request_id?: number | null
+          status_code?: number | null
+          sync_run_id?: string | null
+          work_item_id?: number | null
+          work_lease_token?: string | null
+          worker_finished_at?: string | null
+          worker_started_at?: string | null
+          worker_status?: string | null
+        }
+        Relationships: []
+      }
+      edge_invocations_y2027m02: {
+        Row: {
+          dispatch_claimed_at: string | null
+          dispatch_job_key: string | null
+          dispatch_period_key: string | null
+          error_message: string | null
+          function_name: string
+          id: number
+          invocation_key: string | null
+          queued_at: string
+          reconciled_at: string | null
+          request_id: number | null
+          status_code: number | null
+          sync_run_id: string | null
+          work_item_id: number | null
+          work_lease_token: string | null
+          worker_finished_at: string | null
+          worker_started_at: string | null
+          worker_status: string | null
+        }
+        ComputedFields: never
         Insert: {
           dispatch_claimed_at?: string | null
           dispatch_job_key?: string | null
@@ -1110,6 +1092,7 @@ export type Database = {
           member_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           balance: number
           id?: string
@@ -1139,13 +1122,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "faab_balances_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -1183,7 +1159,7 @@ export type Database = {
           projection_date: string | null
           projection_type: string
           raw_player_cell: string | null
-          raw_stats: Json
+          raw_stats: NonNullable<Json>
           rebounds: number | null
           run_id: string
           season_year: number | null
@@ -1199,6 +1175,7 @@ export type Database = {
           turnovers: number | null
           week_number: number | null
         }
+        ComputedFields: never
         Insert: {
           assists?: number | null
           blocks?: number | null
@@ -1217,7 +1194,7 @@ export type Database = {
           projection_date?: string | null
           projection_type: string
           raw_player_cell?: string | null
-          raw_stats?: Json
+          raw_stats?: NonNullable<Json>
           rebounds?: number | null
           run_id: string
           season_year?: number | null
@@ -1251,7 +1228,7 @@ export type Database = {
           projection_date?: string | null
           projection_type?: string
           raw_player_cell?: string | null
-          raw_stats?: Json
+          raw_stats?: NonNullable<Json>
           rebounds?: number | null
           run_id?: string
           season_year?: number | null
@@ -1291,6 +1268,7 @@ export type Database = {
           season_year: number
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           game_date: string
           game_id: string
@@ -1322,7 +1300,7 @@ export type Database = {
           id: string
           league_id: string
           league_season_id: string | null
-          metadata: Json
+          metadata: NonNullable<Json>
           related_claim_id: string | null
           related_player_id: string | null
           related_trade_id: string | null
@@ -1330,6 +1308,7 @@ export type Database = {
           title: string
           visibility: Database["public"]["Enums"]["activity_visibility"]
         }
+        ComputedFields: never
         Insert: {
           actor_member_id?: string | null
           body?: string | null
@@ -1338,7 +1317,7 @@ export type Database = {
           id?: string
           league_id: string
           league_season_id?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           related_claim_id?: string | null
           related_player_id?: string | null
           related_trade_id?: string | null
@@ -1354,7 +1333,7 @@ export type Database = {
           id?: string
           league_id?: string
           league_season_id?: string | null
-          metadata?: Json
+          metadata?: NonNullable<Json>
           related_claim_id?: string | null
           related_player_id?: string | null
           related_trade_id?: string | null
@@ -1382,13 +1361,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "league_activity_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -1436,6 +1408,7 @@ export type Database = {
           league_id: string
           published_at: string
         }
+        ComputedFields: never
         Insert: {
           author_member_id?: string | null
           body: string
@@ -1472,13 +1445,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "league_announcements_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       league_audit_logs: {
@@ -1488,15 +1454,16 @@ export type Database = {
           created_at: string
           id: string
           league_id: string
-          metadata: Json
+          metadata: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
           action: string
           actor_user_id?: string | null
           created_at?: string
           id?: string
           league_id: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Update: {
           action?: string
@@ -1504,7 +1471,7 @@ export type Database = {
           created_at?: string
           id?: string
           league_id?: string
-          metadata?: Json
+          metadata?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -1528,13 +1495,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "league_audit_logs_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       league_change_hints: {
@@ -1546,6 +1506,7 @@ export type Database = {
           topic: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           details?: Json | null
           league_id: string
@@ -1568,21 +1529,22 @@ export type Database = {
         Row: {
           created_at: string
           league_id: string
-          scope: Json
+          scope: NonNullable<Json>
           topic: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           league_id: string
-          scope?: Json
+          scope?: NonNullable<Json>
           topic: string
           version: number
         }
         Update: {
           created_at?: string
           league_id?: string
-          scope?: Json
+          scope?: NonNullable<Json>
           topic?: string
           version?: number
         }
@@ -1599,16 +1561,17 @@ export type Database = {
       league_events: {
         Row: {
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           id: number
           kind: string
           league_id: string | null
           member_id: string | null
           summary: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind: string
           league_id?: string | null
@@ -1617,7 +1580,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind?: string
           league_id?: string | null
@@ -1640,13 +1603,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "league_events_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "league_events_member_id_fkey"
             columns: ["member_id"]
             isOneToOne: false
@@ -1658,16 +1614,17 @@ export type Database = {
       league_events_default: {
         Row: {
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           id: number
           kind: string
           league_id: string | null
           member_id: string | null
           summary: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind: string
           league_id?: string | null
@@ -1676,37 +1633,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          detail?: Json
-          id?: never
-          kind?: string
-          league_id?: string | null
-          member_id?: string | null
-          summary?: string
-        }
-        Relationships: []
-      }
-      league_events_y2026m11: {
-        Row: {
-          created_at: string
-          detail: Json
-          id: number
-          kind: string
-          league_id: string | null
-          member_id: string | null
-          summary: string
-        }
-        Insert: {
-          created_at?: string
-          detail?: Json
-          id?: never
-          kind: string
-          league_id?: string | null
-          member_id?: string | null
-          summary: string
-        }
-        Update: {
-          created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind?: string
           league_id?: string | null
@@ -1718,16 +1645,17 @@ export type Database = {
       league_events_y2026m12: {
         Row: {
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           id: number
           kind: string
           league_id: string | null
           member_id: string | null
           summary: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind: string
           league_id?: string | null
@@ -1736,7 +1664,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind?: string
           league_id?: string | null
@@ -1748,16 +1676,17 @@ export type Database = {
       league_events_y2027m01: {
         Row: {
           created_at: string
-          detail: Json
+          detail: NonNullable<Json>
           id: number
           kind: string
           league_id: string | null
           member_id: string | null
           summary: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
           id?: never
           kind: string
           league_id?: string | null
@@ -1766,7 +1695,38 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          detail?: Json
+          detail?: NonNullable<Json>
+          id?: never
+          kind?: string
+          league_id?: string | null
+          member_id?: string | null
+          summary?: string
+        }
+        Relationships: []
+      }
+      league_events_y2027m02: {
+        Row: {
+          created_at: string
+          detail: NonNullable<Json>
+          id: number
+          kind: string
+          league_id: string | null
+          member_id: string | null
+          summary: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          detail?: NonNullable<Json>
+          id?: never
+          kind: string
+          league_id?: string | null
+          member_id?: string | null
+          summary: string
+        }
+        Update: {
+          created_at?: string
+          detail?: NonNullable<Json>
           id?: never
           kind?: string
           league_id?: string | null
@@ -1782,6 +1742,7 @@ export type Database = {
           member_id: string
           player_id: string
         }
+        ComputedFields: never
         Insert: {
           exited_at?: string
           league_id: string
@@ -1810,13 +1771,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "league_member_taxi_exits_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "league_member_taxi_exits_league_id_member_id_fkey"
             columns: ["league_id", "member_id"]
             isOneToOne: false
@@ -1841,6 +1795,7 @@ export type Database = {
           team_name: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           joined_at?: string
@@ -1873,13 +1828,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "league_members_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "league_members_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
@@ -1894,6 +1842,7 @@ export type Database = {
           league_id: string
           player_id: string
         }
+        ComputedFields: never
         Insert: {
           exited_at?: string
           league_id: string
@@ -1917,13 +1866,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "league_player_taxi_exits_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -1953,6 +1895,7 @@ export type Database = {
           season_year: number
           skipped_weeks: number[]
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -2002,13 +1945,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "league_seasons_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       league_share_tokens: {
@@ -2020,6 +1956,7 @@ export type Database = {
           window_reads: number
           window_started_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           league_id: string
@@ -2051,13 +1988,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "league_share_tokens_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: true
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       league_versions: {
@@ -2067,6 +1997,7 @@ export type Database = {
           updated_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           league_id: string
           reader_ids?: string[]
@@ -2094,13 +2025,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "league_versions_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: true
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       leagues: {
@@ -2124,7 +2048,7 @@ export type Database = {
           playoff_total_weeks: number | null
           rookie_draft_order: string
           roster_size: number
-          scoring_settings: Json
+          scoring_settings: NonNullable<Json>
           slug: string
           status: Database["public"]["Enums"]["league_status"]
           taxi_max_seasons: number | null
@@ -2140,6 +2064,7 @@ export type Database = {
           waiver_mode: string
           weekly_add_limit: number | null
         }
+        ComputedFields: never
         Insert: {
           allow_inactive_trades?: boolean
           auction_budget?: number
@@ -2160,7 +2085,7 @@ export type Database = {
           playoff_total_weeks?: number | null
           rookie_draft_order?: string
           roster_size?: number
-          scoring_settings?: Json
+          scoring_settings?: NonNullable<Json>
           slug: string
           status?: Database["public"]["Enums"]["league_status"]
           taxi_max_seasons?: number | null
@@ -2196,7 +2121,7 @@ export type Database = {
           playoff_total_weeks?: number | null
           rookie_draft_order?: string
           roster_size?: number
-          scoring_settings?: Json
+          scoring_settings?: NonNullable<Json>
           slug?: string
           status?: Database["public"]["Enums"]["league_status"]
           taxi_max_seasons?: number | null
@@ -2241,6 +2166,7 @@ export type Database = {
           member_id: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           enabled?: boolean
@@ -2276,13 +2202,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "lineup_optimizer_settings_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -2324,6 +2243,7 @@ export type Database = {
           pin: string
           player_id: string
         }
+        ComputedFields: never
         Insert: {
           game_date: string
           league_id: string
@@ -2356,13 +2276,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "lineup_player_pins_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "lineup_player_pins_league_season_id_league_id_fkey"
             columns: ["league_season_id", "league_id"]
             isOneToOne: false
@@ -2392,6 +2305,7 @@ export type Database = {
           slot_count: number
           slot_type: Database["public"]["Enums"]["roster_slot_type"]
         }
+        ComputedFields: never
         Insert: {
           id?: string
           league_id: string
@@ -2419,13 +2333,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "lineup_slot_templates_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       lineup_tipoff_dispatches: {
@@ -2442,6 +2349,7 @@ export type Database = {
           tipoff_at: string
           token: string
         }
+        ComputedFields: never
         Insert: {
           attempts?: number
           error?: string | null
@@ -2483,6 +2391,7 @@ export type Database = {
           starter_done: boolean
           tipoff_at: string
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string
           error?: string | null
@@ -2524,6 +2433,7 @@ export type Database = {
           holder_id: string
           lock_key: number
         }
+        ComputedFields: never
         Insert: {
           acquired_at?: string
           expires_at: string
@@ -2541,15 +2451,16 @@ export type Database = {
       matchup_forecasts: {
         Row: {
           calculated_at: string
-          forecast: Json
+          forecast: NonNullable<Json>
           input_revision: number
           league_id: string
           matchup_id: string
           valid_until: string
         }
+        ComputedFields: never
         Insert: {
           calculated_at?: string
-          forecast: Json
+          forecast: NonNullable<Json>
           input_revision: number
           league_id: string
           matchup_id: string
@@ -2557,7 +2468,7 @@ export type Database = {
         }
         Update: {
           calculated_at?: string
-          forecast?: Json
+          forecast?: NonNullable<Json>
           input_revision?: number
           league_id?: string
           matchup_id?: string
@@ -2576,13 +2487,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "matchup_forecasts_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -2613,6 +2517,7 @@ export type Database = {
           refreshed_at: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           away_max_possible_points?: number | null
           away_points?: number | null
@@ -2648,13 +2553,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "matchup_totals_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -2703,6 +2601,7 @@ export type Database = {
           week_number: number
           winner_member_id: string | null
         }
+        ComputedFields: never
         Insert: {
           away_max_possible_points?: number | null
           away_member_id: string
@@ -2777,13 +2676,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "matchups_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "matchups_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -2805,15 +2697,16 @@ export type Database = {
           draft_year: number
           last_attempt_at: string
           last_error: string | null
-          official_picks: Json
+          official_picks: NonNullable<Json>
           source: string | null
         }
+        ComputedFields: never
         Insert: {
           board_stored_at?: string | null
           draft_year: number
           last_attempt_at: string
           last_error?: string | null
-          official_picks?: Json
+          official_picks?: NonNullable<Json>
           source?: string | null
         }
         Update: {
@@ -2821,7 +2714,7 @@ export type Database = {
           draft_year?: number
           last_attempt_at?: string
           last_error?: string | null
-          official_picks?: Json
+          official_picks?: NonNullable<Json>
           source?: string | null
         }
         Relationships: []
@@ -2851,6 +2744,7 @@ export type Database = {
           updated_at: string
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           away_score?: number
           away_team: string
@@ -2919,6 +2813,7 @@ export type Database = {
           status: Database["public"]["Enums"]["nomination_status"]
           winning_member_id: string | null
         }
+        ComputedFields: never
         Insert: {
           closed_at?: string | null
           countdown_expires_at?: string | null
@@ -2999,6 +2894,7 @@ export type Database = {
           label: string
           legacy_column: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           default_enabled: boolean
@@ -3025,7 +2921,7 @@ export type Database = {
           claim_token: string | null
           claimed_at: string | null
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           dead_lettered_at: string | null
           dedupe_key: string
           delivered_at: string | null
@@ -3045,6 +2941,7 @@ export type Database = {
           web_delivered_at: string | null
           web_failed_at: string | null
         }
+        ComputedFields: never
         Insert: {
           admitted_at?: string | null
           attempt_count?: number
@@ -3054,7 +2951,7 @@ export type Database = {
           claim_token?: string | null
           claimed_at?: string | null
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           dead_lettered_at?: string | null
           dedupe_key: string
           delivered_at?: string | null
@@ -3083,7 +2980,7 @@ export type Database = {
           claim_token?: string | null
           claimed_at?: string | null
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           dead_lettered_at?: string | null
           dedupe_key?: string
           delivered_at?: string | null
@@ -3116,20 +3013,21 @@ export type Database = {
       notification_preferences: {
         Row: {
           activity_enabled: boolean
-          category_settings: Json
+          category_settings: NonNullable<Json>
           draft_enabled: boolean
-          event_settings: Json
+          event_settings: NonNullable<Json>
           master_enabled: boolean
           trade_enabled: boolean
           updated_at: string
           user_id: string
           waiver_enabled: boolean
         }
+        ComputedFields: never
         Insert: {
           activity_enabled?: boolean
-          category_settings?: Json
+          category_settings?: NonNullable<Json>
           draft_enabled?: boolean
-          event_settings?: Json
+          event_settings?: NonNullable<Json>
           master_enabled?: boolean
           trade_enabled?: boolean
           updated_at?: string
@@ -3138,9 +3036,9 @@ export type Database = {
         }
         Update: {
           activity_enabled?: boolean
-          category_settings?: Json
+          category_settings?: NonNullable<Json>
           draft_enabled?: boolean
-          event_settings?: Json
+          event_settings?: NonNullable<Json>
           master_enabled?: boolean
           trade_enabled?: boolean
           updated_at?: string
@@ -3173,6 +3071,7 @@ export type Database = {
           transfer_bytes: number
           useful_ms: number
         }
+        ComputedFields: never
         Insert: {
           app_version: string
           bytes_complete: boolean
@@ -3229,54 +3128,7 @@ export type Database = {
           transfer_bytes: number
           useful_ms: number
         }
-        Insert: {
-          app_version: string
-          bytes_complete: boolean
-          cold: boolean
-          connection_type: string
-          device_class: string
-          id?: never
-          member_id: string
-          received_at?: string
-          request_count: number
-          sample_n: number
-          screen: string
-          transfer_bytes: number
-          useful_ms: number
-        }
-        Update: {
-          app_version?: string
-          bytes_complete?: boolean
-          cold?: boolean
-          connection_type?: string
-          device_class?: string
-          id?: never
-          member_id?: string
-          received_at?: string
-          request_count?: number
-          sample_n?: number
-          screen?: string
-          transfer_bytes?: number
-          useful_ms?: number
-        }
-        Relationships: []
-      }
-      perf_beacons_y2026m11: {
-        Row: {
-          app_version: string
-          bytes_complete: boolean
-          cold: boolean
-          connection_type: string
-          device_class: string
-          id: number
-          member_id: string
-          received_at: string
-          request_count: number
-          sample_n: number
-          screen: string
-          transfer_bytes: number
-          useful_ms: number
-        }
+        ComputedFields: never
         Insert: {
           app_version: string
           bytes_complete: boolean
@@ -3325,6 +3177,7 @@ export type Database = {
           transfer_bytes: number
           useful_ms: number
         }
+        ComputedFields: never
         Insert: {
           app_version: string
           bytes_complete: boolean
@@ -3373,6 +3226,56 @@ export type Database = {
           transfer_bytes: number
           useful_ms: number
         }
+        ComputedFields: never
+        Insert: {
+          app_version: string
+          bytes_complete: boolean
+          cold: boolean
+          connection_type: string
+          device_class: string
+          id?: never
+          member_id: string
+          received_at?: string
+          request_count: number
+          sample_n: number
+          screen: string
+          transfer_bytes: number
+          useful_ms: number
+        }
+        Update: {
+          app_version?: string
+          bytes_complete?: boolean
+          cold?: boolean
+          connection_type?: string
+          device_class?: string
+          id?: never
+          member_id?: string
+          received_at?: string
+          request_count?: number
+          sample_n?: number
+          screen?: string
+          transfer_bytes?: number
+          useful_ms?: number
+        }
+        Relationships: []
+      }
+      perf_beacons_y2027m02: {
+        Row: {
+          app_version: string
+          bytes_complete: boolean
+          cold: boolean
+          connection_type: string
+          device_class: string
+          id: number
+          member_id: string
+          received_at: string
+          request_count: number
+          sample_n: number
+          screen: string
+          transfer_bytes: number
+          useful_ms: number
+        }
+        ComputedFields: never
         Insert: {
           app_version: string
           bytes_complete: boolean
@@ -3437,6 +3340,7 @@ export type Database = {
           updated_at: string
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           assists?: number | null
           blocks?: number | null
@@ -3539,6 +3443,7 @@ export type Database = {
           season_year: number
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           fetched_at?: string
           id?: string
@@ -3604,6 +3509,7 @@ export type Database = {
           season_year: number
           version: number
         }
+        ComputedFields: never
         Insert: {
           averages?: Json | null
           avg_fantasy_points?: number | null
@@ -3640,13 +3546,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "player_season_averages_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "player_season_averages_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -3669,6 +3568,7 @@ export type Database = {
           member_id: string
           player_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           league_id: string
@@ -3694,13 +3594,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "player_watches_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -3760,6 +3653,7 @@ export type Database = {
           weight_lb: number | null
           years_exp: number | null
         }
+        ComputedFields: never
         Insert: {
           birthdate?: string | null
           career_games_base?: number | null
@@ -3770,7 +3664,7 @@ export type Database = {
           career_games_checked_at?: string | null
           career_regular_season_games?: number | null
           created_at?: string
-          display_name?: string | null
+          display_name?: never
           draft_overall_pick?: number | null
           draft_round?: number | null
           draft_status?: string | null
@@ -3810,7 +3704,7 @@ export type Database = {
           career_games_checked_at?: string | null
           career_regular_season_games?: number | null
           created_at?: string
-          display_name?: string | null
+          display_name?: never
           draft_overall_pick?: number | null
           draft_round?: number | null
           draft_status?: string | null
@@ -3854,6 +3748,7 @@ export type Database = {
           updated_at: string
           username: string
         }
+        ComputedFields: never
         Insert: {
           avatar_url?: string | null
           created_at?: string
@@ -3893,13 +3788,14 @@ export type Database = {
           row_count: number
           season_year: number | null
           source: string
-          source_metadata: Json
+          source_metadata: NonNullable<Json>
           source_url: string
           started_at: string
           status: string
           unmatched_count: number
           week_number: number | null
         }
+        ComputedFields: never
         Insert: {
           completed_at?: string | null
           created_at?: string
@@ -3914,7 +3810,7 @@ export type Database = {
           row_count?: number
           season_year?: number | null
           source?: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           source_url: string
           started_at?: string
           status?: string
@@ -3935,7 +3831,7 @@ export type Database = {
           row_count?: number
           season_year?: number | null
           source?: string
-          source_metadata?: Json
+          source_metadata?: NonNullable<Json>
           source_url?: string
           started_at?: string
           status?: string
@@ -3952,6 +3848,7 @@ export type Database = {
           rejected: number
           resource: string
         }
+        ComputedFields: never
         Insert: {
           hour: string
           league_id: string
@@ -3981,13 +3878,6 @@ export type Database = {
             referencedRelation: "v_fantasy_points"
             referencedColumns: ["league_id"]
           },
-          {
-            foreignKeyName: "public_read_log_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
         ]
       }
       roster_players: {
@@ -4000,11 +3890,12 @@ export type Database = {
           is_on_taxi: boolean
           league_id: string
           league_season_id: string
-          locked_until_slate_end: boolean | null
           member_id: string
           player_id: string
           taxi_start_season_year: number | null
+          locked_until_slate_end: boolean | null
         }
+        ComputedFields: "locked_until_slate_end"
         Insert: {
           acquired_at?: string
           acquired_via: string
@@ -4047,13 +3938,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "roster_players_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "roster_players_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -4090,6 +3974,7 @@ export type Database = {
           related_trade_id: string | null
           transaction_type: string
         }
+        ComputedFields: never
         Insert: {
           acquired_to_taxi?: boolean | null
           id?: string
@@ -4129,13 +4014,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "roster_transactions_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -4190,6 +4068,7 @@ export type Database = {
           reason: string
           revision: number
         }
+        ComputedFields: never
         Insert: {
           changed_at: string
           id?: boolean
@@ -4214,6 +4093,7 @@ export type Database = {
           week_number: number
           week_start: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           season_year: number
@@ -4259,6 +4139,7 @@ export type Database = {
           turnovers: number
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           assists: number
           blocks: number
@@ -4341,6 +4222,7 @@ export type Database = {
           timer_expires_at: string | null
           to_taxi: boolean
         }
+        ComputedFields: never
         Insert: {
           draft_id: string
           draft_pick_id?: string | null
@@ -4418,6 +4300,7 @@ export type Database = {
           week_number: number
           wins: number
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -4464,13 +4347,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "standings_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "standings_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -4501,6 +4377,7 @@ export type Database = {
           version: number
           wins: number
         }
+        ComputedFields: never
         Insert: {
           league_id: string
           league_season_id: string
@@ -4545,13 +4422,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "standings_current_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "standings_current_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -4583,6 +4453,7 @@ export type Database = {
           status: string
           total_items: number | null
         }
+        ComputedFields: never
         Insert: {
           claim_token?: string | null
           claimed_at?: string | null
@@ -4617,7 +4488,7 @@ export type Database = {
       }
       sync_runs: {
         Row: {
-          details: Json
+          details: NonNullable<Json>
           error: string | null
           finished_at: string | null
           function_name: string
@@ -4626,8 +4497,9 @@ export type Database = {
           started_at: string
           status: string
         }
+        ComputedFields: never
         Insert: {
-          details?: Json
+          details?: NonNullable<Json>
           error?: string | null
           finished_at?: string | null
           function_name: string
@@ -4637,7 +4509,7 @@ export type Database = {
           status?: string
         }
         Update: {
-          details?: Json
+          details?: NonNullable<Json>
           error?: string | null
           finished_at?: string | null
           function_name?: string
@@ -4659,6 +4531,7 @@ export type Database = {
           player_id: string | null
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -4692,13 +4565,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "trade_block_items_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -4729,21 +4595,22 @@ export type Database = {
           formula_version: string
           quote_id: string | null
           recorded_at: string
-          snapshot: Json
+          snapshot: NonNullable<Json>
           trade_id: string
         }
+        ComputedFields: never
         Insert: {
           formula_version: string
           quote_id?: string | null
           recorded_at?: string
-          snapshot: Json
+          snapshot: NonNullable<Json>
           trade_id: string
         }
         Update: {
           formula_version?: string
           quote_id?: string | null
           recorded_at?: string
-          snapshot?: Json
+          snapshot?: NonNullable<Json>
           trade_id?: string
         }
         Relationships: [
@@ -4765,43 +4632,44 @@ export type Database = {
       }
       trade_estimate_quotes: {
         Row: {
-          analysis: Json
+          analysis: NonNullable<Json>
           created_at: string
           expires_at: string
           id: string
           input_version: string
-          inputs: Json
+          inputs: NonNullable<Json>
           league_id: string
           league_season_id: string
           member_id: string
           model_version: string
-          terms: Json
+          terms: NonNullable<Json>
         }
+        ComputedFields: never
         Insert: {
-          analysis: Json
+          analysis: NonNullable<Json>
           created_at?: string
           expires_at?: string
           id?: string
           input_version: string
-          inputs: Json
+          inputs: NonNullable<Json>
           league_id: string
           league_season_id: string
           member_id: string
           model_version: string
-          terms: Json
+          terms: NonNullable<Json>
         }
         Update: {
-          analysis?: Json
+          analysis?: NonNullable<Json>
           created_at?: string
           expires_at?: string
           id?: string
           input_version?: string
-          inputs?: Json
+          inputs?: NonNullable<Json>
           league_id?: string
           league_season_id?: string
           member_id?: string
           model_version?: string
-          terms?: Json
+          terms?: NonNullable<Json>
         }
         Relationships: [
           {
@@ -4816,13 +4684,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "trade_estimate_quotes_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -4848,6 +4709,7 @@ export type Database = {
           trade_id: string
           unavailable_reason: string | null
         }
+        ComputedFields: never
         Insert: {
           quote_id?: string | null
           recorded_at?: string
@@ -4892,6 +4754,7 @@ export type Database = {
           to_taxi: boolean
           trade_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           faab_amount?: number
@@ -4950,13 +4813,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "trade_items_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "trade_items_pick_id_fkey"
             columns: ["pick_id"]
             isOneToOne: false
@@ -5002,10 +4858,11 @@ export type Database = {
           league_id: string
           member_id: string
           proposed_at: string
-          roster_moves: Json
+          roster_moves: NonNullable<Json>
           sort_order: number
           trade_id: string
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           created_at?: string
@@ -5014,7 +4871,7 @@ export type Database = {
           league_id: string
           member_id: string
           proposed_at: string
-          roster_moves?: Json
+          roster_moves?: NonNullable<Json>
           sort_order?: number
           trade_id: string
         }
@@ -5026,7 +4883,7 @@ export type Database = {
           league_id?: string
           member_id?: string
           proposed_at?: string
-          roster_moves?: Json
+          roster_moves?: NonNullable<Json>
           sort_order?: number
           trade_id?: string
         }
@@ -5043,13 +4900,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "trade_participants_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -5073,16 +4923,17 @@ export type Database = {
           league_id: string
           league_season_id: string
           refreshed_at: string
-          revaluation: Json
+          revaluation: NonNullable<Json>
           trade_id: string
           valid_until: string
           version: number
         }
+        ComputedFields: never
         Insert: {
           league_id: string
           league_season_id: string
           refreshed_at?: string
-          revaluation: Json
+          revaluation: NonNullable<Json>
           trade_id: string
           valid_until: string
           version: number
@@ -5091,7 +4942,7 @@ export type Database = {
           league_id?: string
           league_season_id?: string
           refreshed_at?: string
-          revaluation?: Json
+          revaluation?: NonNullable<Json>
           trade_id?: string
           valid_until?: string
           version?: number
@@ -5109,13 +4960,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "trade_value_cache_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -5148,6 +4992,7 @@ export type Database = {
           source_team: string
           trade_value: number
         }
+        ComputedFields: never
         Insert: {
           candidate_ids?: string[]
           fetched_at: string
@@ -5193,6 +5038,7 @@ export type Database = {
           veto_type: Database["public"]["Enums"]["veto_type"]
           vetoed_at: string
         }
+        ComputedFields: never
         Insert: {
           id?: string
           league_id: string
@@ -5225,13 +5071,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "trade_vetos_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "trade_vetos_member_id_fkey"
             columns: ["member_id"]
             isOneToOne: false
@@ -5259,7 +5098,7 @@ export type Database = {
           is_multi_team: boolean
           league_id: string
           league_season_id: string
-          legality_issues: Json
+          legality_issues: NonNullable<Json>
           notes: string | null
           parent_trade_id: string | null
           proposed_at: string
@@ -5273,6 +5112,7 @@ export type Database = {
           veto_window_expires_at: string | null
           vetoed_at: string | null
         }
+        ComputedFields: never
         Insert: {
           accepted_at?: string | null
           completed_at?: string | null
@@ -5284,7 +5124,7 @@ export type Database = {
           is_multi_team?: boolean
           league_id: string
           league_season_id: string
-          legality_issues?: Json
+          legality_issues?: NonNullable<Json>
           notes?: string | null
           parent_trade_id?: string | null
           proposed_at?: string
@@ -5309,7 +5149,7 @@ export type Database = {
           is_multi_team?: boolean
           league_id?: string
           league_season_id?: string
-          legality_issues?: Json
+          legality_issues?: NonNullable<Json>
           notes?: string | null
           parent_trade_id?: string | null
           proposed_at?: string
@@ -5350,13 +5190,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "trades_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -5416,6 +5249,7 @@ export type Database = {
           to_ir: boolean
           to_taxi: boolean
         }
+        ComputedFields: never
         Insert: {
           bid_amount?: number
           claim_order?: number
@@ -5477,13 +5311,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "waiver_claims_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "waiver_claims_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -5514,6 +5341,7 @@ export type Database = {
           member_id: string
           priority: number
         }
+        ComputedFields: never
         Insert: {
           id?: string
           league_id: string
@@ -5544,13 +5372,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "waiver_priorities_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "waiver_priorities_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -5578,6 +5399,7 @@ export type Database = {
           placed_on_waivers_at: string
           player_id: string
         }
+        ComputedFields: never
         Insert: {
           claimed_by_claim_id?: string | null
           cleared_at?: string | null
@@ -5630,13 +5452,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "waiver_wire_log_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "waiver_wire_log_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -5662,6 +5477,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           auth: string
           created_at?: string
@@ -5700,6 +5516,7 @@ export type Database = {
           updated_at: string
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           add_count?: number
           id?: string
@@ -5734,13 +5551,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "weekly_add_counts_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "weekly_add_counts_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -5769,6 +5579,7 @@ export type Database = {
           slot_type: Database["public"]["Enums"]["roster_slot_type"]
           week_number: number
         }
+        ComputedFields: never
         Insert: {
           game_date: string
           id?: string
@@ -5806,13 +5617,6 @@ export type Database = {
             columns: ["league_id"]
             isOneToOne: false
             referencedRelation: "v_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
-            foreignKeyName: "weekly_lineups_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
             referencedColumns: ["league_id"]
           },
           {
@@ -5854,12 +5658,13 @@ export type Database = {
           avg_steals: number | null
           avg_three_pointers_made: number | null
           avg_turnovers: number | null
-          double_doubles: number | null
-          games_played: number | null
-          player_id: string | null
-          season_year: number | null
-          triple_doubles: number | null
+          double_doubles: number
+          games_played: number
+          player_id: string
+          season_year: number
+          triple_doubles: number
         }
+        ComputedFields: never
         Insert: {
           avg_assists?: never
           avg_blocks?: never
@@ -5898,26 +5703,19 @@ export type Database = {
           season_year?: number | null
           triple_doubles?: number | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "player_season_totals_player_id_fkey"
-            columns: ["player_id"]
-            isOneToOne: false
-            referencedRelation: "players"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       v_fantasy_points: {
         Row: {
           fantasy_points: number | null
-          game_id: string | null
-          league_id: string | null
-          player_id: string | null
-          season_year: number | null
-          stat_id: string | null
-          week_number: number | null
+          game_id: string
+          league_id: string
+          player_id: string
+          season_year: number
+          stat_id: string
+          week_number: number
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "player_game_stats_game_id_fkey"
@@ -5938,23 +5736,24 @@ export type Database = {
       v_matchup_detail: {
         Row: {
           away_max_possible_points: number | null
-          away_member_id: string | null
+          away_member_id: string
           away_points: number | null
           away_team_name: string | null
-          created_at: string | null
+          created_at: string
           finalized_at: string | null
           home_max_possible_points: number | null
-          home_member_id: string | null
+          home_member_id: string
           home_points: number | null
           home_team_name: string | null
-          id: string | null
-          is_finalized: boolean | null
-          league_id: string | null
-          league_season_id: string | null
-          matchup_type: Database["public"]["Enums"]["matchup_type"] | null
-          week_number: number | null
+          id: string
+          is_finalized: boolean
+          league_id: string
+          league_season_id: string
+          matchup_type: Database["public"]["Enums"]["matchup_type"]
+          week_number: number
           winner_member_id: string | null
         }
+        ComputedFields: never
         Relationships: [
           {
             foreignKeyName: "matchups_away_member_id_fkey"
@@ -5985,13 +5784,6 @@ export type Database = {
             referencedColumns: ["league_id"]
           },
           {
-            foreignKeyName: "matchups_league_id_fkey"
-            columns: ["league_id"]
-            isOneToOne: false
-            referencedRelation: "v_player_avg_fantasy_points"
-            referencedColumns: ["league_id"]
-          },
-          {
             foreignKeyName: "matchups_league_season_id_fkey"
             columns: ["league_season_id"]
             isOneToOne: false
@@ -6010,19 +5802,12 @@ export type Database = {
       v_player_avg_fantasy_points: {
         Row: {
           avg_fantasy_points: number | null
-          league_id: string | null
-          player_id: string | null
-          season_year: number | null
+          league_id: string
+          player_id: string
+          season_year: number
         }
-        Relationships: [
-          {
-            foreignKeyName: "player_season_totals_player_id_fkey"
-            columns: ["player_id"]
-            isOneToOne: false
-            referencedRelation: "players"
-            referencedColumns: ["id"]
-          },
-        ]
+        ComputedFields: never
+        Relationships: []
       }
     }
     Functions: {
@@ -6291,7 +6076,10 @@ export type Database = {
         Args: { p_request_id: string }
         Returns: boolean
       }
-      cleanup_trade_estimate_quotes: { Args: never; Returns: number }
+      cleanup_trade_estimate_quotes: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       clear_push_token_for_user_atomic: {
         Args: { p_token: string; p_user_id: string }
         Returns: boolean
@@ -6536,7 +6324,7 @@ export type Database = {
         Args: { p_draft_id: string; p_member_id: string; p_user_id: string }
         Returns: undefined
       }
-      dispatch_work: { Args: never; Returns: number }
+      dispatch_work: { Args: Record<PropertyKey, never>; Returns: number }
       draft_timer_start_warning: {
         Args: {
           p_league_id: string
@@ -6593,7 +6381,10 @@ export type Database = {
         }
         Returns: undefined
       }
-      expire_mock_draft_rooms: { Args: never; Returns: number }
+      expire_mock_draft_rooms: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       expire_pending_trades_atomic: {
         Args: { p_limit?: number }
         Returns: {
@@ -6607,7 +6398,10 @@ export type Database = {
         Args: { p_reason?: string; p_trade_id: string }
         Returns: undefined
       }
-      expire_waiver_wire_logs: { Args: never; Returns: number }
+      expire_waiver_wire_logs: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       fail_matchup_forecast: {
         Args: { p_claim_token: string; p_error: string; p_matchup_id: string }
         Returns: boolean
@@ -6665,7 +6459,10 @@ export type Database = {
         }
         Returns: undefined
       }
-      generate_invite_code: { Args: never; Returns: string }
+      generate_invite_code: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       generate_linear_draft_order: {
         Args: { p_draft_id: string }
         Returns: number
@@ -6947,7 +6744,10 @@ export type Database = {
         Args: { p_league_id: string }
         Returns: Json
       }
-      get_pick_prediction_leagues: { Args: never; Returns: string[] }
+      get_pick_prediction_leagues: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
+      }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -6960,7 +6760,7 @@ export type Database = {
         Args: { p_matchup_id: string }
         Returns: Json
       }
-      get_scheduler_health: { Args: never; Returns: Json }
+      get_scheduler_health: { Args: Record<PropertyKey, never>; Returns: Json }
       get_score_sync_games: {
         Args: {
           p_end_date: string
@@ -7023,7 +6823,10 @@ export type Database = {
         Args: { p_trade_id: string; p_user_id: string }
         Returns: Json
       }
-      get_trade_value_sync_state: { Args: never; Returns: Json }
+      get_trade_value_sync_state: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       get_visible_player_totals: {
         Args: {
           p_league_id: string
@@ -7073,7 +6876,10 @@ export type Database = {
       }
       locked_until_slate_end: {
         Args: {
-          p_roster: Database["public"]["Tables"]["roster_players"]["Row"]
+          p_roster: Omit<
+            Database["public"]["Tables"]["roster_players"]["Row"],
+            Database["public"]["Tables"]["roster_players"]["ComputedFields"]
+          >
         }
         Returns: boolean
       }
@@ -7108,7 +6914,10 @@ export type Database = {
         }
         Returns: boolean
       }
-      merge_duplicate_players: { Args: never; Returns: undefined }
+      merge_duplicate_players: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       merge_players: {
         Args: { loser_id: string; winner_id: string }
         Returns: undefined
@@ -7325,9 +7134,15 @@ export type Database = {
         }
         Returns: string
       }
-      prune_unbounded_history: { Args: never; Returns: Json }
+      prune_unbounded_history: {
+        Args: Record<PropertyKey, never>
+        Returns: Json
+      }
       public_admit_read: { Args: { p_client_key: string }; Returns: Json }
-      public_prune_read_log: { Args: never; Returns: number }
+      public_prune_read_log: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       public_read: {
         Args: { p_params?: Json; p_resource: string; p_token: string }
         Returns: Json
@@ -7415,7 +7230,10 @@ export type Database = {
         }
         Returns: undefined
       }
-      refresh_player_search_caches: { Args: never; Returns: undefined }
+      refresh_player_search_caches: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       register_push_token_atomic: {
         Args: { p_revocation_hash: string; p_token: string; p_user_id: string }
         Returns: undefined
@@ -7523,7 +7341,7 @@ export type Database = {
         Args: { p_actor_user_id?: string; p_draft_id: string }
         Returns: undefined
       }
-      retention_dashboard: { Args: never; Returns: Json }
+      retention_dashboard: { Args: Record<PropertyKey, never>; Returns: Json }
       retract_trade_acceptance_atomic: {
         Args: {
           p_expected_version?: number
@@ -7897,7 +7715,7 @@ export type Database = {
         Returns: Json
       }
       trade_value_review_overrides: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           resolved_player_id: string
           source_id: string
@@ -8130,7 +7948,7 @@ export type Database = {
         Returns: Json
       }
       work_dashboard: {
-        Args: never
+        Args: Record<PropertyKey, never>
         Returns: {
           dead: number
           due: number

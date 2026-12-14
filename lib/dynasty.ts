@@ -35,7 +35,7 @@ export type DynastyRankPlayer = {
     rankSource: string
     scoringFormat: string
     sourceUrl: string | null
-    sourceMetadata: Database['public']['Tables']['dynasty_rankings']['Row']['source_metadata']
+    sourceMetadata: Database['public']['Tables']['dynasty_rankings']['Row']['source_metadata'] | null
     rankFetchedAt: string
     isDraftPick: boolean
     isRookie?: boolean
