@@ -38,7 +38,7 @@ async function check({ linked }: { linked: boolean }) {
   await writeFile(path.join(directory, 'bin/supabase'), `#!/bin/sh\nexec "${process.execPath}" "${directory}/bin/cli.cjs" "$@"\n`, { mode: 0o700 })
   // The PATH holds only the stand-in, so the check finds no real CLI, and no keychain token to call the hosted API with.
   const result = spawnSync(process.execPath, [script], {
-    cwd: directory, encoding: 'utf8', env: { PATH: path.join(directory, 'bin'), SUPABASE_PROJECT_ID: 'anotherprojectinenvs' },
+    cwd: directory, encoding: 'utf8', env: { NODE_ENV: 'test', PATH: path.join(directory, 'bin'), SUPABASE_PROJECT_ID: 'anotherprojectinenvs' },
   })
   const report = await readFile(path.join(directory, 'tests/production-readiness-report.md'), 'utf8')
   return {
