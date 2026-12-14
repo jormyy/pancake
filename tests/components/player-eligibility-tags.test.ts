@@ -151,6 +151,25 @@ it.each([['IR', 'IR', 'Injured reserve', palette.red600], ['ir', 'IR', 'Injured 
     await act(async () => screen.unmount())
 })
 
+it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games instead of draft age (table: %s)', async showStats => {
+    const item = playerRow({
+        display_name: 'Cooper Flagg', nba_team: 'DAL', position: 'PF', eligible_positions: ['PF'],
+        years_exp: 1, career_regular_season_games: 42, draft_age: { years: 18, days: 186 },
+        avg_fantasy_points: 38.2, avg_minutes_played: 28,
+    })
+    const screen = await render(React.createElement(PlayerSearchItem, {
+        item, currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set([item.id]),
+        showStats, showCompactStats: false, isAdding: false, onAdd: () => {}, onPress: () => {},
+    }))
+    const text = (node: ReactTestInstance | string): string => typeof node === 'string' ? node : node.children.map(text).join('')
+    const stats = screen.root.findByProps({ testID: 'player-stats-line' })
+    if (showStats) expect(stats.findAllByType('Text' as React.ElementType).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
+    else expect(text(stats)).toContain('38.2 FP · 28.0 mins')
+    expect(taxiTags(screen, 'player-stats-line')).toEqual(['T:42'])
+    expect(text(screen.root)).not.toContain('Drafted at')
+    await act(async () => screen.unmount())
+})
+
 it('keeps every desktop statistic inside the third player line', async () => {
     const screen = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ avg_fantasy_points: 51, avg_minutes_played: 32, avg_points: 23, avg_rebounds: 6, avg_assists: 7, avg_steals: 2, avg_blocks: 1, avg_three_pointers_made: 4, avg_turnovers: 5, games_played: 19 }),
