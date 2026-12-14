@@ -3977,6 +3977,13 @@
       "statementCount": 11,
       "statementsSha256": "7cbaf2e15adbcec9a82fe91bc4130dafa29315d909268ec05053144f40e3c683",
       "sha256": "ee674aed3bbd5fe4dc54a5647f3ad86025351cb1320b20beefcece1c1f911f48"
+    },
+    {
+      "name": "nightly_roster_order",
+      "version": "20270102000000",
+      "statementCount": 8,
+      "statementsSha256": "17132d1f53f3412450dea5a2842e08676acce0b7115fba8bf0f0bdb4cfb7e7b9",
+      "sha256": "03eea44e11e4943dba2b7e3f3b7a46898b4d1e1197108c549a65d09ff11840ec"
     }
   ]
 }

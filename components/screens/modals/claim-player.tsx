@@ -222,7 +222,10 @@ export default function ClaimPlayerScreen() {
     const toIr = irEligible && (irChoice?.owner === ownerKey ? irChoice.value : true)
     const toTaxi = !toIr && taxiEligible && (taxiChoice?.owner === ownerKey ? taxiChoice.value : rosterFull)
     const needsDrop = limits != null && (toIr ? partitionRoster(myRoster).ir.length >= limits.irSlots
-        : toTaxi ? partitionRoster(myRoster).taxi.length >= limits.taxiSlots : rosterFull)
+        : toTaxi && partitionRoster(myRoster).taxi.length >= limits.taxiSlots)
+    // A claim to a full active roster needs no drop up front: the nightly waiver run moves
+    // Out players to IR and completes trades first, and the claim fails then if room is still short.
+    const activeFull = limits != null && !toIr && !toTaxi && rosterFull
     const inactiveDrop = selectedDrop ? rosterLocation(selectedDrop) !== 'active' : false
     const placementBlocked = !toIr && !toTaxi && !destinations.active && selectedDrop !== null
     const rosterLegality = useRosterLegality({ memberId, leagueId, limits, onChanged: refreshTransactionState })
@@ -323,9 +326,9 @@ export default function ClaimPlayerScreen() {
     const claimReady = online && canAct() && !loading && !loadError && !!player && !!limits
     const selectedDropLocks = readAssetLocks(selectedDrop).filter(lock => lock.sourceId !== claimId)
     const submitDisabled = submitting || !claimReady || balanceUnknown || (needsDrop && !selectedDrop) || selectedDropLocks.length > 0 || placementBlocked || holdCheck.conflicts.length > 0
-    const compactDropMode = isCompactLandscape && needsDrop
+    const compactDropMode = isCompactLandscape && (needsDrop || activeFull)
 
-    const twoColumn = needsDrop && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
+    const twoColumn = (needsDrop || activeFull) && !isCompactLandscape && usableWidth >= TWO_COLUMN_MIN
     const claimFacts = [
         `Processes ${processDateStr}`,
         transactionState ? `Adds ${transactionState.weeklyAddCount}/${transactionState.weeklyAddLimit ?? '∞'}` : null,
@@ -452,8 +455,9 @@ export default function ClaimPlayerScreen() {
                 <View style={styles.dropHeading}>
 
                     <Text style={styles.sectionTitle}>
-                        {compactDropMode ? 'DROP A PLAYER FOR CLAIM' : needsDrop ? 'DROP A PLAYER (required)' : 'DROP A PLAYER (optional)'}
+                        {!needsDrop ? 'DROP A PLAYER (optional)' : compactDropMode ? 'DROP A PLAYER FOR CLAIM' : 'DROP A PLAYER (required)'}
                     </Text>
+                    {activeFull && !selectedDrop ? <Text style={styles.claimMeta} testID="claim-full-roster-note">Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.</Text> : null}
                                     </View>
                 {groupRosterOptions(myRoster).map(group => <Card key={group.label} padding="none" elevated="none" style={styles.dropGroup}>
                     <SectionBand label={group.label} />

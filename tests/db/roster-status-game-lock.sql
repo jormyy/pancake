@@ -106,31 +106,40 @@ BEGIN
 END;
 $$;
 
--- Match the existing API lock across slate boundaries and feed signals.
+-- Match the existing API lock across slate boundaries and feed signals. Last night's games
+-- stay locked until midnight Pacific, when the nightly waiver run moves Out players to IR
+-- before trades and claims; a game still in progress stays locked.
 RESET ROLE;
 DO $$
-DECLARE v_case record;
+DECLARE v_case record; v_wrong text[] := ARRAY[]::text[];
 BEGIN
   FOR v_case IN SELECT * FROM (VALUES
-    (0, 'Scheduled', interval '1 hour', NULL::interval, false),
-    (0, 'Scheduled', interval '-1 hour', NULL::interval, true),
-    (0, 'Scheduled', NULL::interval, interval '-1 hour', true),
-    (0, 'Final', NULL::interval, NULL::interval, true),
-    (-1, 'InProgress', interval '-13 hours', NULL::interval, true),
-    (-1, 'Final', interval '-13 hours', NULL::interval, false),
-    (-1, 'Final', interval '-1 hour', NULL::interval, true),
-    (-2, 'InProgress', interval '-1 hour', NULL::interval, false)
-  ) AS cases(day_offset, status, tip_offset, start_offset, expected)
+    ('2105-01-15 20:00-05'::timestamptz, '2105-01-15'::date, 'Scheduled', '2105-01-15 21:00-05'::timestamptz, NULL::timestamptz, false),
+    ('2105-01-15 20:00-05', '2105-01-15', 'Scheduled', '2105-01-15 19:00-05', NULL, true),
+    ('2105-01-15 20:00-05', '2105-01-15', 'Scheduled', NULL, '2105-01-15 19:00-05', true),
+    ('2105-01-15 20:00-05', '2105-01-15', 'Final', NULL, NULL, true),
+    ('2105-01-15 00:30-05', '2105-01-14', 'Final', '2105-01-14 12:00-05', NULL, true),
+    ('2105-01-15 02:59-05', '2105-01-14', 'Final', '2105-01-14 22:30-05', NULL, true),
+    ('2105-01-15 03:01-05', '2105-01-14', 'Final', '2105-01-14 22:30-05', NULL, false),
+    ('2105-01-15 03:01-05', '2105-01-14', 'Scheduled', NULL, '2105-01-14 22:30-05', false),
+    ('2105-01-15 03:01-05', '2105-01-14', 'InProgress', '2105-01-14 22:30-05', NULL, true),
+    ('2105-01-15 20:00-05', '2105-01-14', 'InProgress', '2105-01-14 07:00-05', NULL, true),
+    ('2105-03-08 03:30-04', '2105-03-07', 'Final', '2105-03-07 22:30-05', NULL, true),
+    ('2105-03-08 04:01-04', '2105-03-07', 'Final', '2105-03-07 22:30-05', NULL, false),
+    ('2105-01-15 03:01-05', '2105-01-13', 'InProgress', '2105-01-13 22:30-05', NULL, false)
+  ) AS cases(clock, game_date, status, game_time, started_at, expected)
   LOOP
     UPDATE nba_games
-       SET game_date = (now() AT TIME ZONE 'America/New_York')::date + v_case.day_offset,
-           status = v_case.status, game_time = now() + v_case.tip_offset,
-           started_at = now() + v_case.start_offset
+       SET game_date = v_case.game_date, status = v_case.status,
+           game_time = v_case.game_time, started_at = v_case.started_at
      WHERE id = '00000000-0000-0000-0000-0000f6d40601';
-    IF private.roster_status_game_started('00000000-0000-0000-0000-0000f6d40402') IS DISTINCT FROM v_case.expected THEN
-      RAISE EXCEPTION 'Wrong roster lock for %', v_case;
+    IF private.roster_status_game_started('00000000-0000-0000-0000-0000f6d40402', v_case.clock) IS DISTINCT FROM v_case.expected THEN
+      v_wrong := v_wrong || v_case::text;
     END IF;
   END LOOP;
+  IF cardinality(v_wrong) > 0 THEN
+    RAISE EXCEPTION 'Wrong roster lock for %', array_to_string(v_wrong, E'\n');
+  END IF;
 END;
 $$;
 

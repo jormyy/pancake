@@ -48,16 +48,26 @@ it('defaults eligible claims to IR with no drop despite a full active roster', a
     await act(async () => submit().props.onPress())
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
 })
-it('requires a drop when the owner turns off IR and preserves that choice on refresh', async () => {
+// Requested: a claim to a full active roster needs no drop up front. The nightly waiver run
+// moves Out players to IR before claims, and the claim fails then if there is still no room.
+it('claims to a full active roster without a drop when the owner turns off IR, and keeps that choice on refresh', async () => {
     await act(async () => toggle().props.onValueChange(false))
     mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
     expect(toggle().props.value).toBe(false)
+    expect(screen.root.findAllByType(type('Text')).flatMap(node => node.props.children)).toContain('DROP A PLAYER (optional)')
+    expect(screen.root.findByProps({ testID: 'claim-full-roster-note' }).props.children)
+        .toBe('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.')
+    expect(submit().props.disabled).toBe(false)
     await act(async () => submit().props.onPress())
-    expect(mocks.claim).not.toHaveBeenCalled()
-    expect(mocks.alert).toHaveBeenCalledWith('Select Drop', expect.any(String))
+    expect(mocks.alert).not.toHaveBeenCalled()
+    expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: false })
+})
+it('sends the chosen drop with an active claim', async () => {
+    await act(async () => toggle().props.onValueChange(false))
     const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Player A to drop')!
     await act(async () => drop.props.onPress())
+    expect(screen.root.findAllByProps({ testID: 'claim-full-roster-note' })).toHaveLength(0)
     await act(async () => submit().props.onPress())
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'player-a', { bidAmount: 0, toIr: false })
 })

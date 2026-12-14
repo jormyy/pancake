@@ -180,3 +180,82 @@ for (const [code, expectedCalls] of [['42501', 1], ['55P03', 5]] as const) {
     } finally { globalThis.fetch = nativeFetch; console.error = nativeError }
   })
 }
+
+// Requested order at each league's waiver midnight: last night's lock has ended, so Auto IR
+// moves Out players first, then trades that waited on the lock, then waiver claims.
+Deno.test('the nightly run moves Out players to IR and completes waiting trades before any claim', async () => {
+  const nativeFetch = globalThis.fetch
+  const calls: { name: string; body: unknown }[] = []
+  globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init)
+    const name = new URL(request.url).pathname.split('/').at(-1)!
+    calls.push({ name, body: request.method === 'POST' ? await request.json().catch(() => null) : null })
+    if (name === 'get_nightly_auto_ir_members') return Response.json([
+      { league_id: 'league-a', league_season_id: 'season-a', member_id: 'kyle' },
+      { league_id: 'league-a', league_season_id: 'season-a', member_id: 'rival' },
+    ])
+    if (name === 'auto_manage_ir_service') return Response.json({ moves: [], skipped: [], notices: [] })
+    if (name === 'process_due_accepted_trades_atomic') return Response.json([
+      { trade_id: 'trade-1', status: 'completed', error_code: null, error_message: null },
+    ])
+    if (name === 'process_due_waiver_claims_atomic') {
+      return Response.json(calls.filter(call => call.name === name).length === 1 ? [{ processed: true }] : [])
+    }
+    if (name === 'count_due_waiver_claims') return Response.json(0)
+    if (name === 'process_roster_floor_service') return Response.json({ leagues: [] })
+    return Response.json(name === 'trades' ? null : [])
+  }
+  try {
+    const response = await handler(new Request('http://localhost', {
+      method: 'POST',
+      body: JSON.stringify({ timezone: 'America/Los_Angeles', date: '2026-12-14' }),
+      headers: { 'x-internal-function-token': 'waiver-internal-test', 'content-type': 'application/json' },
+    }))
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { ok: true, processed: 1, rosterFloor: { leagues: [] } })
+    const names = calls.map(call => call.name)
+    const firstClaim = names.indexOf('process_due_waiver_claims_atomic')
+    assert.deepEqual(calls.filter(call => call.name === 'get_nightly_auto_ir_members').map(call => call.body),
+      [{ p_timezone: 'America/Los_Angeles' }])
+    assert.deepEqual(calls.filter(call => call.name === 'auto_manage_ir_service').map(call => call.body), [
+      { p_league_id: 'league-a', p_league_season_id: 'season-a', p_member_id: 'kyle' },
+      { p_league_id: 'league-a', p_league_season_id: 'season-a', p_member_id: 'rival' },
+    ])
+    assert.ok(names.lastIndexOf('auto_manage_ir_service') < names.indexOf('process_due_accepted_trades_atomic'), 'Auto IR precedes trades')
+    assert.ok(names.indexOf('trades') > names.indexOf('process_due_accepted_trades_atomic'), 'a completed trade gets its league activation check')
+    assert.ok(names.lastIndexOf('trades') < firstClaim, 'trades precede claims')
+  } finally { globalThis.fetch = nativeFetch }
+})
+
+// The Edge worker can ship before the database that defines the nightly team list.
+Deno.test('claims still run when nightly Auto IR and trades fail', async () => {
+  const nativeFetch = globalThis.fetch
+  const nativeError = console.error
+  const errors: unknown[][] = []
+  console.error = (...args) => { errors.push(args) }
+  let claims = 0
+  globalThis.fetch = async input => {
+    const name = new URL(input instanceof Request ? input.url : input).pathname.split('/').at(-1)!
+    if (name === 'get_nightly_auto_ir_members') {
+      return Response.json({ code: 'PGRST202', message: 'Could not find the function public.get_nightly_auto_ir_members' }, { status: 404 })
+    }
+    if (name === 'process_due_accepted_trades_atomic') return Response.json({ code: '57014', message: 'canceling statement due to statement timeout' }, { status: 500 })
+    if (name === 'process_due_waiver_claims_atomic') return Response.json(claims++ === 0 ? [{ processed: true }] : [])
+    if (name === 'count_due_waiver_claims') return Response.json(0)
+    if (name === 'process_roster_floor_service') return Response.json({ leagues: [] })
+    return Response.json([])
+  }
+  try {
+    const response = await handler(new Request('http://localhost', {
+      method: 'POST',
+      body: JSON.stringify({ timezone: 'America/Los_Angeles', date: '2026-12-14' }),
+      headers: { 'x-internal-function-token': 'waiver-internal-test', 'content-type': 'application/json' },
+    }))
+    assert.equal(response.status, 200)
+    assert.deepEqual(await response.json(), { ok: true, processed: 1, rosterFloor: { leagues: [] } })
+    assert.deepEqual(errors.map(args => args[0]), [
+      '[process-waivers] nightly Auto IR teams unavailable',
+      '[process-waivers] nightly trades failed',
+    ])
+  } finally { globalThis.fetch = nativeFetch; console.error = nativeError }
+})

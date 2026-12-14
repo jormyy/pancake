@@ -11,11 +11,14 @@ AS $$
   WITH slate AS (
     SELECT (p_clock AT TIME ZONE 'America/New_York')::date AS today
   )
+  -- Last night's games stay locked until midnight Pacific, when the nightly waiver run
+  -- moves Out players to IR before trades and claims. A game still in progress stays locked.
   SELECT private.player_game_started(p_player_id, slate.today, p_clock) OR EXISTS (
     SELECT 1 FROM private.player_slate_games(p_player_id, slate.today - 1) game
     WHERE game.status = 'InProgress'
-       OR game.game_time BETWEEN p_clock - interval '12 hours' AND p_clock
-       OR game.started_at BETWEEN p_clock - interval '12 hours' AND p_clock
+  ) OR (
+    p_clock < (slate.today::timestamp AT TIME ZONE 'America/Los_Angeles')
+    AND private.player_game_started(p_player_id, slate.today - 1, p_clock)
   )
   FROM slate
 $$;
