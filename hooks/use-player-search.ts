@@ -39,6 +39,8 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const [health, setHealth] = useState<PlayerSearchHealthFilter>('all')
     const [availabilityFilter, setAvailabilityFilter] = useState<PlayerAvailabilityFilter>(defaultAvailability)
     const [rookiesOnly, setRookiesOnly] = useState(false)
+    const [draftAgeBefore, setDraftAgeBefore] = useState<number | null>(null)
+    const order = draftAgeBefore == null ? { sortBy: sortMode, sortDir } : { sortBy: 'draft_age', sortDir: 'asc', draftAgeBefore }
     const [selectedStatsDays, setStatsDays] = useState<StatsWindowDays>(null)
     const statsDays = availabilityFilter === 'mine' ? null : selectedStatsDays
     const statsDate = useLeagueDay('America/New_York')
@@ -49,7 +51,7 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const listRef = useRef<FlashListRef<PlayerRow>>(null)
     const includePlayerIds = options.includePlayerIds
     const hasEmptyInclude = includePlayerIds !== undefined && includePlayerIds.length === 0
-    const scope = options.ownerId && leagueId && currentMemberId && !hasEmptyInclude ? screenScope('players', leagueId, currentMemberId, { query: debouncedQuery, position, teams: selectedTeams, playing: playingFilter, availability: availabilityFilter, ...(includePlayerIds ? { includePlayerIds } : {}), rookiesOnly, health, sortBy: sortMode, sortDir, ...(statsDays === null ? (seasonYear === null ? {} : { seasonYear }) : { statsDays, statsDate }), limit: 20 }, options.ownerId) : null
+    const scope = options.ownerId && leagueId && currentMemberId && !hasEmptyInclude ? screenScope('players', leagueId, currentMemberId, { query: debouncedQuery, position, teams: selectedTeams, playing: playingFilter, availability: availabilityFilter, ...(includePlayerIds ? { includePlayerIds } : {}), rookiesOnly, health, ...order, ...(statsDays === null ? (seasonYear === null ? {} : { seasonYear }) : { statsDays, statsDate }), limit: 20 }, options.ownerId) : null
     const enabled = options.enabled !== false && options.focused !== false && panelActive
     const view = useScreenView<PlayersView & { weekDays: WeekDay[] }>(scope, enabled)
     const refreshView = view.refresh
@@ -92,18 +94,18 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
             const haystack = `${player.display_name} ${player.nba_team ?? ''} ${player.position ?? ''}`.toLowerCase()
             return localQuery.split(/\s+/).every(token => haystack.includes(token)) || haystack.includes(localQuery)
         })
-        const sorted = sortMode === 'dynasty' ? [...rows].sort(compareDynastyPlayers) : rows
+        const sorted = draftAgeBefore == null && sortMode === 'dynasty' ? [...rows].sort(compareDynastyPlayers) : rows
         return sorted.map(player => {
             const row = totals.get(player.id)
             return row && statsDays === null ? applyVisiblePlayerTotals(player, row, scoring) : player
         })
-    }, [view.data?.players, totals, scoring, sortMode, statsDays, localQuery])
+    }, [view.data?.players, totals, scoring, sortMode, draftAgeBefore, statsDays, localQuery])
     const support = useMemo(() => view.data ? playerSupportData(view.data) : null, [view.data])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
-    const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, health, sortMode, seasonYear, statsDays])
-    const clearAllFilters = useCallback(() => { setQuery(''); setPosition('ALL'); setSelectedTeams([]); setPlayingFilter('all'); setAvailabilityFilter(defaultAvailability); setRookiesOnly(false); setHealth('all'); setSortMode('fpts'); setSortDir('desc'); setSeasonYear(null); setStatsDays(null) }, [defaultAvailability])
+    const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays])
+    const clearAllFilters = useCallback(() => { setQuery(''); setPosition('ALL'); setSelectedTeams([]); setPlayingFilter('all'); setAvailabilityFilter(defaultAvailability); setRookiesOnly(false); setDraftAgeBefore(null); setHealth('all'); setSortMode('fpts'); setSortDir('desc'); setSeasonYear(null); setStatsDays(null) }, [defaultAvailability])
     const error = view.error ?? pageError
-    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: view.data?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, toggles: { rookiesOnly, setRookiesOnly }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, loading: view.loading, refreshing: view.refreshing, loadingMore, error, listRef, loadMore, retry, refreshIfChanged, isSnapshot: view.offline || !view.loaded || Boolean(error) || query.trim() !== debouncedQuery }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
+    return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: view.data?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: view.data?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, loading: view.loading, refreshing: view.refreshing, loadingMore, error, listRef, loadMore, retry, refreshIfChanged, isSnapshot: view.offline || !view.loaded || Boolean(error) || query.trim() !== debouncedQuery }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
 }
 
 export function useVisiblePlayerRows(players: PlayerRow[], _leagueId: string | null, _seasonYear: number | null, _scoringSettings: unknown, _options: { enabled: boolean; ownerKey: string; initialTotals?: PlayerTotalsSnapshot | null }) {

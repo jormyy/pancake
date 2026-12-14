@@ -86,10 +86,13 @@ function PlayerSearchItemImpl({
         />
     ) : null
 
+    const draftAge = item.draft_age && (
+        <Text style={[styles.playerMeta, styles.playerMetaScore]}>{`Drafted at ${item.draft_age.years}y ${item.draft_age.days}d`}</Text>
+    )
     const summary = showStats ? <View style={styles.statsGrid}>
         {stats.map(stat => <StatCell key={stat.label} value={statMode !== 'window' && (stat.label === 'FP' || stat.label === 'MIN') ? stat.value ?? 0 : stat.value} highlight={stat.highlight} integer={stat.integer} />)}
     </View> : <View style={styles.playerMetaRow}>
-        <Text style={styles.playerMeta}>
+        {draftAge ?? <Text style={styles.playerMeta}>
             <Text style={[styles.playerMetaScore, item.playing_now && styles.liveLabel]}>
                 {formatAvgPoints(statMode === 'window' ? stats[0]?.value : stats[0]?.value ?? 0)} {item.playing_now ? 'LIVE' : 'FP'}
             </Text>
@@ -97,7 +100,7 @@ function PlayerSearchItemImpl({
             {statMode === 'window' && item.games_played === 0 ? ' · No games' : null}
             {denseProjectionRow && projectionGame ? ` · ${projectionGame}` : null}
             {showCompactStats ? compactStats.map(stat => ` · ${stat.label} ${stat.integer ? fmtInt(stat.value) : formatStat(stat.value)}`).join('') : null}
-        </Text>
+        </Text>}
         {statusBadge}
     </View>
 
@@ -112,7 +115,7 @@ function PlayerSearchItemImpl({
             >
                 <PendingMutationBadge rowId={item.id} />
                 <PlayerRowContent showTags compact={!showStats} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
-                    age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? statusBadge : undefined} stats={summary} />
+                    age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? <>{draftAge}{statusBadge}</> : undefined} stats={summary} />
 
             </Pressable>
             {onToggleSave ? (

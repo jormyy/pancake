@@ -26,6 +26,7 @@ export type PlayerRow = {
     years_exp: number | null
     age?: number | null
     birthdate?: string | null
+    draft_age?: { years: number; days: number }
     career_regular_season_games?: number | null
     playing_now?: boolean
     stats_season_year?: number | null

@@ -38,6 +38,7 @@ import { STAT_COLUMN_SORT, defaultPlayerSortDir, playerSortDirLabel, type Player
 import {
     PLAYER_AVAILABILITY_FILTERS,
     PLAYER_CLASS_FILTERS,
+    PLAYER_DRAFT_AGE_FILTERS,
     PLAYER_HEALTH_FILTERS,
     PLAYER_PLAYING_FILTERS,
     PLAYER_POSITION_FILTERS,
@@ -146,6 +147,7 @@ function PlayerSearchSection({
         scoringSettings: currentLeague?.scoring_settings,
         ...(isSavedMode ? { includePlayerIds: savedPlayers.savedIdList, defaultAvailability: 'all' as const } : {}),
     })
+    const { draftAgeBefore, setDraftAgeBefore } = search.toggles
     const refreshSearchView = search.refresh
     const playerSupportForLeague = search.support
     const ownedMap = playerSupportForLeague?.ownedMap ?? EMPTY_OWNED_MAP
@@ -242,6 +244,7 @@ function PlayerSearchSection({
         />
     ), [search.statsWindow.days, current?.id, online, availabilityUpdating, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
     const playerListExtraData = [
+        draftAgeBefore ?? '',
         search.sort.mode,
         search.sort.dir,
         search.availabilityFilter.value,
@@ -325,7 +328,16 @@ function PlayerSearchSection({
                 options={PLAYER_CLASS_FILTERS}
                 onChange={(value) => search.toggles.setRookiesOnly(value === 'rookies')}
             />
-            <FilterSelect
+            {search.draftAgeAvailable ? <FilterSelect
+                variant={variant}
+                label="Draft Age"
+                value={String(draftAgeBefore ?? 'all')}
+                options={PLAYER_DRAFT_AGE_FILTERS}
+                onChange={value => setDraftAgeBefore(value === 'all' ? null : Number(value))}
+            /> : null}
+            {draftAgeBefore != null ? (
+                <Text style={[styles.sortDirText, localStyles.draftOrder]}>Youngest at draft first</Text>
+            ) : <FilterSelect
                 variant={variant}
                 label="Sort"
                 value={search.sort.mode}
@@ -334,7 +346,7 @@ function PlayerSearchSection({
                     search.sort.setMode(value)
                     search.sort.setDir(defaultPlayerSortDir(value))
                 }}
-            />
+            />}
             {search.availabilityFilter.value !== 'mine' ? <FilterSelect
                 variant={variant}
                 label="Statistics"
@@ -373,7 +385,7 @@ function PlayerSearchSection({
                         </View>
                     ) : null}
                 </View>
-                <View style={localStyles.toolbarRow}>
+                <View style={localStyles.toolbarRow} aria-hidden={filtersOpen}>
                     <TextInput
                         style={styles.searchInput}
                         placeholder={isSavedMode ? 'Search saved players...' : 'Search players...'}
@@ -411,14 +423,14 @@ function PlayerSearchSection({
             <Sheet visible={filtersOpen} title="Filters" onClose={() => setFiltersOpen(false)}>
                 <View style={localStyles.sheetFields}>
                     {filterControls('field')}
-                    <Pressable
+                    {draftAgeBefore == null ? <Pressable
                         style={[styles.sortDirButton, localStyles.sortDirInSheet]}
                         disabled={search.sort.mode === 'dynasty'}
                         onPress={() => search.sort.setDir((dir) => dir === 'asc' ? 'desc' : 'asc')}
                         accessibilityRole="button"
                     >
                         <Text style={styles.sortDirText}>{playerSortDirLabel(search.sort.mode, search.sort.dir)}</Text>
-                    </Pressable>
+                    </Pressable> : null}
                 </View>
                 <View style={localStyles.sheetActions}>
                     {search.activeFilterCount > 0 ? (
@@ -434,7 +446,7 @@ function PlayerSearchSection({
 
             <View style={[localStyles.results, { paddingHorizontal: padX }]} aria-busy={listIsInitialLoading || search.results.loadingMore} accessibilityState={{ busy: listIsInitialLoading || search.results.loadingMore }}>
                 <Card padding="none" elevated="none" style={localStyles.listCard}>
-                    <SectionBand label={listLabel} detail={<Text style={localStyles.bandDetail} numberOfLines={1}>{averageLabel}</Text>} />
+                    <SectionBand label={listLabel} detail={<Text style={localStyles.bandDetail} numberOfLines={1}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</Text>} />
                     <FlashList
                         {...scrollRestoration}
                         style={localStyles.list}
@@ -447,7 +459,9 @@ function PlayerSearchSection({
                         keyExtractor={(p: PlayerRow) => p.id}
                         contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading ? styles.emptyContainer : undefined)}
                         ListHeaderComponent={showStatTable ? (
-                            <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
+                            draftAgeBefore == null
+                                ? <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
+                                : <PlayerTableHeader />
                         ) : null}
                         renderItem={renderPlayerItem}
                         ListEmptyComponent={
@@ -641,6 +655,7 @@ const localStyles = StyleSheet.create({
     sheetFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
     sheetActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
     sortDirInSheet: { flexGrow: 1, flexBasis: 140, minHeight: controlSize.minTouch },
+    draftOrder: { flexGrow: 1, flexBasis: 142, alignSelf: 'center', paddingTop: spacing.lg },
     sheetClear: {
         flexShrink: 0,
         minHeight: controlSize.minTouch,
