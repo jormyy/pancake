@@ -93,21 +93,44 @@ export function clientRealtimeTables(root = process.cwd(), files = sourceFiles(r
                 if (!node.arguments[1]) fail(node)
                 collect(node.arguments[1], new Map())
             }
-            const declaration = checker.getResolvedSignature(node)?.declaration
-            if (declaration && ts.isFunctionDeclaration(declaration) && declaration.name?.text === 'subscribeToTableChanges'
-                && declaration.getSourceFile().fileName === path.join(root, 'lib/realtime.ts')) {
-                const options = node.arguments[1]
-                if (!options || !ts.isObjectLiteralExpression(options)) fail(node)
-                const watches = options.properties.find(property => ts.isPropertyAssignment(property) && property.name.getText() === 'watches')
-                if (!watches || !ts.isPropertyAssignment(watches)) fail(options)
-                collect(watches.initializer, new Map())
-            }
         }
         ts.forEachChild(node, visit)
     }
-    for (const file of files) {
-        const source = program.getSourceFile(file)
-        if (source) visit(source)
+    const isSubscribe = (declaration?: ts.Node) => !!declaration && ts.isFunctionDeclaration(declaration)
+        && declaration.name?.text === 'subscribeToTableChanges' && declaration.getSourceFile().fileName === path.join(root, 'lib/realtime.ts')
+    const givesName = (node: ts.Node) => ts.isFunctionDeclaration(node) || ts.isImportSpecifier(node) || ts.isExportSpecifier(node) || ts.isBindingElement(node)
+        || ts.isVariableDeclaration(node) || ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node) ? node.name : undefined
+    // Resolving a call type-checks everything it touches, which takes seconds over every call in the client. Only calls
+    // under a name given to subscribeToTableChanges are resolved, so any other use of it has to fail or it could hide a watch.
+    const names = new Set(['subscribeToTableChanges'])
+    const follow = (use: ts.Identifier | ts.StringLiteralLike) => {
+        const value = ts.isPropertyAccessExpression(use.parent) && use.parent.name === use
+            || ts.isElementAccessExpression(use.parent) && use.parent.argumentExpression === use ? use.parent : use
+        const owner = value.parent
+        const given = givesName(owner)
+        if (ts.isCallExpression(owner) && owner.expression === value) {
+            if (!isSubscribe(checker.getResolvedSignature(owner)?.declaration)) return
+            const options = owner.arguments[1]
+            if (!options || !ts.isObjectLiteralExpression(options)) fail(owner)
+            const watches = options.properties.find(property => ts.isPropertyAssignment(property) && property.name.getText() === 'watches')
+            if (!watches || !ts.isPropertyAssignment(watches)) fail(options)
+            collect(watches.initializer, new Map())
+        } else if (ts.isStringLiteralLike(use)) {
+            if (use.text === 'subscribeToTableChanges') fail(owner)
+        } else if (given && ts.isIdentifier(given) && given.text !== 'default') {
+            names.add(given.text)
+        } else if (checker.getNonNullableType(checker.getTypeAtLocation(value)).getCallSignatures().some(signature => isSubscribe(signature.declaration))) {
+            fail(owner)
+        }
+    }
+    const sources = files.flatMap(file => program.getSourceFile(file) ?? [])
+    for (const source of sources) visit(source)
+    for (const name of names) {
+        const find = (node: ts.Node) => {
+            if ((ts.isIdentifier(node) || ts.isStringLiteralLike(node)) && node.text === name) follow(node)
+            ts.forEachChild(node, find)
+        }
+        for (const source of sources) if (source.text.includes(name)) find(source)
     }
     if (!tables.size) throw new Error('No client realtime subscriptions found')
     return [...tables].sort()
