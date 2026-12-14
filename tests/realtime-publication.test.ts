@@ -61,6 +61,30 @@ it('follows aliases and watch helpers without counting unused factories or unrel
     }
 })
 
+it('counts a subscription opened under another name and rejects a use that could hide one', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'pancake-realtime-renamed-'))
+    try {
+        mkdirSync(path.join(root, 'lib'))
+        const sources = {
+            'lib/realtime.ts': 'export function subscribeToTableChanges(name: string, options: unknown) { return options }',
+            'lib/live.ts': "export { subscribeToTableChanges as openLive } from './realtime'",
+            'client.ts': `import { openLive } from './lib/live'
+            const open = openLive
+            open('draft', { watches: [{ table: 'drafts' }] })`,
+        }
+        const files = Object.keys(sources).map(file => path.join(root, file))
+        for (const [file, source] of Object.entries(sources)) writeFileSync(path.join(root, file), source)
+        expect(clientRealtimeTables(root, files)).toEqual(['drafts'])
+        writeFileSync(path.join(root, 'client.ts'), `import { openLive } from './lib/live'
+            openLive('draft', { watches: [{ table: 'drafts' }] })
+            const each = [openLive]
+            each.forEach(open => open('claims', { watches: [{ table: 'waiver_claims' }] }))`)
+        expect(() => clientRealtimeTables(root, files)).toThrow('Cannot resolve realtime watch in client.ts: [openLive]')
+    } finally {
+        rmSync(root, { recursive: true, force: true })
+    }
+})
+
 it('rejects both a missing subscription and an unwatched publication table', () => {
     expect(publicationDifference(['drafts', 'league_change_hints'], ['drafts'])).toEqual({ missing: ['league_change_hints'], unwatched: [] })
     expect(publicationDifference(['drafts'], ['drafts', 'matchups'])).toEqual({ missing: [], unwatched: ['matchups'] })
