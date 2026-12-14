@@ -52,6 +52,24 @@ Other gates are `npm run security:audit`, `npm run e2e:web-targets`, `npm run pe
 Run focused tests while you work, and the full suites before a release.
 `npm run test:db:bugs` reproduces known product bugs from `tests/db/known-bugs.json`; it fails when a bug no longer reproduces.
 
+## Linked project checks
+
+Two checks can run against the hosted project that this checkout is linked to:
+
+```sh
+npm run prod:data-health -- --linked
+SUPABASE_PROJECT_REF=<linked ref> node tests/e2e/db-security-catalog.mjs --linked --phase=post-migration
+```
+
+Both query the linked project whatever `SUPABASE_PROJECT_ID` names, and run no hosted query when no project is linked.
+On Supabase CLI 3 each query runs with `--read-only`, which refuses writes, unless the script consents to that query with `--yes`.
+Without a write flag, only three reads carry `--yes`, because `--read-only` cannot run them: the source-health totals, whose functions its role may not execute, and the two catalog scripts, which open their own read-only transaction.
+CLI 2.122 never asks and has no read-only mode.
+
+- `--allow-prod-writes` lets the data check insert, update, and delete its own probe row in `live_poll_leases`. On the linked project `E2E_ALLOW_PROD_WRITES` alone does not. Without the flag the report is BLOCKED and the exit status is 1, even when every read passes.
+- The catalog check also tries to sign up with a 7-character password; `--catalog-only` skips that. If the project accepts the password, the report is BLOCKED and names the user it created.
+- `--allow-probe-cleanup` lets the catalog check delete the user that the same run created. Remove a user left by an earlier run by hand.
+
 ## Documentation checks
 
 These tests read docs and need no database:

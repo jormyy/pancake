@@ -1,11 +1,12 @@
 import { attestedMigrationFiles, convergenceAfter, copyAttestedMigrations } from './helpers/attested-migrations'
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { expect, it } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { parseCatalogOptions, validateCatalogTarget, validateSecurityCatalog } from './e2e/db-security-catalog-contract.mjs'
+import { hostedQueries, installSupabaseCli } from './helpers/supabase-cli-stand-in'
 
 const release = JSON.parse(readFileSync('tests/e2e/release-history-attestations.json', 'utf8'))
 const contract = JSON.parse(readFileSync('tests/e2e/db-security-catalog-attestations.json', 'utf8'))
@@ -127,70 +128,123 @@ it.each([
 
 it.each([[], ['--phase=guess'], ['--phase=post-migration', '--phase=pre-migration'],
   ['--phase=post-migration', '--ignore-drift'], ['--phase=pre-migration', '--linked', '--local'],
+  ['--phase=post-migration', '--linked', '--allow-probe-cleanup', '--catalog-only'], ['--phase=post-migration', '--allow-probe-cleanup'],
 ].map((args) => ({ args })))('rejects absent, ambiguous or unrecognized CLI selection: $args', ({ args }) => {
-  expect(() => parseCatalogOptions(args)).toThrow(/Exactly one|Unknown or duplicate/)
+  expect(() => parseCatalogOptions(args)).toThrow(/Exactly one|Unknown or duplicate|applies only to a --linked run/)
 })
 
 it('keeps read-only evidence distinct from full readiness and validates links', () => {
   expect(parseCatalogOptions(['--linked', '--phase=pre-migration', '--catalog-only']))
-    .toEqual({ phase: 'pre-migration', targets: ['linked'], catalogOnly: true })
+    .toEqual({ phase: 'pre-migration', targets: ['linked'], catalogOnly: true, allowProbeCleanup: false })
   expect(() => validateCatalogTarget({ target: 'linked', linkedRef: 'other', projectRef: release.projectRef })).toThrow('linked ref')
   expect(() => validateCatalogTarget({ target: 'local', linkedRef: release.projectRef, projectRef: release.projectRef })).toThrow('unlinked local')
 })
 
-it.each(['valid-pre', 'wrong-phase', 'wrong-link', 'changed-helper', 'local-post', 'nonlocal-url'] as const)('executes the native read-only entry point: %s', (mode) => {
+const checkouts: string[] = []
+afterEach(() => { for (const dir of checkouts.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+/** Runs the check in a checkout whose database, hosted or local, holds `input`. */
+const runCatalog = (input: ReturnType<typeof fixture>, { linkedRef, databaseUrl, args, signup, version = '3.6.0' }: {
+  linkedRef?: string; databaseUrl?: string; args: string[]; signup?: { status: number; body: object }; version?: '2.122.1' | '3.6.0'
+}) => {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'pancake-catalog-'))
-  try {
-    const local = mode === 'local-post' || mode === 'nonlocal-url'
-    copyAttestedMigrations(dir)
-    cpSync('supabase/config.toml', path.join(dir, 'supabase/config.toml'))
-    mkdirSync(path.join(dir, 'supabase/.temp'))
-    if (!local) writeFileSync(path.join(dir, 'supabase/.temp/project-ref'), mode === 'wrong-link' ? 'other' : release.projectRef)
-    mkdirSync(path.join(dir, 'tests'))
-    mkdirSync(path.join(dir, 'bin'))
-    const input = fixture(local ? 'post-migration' : 'pre-migration')
-    if (local) for (const row of input.history.history) {
-      row.name = files.find((file) => file.filename.startsWith(row.version + '_'))!.filename.slice(row.version.length + 1, -4)
-    }
-    if (mode === 'changed-helper') input.catalog.functions.find((r: { name: string }) => r.name === 'lineup_game_started').bodySha256 = '0'.repeat(64)
-    writeFileSync(path.join(dir, 'history.json'), JSON.stringify({ rows: [{ snapshot: input.history }] }))
-    writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify({ rows: [{ snapshot: input.catalog }] }))
-    writeFileSync(path.join(dir, 'bin/supabase'), `#!/bin/bash
-set -e
-for arg in "$@"; do case "$arg" in '-- Read'*|'-- Metadata'*) exit 98;; esac; done
-if [[ "$1" == status ]]; then echo '{"DB_URL":"postgresql://postgres:postgres@${mode === 'nonlocal-url' ? 'db.invalid' : '127.0.0.1'}:54322/postgres"}'; exit 0; fi
-echo query >> calls
-case "$*" in *oldHelperCount*) cat history.json;; *serviceRoleMissingReads*) cat catalog.json;; *) exit 99;; esac
-`)
-    chmodSync(path.join(dir, 'bin/supabase'), 0o700)
-    writeFileSync(path.join(dir, 'bin/psql'), `#!${process.execPath}
+  checkouts.push(dir)
+  copyAttestedMigrations(dir)
+  cpSync('supabase/config.toml', path.join(dir, 'supabase/config.toml'))
+  mkdirSync(path.join(dir, 'supabase/.temp'))
+  if (linkedRef) writeFileSync(path.join(dir, 'supabase/.temp/project-ref'), linkedRef)
+  mkdirSync(path.join(dir, 'tests'))
+  installSupabaseCli(dir, { version, databaseUrl, answers: [
+    { to: 'oldHelperCount', rows: [{ snapshot: input.history }] },
+    { to: 'serviceRoleMissingReads', rows: [{ snapshot: input.catalog }] },
+    { to: 'DELETE FROM auth.users', rows: [{ id: 'f3b1c8f0-6f5e-4b7c-9d0a-2a1f0c9e7d11' }] },
+  ] })
+  writeFileSync(path.join(dir, 'history.json'), JSON.stringify(input.history))
+  writeFileSync(path.join(dir, 'catalog.json'), JSON.stringify(input.catalog))
+  writeFileSync(path.join(dir, 'local-queries'), '')
+  writeFileSync(path.join(dir, 'bin/psql'), `#!/bin/sh\nexec "${process.execPath}" "${dir}/bin/psql.cjs" "$@"\n`, { mode: 0o700 })
+  writeFileSync(path.join(dir, 'bin/psql.cjs'), `
 const fs = require('node:fs'); const sql = fs.readFileSync(0, 'utf8');
 if (!sql.includes('BEGIN READ ONLY;') || !sql.trim().endsWith('ROLLBACK;') || !process.argv.includes('--file')) process.exit(97);
-fs.appendFileSync('calls', 'query\\n');
-const file = sql.includes('oldHelperCount') ? 'history.json' : 'catalog.json';
-console.log(JSON.stringify(JSON.parse(fs.readFileSync(file, 'utf8')).rows[0].snapshot));
+fs.appendFileSync('local-queries', 'query\\n');
+console.log(fs.readFileSync(sql.includes('oldHelperCount') ? 'history.json' : 'catalog.json', 'utf8'));
 `)
-    chmodSync(path.join(dir, 'bin/psql'), 0o700)
-    writeFileSync(path.join(dir, 'no-network.mjs'), 'globalThis.fetch = () => { throw new Error("Read-only catalog must not send signup requests") }')
-    const phase = mode === 'wrong-phase' || local ? 'post-migration' : 'pre-migration'
-    const run = spawnSync(process.execPath, ['--import', path.join(dir, 'no-network.mjs'),
-      path.resolve('tests/e2e/db-security-catalog.mjs'), local ? '--local' : '--linked', `--phase=${phase}`, '--catalog-only'], {
-      cwd: dir, encoding: 'utf8', env: { ...process.env, SUPABASE_PROJECT_REF: release.projectRef,
-        PATH: path.join(dir, 'bin') + path.delimiter + process.env.PATH },
-    })
-    expect(run.status, run.stderr).toBe(mode === 'valid-pre' || mode === 'local-post' ? 0 : 1)
-    const report = readFileSync(path.join(dir, 'tests/db-security-catalog-readonly-report.md'), 'utf8')
-    expect(report).toContain('no signup probe')
-    expect(existsSync(path.join(dir, 'tests/db-security-catalog-report.md'))).toBe(false)
-    if (mode === 'wrong-link' || mode === 'nonlocal-url') {
-      expect(existsSync(path.join(dir, 'calls'))).toBe(false)
-      expect(report).toContain(mode === 'wrong-link' ? 'linked ref' : 'loopback URL')
-    } else {
-      expect(readFileSync(path.join(dir, 'calls'), 'utf8').trim().split('\n')).toHaveLength(2)
-      if (mode === 'wrong-phase') expect(report).toContain('exact post-migration contract')
-      if (mode === 'changed-helper') expect(report).toContain('changed object private.lineup_game_started')
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
+  writeFileSync(path.join(dir, 'network.mjs'), signup
+    ? `import { appendFileSync } from 'node:fs'
+globalThis.fetch = async (url, { body }) => {
+  appendFileSync('signups.jsonl', JSON.stringify({ url, ...JSON.parse(body) }) + '\\n')
+  return Response.json(${JSON.stringify(signup.body)}, { status: ${signup.status} })
+}`
+    : 'globalThis.fetch = () => { throw new Error("Read-only catalog must not send signup requests") }')
+  const run = spawnSync(process.execPath, ['--import', path.join(dir, 'network.mjs'), path.resolve('tests/e2e/db-security-catalog.mjs'), ...args], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, SUPABASE_PROJECT_REF: release.projectRef, SUPABASE_PROJECT_ID: 'anotherprojectinenvs',
+      SUPABASE_URL: 'http://127.0.0.1:54321', E2E_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_standin',
+      PATH: path.join(dir, 'bin') + path.delimiter + process.env.PATH },
+  })
+  const reports = Object.fromEntries(['db-security-catalog-readonly-report.md', 'db-security-catalog-report.md']
+    .map((name) => path.join(dir, 'tests', name)).filter((file) => existsSync(file))
+    .map((file) => [path.basename(file), readFileSync(file, 'utf8')]))
+  const signups = existsSync(path.join(dir, 'signups.jsonl'))
+    ? readFileSync(path.join(dir, 'signups.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { url: string; email: string }) : []
+  return { run, reports, signups, hosted: hostedQueries(dir),
+    localQueries: readFileSync(path.join(dir, 'local-queries'), 'utf8').split('\n').filter(Boolean).length }
+}
+
+it.each(['valid-pre', 'wrong-phase', 'wrong-link', 'changed-helper', 'local-post', 'nonlocal-url'] as const)('executes the native read-only entry point: %s', (mode) => {
+  const local = mode === 'local-post' || mode === 'nonlocal-url'
+  const input = fixture(local ? 'post-migration' : 'pre-migration')
+  if (local) for (const row of input.history.history) {
+    row.name = files.find((file) => file.filename.startsWith(row.version + '_'))!.filename.slice(row.version.length + 1, -4)
   }
+  if (mode === 'changed-helper') input.catalog.functions.find((r: { name: string }) => r.name === 'lineup_game_started').bodySha256 = '0'.repeat(64)
+  const phase = mode === 'wrong-phase' || local ? 'post-migration' : 'pre-migration'
+  const { run, reports, hosted, localQueries } = runCatalog(input, {
+    linkedRef: local ? undefined : mode === 'wrong-link' ? 'other' : release.projectRef,
+    databaseUrl: `postgresql://postgres:postgres@${mode === 'nonlocal-url' ? 'db.invalid' : '127.0.0.1'}:54322/postgres`,
+    args: [local ? '--local' : '--linked', `--phase=${phase}`, '--catalog-only'],
+  })
+  expect(run.status, run.stderr).toBe(mode === 'valid-pre' || mode === 'local-post' ? 0 : 1)
+  expect(Object.keys(reports)).toEqual(['db-security-catalog-readonly-report.md'])
+  const report = reports['db-security-catalog-readonly-report.md']
+  expect(report).toContain('no signup probe')
+  if (mode === 'wrong-link' || mode === 'nonlocal-url') {
+    expect([hosted, localQueries]).toEqual([[], 0])
+    expect(report).toContain(mode === 'wrong-link' ? 'linked ref' : 'loopback URL')
+  } else {
+    expect([hosted.length, localQueries]).toEqual(local ? [0, 2] : [2, 0])
+    if (mode === 'wrong-phase') expect(report).toContain('exact post-migration contract')
+    if (mode === 'changed-helper') expect(report).toContain('changed object private.lineup_game_started')
+  }
+})
+
+// A hosted project whose Auth setting drifted accepts the probe's 7-character password and creates its user.
+const runLinked = (signup: { status: number; body: object }, args: string[] = [], version?: '2.122.1' | '3.6.0') => {
+  const { run, reports, signups, hosted } = runCatalog(fixture('pre-migration'), {
+    linkedRef: release.projectRef, args: ['--linked', '--phase=pre-migration', ...args], signup, version })
+  return { status: run.status, report: reports['db-security-catalog-report.md'], signups, hosted }
+}
+const weakPassword = { status: 422, body: { error_code: 'weak_password' } }
+const accepted = { status: 200, body: { id: 'f3b1c8f0-6f5e-4b7c-9d0a-2a1f0c9e7d11' } }
+
+it('checks the linked project on CLI 3, consenting only to its two READ ONLY transactions', () => {
+  const { status, report, signups, hosted } = runLinked(weakPassword)
+  expect(status, report).toBe(0)
+  expect(hosted.map(({ project, consent, statement, ran }) => ({ project, consent, ran, readOnly: statement.startsWith('BEGIN READ ONLY;') })))
+    .toEqual(Array(2).fill({ project: release.projectRef, consent: 'yes', ran: true, readOnly: true }))
+  expect(signups.map(({ url }) => url)).toEqual([`https://${release.projectRef}.supabase.co/auth/v1/signup`])
+})
+
+it.each(['2.122.1', '3.6.0'] as const)('leaves an accepted probe user in place and names it without --allow-probe-cleanup (CLI %s)', (version) => {
+  const { status, report, signups, hosted } = runLinked(accepted, [], version)
+  expect(status).toBe(1)
+  expect(hosted.filter(({ statement }) => /delete/i.test(statement))).toEqual([])
+  expect(report).toContain(`probe user ${signups[0].email} remains`)
+})
+
+it('deletes only the accepted probe user, from the linked project, under --allow-probe-cleanup', () => {
+  const { status, report, signups, hosted } = runLinked(accepted, ['--allow-probe-cleanup'])
+  expect(status).toBe(1)
+  expect(hosted.slice(2)).toEqual([{ project: release.projectRef, consent: 'yes', ran: true,
+    statement: `DELETE FROM auth.users WHERE email = '${signups[0].email}' RETURNING id;` }])
+  expect(report).toContain('probe user was deleted')
 })
