@@ -2,6 +2,7 @@ import path from 'node:path'
 import process from 'node:process'
 import { envValue, writeMarkdownReport } from './env.mjs'
 import { validateHostedReleaseProvenance, validateHostedTargetIdentity } from './production-readiness-contract.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const REPORT_PATH = path.join(process.cwd(), 'tests/hosted-release-provenance-report.md')
 
@@ -134,7 +135,7 @@ const main = async () => {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

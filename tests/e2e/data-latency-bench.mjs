@@ -8,6 +8,7 @@ import { describeEndpoint, resolvedEnv, requireEnv } from './env.mjs'
 import { resolveSchemaProvenance } from './schema-provenance.mjs'
 import { resolveReleaseProvenance } from './release-provenance.mjs'
 import { assertDataLatencyStepDefinitions } from './data-latency-contract.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
@@ -416,7 +417,7 @@ const main = async () => {
   if (failures.length > 0) process.exitCode = 1
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

@@ -1,5 +1,6 @@
 import http from 'node:http'
 import { seasonWeekRows, seasonYearForDate } from './harness/season-calendar.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const json = (res, status, body) => {
   const payload = JSON.stringify(body)
@@ -353,7 +354,7 @@ export function createFakeUpstreamServer({ seasonYear = 2027, calendarWeeks = 26
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const port = Number(process.env.FAKE_UPSTREAM_PORT ?? 4555)
   const fake = createFakeUpstreamServer()
   await fake.listen(port)

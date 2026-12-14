@@ -2,6 +2,7 @@ import process from 'node:process'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
+import { isMainModule } from './is-main-module.mjs'
 
 const attestations = JSON.parse(readFileSync(new URL('./release-history-attestations.json', import.meta.url), 'utf8'))
 
@@ -173,7 +174,7 @@ export const validateAppliedMigrationDelta = ({ beforeVersions, afterVersions, e
   return { appliedVersions, failures }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   if (process.argv[2] === '--history-file') {
     const payload = JSON.parse(readFileSync(process.argv[3], 'utf8'))
     if (process.argv[4] !== '--project-ref') throw new Error('Production project ref is required')

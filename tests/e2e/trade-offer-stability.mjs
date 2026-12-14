@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createClient } from '@supabase/supabase-js'
 import { webkit } from 'playwright'
+import { isMainModule } from './is-main-module.mjs'
 
 export function assertOfferStable(initial, samples, buttonCount = 2) {
     assert.equal(initial.buttons.length, buttonCount)
@@ -137,4 +138,4 @@ try {
 
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await runTradeOfferStability()
+if (isMainModule(import.meta.url)) await runTradeOfferStability()

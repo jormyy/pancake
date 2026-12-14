@@ -7,6 +7,7 @@ import { installRuntimeOverrides } from './browser-runtime-overrides.mjs'
 import { clickButtonByName, createBrowser, fillSignInCredentials, listBrowserSessions } from './browser-agent.mjs'
 import { createFixtureResourceOwner } from './trade-fixture.mjs'
 import { runBrowserScenarioLifecycle } from './browser-scenario-lifecycle.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const { createMutationFetch } = await import(new URL('../../lib/api-client.ts', import.meta.url).href)
 
@@ -540,7 +541,7 @@ export async function runBrowserWaiverIrBlockScenario({
   })
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const seasonArg = process.argv.find((arg) => arg.startsWith('--season='))
   const season = seasonArg ? Number(seasonArg.split('=')[1]) : 0
   const scenarioId = process.argv.includes('--ir-block')

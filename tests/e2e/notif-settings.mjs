@@ -7,6 +7,7 @@ import { installRuntimeOverrides } from './browser-runtime-overrides.mjs'
 import { createClient } from '@supabase/supabase-js'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 import { createBrowser, listBrowserSessions, openCdpClient, selectCdpPageTarget } from './browser-agent.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 export async function runNotificationSettingsScenario({ season = 0 } = {}) {
     const api = process.env.E2E_SUPABASE_URL ?? process.env.SUPABASE_URL
@@ -210,6 +211,6 @@ export async function runNotificationSettingsScenario({ season = 0 } = {}) {
 
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
     console.log(JSON.stringify(await runNotificationSettingsScenario()))
 }

@@ -12,6 +12,7 @@ import { combineNavigationPhases, measureJavaScriptDelivery, measureNavigationTi
 import { ensureRosterFixture, ensureSyntheticSeasonWeeks } from './soak-fixtures.mjs'
 import { resolveReleaseProvenance } from './release-provenance.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
@@ -921,7 +922,7 @@ export async function runBrowserSmoke({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const seasonArg = process.argv.find((arg) => arg.startsWith('--season='))
   const season = seasonArg ? Number(seasonArg.split('=')[1]) : 0
   import('./browser-scenario-registry.mjs').then(({ browserScenarioById }) => (

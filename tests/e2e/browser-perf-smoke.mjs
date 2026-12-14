@@ -12,6 +12,7 @@ import { createDisposableLeagueFromSeedUsers } from './soak-fixtures.mjs'
 import { resolveReleaseProvenance } from './release-provenance.mjs'
 import { validateBrowserMutationLoad } from './performance-budgets.mjs'
 import { toETDate } from '@pancake/core'
+import { isMainModule } from './is-main-module.mjs'
 
 const { formatPoints } = await import(new URL('../../lib/format-points.ts', import.meta.url).href)
 
@@ -769,7 +770,7 @@ export async function runBrowserPerfSmoke({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const seasonArg = process.argv.find((arg) => arg.startsWith('--season='))
   const season = seasonArg ? Number(seasonArg.split('=')[1]) : 0
   import('./browser-scenario-registry.mjs').then(({ browserScenarioById }) => (

@@ -7,6 +7,7 @@ import { createClient } from '@supabase/supabase-js'
 import { resolvedEnv, requireEnv } from './env.mjs'
 import { captureBrowserScreenshot, createBrowser, fillSignInCredentials } from './browser-agent.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
@@ -270,7 +271,7 @@ export async function runBrowserPwaLaunchScenario({ season = 0 } = {}) {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const seasonArg = process.argv.find((arg) => arg.startsWith('--season='))
   const season = seasonArg ? Number(seasonArg.split('=')[1]) : 0
   await runWithScenarioResourceOwner('pwa-launch', () => runBrowserPwaLaunchScenario({ season }))

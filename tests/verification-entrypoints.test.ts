@@ -28,10 +28,20 @@ it.each([
   ['scripts/stamp-release-provenance.mjs', 'Release marker requires a full commit SHA'],
   ['tests/e2e/web-targets.mjs', 'Web matrix requires a local stack'],
   ['tests/e2e/soak-shard-plan-check.mjs', 'Soak shard plan check failed: Deployed schema version must be numeric'],
+  ['tests/e2e/release-soak-migration-plan.mjs', 'Error: Deployed schema version must be numeric'],
 ])('%s rejects invalid input instead of silently succeeding in a checkout with spaces', (script, message) => {
   const result = runFromSpacedPath(script)
   expect(result.status, result.stderr).toBe(1)
   expect(result.stderr).toContain(message)
+})
+
+it('imports the migration planner without starting its command when Node has no main script', () => {
+  const result = spawnSync(process.execPath, [
+    '--import', './tests/e2e/release-soak-migration-plan.mjs', '--eval', '',
+  ], { encoding: 'utf8', env: { NODE_ENV: 'test' } })
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toBe('')
+  expect(result.stderr).toBe('')
 })
 
 it('reports the repository surface matrix instead of silently succeeding in a checkout with spaces', () => {

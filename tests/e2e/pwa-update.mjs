@@ -6,6 +6,7 @@ import process from 'node:process'
 import { createBrowser, openCdpClient, selectCdpPageTarget } from './browser-agent.mjs'
 import { ownScenarioResource, runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 import { readPwaRelease } from './pwa-update-release.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const ROOT = process.cwd()
 const BUDGETS = JSON.parse(await readFile(path.join(ROOT, 'tests/e2e/performance-budgets.json'), 'utf8')).globalBudgets
@@ -252,7 +253,7 @@ export async function runPwaUpdateGate({ previousRoot, nextRoot } = {}) {
   })
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   await runPwaUpdateGate({ previousRoot: readArg('previous'), nextRoot: readArg('next') })
     .then((report) => console.log(JSON.stringify({ status: report.status, origin: report.origin })))
     .catch((error) => { console.error(error); process.exitCode = 1 })

@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { isMainModule } from './is-main-module.mjs'
 
 /** @typedef {'browser' | 'browserAuth' | 'browserPerf' | 'browserGameplay' | 'browserLineup' | 'browserLineupAutoSet' | 'browserLineupLocked' | 'browserPlayoff' | 'browserRookieDraft' | 'browserWaiver' | 'browserWaiverDrop' | 'browserWaiverIrBlock' | 'browserLeagueLifecycle' | 'browserTrade' | 'browserTradeAccept' | 'browserTradeTerminal' | 'browserTradeFuturePick' | 'browserTradeFuturePickAccept' | 'browserTradeOverflowAccept' | 'browserTradePostDeadline' | 'browserTradeVeto' | 'browserTradeMultiTeam' | 'browserPwaLaunch' | 'browserWebTargets' | 'browserNotificationSettings'} BrowserFlag */
 
@@ -118,6 +119,6 @@ export const fastBrowserScenarioMatrix = () => ({
     .map(({ id, requiresSeed }) => ({ scenario: id, seed: requiresSeed })),
 })
 
-if (import.meta.url === `file://${process.argv[1]}` && process.argv.includes('--ci-matrix')) {
+if (isMainModule(import.meta.url) && process.argv.includes('--ci-matrix')) {
   process.stdout.write(JSON.stringify(fastBrowserScenarioMatrix()))
 }

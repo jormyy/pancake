@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { isMainModule } from './is-main-module.mjs'
 
 const fullSha = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value)
 const digest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -21,7 +22,7 @@ const fetchJson = async (url, label) => {
   return response.json()
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const frontendUrl = process.env.E2E_PRODUCTION_FRONTEND_URL
   const edgeApiUrl = process.env.EXPO_PUBLIC_API_URL
   if (!frontendUrl || !edgeApiUrl) throw new Error('Production frontend and Edge URLs are required')
