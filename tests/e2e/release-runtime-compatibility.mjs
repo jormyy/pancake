@@ -2,6 +2,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
 import { REQUIRED_MUTATION_SCENARIOS, validateMutationCompatibilityReport } from './release-mutation-compatibility.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const fullSha = (value) => typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value)
 const digest = (value) => typeof value === 'string' && /^[a-f0-9]{64}$/i.test(value)
@@ -145,7 +146,7 @@ const main = async () => {
   if (failures.length > 0) throw new Error(failures.join('; '))
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

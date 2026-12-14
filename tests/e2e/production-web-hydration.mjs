@@ -5,6 +5,7 @@ import { clickLinkByName, createBrowser, fillSignInCredentials } from './browser
 import { browserDiagnosticFailures } from './browser-runtime-overrides.mjs'
 import { runWithScenarioResourceOwner } from './scenario-resource-owner.mjs'
 import { resolveReleaseProvenance } from './release-provenance.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const frontendUrl = process.env.E2E_FRONTEND_URL ?? 'http://127.0.0.1:8082'
 const artifactPath = path.join(process.cwd(), 'tests/artifacts/stack/production-hydration.json')
@@ -68,7 +69,7 @@ const main = async () => {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : String(error))
     process.exit(1)

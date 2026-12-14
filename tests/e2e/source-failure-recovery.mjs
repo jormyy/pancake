@@ -2,6 +2,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { isMainModule } from './is-main-module.mjs'
 
 const execFileAsync = promisify(execFile)
 const ROOT = process.cwd()
@@ -71,7 +72,7 @@ export const assertSourceFailureRecovery = async () => {
   return report
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   assertSourceFailureRecovery()
     .then((report) => process.stdout.write(`${JSON.stringify({
       status: report.status,

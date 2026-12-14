@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { isMainModule } from './is-main-module.mjs'
 
 const types = { '.html': 'text/html', '.js': 'application/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.woff2': 'font/woff2', '.ttf': 'font/ttf' }
 export function startReaderServer(directory) {
@@ -20,4 +21,4 @@ export function startReaderServer(directory) {
   }).listen(57880, '127.0.0.1', () => console.log('Reader verification server ready'))
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) startReaderServer(process.argv[2])
+if (isMainModule(import.meta.url)) startReaderServer(process.argv[2])

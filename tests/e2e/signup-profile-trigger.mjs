@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { isMainModule } from './is-main-module.mjs'
 
 const requiredEnv = (name) => {
   const value = process.env[name]?.trim()
@@ -75,7 +76,7 @@ export async function runSignupProfileTriggerProbe({
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   await runSignupProfileTriggerProbe()
   console.log('Signup profile trigger probe passed.')
 }

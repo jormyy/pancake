@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
+import { isMainModule } from './is-main-module.mjs'
 
 export const REQUIRED_MUTATION_SCENARIOS = Object.freeze([
   'league-lifecycle',
@@ -100,7 +101,7 @@ const main = async () => {
   process.stdout.write(`${JSON.stringify(report)}\n`)
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   main().catch((error) => {
     console.error(errorText(error))
     process.exit(1)

@@ -5,6 +5,7 @@ import process from 'node:process'
 import { resolvedEnv, describeEndpoint } from './env.mjs'
 import { installRuntimeOverrides, normalizeBrowserErrors } from './browser-runtime-overrides.mjs'
 import { clickButtonByName, createBrowser, fillSignInCredentials, listBrowserSessions } from './browser-agent.mjs'
+import { isMainModule } from './is-main-module.mjs'
 
 const ROOT = process.cwd()
 const STATE_PATH = path.join(ROOT, 'tests/e2e-state.json')
@@ -285,7 +286,7 @@ export async function runBrowserAuthScenario({
   return report
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (isMainModule(import.meta.url)) {
   const seasonArg = process.argv.find((arg) => arg.startsWith('--season='))
   const usersArg = process.argv.find((arg) => arg.startsWith('--users='))
   const season = seasonArg ? Number(seasonArg.split('=')[1]) : 0
