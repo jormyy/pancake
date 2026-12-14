@@ -10,7 +10,7 @@ Use this order unless the release order below names another one.
 
 1. Confirm the production head with a read-only ledger dry run.
 2. Apply the pending migrations with `supabase db push --linked --dry-run`, then `supabase db push --linked`.
-3. Verify the new functions, grants, and data with read-only `supabase db query --linked` checks.
+3. Verify the new functions, grants, and data with read-only `supabase db query --linked` checks; on CLI 3 add `--read-only`, which refuses a write and needs no confirmation.
 4. Deploy only the Edge functions that changed, and verify each one before the next step.
 5. Merge the frontend through the supervisor.
 
