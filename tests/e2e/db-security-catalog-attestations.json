@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270105000000",
+  "candidateVersion": "20270106000000",
   "common": {
     "functions": [
       {
@@ -2939,6 +2939,10 @@
     {
       "filename": "20270105000000_screen_refresh_lock_order.sql",
       "sha256": "33f8be74709c0157910c7da8a9f06746d80e37c41edccccce415a9e9a7c3b9cf"
+    },
+    {
+      "filename": "20270106000000_trade_offer_screen_locks.sql",
+      "sha256": "a0f6f2203ad49b99d99628bf426bbeba8bd43706b0202049842baa521ac65c50"
     }
   ],
   "preMigration": {

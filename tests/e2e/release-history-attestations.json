@@ -4005,6 +4005,13 @@
       "statementCount": 9,
       "statementsSha256": "3744250ff7126b8dcae6995a3616214a181b7ed33b22672fc7124b74525a13fe",
       "sha256": "33f8be74709c0157910c7da8a9f06746d80e37c41edccccce415a9e9a7c3b9cf"
+    },
+    {
+      "name": "trade_offer_screen_locks",
+      "version": "20270106000000",
+      "statementCount": 5,
+      "statementsSha256": "c60e3a78b3e9d27a334c4c82a7776c127954a9018564edde6ec78c7c1b41a4f2",
+      "sha256": "a0f6f2203ad49b99d99628bf426bbeba8bd43706b0202049842baa521ac65c50"
     }
   ]
 }
