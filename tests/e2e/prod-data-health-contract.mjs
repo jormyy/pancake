@@ -66,23 +66,25 @@ export const evaluateCrudReadiness = (enabled, result) => {
   }
 }
 
-/** @param {(label: string, sql: string) => any[]} queryDb @param {number} lockKey */
+/** @param {(label: string, sql: string, options?: { consent?: boolean }) => any[]} queryDb @param {number} lockKey */
 export const runCleanupBackedCrudProbe = (queryDb, lockKey) => {
   if (!Number.isSafeInteger(lockKey)) throw new Error('CRUD probe lock key must be a safe integer')
+  /** @param {string} label @param {string} sql */
+  const write = (label, sql) => queryDb(label, sql, { consent: true })
   const cleanupSql = `DELETE FROM public.live_poll_leases WHERE lock_key = ${lockKey} RETURNING lock_key`
-  queryDb('CRUD smoke initial cleanup', cleanupSql)
+  write('CRUD smoke initial cleanup', cleanupSql)
   let result = null
   let primaryError = null
   try {
-    const inserted = queryDb(
+    const inserted = write(
       'CRUD smoke insert',
       `INSERT INTO public.live_poll_leases (lock_key, holder_id, expires_at) VALUES (${lockKey}, gen_random_uuid(), now() + interval '1 minute') RETURNING lock_key`,
     )
-    const updated = queryDb(
+    const updated = write(
       'CRUD smoke update',
       `UPDATE public.live_poll_leases SET expires_at = now() + interval '2 minutes' WHERE lock_key = ${lockKey} RETURNING lock_key`,
     )
-    const deleted = queryDb('CRUD smoke delete', cleanupSql)
+    const deleted = write('CRUD smoke delete', cleanupSql)
     const [residue] = queryDb(
       'CRUD smoke residue',
       `SELECT count(*)::int AS residue FROM public.live_poll_leases WHERE lock_key = ${lockKey}`,
@@ -99,7 +101,7 @@ export const runCleanupBackedCrudProbe = (queryDb, lockKey) => {
 
   let cleanupError = null
   try {
-    queryDb('CRUD smoke final cleanup', cleanupSql)
+    write('CRUD smoke final cleanup', cleanupSql)
   } catch (error) {
     cleanupError = error
   }

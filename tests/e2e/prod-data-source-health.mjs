@@ -82,12 +82,15 @@ const CORE_RPCS = [
 
 const args = new Set(process.argv.slice(2))
 const dbTarget = args.has('--linked') ? 'linked' : 'local'
-const allowWrites = args.has('--allow-prod-writes') || process.env.E2E_ALLOW_PROD_WRITES === '1'
+// E2E_ALLOW_PROD_WRITES also opens other E2E scripts and can come from .env, so on the linked project
+// only the flag approves this check's writes.
+const allowWrites = args.has('--allow-prod-writes') || (dbTarget === 'local' && process.env.E2E_ALLOW_PROD_WRITES === '1')
 if (args.has('--allow-prod-writes')) process.env.E2E_ALLOW_PROD_WRITES = '1'
 
 const sqlLiteral = (value) => `'${String(value).replaceAll("'", "''")}'`
 
-const queryDb = (label, sql, timeout = 45000) => querySupabaseDb(dbTarget, label, sql, timeout)
+/** @param {string} label @param {string} sql @param {{ consent?: boolean }} [options] */
+const queryDb = (label, sql, options) => querySupabaseDb(dbTarget, label, sql, options)
 
 const tableCountSql = CORE_TABLES
   .map((table) => `SELECT ${sqlLiteral(table)} AS table_name, count(*)::bigint AS row_count FROM public.${table}`)
@@ -240,7 +243,8 @@ try {
       : `Missing RPCs: ${missingRpcs.join(', ')}.`,
   )
 
-  const [sourceHealth] = queryDb('source health aggregates', sourceHealthSql)
+  // This only reads, but the role behind `--read-only` may not execute the season and missing-stats functions.
+  const [sourceHealth] = queryDb('source health aggregates', sourceHealthSql, { consent: true })
   const dataReadiness = evaluateProductionDataHealth(sourceHealth)
   addRow(
     'DB source-health aggregates',
@@ -261,7 +265,7 @@ try {
     addRow(
       'Opt-in CRUD smoke',
       'BLOCKED',
-      `${crudReadiness.evidence} Pass --allow-prod-writes or set E2E_ALLOW_PROD_WRITES=1 for intentional cleanup-backed writes against ${dbTarget}.`,
+      `${crudReadiness.evidence} Pass --allow-prod-writes${dbTarget === 'local' ? ' or set E2E_ALLOW_PROD_WRITES=1' : ''} for intentional cleanup-backed writes against ${dbTarget}.`,
     )
   }
 

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import { cleanMessage, envValue, localSupabaseStatus, querySupabaseDb, writeMarkdownReport } from './env.mjs'
+import { cleanMessage, envValue, linkedProjectRef, localSupabaseStatus, querySupabaseDb, writeMarkdownReport } from './env.mjs'
 import { parseCatalogOptions, validateCatalogTarget, validateSecurityCatalog } from './db-security-catalog-contract.mjs'
 
 const ROOT = process.cwd()
@@ -34,11 +34,25 @@ const authEndpoint = (target) => {
   }
 
   return {
-    apiUrl: envValue('E2E_SUPABASE_URL', 'SUPABASE_URL', 'EXPO_PUBLIC_SUPABASE_URL'),
+    apiUrl: `https://${linkedProjectRef()}.supabase.co`,
     publicKey: envValue(
       'E2E_SUPABASE_PUBLISHABLE_KEY',
       'EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
     ),
+  }
+}
+
+/** @param {string} target @param {string} email */
+const removeProbeUser = (target, email) => {
+  if (target === 'linked' && !options.allowProbeCleanup) {
+    return `probe user ${email} remains, because --allow-probe-cleanup did not approve deleting it`
+  }
+  try {
+    const deleted = queryDb(target, 'weak signup cleanup',
+      `DELETE FROM auth.users WHERE email = ${sqlLiteral(email)} RETURNING id;`, { consent: true })
+    return deleted.length === 1 ? 'probe user was deleted' : `probe user ${email} was not found to delete`
+  } catch (error) {
+    return `probe user ${email} may remain: ${error instanceof Error ? error.message : String(error)}`
   }
 }
 
@@ -60,8 +74,7 @@ const verifyWeakSignupRejected = async (target) => {
   const body = parseJsonBody(bodyText)
 
   if (res.ok) {
-    queryDb(target, 'weak signup cleanup', `DELETE FROM auth.users WHERE email = ${sqlLiteral(email)};`)
-    throw new Error(`7-character password signup returned HTTP ${res.status}; probe user was deleted`)
+    throw new Error(`7-character password signup returned HTTP ${res.status}; ${removeProbeUser(target, email)}`)
   }
 
   if (res.status === 422 && body?.error_code === 'weak_password') {
@@ -77,7 +90,8 @@ const verifyWeakSignupRejected = async (target) => {
 const catalogSql = '\n' + readFileSync(new URL('./db-security-catalog.sql', import.meta.url), 'utf8')
 const historySql = '\n' + readFileSync(new URL('./release-schema-history.sql', import.meta.url), 'utf8')
 const queryCatalog = (target, label, sql) => {
-  if (target === 'linked') return queryDb(target, label, sql)
+  // Both files open their own READ ONLY transaction, which `--read-only` refuses because it starts with BEGIN.
+  if (target === 'linked') return queryDb(target, label, sql, { consent: true })
   const databaseUrl = localSupabaseStatus().DB_URL
   if (typeof databaseUrl !== 'string' || !databaseUrl) throw new Error('Local database URL is missing')
   const url = new URL(databaseUrl)
@@ -97,9 +111,7 @@ const minimumPasswordLength = Number(config.match(/^\s*minimum_password_length\s
 const rows = []
 const addRow = (target, requirement, status, evidence) => rows.push({ target, requirement, status, evidence })
 const assertTarget = (target) => {
-  const refPath = path.join(ROOT, 'supabase/.temp/project-ref')
-  validateCatalogTarget({ target, linkedRef: existsSync(refPath) ? readFileSync(refPath, 'utf8').trim() : '',
-    projectRef: process.env.SUPABASE_PROJECT_REF })
+  validateCatalogTarget({ target, linkedRef: linkedProjectRef(), projectRef: process.env.SUPABASE_PROJECT_REF })
 }
 
 addRow('config', 'Supabase Auth minimum password length matches app policy',
