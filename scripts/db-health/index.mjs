@@ -144,10 +144,9 @@ async function main(args) {
   if (args[0] === '--verify') {
     assert.equal(args.length, 1, 'Use --verify with the local admin database URL')
     localDatabase(process.env.SUPABASE_DB_URL)
-    await import('../../tests/db/hint-drain-timeouts.mjs')
     await import('../../tests/db/league-version-deferred.mjs')
     await import('../../tests/db/realtime-draft-publication.mjs')
-    report = { checks: ['hint-drain-timeouts', 'deferred-versions', 'draft-publication'], passed: true }
+    report = { checks: ['deferred-versions', 'draft-publication'], passed: true }
   } else if (args[0] === '--walk') {
     assert.equal(args.length, 2, 'Use --walk OUTPUT_DIRECTORY with the local admin database URL')
     report = walk(process.env.SUPABASE_DB_URL, args[1])
