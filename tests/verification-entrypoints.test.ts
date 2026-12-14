@@ -19,7 +19,7 @@ it.each([
     ], {
       cwd,
       encoding: 'utf8',
-      env: { E2E_EXPECTED_RELEASE_SHA: 'HEAD', E2E_FRONTEND_URL: 'https://example.invalid' },
+      env: { NODE_ENV: 'test', E2E_EXPECTED_RELEASE_SHA: 'HEAD', E2E_FRONTEND_URL: 'https://example.invalid' },
     })
     expect(result.status, result.stderr).toBe(1)
     expect(result.stderr).toContain(message)
