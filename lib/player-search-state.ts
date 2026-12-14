@@ -41,6 +41,10 @@ export const PLAYER_PLAYING_FILTERS = [
     { key: 'today', label: 'Playing today' },
     { key: 'not_today', label: 'Not playing' },
 ] as const
+export const PLAYER_DRAFT_AGE_FILTERS = [
+    { key: 'all', label: 'All' },
+    ...[18, 19, 20, 21, 22, 23, 24, 25, 26].map(age => ({ key: String(age), label: `Before ${age}` })),
+]
 export const PLAYER_CLASS_FILTERS = [
     { key: 'all', label: 'All' },
     { key: 'rookies', label: 'Rookies only' },
@@ -70,6 +74,7 @@ type PlayerSearchFilterState = {
     playingFilter: PlayerPlayingFilter
     availabilityFilter: PlayerAvailabilityFilter
     defaultAvailability?: PlayerAvailabilityFilter
+    draftAgeBefore?: number | null
     rookiesOnly: boolean
     health: PlayerSearchHealthFilter
     sortMode: PlayerSearchSortMode
@@ -154,6 +159,7 @@ export function activePlayerFilterCount(state: PlayerSearchFilterState): number 
     if (state.playingFilter !== 'all') count++
     if (state.availabilityFilter !== defaultAvailability) count++
     if (state.rookiesOnly) count++
+    if (state.draftAgeBefore != null) count++
     if (state.health !== 'all') count++
     if (state.statsDays != null || state.seasonYear != null) count++
     return count
