@@ -1,0 +1,193 @@
+\set ON_ERROR_STOP on
+CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
+-- The cron job's own guard keeps its dispatcher away from these leagues until this session ends.
+SELECT pg_advisory_lock(hashtext('work-dispatcher'));
+BEGIN;
+\ir rules-support.sql
+CREATE TEMP TABLE order_fixture(scenario text PRIMARY KEY,league_id uuid,season_id uuid,user_ids uuid[],player_id uuid,
+  roster_player_id uuid,publication_id uuid);
+DO $$
+DECLARE f record; scenario text; player uuid; rostered uuid; publication uuid;
+BEGIN
+  FOREACH scenario IN ARRAY ARRAY['drop first','dispatcher first','separate requests'] LOOP
+    SELECT * INTO f FROM pg_temp.rules_fixture(2,9574);
+    INSERT INTO public.players(first_name,last_name,years_exp) VALUES('Lock','Order',3) RETURNING id INTO player;
+    INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id,acquired_via)
+      VALUES(f.league_id,f.season_id,f.member_ids[1],player,'draft') RETURNING id INTO rostered;
+    INSERT INTO public.league_seasons(league_id,season_year,is_current) VALUES(f.league_id,9573,false);
+    INSERT INTO private.league_hint_pending(league_id) VALUES(f.league_id);
+    INSERT INTO private.player_stats_hint_pending(league_id) VALUES(f.league_id);
+    INSERT INTO private.league_version_pending(transaction_id,league_id,topics,sources) VALUES('3',f.league_id,ARRAY['score'],ARRAY['matchups']);
+    INSERT INTO private.trade_publications(transaction_id,league_id,topics,sources) VALUES('3',f.league_id,ARRAY['trade'],ARRAY['trades'])
+      RETURNING id INTO publication;
+    INSERT INTO order_fixture VALUES(scenario,f.league_id,f.season_id,f.user_ids,player,rostered,publication);
+  END LOOP;
+END;
+$$;
+COMMIT;
+-- Every dispatcher step that locks a screen refresh row has work for each league: hints, a saved version, a trade
+-- publication, a season with no row yet, and a first refresh, whose new standings rows lock the league by foreign key.
+DELETE FROM private.screen_refresh_queue queued USING order_fixture f
+  WHERE queued.league_id=f.league_id AND queued.league_season_id<>f.season_id;
+UPDATE private.screen_refresh_queue queued SET changed_at='2000-01-01',available_at='infinity' FROM order_fixture f
+  WHERE queued.league_season_id=f.season_id;
+
+CREATE FUNCTION pg_temp.connect(p_session text) RETURNS integer LANGUAGE plpgsql AS $$
+DECLARE pid integer;
+BEGIN
+  PERFORM extensions.dblink_connect(p_session,format('host=%s port=%s dbname=%s user=postgres password=postgres',
+    host(inet_server_addr()),current_setting('port'),current_database()));
+  SELECT backend INTO pid FROM extensions.dblink(p_session,'SELECT pg_backend_pid()') AS t(backend integer);
+  RETURN pid;
+END;
+$$;
+-- The limits are those of the cron job. Its transaction sees only this test's work and is always rolled back.
+CREATE FUNCTION pg_temp.start_dispatcher(p_publication uuid) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM extensions.dblink_exec('dispatcher',format($sql$
+    BEGIN;
+    SET LOCAL statement_timeout='5s';
+    SET LOCAL lock_timeout='250ms';
+    SET LOCAL app.supabase_url='http://127.0.0.1:1';
+    SET LOCAL app.edge_internal_token='lock-order-fixture';
+    DELETE FROM private.work_items;
+    DELETE FROM cron.job_run_details;
+    UPDATE private.worker_controls SET paused=false,scheduler_level='normal' WHERE id;
+    UPDATE private.work_kinds SET cadence=NULL,due_offset=NULL,cadence_zone=NULL WHERE cadence IS NOT NULL;
+    DO $do$ BEGIN PERFORM private.work_enqueue('trade-publication',%1$L,now(),jsonb_build_object('publicationId',%1$L)); END $do$;
+  $sql$,p_publication));
+END;
+$$;
+CREATE FUNCTION pg_temp.start_drop(f order_fixture,p_lock_timeout text) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM extensions.dblink_exec('drop',format($sql$
+    BEGIN;
+    SET LOCAL statement_timeout='8s';
+    SET LOCAL lock_timeout=%L;
+    SET LOCAL request.jwt.claim.sub=%L;
+  $sql$,p_lock_timeout,f.user_ids[1]));
+END;
+$$;
+-- drop_player_atomic takes these two locks before it deletes the roster row and reaches the screen refresh row.
+CREATE FUNCTION pg_temp.take_first_drop_locks(f order_fixture) RETURNS void LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM * FROM extensions.dblink('drop',format('SELECT id FROM public.leagues WHERE id=%L FOR UPDATE',f.league_id)) AS t(id uuid);
+  PERFORM * FROM extensions.dblink('drop',format('SELECT id FROM public.league_seasons WHERE id=%L FOR UPDATE',f.season_id)) AS t(id uuid);
+END;
+$$;
+CREATE FUNCTION pg_temp.ask(p_session text,p_query text) RETURNS text LANGUAGE plpgsql AS $$
+DECLARE answer text;
+BEGIN
+  SELECT value INTO answer FROM extensions.dblink(p_session,p_query) AS t(value text);
+  RETURN answer;
+END;
+$$;
+CREATE FUNCTION pg_temp.wait_until_blocked(p_waiter integer,p_holder integer) RETURNS void LANGUAGE plpgsql AS $$
+DECLARE deadline timestamptz:=clock_timestamp()+interval '4 seconds';
+BEGIN
+  WHILE NOT p_holder=ANY(pg_blocking_pids(p_waiter)) LOOP
+    IF clock_timestamp()>deadline THEN RAISE EXCEPTION 'FAIL: the second session never waited for the first'; END IF;
+    PERFORM pg_sleep(0.01);
+  END LOOP;
+END;
+$$;
+CREATE FUNCTION pg_temp.refresh_outcome() RETURNS text LANGUAGE sql AS $$
+  SELECT pg_temp.ask('dispatcher',$sql$SELECT string_agg(concat_ws(': ',status,last_error),'; ') FROM private.work_items WHERE kind='refresh-views'$sql$);
+$$;
+
+UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='drop first');
+DO $$
+DECLARE f order_fixture; outcome text;
+BEGIN
+  SELECT * INTO f FROM order_fixture WHERE scenario='drop first';
+  PERFORM pg_temp.connect('drop'),pg_temp.connect('dispatcher');
+  PERFORM pg_temp.start_drop(f,'500ms');
+  PERFORM pg_temp.take_first_drop_locks(f);
+  PERFORM pg_temp.start_dispatcher(f.publication_id);
+  PERFORM pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
+  outcome:=pg_temp.refresh_outcome();
+  PERFORM pg_temp.check_rules(outcome='succeeded','a drop in progress does not fail the dispatcher''s refresh turn ('||COALESCE(outcome,'no turn')||')');
+  PERFORM pg_temp.ask('drop',format('SELECT public.drop_player_atomic(%L)',f.roster_player_id));
+  PERFORM extensions.dblink_exec('drop','COMMIT');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE id=f.roster_player_id),
+    'the drop finishes while the dispatcher is still running');
+  PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
+
+  PERFORM pg_temp.start_dispatcher(f.publication_id);
+  PERFORM pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
+  PERFORM pg_temp.check_rules(pg_temp.ask('dispatcher',format($sql$
+    SELECT (SELECT count(*)=2 FROM public.standings_current WHERE league_season_id=%1$L)
+      AND NOT (SELECT dirty FROM private.screen_refresh_queue WHERE league_season_id=%1$L)
+      AND NOT EXISTS(SELECT 1 FROM private.league_hint_pending WHERE league_id=%2$L)
+      AND NOT EXISTS(SELECT 1 FROM private.player_stats_hint_pending WHERE league_id=%2$L)
+      AND NOT EXISTS(SELECT 1 FROM private.league_version_pending WHERE league_id=%2$L AND transaction_id='3')
+      AND NOT EXISTS(SELECT 1 FROM private.trade_publications WHERE league_id=%2$L)
+      AND (SELECT count(*)=2 FROM private.screen_refresh_queue WHERE league_id=%2$L)
+  $sql$,f.season_id,f.league_id))='t','the next turn catches up on everything the drop held back');
+  PERFORM extensions.dblink_exec('dispatcher','SET CONSTRAINTS ALL IMMEDIATE');
+  PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
+  PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('dispatcher');
+END;
+$$;
+
+UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='dispatcher first');
+DO $$
+DECLARE f order_fixture; outcome text; drop_pid integer; dispatcher_pid integer;
+BEGIN
+  SELECT * INTO f FROM order_fixture WHERE scenario='dispatcher first';
+  drop_pid:=pg_temp.connect('drop');
+  dispatcher_pid:=pg_temp.connect('dispatcher');
+  PERFORM pg_temp.start_dispatcher(f.publication_id);
+  -- dispatch_work publishes hints first, so stopping after that step leaves it holding the league's screen refresh row.
+  PERFORM pg_temp.ask('dispatcher','SELECT private.flush_league_inventory_hints(1000)');
+  PERFORM pg_temp.start_drop(f,'5s');
+  PERFORM extensions.dblink_send_query('drop',format('SELECT public.drop_player_atomic(%L)',f.roster_player_id));
+  PERFORM pg_temp.wait_until_blocked(drop_pid,dispatcher_pid);
+  PERFORM pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
+  outcome:=pg_temp.refresh_outcome();
+  PERFORM pg_temp.check_rules(outcome='succeeded' AND pg_temp.ask('dispatcher',
+    format('SELECT count(*) FROM public.standings_current WHERE league_season_id=%L',f.season_id))='2',
+    'a waiting drop does not fail the refresh of its league ('||COALESCE(outcome,'no turn')||')');
+  PERFORM extensions.dblink_exec('dispatcher','SET CONSTRAINTS ALL IMMEDIATE');
+  PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
+  PERFORM * FROM extensions.dblink_get_result('drop') AS t(done text);
+  PERFORM * FROM extensions.dblink_get_result('drop') AS t(done text);
+  PERFORM extensions.dblink_exec('drop','COMMIT');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE id=f.roster_player_id),
+    'the drop finishes once the dispatcher ends');
+  PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('dispatcher');
+END;
+$$;
+
+-- The refresh-views function claims and completes a refresh in two requests, so nothing holds the league between them.
+UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='separate requests');
+DO $$
+DECLARE f order_fixture; claim jsonb; completed text; drop_pid integer; worker_pid integer;
+BEGIN
+  SELECT * INTO f FROM order_fixture WHERE scenario='separate requests';
+  drop_pid:=pg_temp.connect('drop');
+  worker_pid:=pg_temp.connect('worker');
+  claim:=pg_temp.ask('worker',$sql$SELECT public.view_refresh_work(p_params:='{"operation":"claim"}')->0$sql$)::jsonb;
+  PERFORM pg_temp.check_rules((claim->>'seasonId')::uuid=f.season_id,'the worker claims the league');
+  PERFORM pg_temp.start_drop(f,'500ms');
+  PERFORM pg_temp.take_first_drop_locks(f);
+  PERFORM extensions.dblink_send_query('worker',format('SELECT public.view_refresh_work(p_league_id:=%L,p_params:=%L)',
+    f.league_id,claim||'{"operation":"complete"}'));
+  PERFORM pg_temp.wait_until_blocked(worker_pid,drop_pid);
+  PERFORM pg_temp.ask('drop',format('SELECT public.drop_player_atomic(%L)',f.roster_player_id));
+  PERFORM extensions.dblink_exec('drop','COMMIT');
+  SELECT value INTO completed FROM extensions.dblink_get_result('worker') AS t(value text);
+  PERFORM pg_temp.check_rules(completed='false' AND (SELECT dirty FROM private.screen_refresh_queue WHERE league_season_id=f.season_id),
+    'a refresh that a drop overtakes stays due');
+  PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('worker');
+END;
+$$;
+SELECT count(*) AS passed_checks FROM rules_checks;
+BEGIN;
+DELETE FROM private.league_hint_pending WHERE league_id IN (SELECT league_id FROM order_fixture);
+DELETE FROM private.league_version_pending WHERE league_id IN (SELECT league_id FROM order_fixture);
+DELETE FROM private.trade_publications WHERE league_id IN (SELECT league_id FROM order_fixture);
+DELETE FROM public.leagues WHERE id IN (SELECT league_id FROM order_fixture);
+DELETE FROM public.players WHERE id IN (SELECT player_id FROM order_fixture);
+DELETE FROM auth.users WHERE id IN (SELECT unnest(user_ids) FROM order_fixture);
+COMMIT;

@@ -14,7 +14,9 @@ BEGIN
     END IF;
     RETURN;
   END IF;
-  IF NOT EXISTS(SELECT 1 FROM public.leagues WHERE id=publication.league_id AND deleted_at IS NULL) THEN
+  -- Publishing updates the screen refresh row, which a roster write locks after its league.
+  PERFORM 1 FROM public.leagues WHERE id=publication.league_id AND deleted_at IS NULL FOR KEY SHARE;
+  IF NOT FOUND THEN
     DELETE FROM private.trade_publications WHERE id=publication.id;
     RETURN;
   END IF;

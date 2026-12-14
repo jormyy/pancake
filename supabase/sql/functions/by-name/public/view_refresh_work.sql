@@ -33,11 +33,16 @@ BEGIN
       jsonb_build_array(jsonb_build_object('tradeId',p_params->>'tradeId','revaluation',p_params->'revaluation'))));
   END IF;
   IF COALESCE(p_params->>'operation', 'claim') = 'claim' THEN
+    -- A roster write locks the league, its season, then this queue row. The refresh inserts rows whose foreign keys
+    -- lock the same league and season, so it takes all three in that order or leaves the league for a later run.
     WITH candidates AS (
-      SELECT league_season_id FROM private.screen_refresh_queue WHERE dirty AND available_at <= now()
-        AND (claimed_at IS NULL OR claimed_at < now() - interval '3 minutes')
-      ORDER BY changed_at, league_season_id LIMIT LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 1), 1), 1)
-      FOR UPDATE SKIP LOCKED
+      SELECT due.league_season_id FROM private.screen_refresh_queue due
+      JOIN public.leagues league ON league.id = due.league_id
+      JOIN public.league_seasons season ON season.id = due.league_season_id
+      WHERE due.dirty AND due.available_at <= now()
+        AND (due.claimed_at IS NULL OR due.claimed_at < now() - interval '3 minutes')
+      ORDER BY due.changed_at, due.league_season_id LIMIT LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 1), 1), 1)
+      FOR KEY SHARE OF league SKIP LOCKED FOR KEY SHARE OF season SKIP LOCKED FOR UPDATE OF due SKIP LOCKED
     ), claimed AS (
       UPDATE private.screen_refresh_queue q SET claimed_at = now(), claim_token = gen_random_uuid(), claimed_version = q.version
       FROM candidates c WHERE q.league_season_id = c.league_season_id RETURNING q.*
@@ -46,6 +51,8 @@ BEGIN
       'version', c.version, 'claimToken', c.claim_token)), '[]'::jsonb) INTO result FROM claimed c;
     RETURN result;
   END IF;
+  PERFORM 1 FROM public.leagues WHERE id = p_league_id FOR KEY SHARE;
+  PERFORM 1 FROM public.league_seasons WHERE id = (p_params->>'seasonId')::uuid FOR KEY SHARE;
   SELECT * INTO queued FROM private.screen_refresh_queue WHERE league_id = p_league_id
     AND league_season_id = (p_params->>'seasonId')::uuid FOR UPDATE;
   IF NOT FOUND OR queued.claim_token IS NULL OR queued.claim_token IS DISTINCT FROM (p_params->>'claimToken')::uuid
