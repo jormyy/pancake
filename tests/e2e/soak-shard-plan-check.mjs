@@ -1,4 +1,5 @@
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { planReleaseMigrations } from './release-soak-migration-plan.mjs'
 
 export const soakShardPlanFailures = ({ filenames, deployedVersion, pendingFiles, pendingVersions, repositoryHead }) => {
@@ -15,7 +16,7 @@ export const soakShardPlanFailures = ({ filenames, deployedVersion, pendingFiles
   return failures
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const parse = (name) => {
     try {
       return JSON.parse(process.env[name] ?? '')
