@@ -1,3 +1,5 @@
+-- Postgres ended a roster drop with "deadlock detected" because the minute dispatcher held its league's screen refresh row
+-- and wanted the league row, which the drop already held. Both must lock the league first, whichever of them starts first.
 \set ON_ERROR_STOP on
 CREATE EXTENSION IF NOT EXISTS dblink WITH SCHEMA extensions;
 -- The cron job's own guard keeps its dispatcher away from these leagues until this session ends.
@@ -29,8 +31,11 @@ COMMIT;
 -- publication, a season with no row yet, and a first refresh, whose new standings rows lock the league by foreign key.
 DELETE FROM private.screen_refresh_queue queued USING order_fixture f
   WHERE queued.league_id=f.league_id AND queued.league_season_id<>f.season_id;
-UPDATE private.screen_refresh_queue queued SET changed_at='2000-01-01',available_at='infinity' FROM order_fixture f
-  WHERE queued.league_season_id=f.season_id;
+UPDATE private.screen_refresh_queue queued SET available_at='infinity' FROM order_fixture f WHERE queued.league_season_id=f.season_id;
+-- A turn refreshes one league, the one that has waited longest.
+PREPARE make_next(text) AS UPDATE private.screen_refresh_queue SET available_at=now(),
+    changed_at=(SELECT min(changed_at)-interval '1 day' FROM private.screen_refresh_queue)
+  WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario=$1);
 
 CREATE FUNCTION pg_temp.connect(p_session text) RETURNS integer LANGUAGE plpgsql AS $$
 DECLARE pid integer;
@@ -95,7 +100,7 @@ CREATE FUNCTION pg_temp.refresh_outcome() RETURNS text LANGUAGE sql AS $$
   SELECT pg_temp.ask('dispatcher',$sql$SELECT string_agg(concat_ws(': ',status,last_error),'; ') FROM private.work_items WHERE kind='refresh-views'$sql$);
 $$;
 
-UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='drop first');
+EXECUTE make_next('drop first');
 DO $$
 DECLARE f order_fixture; outcome text;
 BEGIN
@@ -130,7 +135,7 @@ BEGIN
 END;
 $$;
 
-UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='dispatcher first');
+EXECUTE make_next('dispatcher first');
 DO $$
 DECLARE f order_fixture; outcome text; drop_pid integer; dispatcher_pid integer;
 BEGIN
@@ -160,7 +165,7 @@ END;
 $$;
 
 -- The refresh-views function claims and completes a refresh in two requests, so nothing holds the league between them.
-UPDATE private.screen_refresh_queue SET available_at=now() WHERE league_season_id=(SELECT season_id FROM order_fixture WHERE scenario='separate requests');
+EXECUTE make_next('separate requests');
 DO $$
 DECLARE f order_fixture; claim jsonb; completed text; drop_pid integer; worker_pid integer;
 BEGIN
