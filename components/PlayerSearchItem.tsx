@@ -87,7 +87,9 @@ function PlayerSearchItemImpl({
     ) : null
 
     const summary = showStats ? <View style={styles.statsGrid}>
-        {stats.map(stat => <StatCell key={stat.label} value={statMode !== 'window' && (stat.label === 'FP' || stat.label === 'MIN') ? stat.value ?? 0 : stat.value} highlight={stat.highlight} integer={stat.integer} />)}
+        {stats.map(stat => <StatCell key={stat.label} testID={`player-stat-${stat.label}`}
+            value={statMode !== 'window' && (stat.label === 'FP' || stat.label === 'MIN') ? stat.value ?? 0 : stat.value}
+            highlight={stat.highlight} integer={stat.integer} />)}
     </View> : <View style={styles.playerMetaRow}>
         <Text style={styles.playerMeta}>
             <Text style={[styles.playerMetaScore, item.playing_now && styles.liveLabel]}>
@@ -111,7 +113,7 @@ function PlayerSearchItemImpl({
                 accessibilityLabel={`Open ${item.display_name}`}
             >
                 <PendingMutationBadge rowId={item.id} />
-                <PlayerRowContent showTags compact={!showStats} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
+                <PlayerRowContent showTags variant={showStats ? 'table' : 'compact'} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
                     age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? statusBadge : undefined} stats={summary} />
 
             </Pressable>
@@ -283,7 +285,6 @@ const styles = StyleSheet.create({
     playerMeta: { ...textStyles.meta, flex: 1, minWidth: 0, fontVariant: ['tabular-nums'] },
     liveLabel: { color: colors.success, fontWeight: fontWeight.bold },
     statsGrid: {
-        alignSelf: 'flex-end',
         width: componentTokens.playerRow.statCount * table.statColWidth,
         flexDirection: 'row',
         alignItems: 'center',

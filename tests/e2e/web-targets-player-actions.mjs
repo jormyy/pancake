@@ -75,6 +75,44 @@ export async function auditWebPlayerActions({ check, env, season, target, page, 
     await inspect()
     return { leagueId: fixture.league.id, gamePages: [15, 30, 31], transactionPages: [20, 40, 41], exhausted: true, selects, seasonChanges: [year - 1, year] }
   })
+  if (!target.mobile) await check('player-stat-columns', async () => {
+    const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
+    await db(fixture.admin.from('leagues').update({ taxi_slots: 2 }).eq('id', fixture.league.id))
+    const players = await db(fixture.admin.from('players').insert([
+      { first_name: 'Cooper', last_name: 'Flagg', nba_team: 'DAL', status: 'Active', position: 'PF', eligible_positions: ['PF'],
+        birthdate: '2006-12-21', draft_status: 'drafted', draft_year: 2025, draft_round: 1, draft_overall_pick: 1, years_exp: 1, career_regular_season_games: 42 },
+      { first_name: 'Devin', last_name: 'Booker', nba_team: 'PHX', status: 'Active', position: 'SG', eligible_positions: ['SG'],
+        birthdate: '1996-10-30', draft_status: 'drafted', draft_year: 2015, draft_round: 1, draft_overall_pick: 13, years_exp: 11, career_regular_season_games: 740 },
+    ]).select('id,display_name'))
+    for (const player of players) fixture.registerCreatedPlayer(player.id)
+    await db(fixture.admin.from('waiver_wire_log').insert(players.map(player => ({
+      league_id: fixture.league.id, league_season_id: fixture.currentSeason.id, player_id: player.id, clears_at: new Date(Date.now() + 86400000).toISOString(),
+    }))))
+    await signIn(fixture)
+    await open('/players')
+    const headings = page.getByRole('button', { name: /^Sort by / })
+    for (const [filter, option] of [['Availability: Free agents', 'On waivers'], ['Draft Age: All', 'Before 19']]) {
+      await press(button('Show filters'))
+      await press(button(filter))
+      await press(button(option))
+      await press(button('Show 2 filtered players'))
+      if (option === 'Before 19') await page.getByText('Drafted before 19', { exact: true }).waitFor()
+      await button('Open Cooper Flagg').getByTestId('player-eligibility-tags').waitFor()
+      await button('Open Devin Booker').waitFor()
+      assert.equal(await button('Open Devin Booker').getByTestId('player-eligibility-tags').count(), 0)
+      // The desktop headings and values share a right edge even when a taxi count is present.
+      const columns = await headings.evaluateAll(nodes => nodes.map(node => ({ label: node.textContent.trim().split(' ')[0], right: node.getBoundingClientRect().right })))
+      assert.equal(columns.length, 10)
+      for (const player of players) {
+        const row = button(`Open ${player.display_name}`)
+        for (const { label, right } of columns) {
+          const edge = await row.getByTestId(`player-stat-${label}`).evaluate(cell => cell.getBoundingClientRect().right)
+          assert.ok(Math.abs(edge - right) < 1, `${option}: ${player.display_name} ${label} ends at ${edge}, heading at ${right}`)
+        }
+      }
+    }
+    return { players: players.length, filters: ['On waivers', 'Before 19'] }
+  })
   await check('player-filter-sheets-and-clear', async () => {
     const fixture = await setupTradeGameplayFixture(env, season, { isolatedPlayers: true, includeFuturePicks: false })
     await signIn(fixture)
