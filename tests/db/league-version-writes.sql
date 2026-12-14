@@ -10,6 +10,9 @@ SELECT :'HOST' IN ('127.0.0.1','localhost') AND :'PORT'=:'version_db_port' AS ve
   DO $$ BEGIN RAISE EXCEPTION 'Use the private loopback version test database.'; END $$;
 \endif
 SET statement_timeout='60s';
+-- The minute dispatcher updates this league's screen refresh row, and a trade offer waits only 100 ms for that lock.
+-- Holding the cron job's own guard makes the job skip its turns until this session ends.
+SELECT pg_advisory_lock(hashtext('work-dispatcher'));
 SET lock_timeout='5s';
 SET app.supabase_url='http://127.0.0.1:1';
 SET app.edge_internal_token='local-version-probe';

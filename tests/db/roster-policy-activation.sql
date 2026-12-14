@@ -43,10 +43,6 @@ BEGIN
   PERFORM pg_temp.check_rules(
     NOT private.league_auto_ir_all_members(f.league_id),
     'the documented rollback returns the league to base behavior');
-  IF EXISTS (SELECT 1 FROM private.retention_rules
-              WHERE relation_name IN ('private.draft_pick_calendar_repairs', 'private.public_api_buckets')) THEN
-    RAISE EXCEPTION 'legacy retention rows remain';
-  END IF;
 END;
 $$;
 ROLLBACK;

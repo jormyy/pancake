@@ -33,6 +33,8 @@ Internal jobs need `PANCAKE_EDGE_INTERNAL_TOKEN` to match the database dispatch 
 The dispatcher reads `app.edge_internal_token` and `app.supabase_url`, or their Vault fallbacks.
 
 For `npm run test:db`, set `PANCAKE_TEST_DB_PORT`, `PANCAKE_TEST_API_PORT`, and `PANCAKE_TEST_PROJECT_ID` to this checkout's values, and keep them aligned with `supabase/config.toml`.
+Leave the stack's cron jobs scheduled, because several recipes check them.
+Run it with a real `psql` client and `node` on the `PATH`: some recipes load fixtures by running `node` from `psql`, so a `psql` wrapper that runs inside a container fails.
 
 Stop the stack and remove supabase/.temp/start-secrets before you run the quality gate.
 

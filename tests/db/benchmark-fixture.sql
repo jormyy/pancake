@@ -35,4 +35,7 @@ INSERT INTO public.player_game_stats(game_id,player_id,season_year,game_date,wee
   SELECT g.id,p.id,9584,current_date+21-g.n,1,20,25
   FROM benchmark_games g CROSS JOIN benchmark_history_players p WHERE g.n>21;
 SET LOCAL session_replication_role=origin;
+-- Autovacuum cannot see these uncommitted rows. If it last analyzed players while the table was nearly empty, the trade checks
+-- scan all 10,000 rows and take seconds instead of milliseconds.
+ANALYZE public.players,public.player_game_stats;
 \endif

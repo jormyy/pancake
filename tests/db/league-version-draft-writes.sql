@@ -16,6 +16,9 @@ CALL pg_temp.version_write('expired snake batch worker',$cmd$SELECT public.proce
 CALL pg_temp.version_write('reset snake draft',$cmd$SELECT public.reset_draft_atomic(draft_id) FROM version_fixture$cmd$);
 CALL pg_temp.version_write('rookie pick inventory',$cmd$INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id) SELECT f.league_id,2043,round,member,member FROM version_fixture f CROSS JOIN unnest(f.member_ids[1:2]) member CROSS JOIN generate_series(1,2) round$cmd$);
 CALL pg_temp.version_write('reseed rookie picks',$cmd$SELECT public.reseed_rookie_draft_picks_atomic(draft_id,2) FROM version_fixture$cmd$);
+CALL pg_temp.version_write('create pick swap',$cmd$INSERT INTO public.draft_pick_swaps(league_id,season_year,round,holder_member_id,counterparty_member_id) SELECT league_id,2043,1,member_ids[1],member_ids[2] FROM version_fixture$cmd$);
+CALL pg_temp.version_write('edit pick swap',$cmd$UPDATE public.draft_pick_swaps SET round=2 WHERE league_id=(SELECT league_id FROM version_fixture)$cmd$);
+CALL pg_temp.version_write('delete pick swap',$cmd$DELETE FROM public.draft_pick_swaps WHERE league_id=(SELECT league_id FROM version_fixture)$cmd$);
 CALL pg_temp.version_write('stop snake room',$cmd$SELECT public.stop_draft_atomic(draft_id) FROM version_fixture$cmd$);
 CALL pg_temp.version_write('delete snake room',$cmd$SELECT public.delete_mock_draft_room_atomic(draft_id,member_ids[1],user_ids[1]) FROM version_fixture$cmd$);
 CALL pg_temp.version_write('create auction room',$cmd$UPDATE version_fixture SET draft_id=(public.create_mock_draft_room_atomic(league_id,member_ids[1],user_ids[1],'Version auction','auction',NULL,'user_nominated',3,30,200,'auto_pick')).id$cmd$);
