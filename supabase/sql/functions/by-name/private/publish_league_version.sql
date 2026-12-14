@@ -13,6 +13,10 @@ BEGIN
       AND EXISTS(SELECT 1 FROM public.live_poll_leases WHERE lock_key=779001
         AND holder_id::text=COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-live-holder'
         AND expires_at>clock_timestamp()) THEN RETURN; END IF;
+    -- A trade shares its league row with the dispatcher, so only the order of these two rows keeps them from a deadlock.
+    IF 'locked_assets'=ANY(p_sources) THEN
+      PERFORM 1 FROM private.screen_refresh_queue WHERE league_id=p_league_id ORDER BY league_season_id FOR NO KEY UPDATE;
+    END IF;
     PERFORM 1 FROM public.league_versions WHERE league_id=p_league_id FOR UPDATE;
     SELECT CASE WHEN league.deleted_at IS NULL
       THEN ARRAY(SELECT member.user_id FROM public.league_members member WHERE member.league_id=league.id ORDER BY member.user_id)

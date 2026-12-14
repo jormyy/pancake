@@ -10,8 +10,8 @@ it.skipIf(!senderId || !recipientId)('bounds proposal SQL on the restored produc
   expect(runTradeProposeBudget(senderId, recipientId)).toHaveLength(3)
 }, 30000)
 
-it.skipIf(!process.env.TRADE_CONTENTION_DB).each([false, true])('keeps trade writes below one second behind scheduler locks with immediate completion %s', async immediate => {
-  const result = await runTradeWriteContention(immediate)
+it.skipIf(!process.env.TRADE_CONTENTION_DB).each([false, true])('keeps trade writes below one second behind scheduler locks with the veto disabled %s', async vetoDisabled => {
+  const result = await runTradeWriteContention(vetoDisabled)
   expect(result.proposeMs).toBeLessThan(1000)
   expect(result.acceptMs).toBeLessThan(1000)
   expect(result.busyMs).toBeLessThan(1000)
