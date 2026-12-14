@@ -18,6 +18,9 @@ Use the logged-in Supabase CLI for every database step.
 The release planner must verify the applied prefix during an authorized rollout.
 Each Edge release and each activation step needs its own authorization.
 Regenerate database types, the function catalog, and release attestations from a fresh private database.
+A local stack sets `auto_expose_new_tables = false`, so each new public table and function has only the grants its migration states.
+A hosted project can still grant new functions to `anon`, `authenticated`, and `service_role` by default, and the local catalog check cannot see that.
+Name every role a new function must not have in its `REVOKE`; revoking `PUBLIC` alone leaves those grants in place.
 `supabase postgres-config` changes hosted Postgres settings.
 The CLI cannot change the hosted PostgREST pool.
 When a release changes that pool, Michael must set and confirm it through the dashboard before merge.
