@@ -467,7 +467,7 @@ export async function runBrowserWaiverDropScenario({
     await browser(session, ['wait', '2500'])
     await assertPageText(
       session,
-      ['Waiver Claim', 'DROP A PLAYER (required)', fixture.player.display_name, fixture.dropPlayer.display_name, 'Processes ', '12:00 AM', 'Submit Claim'],
+      ['Waiver Claim', 'DROP A PLAYER (optional)', 'Your active roster is full.', fixture.player.display_name, fixture.dropPlayer.display_name, 'Processes ', '12:00 AM', 'Submit Claim'],
       'waiver drop claim before submit',
     )
     await browser(session, ['screenshot', path.join(artifactDir, 'waiver-drop-before-submit.png')], { timeout: 60_000 })

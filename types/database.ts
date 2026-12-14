@@ -6900,6 +6900,14 @@ export type Database = {
           weekly_add_limit: number
         }[]
       }
+      get_nightly_auto_ir_members: {
+        Args: { p_timezone: string }
+        Returns: {
+          league_id: string
+          league_season_id: string
+          member_id: string
+        }[]
+      }
       get_pending_auto_ir_members: {
         Args: {
           p_excluded_members?: string[]

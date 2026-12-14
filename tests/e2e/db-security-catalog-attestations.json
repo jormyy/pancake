@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270101000000",
+  "candidateVersion": "20270102000000",
   "common": {
     "functions": [
       {
@@ -2923,6 +2923,10 @@
     {
       "filename": "20270101000000_public_read_catch_up.sql",
       "sha256": "ee674aed3bbd5fe4dc54a5647f3ad86025351cb1320b20beefcece1c1f911f48"
+    },
+    {
+      "filename": "20270102000000_nightly_roster_order.sql",
+      "sha256": "03eea44e11e4943dba2b7e3f3b7a46898b4d1e1197108c549a65d09ff11840ec"
     }
   ],
   "preMigration": {

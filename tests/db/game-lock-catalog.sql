@@ -69,7 +69,7 @@ END;
 $$;
 
 DO $$
-DECLARE c record; failures text[] := '{}'; today date := (now() AT TIME ZONE 'America/New_York')::date;
+DECLARE c record; failures text[] := '{}';
 BEGIN
   INSERT INTO players(id,first_name,last_name,nba_team,position,eligible_positions,years_exp)
   SELECT fixture.player_id, 'Slate', fixture.team, fixture.team, 'PG', ARRAY['PG'], 3
@@ -78,18 +78,20 @@ BEGIN
     ('00000000-0000-0000-0000-00005a091703'::uuid,'QW3'),('00000000-0000-0000-0000-00005a091704'::uuid,'QW4'),
     ('00000000-0000-0000-0000-00005a091705'::uuid,'QW5'),('00000000-0000-0000-0000-00005a091706'::uuid,'QW6')
   ) AS fixture(player_id, team);
-  CREATE TEMP TABLE slate_case(label text, player_id uuid, team text, game_date date, status text, tip interval, locked boolean) ON COMMIT DROP;
+  -- Each case reads the lock at its own clock: last night's games stay locked only until
+  -- midnight Pacific, so a clock taken from now() would flip these cases by the hour they run.
+  CREATE TEMP TABLE slate_case(label text, player_id uuid, team text, game_date date, status text, game_time timestamptz, clock timestamptz, locked boolean) ON COMMIT DROP;
   INSERT INTO slate_case VALUES
-    ('yesterday''s late game still in progress','00000000-0000-0000-0000-00005a091701','QW1',today-1,'InProgress',NULL,true),
-    ('yesterday''s late game final 2.5 hours after tip-off','00000000-0000-0000-0000-00005a091702','QW2',today-1,'Final',interval '-150 minutes',true),
-    ('yesterday''s game final 12.5 hours after tip-off','00000000-0000-0000-0000-00005a091703','QW3',today-1,'Final',interval '-750 minutes',false),
-    ('today''s game final','00000000-0000-0000-0000-00005a091704','QW4',today,'Final',NULL,true),
-    ('today''s game tips off later','00000000-0000-0000-0000-00005a091705','QW5',today,'Scheduled',interval '5 hours',false),
-    ('yesterday''s late game past tip-off with no status poll','00000000-0000-0000-0000-00005a091706','QW6',today-1,'Scheduled',interval '-150 minutes',true);
+    ('yesterday''s late game still in progress','00000000-0000-0000-0000-00005a091701','QW1','2105-01-14','InProgress',NULL,'2105-01-15 05:00-05',true),
+    ('yesterday''s late game final 2.5 hours after tip-off','00000000-0000-0000-0000-00005a091702','QW2','2105-01-14','Final','2105-01-14 22:30-05','2105-01-15 01:00-05',true),
+    ('yesterday''s game final 12.5 hours after tip-off','00000000-0000-0000-0000-00005a091703','QW3','2105-01-14','Final','2105-01-14 22:30-05','2105-01-15 11:00-05',false),
+    ('today''s game final','00000000-0000-0000-0000-00005a091704','QW4','2105-01-15','Final',NULL,'2105-01-15 23:00-05',true),
+    ('today''s game tips off later','00000000-0000-0000-0000-00005a091705','QW5','2105-01-15','Scheduled','2105-01-15 19:00-05','2105-01-15 14:00-05',false),
+    ('yesterday''s late game past tip-off with no status poll','00000000-0000-0000-0000-00005a091706','QW6','2105-01-14','Scheduled','2105-01-14 22:30-05','2105-01-15 01:00-05',true);
   INSERT INTO nba_games(id,week_number,season_year,game_date,home_team,away_team,status,game_time)
-  SELECT gen_random_uuid(),1,2105,game_date,team,'QZ'||right(team,1),status,now()+tip FROM slate_case;
+  SELECT gen_random_uuid(),1,2105,game_date,team,'QZ'||right(team,1),status,game_time FROM slate_case;
   FOR c IN SELECT * FROM slate_case ORDER BY label LOOP
-    IF private.roster_status_game_started(c.player_id) IS DISTINCT FROM c.locked THEN
+    IF private.roster_status_game_started(c.player_id, c.clock) IS DISTINCT FROM c.locked THEN
       failures := failures || format('%s: expected locked=%s', c.label, c.locked);
     END IF;
   END LOOP;

@@ -13,6 +13,7 @@ Notices are computed from the current roster when Lineup opens or regains focus,
 - `auto-ir-notices` reads live manager decisions on Lineup open and refocus for a full bench, uncertain returns, and ineligible taxi players.
 - `auto-ir-manual-swap` offers `Swap with <name>` in the IR resolution sheet.
 - `auto-ir-background` runs the same resolution from the background optimizer.
+- `auto-ir-nightly` runs the same resolution at each league's midnight waiver run, before the trades waiting on the game lock and before claims.
 
 ## How to get to it (user POV)
 
@@ -40,6 +41,7 @@ Cases: `open-slot`, `bench-open-slot`, `starter-open-slot`, `full-bench-swap`, `
 - **Incumbent exchange.** For `incumbent-exchange`, require the 60-day contender on IR and the 7-day incumbent active, with the 30-day incumbent still on IR. For `incumbent-tie`, `incumbent-boundary-tie`, and `incumbent-unknown`, require no roster change and the `ir_choice_uncertain` notice.
 - **Locked swap partner.** For `swap-locked`, require no roster change and the `healthy_ir_swap_locked` notice; it must not advise a swap the game lock would reject.
 - **Manual swap.** For `full-bench-swap` and `swap-available`, either path must leave the healthy occupant active and the injured player on IR. The roster sheet repeats each `Move ... to IR` label behind the dialog; click `[role="dialog"] [aria-label="Move <name> to IR"]`, then `Move and activate`.
+- **Nightly order.** At a league's midnight waiver run, `process-waivers` receives `{timezone, date}` and runs Auto IR for the teams the morning run covers, then the trades waiting on the game lock, then claims. Seed `--case=open-slot`, give the candidate's team a started game on last night's Eastern slate, fill the active roster, and make a claim with no drop due. Post that body to the local `process-waivers` route with the run's internal token, as `trigger-roster-floor.mjs` does. Require the candidate's `ir_designate` before the claim's `waiver_add`, and no change from a second post. With last night's game still `InProgress`, require no IR move and the claim to fail with `Roster full and no drop player specified.`
 - **Pickup gate.** With IR invalid, a claim must open Resolve roster and write no `waiver_claims` row until the roster is legal.
 - **Widths.** Repeat the notice and manual swap at 375×812.
 

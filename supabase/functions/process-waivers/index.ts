@@ -3,6 +3,7 @@ import { supabase } from '../_shared/supabase.ts'
 import type { Database, Json } from '../_shared/database.ts'
 import { serveInternal } from '../_shared/serve.ts'
 import { drainDueClaims, PROCESS_BATCH_LIMIT } from './drain.ts'
+import { runNightlyRosterOrder } from './nightly.ts'
 
 type WaiverProcessRow = Pick<Database['public']['Functions']['process_due_waiver_claims_atomic']['Returns'][number], 'processed'>
 type RosterFloorLeague = { status?: string; reason?: string }
@@ -10,6 +11,7 @@ type RosterFloorResult = { leagues: RosterFloorLeague[] }
 
 serveInternal('process-waivers', async (req) => {
   const body: Record<string, unknown> = req.method === 'POST' ? await req.json().catch(() => ({})) : {}
+  if (typeof body.timezone === 'string' && typeof body.date === 'string') await runNightlyRosterOrder(body.timezone)
   const processed = await processWaiverClaims(body)
   const rosterFloor = await processRosterFloor()
   const failed = rosterFloor.leagues.filter((league) => league.status === 'failed')

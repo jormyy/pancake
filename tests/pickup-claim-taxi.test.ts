@@ -117,7 +117,7 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'taxi-player', { bidAmount: 0, toTaxi: true })
 })
 
-it('blocks an ineligible Taxi replacement without creating a claim', async () => {
+it('blocks an ineligible Taxi replacement drop, leaving a claim without a drop', async () => {
     const taxi = rosterPlayer({ id: 'taxi-row', is_on_taxi: true })
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0, career_regular_season_games: 0 }
     mocks.games = 65; mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
@@ -128,9 +128,8 @@ it('blocks an ineligible Taxi replacement without creating a claim', async () =>
     expect(mocks.alert).toHaveBeenCalledWith('No room', 'Dropping Taxi Drop does not make room for IR target.')
     expect(screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!.props.accessibilityState.selected).toBe(false)
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
-    expect(submit().props.disabled).toBe(true)
     await act(async () => submit().props.onPress())
-    expect(mocks.claim).not.toHaveBeenCalled()
+    expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0 })
 })
 
 it.each(['taxi', 'ir'] as const)('prefills a quick-add claim with its %s drop and destination', async destination => {
