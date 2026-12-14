@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
+import { pathToFileURL } from 'node:url'
 import { createClient } from '@supabase/supabase-js'
 import { WEB_TARGETS, openWebTarget, readWebLayout, pressWebControl, pinWebTargetLeague, navigateWebTarget, reloadWebTarget, waitForWebTargetReady, waitForWebAuthForm, waitForWebTargetReads, waitForWebTargetGeometry, waitForWebLineupReady } from './web-targets-browser.mjs'
 import { summarizeWebTargetGeometry } from './web-targets-geometry.mjs'
@@ -436,4 +437,4 @@ export const runWebTargets = ({ season = 0 } = {}) => runWithScenarioResourceOwn
   return report
 })
 
-if (import.meta.url === `file://${process.argv[1]}`) await runWebTargets()
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await runWebTargets()
