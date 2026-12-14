@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270104000000",
+  "candidateVersion": "20270105000000",
   "common": {
     "functions": [
       {
@@ -678,7 +678,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_publication_id uuid",
-          "bodySha256": "ab9fb9674916196c4dcf4da4596fc59853bd6817f77dc26089058da369a3b855",
+          "bodySha256": "317d74e3e442c4892a6a3d44378f4ff6456f0f370cefffcff6ace8210279473b",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -2935,6 +2935,10 @@
     {
       "filename": "20270104000000_draft_pick_swap_versions.sql",
       "sha256": "a24fc25302c02d72ad04baf25854f09e3170f8766a4a656f80ac7926ee4e48d5"
+    },
+    {
+      "filename": "20270105000000_screen_refresh_lock_order.sql",
+      "sha256": "33f8be74709c0157910c7da8a9f06746d80e37c41edccccce415a9e9a7c3b9cf"
     }
   ],
   "preMigration": {

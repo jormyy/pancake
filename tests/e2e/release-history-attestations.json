@@ -3998,6 +3998,13 @@
       "statementCount": 6,
       "statementsSha256": "640b957469adaf1d7928c49a69ab9b4285ac3d7ebff68dbca85f7b04c4357718",
       "sha256": "a24fc25302c02d72ad04baf25854f09e3170f8766a4a656f80ac7926ee4e48d5"
+    },
+    {
+      "name": "screen_refresh_lock_order",
+      "version": "20270105000000",
+      "statementCount": 9,
+      "statementsSha256": "3744250ff7126b8dcae6995a3616214a181b7ed33b22672fc7124b74525a13fe",
+      "sha256": "33f8be74709c0157910c7da8a9f06746d80e37c41edccccce415a9e9a7c3b9cf"
     }
   ]
 }

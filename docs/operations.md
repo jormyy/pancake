@@ -45,6 +45,13 @@ A failed check, a missing sample, or a gap above 90 seconds resets recovery, and
 
 A cron startup timeout does not name the slow inner statement, and an empty failed transaction does not prove that no work ran.
 
+### Screen refresh locks
+
+A roster write locks the league, its season, its `private.screen_refresh_queue` row, then its `public.league_versions` row.
+Dispatcher work takes the same order, and holds those locks until its turn ends.
+A refresh or a hint leaves a league that a write holds for a later turn; a trade publication waits for it and is retried after a lock timeout.
+After changing this order, run `tests/db/drop-dispatcher-lock-order.sql` only against the local stack.
+
 ### Lock waits during live scoring
 
 Service-role requests use `lock_timeout=250ms` and `statement_timeout=3s`, and live ingestion retries transient database failures up to four times per tick.

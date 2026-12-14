@@ -27,7 +27,9 @@ BEGIN
           ORDER BY created_at,id LIMIT v_limit-v_processed FOR UPDATE SKIP LOCKED
       ) pending;
       IF v_ids IS NULL THEN CONTINUE; END IF;
-      IF EXISTS(SELECT 1 FROM public.leagues WHERE id=v_league_id AND deleted_at IS NULL) THEN
+      -- The hint updates the screen refresh row, which a roster write locks after its league.
+      PERFORM 1 FROM public.leagues WHERE id=v_league_id AND deleted_at IS NULL FOR KEY SHARE NOWAIT;
+      IF FOUND THEN
         v_details := NULL;
         IF cardinality(v_ids)=1 THEN
           SELECT details INTO v_details FROM private.league_hint_pending WHERE id=v_ids[1];

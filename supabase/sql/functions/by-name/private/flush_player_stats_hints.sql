@@ -8,12 +8,14 @@ DECLARE v_count integer;
 BEGIN
   IF coalesce(current_setting('request.headers',true),'')=''
     AND NOT EXISTS(SELECT 1 FROM private.player_stats_hint_pending) THEN RETURN 0; END IF;
+  -- The hint updates the screen refresh row, which a roster write locks after its league.
   WITH ready AS MATERIALIZED (
     SELECT pending.league_id FROM private.player_stats_hint_pending pending
+    JOIN public.leagues league ON league.id=pending.league_id
     WHERE NOT EXISTS(SELECT 1 FROM public.league_change_hints hint
       WHERE hint.league_id=pending.league_id AND hint.topic='score'
         AND hint.updated_at>clock_timestamp()-interval '1 minute')
-    ORDER BY pending.league_id LIMIT 1000 FOR UPDATE SKIP LOCKED
+    ORDER BY pending.league_id LIMIT 1000 FOR KEY SHARE OF league SKIP LOCKED FOR UPDATE OF pending SKIP LOCKED
   ), emitted AS (
     INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details,updated_at)
     SELECT ready.league_id,'score',1,NULL,(SELECT jsonb_agg(jsonb_build_object('resource','averages','season_id',season.id))
