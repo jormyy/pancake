@@ -3991,6 +3991,13 @@
       "statementCount": 5,
       "statementsSha256": "29d4b9bf73d6aa81f296356cb131d8f4c447bbef4ea3d586d5a2d174256d1ae5",
       "sha256": "ca1cc1d7a73de1631782f36b2db0816f5686a6728dfc55797bfa7c9e34f90851"
+    },
+    {
+      "name": "draft_pick_swap_versions",
+      "version": "20270104000000",
+      "statementCount": 6,
+      "statementsSha256": "640b957469adaf1d7928c49a69ab9b4285ac3d7ebff68dbca85f7b04c4357718",
+      "sha256": "a24fc25302c02d72ad04baf25854f09e3170f8766a4a656f80ac7926ee4e48d5"
     }
   ]
 }
