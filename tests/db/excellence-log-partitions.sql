@@ -1,12 +1,14 @@
 \set ON_ERROR_STOP on
 BEGIN;
 \ir excellence-fixture.sql
+\ir log-partition-locks.sql
 DO $$
 DECLARE parent regclass; day date:=(now() AT TIME ZONE 'UTC')::date; key uuid:=gen_random_uuid(); shifted uuid:=gen_random_uuid();
   future_key uuid:=gen_random_uuid(); old_partition regclass; result jsonb; beacon_id bigint; member_key uuid;
 BEGIN
   FOREACH parent IN ARRAY ARRAY['public.perf_beacons'::regclass,'private.request_receipts'::regclass] LOOP
     IF (SELECT relkind FROM pg_class WHERE oid=parent)<>'p' THEN RAISE EXCEPTION 'Log table is not partitioned: %',parent; END IF;
+    PERFORM pg_temp.take_log_partition_locks(parent);
     PERFORM private.ensure_log_partition(parent,(day-interval '3 months')::date);
     IF EXISTS(SELECT FROM pg_inherits WHERE inhparent=parent AND (
       has_table_privilege('anon',inhrelid,'SELECT') OR has_table_privilege('authenticated',inhrelid,'SELECT')
