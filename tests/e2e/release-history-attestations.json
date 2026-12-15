@@ -4019,6 +4019,13 @@
       "statementCount": 4,
       "statementsSha256": "7f78132ab27f78cf4f5f6346bb894a2c32402abfeac955e2805196074d15bf01",
       "sha256": "7c7960169245b763079618fd2417a7d99ca0a6794722a0cdcc4143e2e6409065"
+    },
+    {
+      "name": "reset_returns_pick_drops",
+      "version": "20270108000000",
+      "statementCount": 11,
+      "statementsSha256": "de6bf473060c8972f794b7594c67535193db7e6f1114f4932e9b484f73c1f1ae",
+      "sha256": "d4a7408d1df988d3e632e001867dbd9a57cbb896164b54c4d1570d74597474fb"
     }
   ]
 }
