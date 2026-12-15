@@ -52,6 +52,14 @@ BEGIN
       ELSIF v_context.source='merge' AND TG_OP='UPDATE' THEN
         v_continuity := OLD.is_on_taxi AND OLD.player_id=v_context.related_id
           AND (OLD.league_id,OLD.league_season_id,OLD.member_id)=(NEW.league_id,NEW.league_season_id,NEW.member_id);
+      ELSIF v_context.source='draft_reset' AND TG_OP='INSERT' THEN
+        -- A draft reset returns a taxi player that one of its picks released, with the recorded taxi start.
+        SELECT dropped.taxi_start_season_year INTO NEW.taxi_start_season_year
+          FROM private.rookie_selection_drops dropped
+         WHERE dropped.draft_id=v_context.related_id AND dropped.roster_player_id=NEW.id
+           AND dropped.league_id=NEW.league_id AND dropped.league_season_id=NEW.league_season_id
+           AND dropped.member_id=NEW.member_id AND dropped.player_id=NEW.player_id AND dropped.is_on_taxi;
+        v_continuity := FOUND;
       ELSIF v_context.source IN ('draft','trade','free_agent','waiver') THEN
         IF NOT EXISTS (SELECT 1 FROM league_seasons WHERE id=NEW.league_season_id AND league_id=NEW.league_id AND is_current) THEN
           RAISE EXCEPTION 'Taxi acquisitions require the current season.' USING ERRCODE='P0001';
@@ -61,7 +69,7 @@ BEGIN
         RAISE EXCEPTION 'Invalid taxi acquisition.' USING ERRCODE='P0001';
       END IF;
       IF v_context.source='trade' AND TG_OP='UPDATE' AND OLD.is_on_taxi AND NEW.is_on_taxi THEN v_continuity := true; END IF;
-      IF v_context.source IN ('carry_over','merge') AND NOT v_continuity THEN
+      IF v_context.source IN ('carry_over','merge','draft_reset') AND NOT v_continuity THEN
         RAISE EXCEPTION 'Taxi continuity does not match the existing roster.' USING ERRCODE='P0001';
       END IF;
 
