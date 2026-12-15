@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270107000000",
+  "candidateVersion": "20270108000000",
   "common": {
     "functions": [
       {
@@ -2947,6 +2947,10 @@
     {
       "filename": "20270107000000_reseed_keeps_pick_clock.sql",
       "sha256": "7c7960169245b763079618fd2417a7d99ca0a6794722a0cdcc4143e2e6409065"
+    },
+    {
+      "filename": "20270108000000_reset_returns_pick_drops.sql",
+      "sha256": "d4a7408d1df988d3e632e001867dbd9a57cbb896164b54c4d1570d74597474fb"
     }
   ],
   "preMigration": {

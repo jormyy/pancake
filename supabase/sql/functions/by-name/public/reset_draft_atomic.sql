@@ -15,6 +15,7 @@ DECLARE
   v_draft drafts%ROWTYPE;
   v_player_ids uuid[];
   v_current_season_id uuid;
+  v_returned uuid[] := '{}';
 BEGIN
   -- Serialize with picks before taking draft, league or season row locks.
   PERFORM pg_advisory_xact_lock(hashtext(p_draft_id::text), 0);
@@ -130,6 +131,55 @@ BEGIN
        WHERE league_season_id = v_draft.league_season_id
          AND acquired_via = 'draft'
          AND player_id = ANY(v_player_ids);
+
+      -- Players a pick released go back to their team as they stood, unless a roster holds them now or a
+      -- later drop put them on waivers again. Released rookies from this draft return to the pool instead.
+      v_returned := ARRAY(
+        SELECT dropped.roster_player_id
+          FROM private.rookie_selection_drops dropped
+          JOIN players player ON player.id = dropped.player_id
+         WHERE dropped.draft_id = p_draft_id
+           AND NOT dropped.player_id = ANY(v_player_ids)
+           AND NOT EXISTS (
+             SELECT 1 FROM roster_players roster
+              WHERE roster.league_id = dropped.league_id AND roster.league_season_id = dropped.league_season_id
+                AND roster.player_id = dropped.player_id)
+           AND NOT EXISTS (
+             SELECT 1 FROM waiver_wire_log later
+              WHERE later.league_id = dropped.league_id AND later.league_season_id = dropped.league_season_id
+                AND later.player_id = dropped.player_id AND later.id IS DISTINCT FROM dropped.waiver_log_id
+                AND later.placed_on_waivers_at >= dropped.dropped_at));
+
+      DELETE FROM waiver_wire_log waiver
+       USING private.rookie_selection_drops dropped
+       WHERE dropped.draft_id = p_draft_id AND waiver.id = dropped.waiver_log_id
+         AND (dropped.player_id = ANY(v_player_ids) OR dropped.roster_player_id = ANY(v_returned));
+      DELETE FROM roster_transactions history
+       USING private.rookie_selection_drops dropped
+       WHERE dropped.draft_id = p_draft_id AND history.id = dropped.drop_transaction_id
+         AND (dropped.player_id = ANY(v_player_ids) OR dropped.roster_player_id = ANY(v_returned));
+      DELETE FROM league_member_taxi_exits taxi_exit
+       USING private.rookie_selection_drops dropped
+       WHERE dropped.draft_id = p_draft_id AND dropped.roster_player_id = ANY(v_returned) AND dropped.taxi_exit_recorded
+         AND taxi_exit.league_id = dropped.league_id AND taxi_exit.member_id = dropped.member_id
+         AND taxi_exit.player_id = dropped.player_id;
+
+      -- enforce_taxi_lifecycle lets a returned taxi player back in with the recorded taxi start.
+      INSERT INTO private.taxi_acquisition_context(transaction_id,league_id,league_season_id,member_id,player_id,source,related_id)
+      SELECT pg_current_xact_id(), league_id, league_season_id, member_id, player_id, 'draft_reset', p_draft_id
+        FROM private.rookie_selection_drops
+       WHERE draft_id = p_draft_id AND roster_player_id = ANY(v_returned) AND is_on_taxi
+      ON CONFLICT (transaction_id,league_id,league_season_id,member_id,player_id)
+        DO UPDATE SET source = EXCLUDED.source, related_id = EXCLUDED.related_id;
+
+      INSERT INTO roster_players(id, league_id, league_season_id, member_id, player_id, is_on_ir, is_on_taxi,
+        taxi_start_season_year, acquired_at, acquired_via, acquisition_cost)
+      SELECT roster_player_id, league_id, league_season_id, member_id, player_id, is_on_ir, is_on_taxi,
+             taxi_start_season_year, acquired_at, acquired_via, acquisition_cost
+        FROM private.rookie_selection_drops
+       WHERE draft_id = p_draft_id AND roster_player_id = ANY(v_returned);
+
+      DELETE FROM private.rookie_selection_drops WHERE draft_id = p_draft_id;
 
       DELETE FROM private.taxi_acquisition_context
        WHERE transaction_id = pg_current_xact_id() AND source = 'draft_reset' AND related_id = p_draft_id;
