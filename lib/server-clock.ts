@@ -28,6 +28,10 @@ export function serverClockOffset(): number {
     return offset
 }
 
+export function serverClockKnown(): boolean {
+    return bounds !== null
+}
+
 export function subscribeServerClock(listener: () => void): () => void {
     listeners.add(listener)
     return () => { listeners.delete(listener) }

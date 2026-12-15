@@ -41,4 +41,12 @@ describe('server clock', () => {
         clock.observeServerDate('soon', at('2026-06-25T19:01:14.900Z'), at('2026-06-25T19:01:15.000Z'))
         expect(clock.serverClockOffset()).toBe(0)
     })
+
+    it('knows the server clock only once a response carried a readable Date header', () => {
+        // The auction room reads itself from the server, not its saved copy, until this holds.
+        clock.observeServerDate('soon', at('2026-06-25T19:01:14.900Z'), at('2026-06-25T19:01:15.000Z'))
+        expect(clock.serverClockKnown()).toBe(false)
+        clock.observeServerDate('Thu, 25 Jun 2026 19:00:00 GMT', at('2026-06-25T19:01:14.900Z'), at('2026-06-25T19:01:15.000Z'))
+        expect(clock.serverClockKnown()).toBe(true)
+    })
 })

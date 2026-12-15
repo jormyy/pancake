@@ -5,7 +5,7 @@ import { subscribeLeagueVersion } from '@/lib/league-version'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { closeExpiredNominations, nominatePlayer, placeBid, subscribeToDraft, unsubscribeFromDraft, withdrawNomination, type DraftSearchPlayer, type DraftState, type NominationOrderMode } from '@/lib/draft'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
@@ -15,6 +15,7 @@ import {
     reportRealtimeCleanup,
     type RealtimeSubscriptionStatus,
 } from '@/lib/realtime'
+import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
 export type DraftTab = 'budgets' | 'history'
 
@@ -128,7 +129,9 @@ export function useAuctionDraftRoomController({
         setLoading(true)
         const task = (async () => {
             try {
-                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId })) : null
+                // A saved room carries no server time, so until a response has set the server clock the room is read
+                // from the server rather than its saved copy.
+                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), serverClockKnown() ? undefined : { force: true }) : null
                 const s = payload?.draft ? payload : null
                 if (!isCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId) return false
                 writePersistentCache(cacheKey, { state: s })
@@ -144,7 +147,7 @@ export function useAuctionDraftRoomController({
                     if (nom?.countdownExpiresAt) {
                         const diff = Math.max(
                             0,
-                            Math.floor((new Date(nom.countdownExpiresAt).getTime() - Date.now()) / 1000),
+                            Math.floor((new Date(nom.countdownExpiresAt).getTime() - (Date.now() + serverClockOffset())) / 1000),
                         )
                         setTimeLeft(diff)
                     }
@@ -241,6 +244,9 @@ export function useAuctionDraftRoomController({
         })
     }, [viewLeagueId, load])
 
+    // The nomination deadline is server time, so the countdown and the close request run on the server's clock
+    // as read from its responses.
+    const clockOffset = useSyncExternalStore(subscribeServerClock, serverClockOffset, serverClockOffset)
     useEffect(() => {
         if (timerRef.current) { clearInterval(timerRef.current); timerRef.current = null }
         if (!countdownNomination || !canRead()) return
@@ -254,7 +260,7 @@ export function useAuctionDraftRoomController({
 
         const computeDiff = () => {
             if (!canRead()) return
-            const nowMs = Date.now()
+            const nowMs = Date.now() + clockOffset
             const diff = Math.max(0, Math.floor((expMs - nowMs) / 1000))
             setTimeLeft(diff)
             if (diff !== 0 || nowMs < expMs + 1_000 || !draftId || !canAct()) return
@@ -298,7 +304,7 @@ export function useAuctionDraftRoomController({
             stop()
             unsubscribe()
         }
-    }, [countdownNomination, draftId, load, canAct, canRead, epoch])
+    }, [countdownNomination, clockOffset, draftId, load, canAct, canRead, epoch])
 
     useEffect(() => {
         if (!nominating || !draftId) {
