@@ -1,6 +1,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 \ir excellence-fixture.sql
+\ir log-partition-locks.sql
 SET LOCAL statement_timeout='30s';
 CREATE TEMP TABLE event_partition_fixture AS
 SELECT member.id AS member_id,member.league_id,member.user_id,gen_random_uuid() AS invocation_key,
@@ -13,6 +14,7 @@ BEGIN
   SELECT member_id,league_id,user_id,invocation_key,function_name INTO STRICT fixture FROM event_partition_fixture;
   FOREACH parent IN ARRAY ARRAY['public.edge_invocations'::regclass,'public.league_events'::regclass] LOOP
     IF (SELECT relkind FROM pg_class WHERE oid=parent)<>'p' THEN RAISE EXCEPTION 'Missing event partition parent'; END IF;
+    PERFORM pg_temp.take_log_partition_locks(parent);
     IF EXISTS(SELECT FROM pg_inherits WHERE inhparent=parent AND (
       has_table_privilege('anon',inhrelid,'SELECT') OR has_table_privilege('authenticated',inhrelid,'SELECT')
       OR has_table_privilege('service_role',inhrelid,'INSERT'))) THEN
