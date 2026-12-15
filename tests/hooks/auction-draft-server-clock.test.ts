@@ -40,8 +40,10 @@ let clock: typeof import('@/lib/server-clock')
 let controller: typeof import('@/hooks/useAuctionDraftRoomController').useAuctionDraftRoomController
 let auction: ReturnType<typeof controller>
 let screen: ReactTestRenderer | undefined
+let drawn: number[] = []
 const Probe = () => {
     auction = controller({ draftId: 'draft', memberId: 'member' })
+    if (auction.state?.openNomination) drawn.push(auction.timeLeft)
     return null
 }
 // The view response that carried the room arrived 100 ms after its request, stamped 19:00:00 by the server, so
@@ -60,6 +62,7 @@ beforeEach(async () => {
     vi.stubGlobal('document', page)
     runtime.visibility = 'visible'
     runtime.saved = null
+    drawn = []
     runtime.state.mockReset().mockResolvedValue(room)
     runtime.close.mockReset().mockResolvedValue({ closed: 1 })
     clock = await import('@/lib/server-clock')
@@ -78,6 +81,7 @@ it('lets a manager whose phone runs 75 seconds fast bid until the server deadlin
     serverAnswers()
     await act(async () => { screen = create(React.createElement(Probe)) })
     const left = expectServerTimeLeft()
+    expect(drawn.filter(shown => shown < 52 || shown > 55)).toEqual([])
     await act(async () => { await vi.advanceTimersByTimeAsync((left - 2) * 1_000) })
     expect(auction.timeLeft).toBe(2)
 })
