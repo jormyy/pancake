@@ -43,13 +43,13 @@ BEGIN
     VALUES(draft_league,'Gives way draft',draft_league::text,ua,'offseason',3,1,'linear');
   INSERT INTO public.league_members(id,league_id,user_id,role,team_name)
     VALUES(a,draft_league,ua,'commissioner','Alpha'),(b,draft_league,ub,'manager','Beta');
-  INSERT INTO public.league_seasons(id,league_id,season_year,is_current) VALUES(prior,draft_league,9589,false),(current,draft_league,9590,true);
+  INSERT INTO public.league_seasons(id,league_id,season_year,is_current) VALUES(prior,draft_league,2086,false),(current,draft_league,2087,true);
   INSERT INTO public.standings(league_id,league_season_id,member_id,week_number,wins,losses,ties,points_for)
     VALUES(draft_league,prior,a,20,2,18,0,1000),(draft_league,prior,b,20,18,2,0,2000);
   INSERT INTO public.players(id,first_name,last_name,position,eligible_positions,years_exp,nba_id,draft_status,draft_year,draft_round,draft_overall_pick)
-    VALUES(rookie,'Gives','Rookie',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||rookie,'drafted',9589,1,1),
-          (second_rookie,'Gives','Second',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||second_rookie,'drafted',9589,1,2);
-  INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id) VALUES(draft_league,9589,1,a,a),(draft_league,9589,1,b,b);
+    VALUES(rookie,'Gives','Rookie',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||rookie,'drafted',2086,1,1),
+          (second_rookie,'Gives','Second',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||second_rookie,'drafted',2086,1,2);
+  INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id) VALUES(draft_league,2086,1,a,a),(draft_league,2086,1,b,b);
   PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','service_role',true);
   PERFORM public.start_rookie_draft_atomic(draft_league,1,false,3600,'pause_draft');
   INSERT INTO public.league_change_hints(league_id,topic,revision,updated_at)
