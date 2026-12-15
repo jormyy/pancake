@@ -212,7 +212,7 @@ export async function getJoinableDraft(
         .eq('league_id', leagueId)
         .eq('league_season_id', season.id)
         .eq('draft_type', 'snake')
-        .eq('status', 'completed')
+        .in('status', ['completed', 'cancelled'])
         .eq('is_mock', false)
         .order('created_at', { ascending: false })
         .limit(1)

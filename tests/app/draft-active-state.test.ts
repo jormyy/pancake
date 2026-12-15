@@ -22,6 +22,8 @@ it.each([
     ['paused', 'drafting', 'Live Draft', 'Resume Rookie Draft'],
     ['completed', 'drafting', 'Draft Results', 'Resolve Rookie Draft'],
     ['completed', 'active', 'Draft Results', 'View Rookie Draft Results'],
+    ['cancelled', 'drafting', 'Draft Stopped', 'View Rookie Draft Results'],
+    ['cancelled', 'active', 'Draft Stopped', 'View Rookie Draft Results'],
 ] as const)('names a %s rookie draft in a %s league', async (status, leagueStatus, title, action) => {
     let card!: ReactTestRenderer
     await act(async () => {

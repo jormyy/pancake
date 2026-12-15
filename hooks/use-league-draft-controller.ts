@@ -20,6 +20,7 @@ import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 
 const OPEN_DRAFT_STATUSES = new Set(['pending', 'in_progress', 'paused'])
+const FINISHED_DRAFT_STATUSES = new Set(['completed', 'cancelled'])
 
 const ACTIVE_DRAFT_CACHE_PREFIX = 'pancake:active-draft:v1:'
 type ActiveDraftCacheEntry = { draft: Draft | null }
@@ -216,7 +217,7 @@ export function useLeagueDraftController(leagueId: string | undefined, options: 
         try {
             const draft = await read.promise
             if (!canRead()) return
-            if (!draft || (!OPEN_DRAFT_STATUSES.has(draft.status) && draft.status !== 'completed')) {
+            if (!draft || (!OPEN_DRAFT_STATUSES.has(draft.status) && !FINISHED_DRAFT_STATUSES.has(draft.status))) {
                 setActiveDraft(null)
                 showAlert('No active draft found')
                 return
