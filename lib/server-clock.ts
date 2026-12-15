@@ -1,6 +1,7 @@
 // A phone's clock can be off by minutes, while deadlines such as a draft pick's are stamped by the server.
 // Every server response's Date header bounds the gap between the two clocks: the server stamped it at some
-// instant between sending the request and receiving the headers, and the header drops the milliseconds.
+// instant between sending the request and receiving the headers. The header drops the milliseconds, and the
+// API server stamps a date it refreshes once a second, so the stamped instant is up to two seconds after it.
 // The offset is server time minus Date.now(), in milliseconds, and stays 0 until a response carries a Date header.
 type Bounds = { low: number; high: number }
 
@@ -12,7 +13,7 @@ export function observeServerDate(header: string | null | undefined, sentAt: num
     if (!header) return
     const stamped = Date.parse(header)
     if (!Number.isFinite(stamped) || !Number.isFinite(sentAt) || !Number.isFinite(receivedAt) || receivedAt < sentAt) return
-    const sample = { low: stamped - receivedAt, high: stamped + 1_000 - sentAt }
+    const sample = { low: stamped - receivedAt, high: stamped + 2_000 - sentAt }
     // Bounds that no longer overlap mean the phone's clock was changed since the earlier responses.
     bounds = bounds && sample.low <= bounds.high && sample.high >= bounds.low
         ? { low: Math.max(bounds.low, sample.low), high: Math.min(bounds.high, sample.high) }

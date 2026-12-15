@@ -18,22 +18,22 @@ describe('server clock', () => {
         clock.observeServerDate('Thu, 25 Jun 2026 19:00:00 GMT', at(sent), at(received))
         const serverAtReceipt = at(received) + clock.serverClockOffset()
         expect(serverAtReceipt).toBeGreaterThanOrEqual(at('2026-06-25T19:00:00.000Z'))
-        expect(serverAtReceipt).toBeLessThanOrEqual(at('2026-06-25T19:00:01.100Z'))
+        expect(serverAtReceipt).toBeLessThanOrEqual(at('2026-06-25T19:00:02.100Z'))
     })
 
     it('narrows the gap to what every overlapping response allows', () => {
-        // The first allows a gap of -75.0 to -73.9 seconds, the second -75.7 to -74.6, so both allow -75.0 to -74.6.
+        // The first allows a gap of -75.0 to -72.9 seconds, the second -76.3 to -74.2, so both allow -75.0 to -74.2.
         clock.observeServerDate('Thu, 25 Jun 2026 19:00:00 GMT', at('2026-06-25T19:01:14.900Z'), at('2026-06-25T19:01:15.000Z'))
-        clock.observeServerDate('Thu, 25 Jun 2026 19:00:05 GMT', at('2026-06-25T19:01:20.600Z'), at('2026-06-25T19:01:20.700Z'))
+        clock.observeServerDate('Thu, 25 Jun 2026 19:00:05 GMT', at('2026-06-25T19:01:21.200Z'), at('2026-06-25T19:01:21.300Z'))
         expect(clock.serverClockOffset()).toBeGreaterThanOrEqual(-75_000)
-        expect(clock.serverClockOffset()).toBeLessThanOrEqual(-74_600)
+        expect(clock.serverClockOffset()).toBeLessThanOrEqual(-74_200)
     })
 
     it('follows the phone after its clock is set right mid-session', () => {
         clock.observeServerDate('Thu, 25 Jun 2026 19:00:00 GMT', at('2026-06-25T19:01:14.900Z'), at('2026-06-25T19:01:15.000Z'))
         clock.observeServerDate('Thu, 25 Jun 2026 19:05:00 GMT', at('2026-06-25T19:05:00.200Z'), at('2026-06-25T19:05:00.300Z'))
         expect(clock.serverClockOffset()).toBeGreaterThanOrEqual(-300)
-        expect(clock.serverClockOffset()).toBeLessThanOrEqual(800)
+        expect(clock.serverClockOffset()).toBeLessThanOrEqual(1_800)
     })
 
     it('keeps the phone clock when no response has a readable Date header', () => {

@@ -495,7 +495,7 @@ describe('direct PostgREST views', () => {
             mocks.fetch.mockResolvedValue(Response.json({ context: { version: '1' }, rows: ['fresh'] }, { headers: { Date: 'Thu, 25 Jun 2026 19:00:00 GMT' } }))
             await readScreenView(scope, { checkVersion: false })
             expect(serverClockOffset()).toBeGreaterThanOrEqual(-75_000)
-            expect(serverClockOffset()).toBeLessThanOrEqual(-74_000)
+            expect(serverClockOffset()).toBeLessThanOrEqual(-73_000)
         } finally { phone.mockRestore() }
     })
 

@@ -40,8 +40,14 @@ const Probe = () => {
     rookie = controller({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 20 })
     return null
 }
-// The view response that carried the room arrived 100 ms after its request, stamped 19:00:00 by the server.
+// The view response that carried the room arrived 100 ms after its request, stamped 19:00:00 by the server, so
+// the server's clock read 19:00:00.0 to 19:00:02.1 at receipt and the 19:00:55 deadline was 53 to 55 seconds away.
 const serverAnswers = () => clock.observeServerDate('Thu, 25 Jun 2026 19:00:00 GMT', Date.now() - 100, Date.now())
+const expectServerTimeLeft = () => {
+    expect(rookie.secondsLeft).toBeGreaterThanOrEqual(53)
+    expect(rookie.secondsLeft).toBeLessThanOrEqual(55)
+    return Number(rookie.secondsLeft)
+}
 
 beforeEach(async () => {
     vi.resetModules()
@@ -65,8 +71,8 @@ it('lets a manager whose phone runs 75 seconds fast pick until the server deadli
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
     await act(async () => { screen = create(React.createElement(Probe)) })
-    expect(rookie.secondsLeft).toBe(55)
-    await act(async () => { await vi.advanceTimersByTimeAsync(53_000) })
+    const left = expectServerTimeLeft()
+    await act(async () => { await vi.advanceTimersByTimeAsync((left - 2) * 1_000) })
     expect(rookie.secondsLeft).toBe(2)
     expect(runtime.expired).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
@@ -78,7 +84,7 @@ it('shows a phone running 45 seconds slow the time the server has left', async (
     vi.setSystemTime(new Date('2026-06-25T18:59:15.000Z'))
     serverAnswers()
     await act(async () => { screen = create(React.createElement(Probe)) })
-    expect(rookie.secondsLeft).toBe(55)
+    expectServerTimeLeft()
 })
 
 it('restarts a clock the phone ran out early once the server answers', async () => {
@@ -87,7 +93,7 @@ it('restarts a clock the phone ran out early once the server answers', async () 
     await act(async () => { screen = create(React.createElement(Probe)) })
     expect(rookie.secondsLeft).toBe(0)
     await act(async () => { serverAnswers() })
-    expect(rookie.secondsLeft).toBe(55)
+    const left = expectServerTimeLeft()
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
-    expect(rookie.secondsLeft).toBe(54)
+    expect(rookie.secondsLeft).toBe(left - 1)
 })
