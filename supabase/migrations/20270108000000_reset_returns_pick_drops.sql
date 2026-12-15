@@ -24,6 +24,9 @@ CREATE TABLE private.rookie_selection_drops (
 );
 ALTER TABLE private.rookie_selection_drops ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.rookie_selection_drops FROM PUBLIC, anon, authenticated, service_role;
+INSERT INTO private.retention_rules(relation_name,retention_rule) VALUES
+('private.rookie_selection_drops','A few rows per rookie pick that dropped players; a reset of the draft or its deletion removes them')
+ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule;
 
 CREATE OR REPLACE FUNCTION private.prevent_uncleared_waiver_free_agent_add()
 RETURNS trigger
