@@ -4,6 +4,7 @@ import { compareLeagueVersions, leagueVersionSnapshot, readLeagueVersion, seedLe
 import { API_URL } from '@/lib/shared/api-url'
 import { mergePlayerPage, playerPageOffset, type PlayerPages } from '@/lib/cache/player-pages'
 import { leagueVersionsConnected } from '@/lib/league-changes'
+import { observeServerDate } from '@/lib/server-clock'
 import { decodeSavedLiveView, homeVersionAffects, homeForecastOnly, mergeHomeForecast, homeScoresOnly, mergeHomeScores } from '@pancake/core'
 
 export type ScreenName = 'home' | 'roster' | 'players' | 'player' | 'trades' | 'trade-block' | 'trade-details' | 'trade-analysis' | 'league' | 'league-schedule' | 'standings' | 'activity' | 'picks' | 'settings' | 'lineup' | 'claim-editor' | 'draft-rooms' | 'draft-room' | 'profile'
@@ -77,6 +78,7 @@ async function readView<T>(scope: ScreenScope, params: Record<string, unknown>, 
     if (postgrestBase && !estimate) {
         const headers: Record<string, string> = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Accept: 'application/json' }
         if (publicKey) headers.apikey = publicKey
+        const sentAt = Date.now()
         const response = await fetch(`${postgrestBase}/rest/v1/rpc/${viewRpcs[scope.screen]}`, {
             method: 'POST',
             headers,
@@ -88,6 +90,7 @@ async function readView<T>(scope: ScreenScope, params: Record<string, unknown>, 
             cache: 'no-store',
             signal: AbortSignal.timeout(30_000),
         })
+        observeServerDate(response.headers.get('date'), sentAt, Date.now())
         let body: unknown = null
         try { body = await response.json() } catch {}
         if (!response.ok) {
@@ -102,11 +105,13 @@ async function readView<T>(scope: ScreenScope, params: Record<string, unknown>, 
     if (scope.screen === 'home') query.set('compact', '1')
     if (scope.leagueId) query.set('leagueId', scope.leagueId)
     if (scope.memberId) query.set('memberId', scope.memberId)
+    const sentAt = Date.now()
     const response = await fetch(`${API_URL}/views/${scope.screen}?${query}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: 'no-store',
         signal: AbortSignal.timeout(30_000),
     })
+    observeServerDate(response.headers.get('date'), sentAt, Date.now())
     const body = await response.json() as { ok?: boolean; view?: T; error?: string }
     if (!response.ok || body.ok !== true || body.view === undefined) throw new Error(body.error ?? 'Could not load this screen.')
     return body.view
