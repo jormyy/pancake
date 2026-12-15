@@ -47,8 +47,8 @@ BEGIN
   INSERT INTO public.standings(league_id,league_season_id,member_id,week_number,wins,losses,ties,points_for)
     VALUES(draft_league,prior,a,20,2,18,0,1000),(draft_league,prior,b,20,18,2,0,2000);
   INSERT INTO public.players(id,first_name,last_name,position,eligible_positions,years_exp,nba_id,draft_status,draft_year,draft_round,draft_overall_pick)
-    VALUES(rookie,'Gives','Rookie',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||rookie,'drafted',2086,1,1),
-          (second_rookie,'Gives','Second',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||second_rookie,'drafted',2086,1,2);
+    VALUES(rookie,'Gives','Rookie',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||rookie,'drafted',2086,1,NULL),
+          (second_rookie,'Gives','Second',('SF')::public.nba_position,ARRAY['SF'],0,'gives-way-'||second_rookie,'drafted',2086,1,NULL);
   INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id) VALUES(draft_league,2086,1,a,a),(draft_league,2086,1,b,b);
   PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','service_role',true);
   PERFORM public.start_rookie_draft_atomic(draft_league,1,false,3600,'pause_draft');
@@ -89,7 +89,7 @@ $$;
 CREATE FUNCTION pg_temp.run_forecast_step() RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM extensions.dblink_exec('dispatcher',$sql$
-    SELECT private.work_enqueue('forecast-inputs','gives-way',now(),'{"schedulerChunk":"forecasts"}')$sql$);
+    DO $do$ BEGIN PERFORM private.work_enqueue('forecast-inputs','gives-way',now(),'{"schedulerChunk":"forecasts"}'); END $do$$sql$);
   RETURN pg_temp.ask('dispatcher',$sql$
     SELECT count(*) FROM (SELECT private.work_execute(item.id,item.lease_token) FROM private.work_claim(1) item) ran$sql$);
 END;
@@ -116,8 +116,8 @@ DO $$
 DECLARE walked text;
 BEGIN
   PERFORM pg_temp.connect('drop'),pg_temp.connect('dispatcher');
-  PERFORM extensions.dblink_exec('drop',format($sql$BEGIN; SET LOCAL lock_timeout='500ms';
-    SELECT id FROM public.leagues WHERE id=%L FOR UPDATE;$sql$,pg_temp.f('drop league')));
+  PERFORM extensions.dblink_exec('drop',$sql$BEGIN; SET LOCAL lock_timeout='500ms'$sql$);
+  PERFORM pg_temp.ask('drop',format('SELECT id::text FROM public.leagues WHERE id=%L FOR UPDATE',pg_temp.f('drop league')));
   PERFORM pg_temp.begin_turn();
   BEGIN
     walked:=pg_temp.ask('dispatcher',$sql$
