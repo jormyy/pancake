@@ -2,7 +2,7 @@ BEGIN;
 SELECT gen_random_uuid() AS owner_id,gen_random_uuid() AS outsider_id,gen_random_uuid() AS removed_id,
   gen_random_uuid() AS league_id,gen_random_uuid() AS season_id,gen_random_uuid() AS member_id,
   gen_random_uuid() AS removed_member,gen_random_uuid() AS player_id,gen_random_uuid() AS game_id,
-  gen_random_uuid() AS stat_id \gset
+  gen_random_uuid() AS stat_id,(now() AT TIME ZONE 'America/New_York')::date AS lineup_date \gset
 INSERT INTO auth.users(id,aud,role,email,raw_user_meta_data)
 VALUES(:'owner_id','authenticated','authenticated',:'owner_id'||'@example.test','{}'),
 (:'outsider_id','authenticated','authenticated',:'outsider_id'||'@example.test','{}'),
@@ -19,8 +19,10 @@ INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id
 VALUES(:'league_id',:'season_id',:'member_id',:'player_id','draft');
 INSERT INTO public.league_player_taxi_exits(league_id,player_id) VALUES(:'league_id',:'player_id');
 INSERT INTO public.league_member_taxi_exits(league_id,member_id,player_id) VALUES(:'league_id',:'member_id',:'player_id');
+-- The game is on the lineup date: its Final status locks the player, so the lineup calls write no
+-- lineup row, which would need a season week that season 2187 does not have.
 INSERT INTO public.nba_games(id,nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
-VALUES(:'game_id','002access-'||:'game_id',2187,1,current_date,'BOS','LAL','Final');
+VALUES(:'game_id','002access-'||:'game_id',2187,1,:'lineup_date','BOS','LAL','Final');
 INSERT INTO public.player_game_stats(id,player_id,game_id,season_year,week_number,points,did_not_play)
 VALUES(:'stat_id',:'player_id',:'game_id',2187,1,20,false);
 CREATE FUNCTION pg_temp.expect_error(p_sql text,p_state text,p_pattern text DEFAULT '%') RETURNS void LANGUAGE plpgsql AS $$
@@ -39,10 +41,10 @@ BEGIN
     RAISE EXCEPTION 'Taxi history access differs from expected %',p_expected;
   END IF;
 END $$;
-SELECT format('SELECT public.auto_set_lineup_atomic(%L,%L,%L,(now() AT TIME ZONE ''America/New_York'')::date,''[]'')',
-  :'member_id',:'league_id',:'season_id') AS auto_call,
-  format('SELECT public.set_player_slot_moves_atomic(%L,%L,%L,(now() AT TIME ZONE ''America/New_York'')::date,1,''[]'')',
-  :'member_id',:'league_id',:'season_id') AS move_call \gset
+SELECT format('SELECT public.auto_set_lineup_atomic(%L,%L,%L,%L,''[]'')',
+  :'member_id',:'league_id',:'season_id',:'lineup_date') AS auto_call,
+  format('SELECT public.set_player_slot_moves_atomic(%L,%L,%L,%L,1,''[]'')',
+  :'member_id',:'league_id',:'season_id',:'lineup_date') AS move_call \gset
 SELECT set_config('request.jwt.claim.sub',:'outsider_id',true);
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.expect_error('SELECT public.place_auction_bid_atomic(NULL,NULL,NULL,1,NULL,false)','42501');
@@ -70,8 +72,8 @@ UPDATE public.leagues SET roster_size=1 WHERE id=:'league_id';
 SET LOCAL ROLE authenticated;
 SELECT pg_temp.expect_error('SELECT public.place_auction_bid_atomic(NULL,NULL,NULL,1,NULL,false)','42501');
 SELECT pg_temp.expect_error('SELECT private.is_ir_designation(NULL)','42501');
-SELECT public.auto_set_lineup_atomic(:'member_id',:'league_id',:'season_id',(now() AT TIME ZONE 'America/New_York')::date,'[]');
-SELECT public.set_player_slot_moves_atomic(:'member_id',:'league_id',:'season_id',(now() AT TIME ZONE 'America/New_York')::date,1,'[]');
+SELECT public.auto_set_lineup_atomic(:'member_id',:'league_id',:'season_id',:'lineup_date','[]');
+SELECT public.set_player_slot_moves_atomic(:'member_id',:'league_id',:'season_id',:'lineup_date',1,'[]');
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub',:'removed_id',true);
 SET LOCAL ROLE authenticated;
