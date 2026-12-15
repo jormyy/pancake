@@ -129,14 +129,16 @@ it('keeps the server time when the phone clock is set right during a nomination'
     await act(async () => { screen = create(React.createElement(Probe)) })
     expectServerTimeLeft()
     // Ten seconds on, the phone's clock jumps back the 75 seconds it ran fast, and the next response, a player
-    // search, comes back 100 ms after its request stamped 19:00:10. A second later the server's clock reads
-    // 19:00:11.0 to 19:00:13.1, so 41.9 to 44 seconds are left.
+    // search, comes back 100 ms after its request stamped 19:00:10, when at most 45 seconds were left. A second
+    // later the server's clock reads 19:00:11.0 to 19:00:13.1, so 41.9 to 44 seconds are left.
     await act(async () => { await vi.advanceTimersByTimeAsync(10_000) })
     vi.setSystemTime(Date.now() - 75_000)
+    drawn = []
     await act(async () => { clock.observeServerDate('Thu, 25 Jun 2026 19:00:10 GMT', Date.now() - 100, Date.now()) })
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
     expect(auction.timeLeft).toBeGreaterThanOrEqual(41)
     expect(auction.timeLeft).toBeLessThanOrEqual(44)
+    expect(drawn.filter(shown => shown < 41 || shown > 45)).toEqual([])
 })
 
 it('reads a reopened room from the server before counting it down', async () => {
