@@ -89,7 +89,7 @@ $$;
 CREATE FUNCTION pg_temp.run_forecast_step() RETURNS text LANGUAGE plpgsql AS $$
 BEGIN
   PERFORM extensions.dblink_exec('dispatcher',$sql$
-    DO $do$ BEGIN PERFORM private.work_enqueue('forecast-inputs','gives-way',now(),'{"schedulerChunk":"forecasts"}'); END $do$$sql$);
+    DO $do$ BEGIN PERFORM private.work_enqueue('forecast-inputs','gives-way',now(),'{"schedulerChunk":"forecasts"}'); END $do$ $sql$);
   RETURN pg_temp.ask('dispatcher',$sql$
     SELECT count(*) FROM (SELECT private.work_execute(item.id,item.lease_token) FROM private.work_claim(1) item) ran$sql$);
 END;
@@ -198,6 +198,8 @@ SELECT count(*) AS passed_checks FROM rules_checks;
 BEGIN;
 DELETE FROM private.league_hint_pending WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM private.league_version_pending WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
+-- A draft order row holds its member, so the draft goes before its league.
+DELETE FROM public.drafts WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM public.leagues WHERE id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM public.players WHERE id IN (SELECT id FROM way_fixture WHERE key IN ('player','rookie','second rookie'));
 DELETE FROM auth.users WHERE id IN (SELECT id FROM way_fixture WHERE key LIKE '% user%');
