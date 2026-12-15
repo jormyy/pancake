@@ -198,7 +198,9 @@ SELECT count(*) AS passed_checks FROM rules_checks;
 BEGIN;
 DELETE FROM private.league_hint_pending WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM private.league_version_pending WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
--- A draft order row holds its member, so the draft goes before its league.
+-- A draft order row holds its member, so the draft goes before its league, and the league pick the rookie took
+-- names that draft until it is cleared.
+UPDATE public.draft_picks SET rookie_draft_id=NULL WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM public.drafts WHERE league_id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM public.leagues WHERE id IN (SELECT id FROM way_fixture WHERE key LIKE '% league');
 DELETE FROM public.players WHERE id IN (SELECT id FROM way_fixture WHERE key IN ('player','rookie','second rookie'));
