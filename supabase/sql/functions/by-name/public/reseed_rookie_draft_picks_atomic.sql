@@ -14,6 +14,7 @@ DECLARE
   v_season_year int;
   v_order_count int;
   v_pick_count int;
+  v_timer_expires_at timestamptz;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext(p_draft_id::text), 0);
 
@@ -60,6 +61,17 @@ BEGIN
   IF v_order_count < 2 THEN
     RAISE EXCEPTION 'Draft orders not found';
   END IF;
+
+  -- The slots are deleted and inserted again below, so the deadline of the slot on the clock is kept here.
+  -- Without it the minute job never finds an expired pick and an absent manager stops the draft.
+  SELECT timer_expires_at
+    INTO v_timer_expires_at
+    FROM snake_draft_picks
+   WHERE draft_id = p_draft_id
+     AND player_id IS NULL
+     AND skipped_at IS NULL
+   ORDER BY overall_pick
+   LIMIT 1;
 
   DELETE FROM snake_draft_picks
    WHERE draft_id = p_draft_id;
@@ -121,6 +133,12 @@ BEGIN
   END IF;
 
   PERFORM private.resolve_rookie_pick_swaps(p_draft_id);
+
+  -- A draft already left without a clock gets a full one, so pressing Sync again restarts it.
+  PERFORM private.arm_next_snake_pick_timer(
+    p_draft_id,
+    COALESCE(v_timer_expires_at, clock_timestamp() + make_interval(secs => v_draft.pick_timer_seconds))
+  );
 
   RETURN v_pick_count;
 END;
