@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
     isCommissioner: false, seasonYear: undefined as number | undefined, isMock: false,
     selection: null as unknown, selectionOutcome: null as unknown,
     beginSelection: vi.fn(), chooseDestination: vi.fn(), toggleDrop: vi.fn(), cancelSelection: vi.fn(), confirmSelection: vi.fn(),
-    picks: [] as unknown[],
+    picks: [] as unknown[], status: null as string | null, activeTab: 'prospects',
 }))
 vi.mock('react-native', () => ({ Image: 'Image',
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
@@ -35,12 +35,12 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 1 }, isCommissioner: mocks.isCommissioner,
 }) }))
 vi.mock('@/hooks/useRookieDraftRoomController', () => ({ useRookieDraftRoomController: () => ({
-    state: mocks.hasState ? { draft: { id: 'draft', leagueId: 'league', status: mocks.overflow || mocks.nextMember ? 'in_progress' : 'completed', isMock: mocks.isMock, seasonYear: mocks.seasonYear }, picks: mocks.picks, orders: [],
+    state: mocks.hasState ? { draft: { id: 'draft', leagueId: 'league', status: mocks.status ?? (mocks.overflow || mocks.nextMember ? 'in_progress' : 'completed'), isMock: mocks.isMock, seasonYear: mocks.seasonYear }, picks: mocks.picks, orders: [],
         nextPick: mocks.nextMember ? { memberId: mocks.nextMember, teamName: 'Team on the clock', round: 1, overallPick: 1 } : null } : null,
     actionsReady: true,
     loading: mocks.loading, loadError: mocks.loadError, prospectsLoadError: mocks.prospectsLoadError,
     query: '', setQuery: vi.fn(), prospects: [], prospectsLoading: false, picking: false,
-    draftToTaxi: false, setDraftToTaxi: vi.fn(), activeTab: 'prospects', setActiveTab: vi.fn(), secondsLeft: 0,
+    draftToTaxi: false, setDraftToTaxi: vi.fn(), activeTab: mocks.activeTab, setActiveTab: vi.fn(), secondsLeft: 0,
     pickError: null, completionError: null, rosterOverflow: mocks.overflow, rosterForDrop: [],
     resolvingOverflow: false, trimOverflow: mocks.trimOverflow, trimAwaitingLimits: mocks.trimAwaitingLimits, trimmingId: null, memberId: 'member',
     refresh: mocks.refresh, handleTrimDrop: mocks.trim, resolveByDrop: mocks.drop, handlePick: vi.fn(), handleCommissionerPick: vi.fn(),
@@ -76,7 +76,7 @@ beforeEach(() => {
     vi.clearAllMocks(); mocks.overflow = null; mocks.trimOverflow = null; mocks.trimAwaitingLimits = false; mocks.nextMember = null
     mocks.hasState = true; mocks.loading = false; mocks.loadError = null; mocks.prospectsLoadError = null
     mocks.isCommissioner = false; mocks.seasonYear = undefined; mocks.isMock = false
-    mocks.selection = null; mocks.selectionOutcome = null; mocks.picks = []
+    mocks.selection = null; mocks.selectionOutcome = null; mocks.picks = []; mocks.status = null; mocks.activeTab = 'prospects'
 })
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
@@ -86,7 +86,7 @@ it('explains the roster and deadline requirements before stopping a rookie draft
     await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
     await act(async () => screen.root.findByType('DraftAdminBar' as React.ElementType).props.onStop())
     expect(confirmAction).toHaveBeenCalledWith('Stop draft?',
-        'This ends the rookie draft now. Players already drafted stay on their rosters. The season starts after every roster fits or at the opening-night deadline. This cannot be undone.',
+        'This ends the rookie draft now. Players already drafted stay on their rosters, and picks not yet made are used up. The season starts after every roster fits or at the opening-night deadline. This cannot be undone.',
         expect.any(Function), 'Stop Draft')
 })
 
@@ -169,6 +169,21 @@ it('blocks a confirm once the pick on the clock moved to someone else', async ()
     const sheet = selectionSheet()
     expect(sheetText(sheet)).toContain('This pick is no longer yours to make.')
     expect(sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(true)
+})
+
+it('marks no team on the clock on a stopped draft board', async () => {
+    mocks.status = 'cancelled'
+    mocks.nextMember = 'other'
+    mocks.activeTab = 'board'
+    mocks.picks = [{ overallPick: 1, round: 1, pickInRound: 1, memberId: 'other', teamName: 'Beta', originalMemberId: 'other', originalTeamName: 'Beta',
+        pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null, swap: null }]
+    await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
+    let row!: ReactTestRenderer
+    await act(async () => { row = create(screen.root.findByType('FlashList' as React.ElementType).props.renderItem({ item: mocks.picks[0] })) })
+    try {
+        const cells = row.root.findAllByType('Text' as React.ElementType).map((node) => [node.props.children].flat().join(''))
+        expect(cells).toEqual(['1', 'Beta', '—'])
+    } finally { await act(async () => row.unmount()) }
 })
 
 it('shows who picks next after the team on the clock', async () => {

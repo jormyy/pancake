@@ -28,11 +28,14 @@ function activeDraftButtonLabel(draft: Draft, leagueStatus?: LeagueStatus) {
     if (draft.status === 'completed' && draft.draftType === 'snake') {
         return leagueStatus === 'drafting' ? 'Resolve Rookie Draft' : 'View Rookie Draft Results'
     }
+    // A stopped room has no trim prompt, so an over-limit team trims from Roster and this stays a results link.
+    if (draft.status === 'cancelled' && draft.draftType === 'snake') return 'View Rookie Draft Results'
     return `${draft.status === 'paused' ? 'Resume' : 'Join'} ${mock}${kind}`
 }
 
 function activeDraftTitle(draft: Draft) {
     if (draft.status === 'completed') return 'Draft Results'
+    if (draft.status === 'cancelled') return 'Draft Stopped'
     if (draft.status === 'pending') return 'Upcoming Draft'
     return 'Live Draft'
 }

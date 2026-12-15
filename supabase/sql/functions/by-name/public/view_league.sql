@@ -19,7 +19,7 @@ BEGIN
   END CASE;
   SELECT * INTO draft FROM public.drafts WHERE league_id = p_league_id AND NOT is_mock
     AND league_season_id = (result->'context'->>'seasonId')::uuid
-    AND (status IN ('pending', 'in_progress', 'paused') OR (draft_type = 'snake' AND status = 'completed'))
+    AND (status IN ('pending', 'in_progress', 'paused') OR (draft_type = 'snake' AND status IN ('completed', 'cancelled')))
     ORDER BY CASE WHEN status IN ('in_progress', 'paused') THEN 0 WHEN status = 'pending' THEN 1 ELSE 2 END, created_at DESC LIMIT 1;
   IF FOUND THEN
     SELECT jsonb_build_object('id', draft.id, 'leagueId', draft.league_id,
