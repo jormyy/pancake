@@ -44,6 +44,10 @@ export type RookieSelectionOutcome = {
     droppedNames: string[]
 }
 
+// A room waits this long before reporting a zero it cannot vouch for: another manager's clock, whose own room
+// normally reports first, or a zero left over from the pick before, which the countdown replaces on its next render.
+const UNSURE_EXPIRY_DELAY_MS = 1_500
+
 export function useRookieDraftRoomController({
     draftId,
     memberId,
@@ -105,9 +109,10 @@ export function useRookieDraftRoomController({
     const draftEndCheckedRef = useRef(false)
     const completionEpochRef = useRef(0)
     const completionPhaseRef = useRef<string | null>(null)
-    const autoPickAttemptRef = useRef<{
+    const expiryAttemptRef = useRef<{
         key: string; attempts: number; nextAt: number; inFlight: boolean; completed: boolean
     } | null>(null)
+    const zeroClockRef = useRef<{ seconds: number | null; clockEnd: number | null }>({ seconds: null, clockEnd: null })
     const roomSnapshotRef = useRef<RookieDraftState | null>(initialCache?.state ?? null)
     const prospectsDirtyRef = useRef(true)
     const channelRef = useRef<ReturnType<typeof subscribeToRookieDraft> | null>(null)
@@ -141,7 +146,7 @@ export function useRookieDraftRoomController({
         renderedOwnerRef.current = ownerIdentity
         mutationGenerationRef.current += 1
         draftEndCheckedRef.current = false
-        autoPickAttemptRef.current = null
+        expiryAttemptRef.current = null
     }
     if (renderedActivityEpochRef.current !== epoch) {
         renderedActivityEpochRef.current = epoch
@@ -157,7 +162,7 @@ export function useRookieDraftRoomController({
         prospectsSeqRef.current += 1
         pollRevisionRef.current = null
         draftEndCheckedRef.current = false
-        autoPickAttemptRef.current = null
+        expiryAttemptRef.current = null
     }
     useEffect(() => { setDraftToTaxi(false) }, [draftId, memberId])
     const ownsDraft = stateOwnerRef.current === readOwnerKey
@@ -171,7 +176,7 @@ export function useRookieDraftRoomController({
         stateOwnerRef.current = readOwnerKey
         pollRevisionRef.current = null
         draftEndCheckedRef.current = false
-        autoPickAttemptRef.current = null
+        expiryAttemptRef.current = null
         queryRef.current = ''
         lastSearchQueryRef.current = ''
         const cached = readPersistentCache<{ state: RookieDraftState | null }>(cacheKey)
@@ -476,22 +481,31 @@ export function useRookieDraftRoomController({
     }, [clockEnd, clockOffset, canRefresh, epoch])
 
     useEffect(() => {
+        // A report that was only waiting has sent nothing, so a countdown that moved off zero drops it.
+        if (secondsLeft !== 0 && expiryAttemptRef.current?.attempts === 0) expiryAttemptRef.current = null
         if (secondsLeft !== 0 || !draftId || !visibleState?.nextPick || picking
             || visibleState.draft.status !== 'in_progress' || !draftSeasonIsCurrent) return
-        if (visibleState.draft.timerExpiryBehavior !== 'auto_pick') return
         const stableMemberId = memberIdRef.current ?? memberId
-        if (!stableMemberId || visibleState.nextPick.memberId !== stableMemberId) return
+        if (!stableMemberId) return
+        // Every open room reports a clock at zero, whatever the rule, so the draft moves on without the manager on
+        // the clock. That manager's room reports at once; the others wait long enough to see its result first.
+        const onClock = visibleState.nextPick.memberId === stableMemberId
+        // When a pick ends, the next pick first renders with the old zero, before its countdown restarts.
+        const leftOver = zeroClockRef.current.clockEnd !== clockEnd
+        const showsErrors = onClock && visibleState.draft.timerExpiryBehavior === 'auto_pick'
         const key = `${draftId}:${visibleState.nextPick.overallPick}:${visibleState.nextPick.timerExpiresAt ?? ''}`
-        if (autoPickAttemptRef.current?.key !== key) {
-            autoPickAttemptRef.current = { key, attempts: 0, nextAt: 0, inFlight: false, completed: false }
+        if (expiryAttemptRef.current?.key !== key) {
+            expiryAttemptRef.current = {
+                key, attempts: 0, nextAt: onClock && !leftOver ? 0 : performance.now() + UNSURE_EXPIRY_DELAY_MS, inFlight: false, completed: false,
+            }
         }
-        const attempt = autoPickAttemptRef.current
+        const attempt = expiryAttemptRef.current
         let active = true
         let retry: ReturnType<typeof setTimeout> | undefined
         const generation = mutationGenerationRef.current
         const identity = ownerIdentity
         const isCurrent = () => active && mutationIsCurrent(generation, identity)
-            && autoPickAttemptRef.current === attempt
+            && expiryAttemptRef.current === attempt
         const run = async () => {
             if (!isCurrent() || attempt.completed) return
             if (!attempt.inFlight && canAct()
@@ -503,11 +517,11 @@ export function useRookieDraftRoomController({
                     const result = await processExpiredSnakePick(draftId, stableMemberId)
                     if (isCurrent()) {
                         attempt.completed = result?.processed === true
-                        setPickError(null)
+                        if (showsErrors) setPickError(null)
                         await reloadRoom.run()
                     }
                 } catch (e) {
-                    if (isCurrent()) setPickError(getErrorMessage(e) ?? 'Auto-pick failed')
+                    if (isCurrent() && showsErrors) setPickError(getErrorMessage(e) ?? 'Auto-pick failed')
                 } finally {
                     attempt.inFlight = false
                 }
@@ -519,7 +533,9 @@ export function useRookieDraftRoomController({
         void run()
         return () => { active = false; if (retry) clearTimeout(retry) }
     }, [canAct, draftId, draftSeasonIsCurrent, reloadRoom, memberId, ownerIdentity, picking, secondsLeft,
-        visibleState?.draft.status, visibleState?.draft.timerExpiryBehavior, visibleState?.nextPick, mutationIsCurrent, epoch, activity.ready])
+        visibleState?.draft.status, visibleState?.draft.timerExpiryBehavior, visibleState?.nextPick, mutationIsCurrent, epoch, activity.ready,
+        clockEnd])
+    if (zeroClockRef.current.seconds !== secondsLeft) zeroClockRef.current = { seconds: secondsLeft, clockEnd }
 
     const draftCompleted = visibleState?.draft.status === 'completed'
     const completionPhase = draftCompleted && draftSeasonIsCurrent ? `${ownerIdentity}:${visibleState.draft.completedAt ?? ''}` : null

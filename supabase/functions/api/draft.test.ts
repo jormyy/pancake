@@ -5,8 +5,10 @@ const MEMBER = '33333333-3333-4333-8333-333333333333'
 const DRAFT = '44444444-4444-4444-8444-444444444444'
 const PLAYER = '55555555-5555-4555-8555-555555555555'
 const LEAGUE = '66666666-6666-4666-8666-666666666666'
+const ON_THE_CLOCK = '88888888-8888-4888-8888-888888888888'
 let role: string | null = 'manager'
 let activated = false
+let expiredPick: { status: number; body: unknown } = { status: 200, body: [] }
 const requests: string[] = []
 const rpcCalls: { name: string; body: Record<string, unknown> }[] = []
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
@@ -22,10 +24,12 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   }
   if (url.pathname === '/rest/v1/leagues') data = { roster_size: 20, taxi_slots: 2 }
   if (url.pathname === '/rest/v1/players') data = { display_name: 'Rookie' }
+  if (url.pathname === '/rest/v1/snake_draft_picks') data = { id: 'pick', member_id: ON_THE_CLOCK }
   if (url.pathname.startsWith('/rest/v1/rpc/')) {
     const name = url.pathname.split('/').at(-1)!
     const body = await req.json() as Record<string, unknown>
     rpcCalls.push({ name, body })
+    if (name === 'process_expired_snake_pick_atomic') return Response.json(expiredPick.body, { status: expiredPick.status })
     if (name === 'activate_rookie_draft_league_for_user_atomic') { activated = true; data = true }
     else data = {
       pick: { id: 'pick', overall_pick: 1, round: 1, pick_in_round: 1, member_id: MEMBER, draft_pick_id: null },
@@ -100,6 +104,33 @@ Deno.test('a rookie selection needs a placement and the manager\'s own team', as
   await assert.rejects(action('rookie-selection', { destination: 'taxi' }))
   assert.equal(rpcCalls.length, 0)
   role = 'manager'
+})
+
+// A missed clock must not wait for the manager on the clock to have the room open (PANC-36): any manager in the
+// league reports it, and the database decides whether the deadline has passed.
+Deno.test('a manager who is not on the clock settles a missed rookie clock', async () => {
+  role = 'manager'
+  expiredPick = { status: 200, body: [{ pick_id: 'pick', draft_id: DRAFT, member_id: ON_THE_CLOCK, player_id: null, picked: false, error_code: null, error_message: null }] }
+  const response = await action('process-expired-pick')
+  assert.equal(response?.status, 200)
+  assert.deepEqual(await response!.json(), { ok: true, processed: true, pickId: 'pick', memberId: ON_THE_CLOCK, playerId: null, picked: false })
+  assert.deepEqual(rpcCalls, [{ name: 'process_expired_snake_pick_atomic', body: { p_draft_id: DRAFT } }])
+})
+
+Deno.test('someone outside the league cannot settle its rookie clock', async () => {
+  role = null
+  await assert.rejects(action('process-expired-pick'), /Draft not found/)
+  assert.equal(rpcCalls.length, 0)
+  role = 'manager'
+})
+
+// Every open room reports the same zero, so the reports that wait behind the first one's lock are not failures.
+Deno.test('a report that waits behind another one for the draft lock reads as not yet settled', async () => {
+  role = 'manager'
+  expiredPick = { status: 500, body: { code: '55P03', message: 'canceling statement due to lock timeout', details: null, hint: null } }
+  const response = await action('process-expired-pick')
+  assert.equal(response?.status, 200)
+  assert.deepEqual(await response!.json(), { ok: true, processed: false, picked: false })
 })
 
 Deno.test({ name: 'draft test server closes', sanitizeOps: false, sanitizeResources: false, fn: () => server.shutdown() })
