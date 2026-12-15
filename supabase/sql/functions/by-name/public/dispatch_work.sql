@@ -101,7 +101,10 @@ BEGIN
     WHERE status IN ('pending','failed') AND due_at<=now()
       OR status='running' AND lease_until<=now()) THEN RETURN v_count; END IF;
   LOOP
-    EXIT WHEN v_count>=32 OR clock_timestamp()-v_started>=interval '2 seconds';
+    -- Once a person's write waits on this turn's locks, the turn starts no more items.
+    -- Its first item always runs, so every turn makes progress.
+    EXIT WHEN v_count>=32 OR clock_timestamp()-v_started>=interval '2 seconds'
+      OR v_item.id IS NOT NULL AND private.turn_blocks_a_request();
     IF v_level='normal' THEN
       SELECT * INTO v_item FROM private.work_claim(1);
     ELSE

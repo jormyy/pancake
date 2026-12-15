@@ -10,6 +10,7 @@ The recipes in the local guard's Deno exception map (`test:db:live-ingestion-clo
 
 Cron calls `public.dispatch_work()` once a minute on one shared connection.
 It checks the operator pause and an advisory lock, admits at most 32 items per call, starts no new item after two seconds, and runs at most four unexpired leases.
+Once a person's write waits on a lock the turn holds, the turn starts no new item after its first, and the forecast step stops after its current chunk; the rest stays due for the next turn.
 Work kinds and their cadence are rows in `private.work_kinds`; live games never gate or defer nightly work.
 After changing dispatch admission, run `npm run test:db:dispatch-short-work` only against the local stack.
 
@@ -50,9 +51,10 @@ A cron startup timeout does not name the slow inner statement, and an empty fail
 A roster write locks the league, its season, its `private.screen_refresh_queue` row, then its `public.league_versions` row.
 Dispatcher work takes the same order, and holds those locks until its turn ends.
 A refresh or a hint leaves a league that a write holds for a later turn; a trade publication waits for it and is retried after a lock timeout.
+The forecast step locks a league before that league's `private.forecast_refresh_requests` row, the order a roster write uses, and skips a league that a write holds.
 A trade write shares the league lock with the dispatcher, and takes the other two rows in this order when it commits.
 When the dispatcher keeps either row for more than 100 ms, the trade still saves, and the dispatcher's next turn publishes its locked assets.
-After changing this order, run `npm run test:db:trade-write-contention`, `tests/db/drop-dispatcher-lock-order.sql` and `tests/db/trade-offer-dispatcher-locks.sql` only against the local stack.
+After changing this order, run `npm run test:db:trade-write-contention`, `tests/db/drop-dispatcher-lock-order.sql`, `tests/db/trade-offer-dispatcher-locks.sql` and `tests/db/dispatcher-gives-way.sql` only against the local stack.
 
 ### Lock waits during live scoring
 
@@ -174,6 +176,7 @@ The header reads one shared forecast per matchup and never computes odds during 
 Pregame points come from `get_league_projection_rows`, and the source must be fresh for the game date.
 Completed games never add projection points again.
 Input changes mark affected forecasts stale, and a three-minute lease prevents overlapping work.
+A finished matchup is due for its final forecast until seven days after its week ends, when retention removes its queue row.
 A newer input revision rejects an older result, so stale work cannot publish.
 Completion locks league and matchup rows before the forecast queue, the same order scoring uses.
 Synthetic projections must remain labeled in any forecast evidence.

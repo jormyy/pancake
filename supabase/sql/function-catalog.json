@@ -368,6 +368,7 @@
     "private.trade_revaluation_source_version(uuid)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.trade_value_fantasy_averages(uuid,integer,uuid[])": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.trade_value_player_inputs(uuid,uuid,integer,uuid[],integer)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
+    "private.turn_blocks_a_request()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.update_forecast_season_points()": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.valid_player_birthdate(date)": {"acl":["postgres|EXECUTE|false|postgres","service_role|EXECUTE|false|postgres"],"owner":"postgres"},
     "private.validate_trade_rosters(uuid,uuid,boolean)": {"acl":["postgres|EXECUTE|false|postgres"],"owner":"postgres"},
