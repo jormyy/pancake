@@ -30,10 +30,11 @@ export function RookiePickRow({
                 {item.overallPick}
             </Text>
             <View style={styles.pickTeam}>
-                <Text style={[styles.pickTeamName, isMe && styles.meText]} numberOfLines={1}>
+                {/* Team names run to 40 characters and the cell is about 83px wide on a phone, so they wrap rather than truncate. */}
+                <Text style={[styles.pickTeamName, isMe && styles.meText]}>
                     {item.teamName}
                 </Text>
-                {viaTeam ? <Text style={styles.pickVia} numberOfLines={1}>via {viaTeam}</Text> : null}
+                {viaTeam ? <Text style={styles.pickVia}>via {viaTeam}</Text> : null}
                 {swap ? <Text style={[styles.pickSwap, swap.status === 'exercised' && styles.pickSwapUsed]} numberOfLines={1}
                     accessibilityLabel={swap.description}>{swap.label}</Text> : null}
                 {item.round > 1 && item.pickInRound === 1 ? (
