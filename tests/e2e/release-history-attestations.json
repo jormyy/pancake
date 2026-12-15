@@ -4033,6 +4033,13 @@
       "statementCount": 10,
       "statementsSha256": "5571473e76937c35ea1b940f1278965d957b54a674a965b7c091391da0cbd032",
       "sha256": "8a32282d563ac73d34edf13d977d90ab06defd57743ca953d0360391dfdda09e"
+    },
+    {
+      "name": "stopped_rookie_draft_board",
+      "version": "20270110000000",
+      "statementCount": 4,
+      "statementsSha256": "1359b0c271cdadd7b140c2445a023da6d89006128bf45fe397596c1d46eb9cb9",
+      "sha256": "8c07be2d9e9ca9a6c59965d9a9b076c891578b530e74c61f24574ce377dd8a81"
     }
   ]
 }

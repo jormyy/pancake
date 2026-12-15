@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270109000000",
+  "candidateVersion": "20270110000000",
   "common": {
     "functions": [
       {
@@ -2955,6 +2955,10 @@
     {
       "filename": "20270109000000_minute_job_gives_way.sql",
       "sha256": "8a32282d563ac73d34edf13d977d90ab06defd57743ca953d0360391dfdda09e"
+    },
+    {
+      "filename": "20270110000000_stopped_rookie_draft_board.sql",
+      "sha256": "8c07be2d9e9ca9a6c59965d9a9b076c891578b530e74c61f24574ce377dd8a81"
     }
   ],
   "preMigration": {
