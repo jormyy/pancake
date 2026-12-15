@@ -2,7 +2,7 @@
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
-CREATE OR REPLACE FUNCTION private.release_rookie_selection_drop(p_draft_id uuid, p_drop public.roster_players)
+CREATE OR REPLACE FUNCTION private.release_rookie_selection_drop(p_draft_id uuid, p_drop roster_players)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = public

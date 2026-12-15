@@ -1,7 +1,7 @@
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE OR REPLACE FUNCTION private.release_rookie_selection_drop(p_draft_id uuid, p_drop public.roster_players)
+CREATE OR REPLACE FUNCTION private.release_rookie_selection_drop(p_draft_id uuid, p_drop roster_players)
 RETURNS void
 LANGUAGE plpgsql
 SET search_path = public
@@ -34,7 +34,7 @@ BEGIN
       ORDER BY history.occurred_at DESC LIMIT 1));
 END;
 $$;
-REVOKE ALL ON FUNCTION private.release_rookie_selection_drop(uuid, public.roster_players) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.release_rookie_selection_drop(uuid, roster_players) FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.make_rookie_selection_atomic(
   p_draft_id uuid,
