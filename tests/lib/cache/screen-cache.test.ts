@@ -1,5 +1,6 @@
 import { cachedScreenView, clearScreenViews, invalidateScreenViews, readScreenView, refreshScreenVersions, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
+import { serverClockOffset } from '@/lib/server-clock'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({ owner: 'account', generation: 0, version: '1', changes: [] as { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[], listeners: new Set<(snapshot: { version: string; changes: { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[] }) => void>(), clears: [] as (() => void)[], check: vi.fn(), fetch: vi.fn(), getSession: vi.fn(), stored: { session: null, status: 'missing' } as { session: { access_token: string; expires_at: number; user: { id: string } } | null; status: string } }))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:59621/functions/v1/api' }))
@@ -485,6 +486,17 @@ describe('direct PostgREST views', () => {
         expect(mocks.getSession).not.toHaveBeenCalled()
         expect(mocks.check).not.toHaveBeenCalled()
         expect(cachedScreenView(scope)?.version).toBe('4')
+    })
+
+    it('sets the server clock from the Date header of a view response', async () => {
+        // The rookie pick clock counts down on this; a phone 75 seconds fast had shown 0:00 with 55 seconds left.
+        const phone = vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-06-25T19:01:15.000Z'))
+        try {
+            mocks.fetch.mockResolvedValue(Response.json({ context: { version: '1' }, rows: ['fresh'] }, { headers: { Date: 'Thu, 25 Jun 2026 19:00:00 GMT' } }))
+            await readScreenView(scope, { checkVersion: false })
+            expect(serverClockOffset()).toBeGreaterThanOrEqual(-75_000)
+            expect(serverClockOffset()).toBeLessThanOrEqual(-74_000)
+        } finally { phone.mockRestore() }
     })
 
     it('falls back to the session lock when the stored token is near expiry', async () => {

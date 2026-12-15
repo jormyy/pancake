@@ -4,7 +4,7 @@ import { subscribeLeagueVersion } from '@/lib/league-version'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { activateRookieDraftLeague, commissionerSnakePick, makeRookieSelection, makeSnakePick, processExpiredSnakePick, subscribeToRookieDraft, unsubscribeFromRookieDraft, type RookieDestination, type RookieDraftState, type RookieProspect } from '@/lib/rookieDraft'
 import { requestId } from '@/lib/api-client'
@@ -13,6 +13,7 @@ import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
 import { partitionRoster } from '@/lib/roster-capacity'
+import { serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
 type ActiveTab = 'prospects' | 'board'
 type RosterOverflow = {
@@ -440,6 +441,8 @@ export function useRookieDraftRoomController({
         return new Date(visibleState.nextPick.timerExpiresAt).getTime()
     }, [visibleState?.draft.status, visibleState?.nextPick?.timerExpiresAt])
 
+    // The pick deadline is server time, so the countdown runs on the server's clock as read from its responses.
+    const clockOffset = useSyncExternalStore(subscribeServerClock, serverClockOffset, serverClockOffset)
     useEffect(() => {
         if (!clockEnd) {
             setSecondsLeft(null)
@@ -447,18 +450,19 @@ export function useRookieDraftRoomController({
         }
         if (!canRefresh()) return
         let id: ReturnType<typeof setInterval> | null = null
+        const serverNow = () => Date.now() + clockOffset
         const stop = () => {
             if (id !== null) { clearInterval(id); id = null }
         }
         const tick = () => {
             if (!canRefresh()) return
-            const remaining = Math.max(0, Math.ceil((clockEnd - Date.now()) / 1000))
+            const remaining = Math.max(0, Math.ceil((clockEnd - serverNow()) / 1000))
             setSecondsLeft(remaining)
             if (remaining === 0) stop()
         }
         const start = () => {
             tick()
-            if (id === null && clockEnd > Date.now()) id = setInterval(tick, 1_000)
+            if (id === null && clockEnd > serverNow()) id = setInterval(tick, 1_000)
         }
         if (typeof document === 'undefined' || document.visibilityState !== 'hidden') start()
         const unsubscribe = onLifecycle(['visible', 'hidden'], event => {
@@ -469,7 +473,7 @@ export function useRookieDraftRoomController({
             stop()
             unsubscribe()
         }
-    }, [clockEnd, canRefresh, epoch])
+    }, [clockEnd, clockOffset, canRefresh, epoch])
 
     useEffect(() => {
         if (secondsLeft !== 0 || !draftId || !visibleState?.nextPick || picking
