@@ -30,7 +30,6 @@ DECLARE
   v_drop_ids uuid[] := ARRAY(SELECT DISTINCT unnest(COALESCE(p_drop_roster_player_ids, '{}')));
   v_drop_player_ids uuid[];
   v_drop roster_players%ROWTYPE;
-  v_new_taxi_exit boolean;
   v_found int;
   v_active int;
   v_taxi int;
@@ -81,40 +80,27 @@ BEGIN
     RAISE EXCEPTION 'A player you chose to drop is no longer on your roster. Refresh and try again.' USING ERRCODE = 'PA010';
   END IF;
 
+  -- Release the chosen drops before the pick: the taxi trigger checks capacity when the pick adds the rookie,
+  -- so a taxi player dropped afterwards could not make room for a rookie drafted to a full taxi squad.
+  -- A refused pick rolls the drops back with it.
+  FOR v_drop IN
+    SELECT * FROM roster_players WHERE id = ANY(v_drop_ids) ORDER BY id FOR UPDATE
+  LOOP
+    PERFORM private.release_rookie_selection_drop(p_draft_id, v_drop);
+  END LOOP;
+
   __request_result := private.make_snake_pick_atomic_internal(p_draft_id, p_member_id, p_player_id, false, p_destination = 'taxi');
 
-  -- Drop rookie releases the rookie with the chosen drops.
-  FOR v_drop IN
-    SELECT * FROM roster_players
-     WHERE id = ANY(v_drop_ids)
-        OR (p_destination = 'drop' AND league_id = v_draft.league_id AND league_season_id = v_draft.league_season_id
-            AND member_id = p_member_id AND player_id = p_player_id)
-     ORDER BY id FOR UPDATE
-  LOOP
-    v_new_taxi_exit := v_drop.is_on_taxi AND NOT EXISTS (
-      SELECT 1 FROM league_member_taxi_exits taxi_exit
-       WHERE taxi_exit.league_id = v_drop.league_id AND taxi_exit.member_id = v_drop.member_id
-         AND taxi_exit.player_id = v_drop.player_id);
-    PERFORM private.release_roster_player_to_waivers(
-      v_drop.id, v_drop.league_id, v_drop.league_season_id, v_drop.member_id, v_drop.player_id, 'fa_drop');
-    -- reset_draft_atomic puts this row back as it stood and removes the waiver entry, transaction and taxi exit the drop wrote.
-    INSERT INTO private.rookie_selection_drops(
-      draft_id, roster_player_id, league_id, league_season_id, member_id, player_id,
-      acquired_at, acquired_via, acquisition_cost, is_on_ir, is_on_taxi, taxi_start_season_year, taxi_exit_recorded,
-      waiver_log_id, drop_transaction_id)
-    VALUES (
-      p_draft_id, v_drop.id, v_drop.league_id, v_drop.league_season_id, v_drop.member_id, v_drop.player_id,
-      v_drop.acquired_at, v_drop.acquired_via, v_drop.acquisition_cost, v_drop.is_on_ir, v_drop.is_on_taxi,
-      v_drop.taxi_start_season_year, v_new_taxi_exit,
-      (SELECT waiver.id FROM waiver_wire_log waiver
-        WHERE waiver.league_season_id = v_drop.league_season_id AND waiver.player_id = v_drop.player_id
-          AND waiver.dropped_by_member_id = v_drop.member_id AND waiver.cleared_at IS NULL
-        ORDER BY waiver.placed_on_waivers_at DESC LIMIT 1),
-      (SELECT history.id FROM roster_transactions history
-        WHERE history.league_season_id = v_drop.league_season_id AND history.member_id = v_drop.member_id
-          AND history.player_id = v_drop.player_id AND history.transaction_type = 'fa_drop'
-        ORDER BY history.occurred_at DESC LIMIT 1));
-  END LOOP;
+  IF p_destination = 'drop' THEN
+    FOR v_drop IN
+      SELECT * FROM roster_players
+       WHERE league_id = v_draft.league_id AND league_season_id = v_draft.league_season_id
+         AND member_id = p_member_id AND player_id = p_player_id
+       FOR UPDATE
+    LOOP
+      PERFORM private.release_rookie_selection_drop(p_draft_id, v_drop);
+    END LOOP;
+  END IF;
 
   SELECT count(*) FILTER (WHERE NOT is_on_ir AND NOT is_on_taxi), count(*) FILTER (WHERE is_on_taxi)
     INTO v_active, v_taxi
