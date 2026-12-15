@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270108000000",
+  "candidateVersion": "20270109000000",
   "common": {
     "functions": [
       {
@@ -838,7 +838,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid",
-          "bodySha256": "d6d4dd98ef741ee236ca785bcff882e2a5690d5ddbc00ca5923ef34b33685f6f",
+          "bodySha256": "5017b7298d438ee002e69bb3c703ffcc6002c9dddfd504403c9c361fcbf2fab9",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -878,7 +878,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "b77a4268d1981f175d1e78280c20dcdce15175a54b8c77b660ecff8314c0a561",
+          "bodySha256": "d02cde2e55c4a1aa860331aea8613515a29332d9517502bf1607e21dfae268e9",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -2951,6 +2951,10 @@
     {
       "filename": "20270108000000_reset_returns_pick_drops.sql",
       "sha256": "d4a7408d1df988d3e632e001867dbd9a57cbb896164b54c4d1570d74597474fb"
+    },
+    {
+      "filename": "20270109000000_minute_job_gives_way.sql",
+      "sha256": "8a32282d563ac73d34edf13d977d90ab06defd57743ca953d0360391dfdda09e"
     }
   ],
   "preMigration": {

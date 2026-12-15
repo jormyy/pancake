@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270108000000_reset_returns_pick_drops.sql",
-    "sha256": "d9d3771e16d6ee8d2abb4dfeb04fa7171f06c0020856aff5fb9240d2b4d4ba9c"
+    "through": "20270109000000_minute_job_gives_way.sql",
+    "sha256": "537a0fce91486fb609cfddf3dc6fd8bf4b398728bf5827cc936e3d19a443f512"
   }
 }
