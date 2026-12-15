@@ -4012,6 +4012,13 @@
       "statementCount": 5,
       "statementsSha256": "c60e3a78b3e9d27a334c4c82a7776c127954a9018564edde6ec78c7c1b41a4f2",
       "sha256": "a0f6f2203ad49b99d99628bf426bbeba8bd43706b0202049842baa521ac65c50"
+    },
+    {
+      "name": "reseed_keeps_pick_clock",
+      "version": "20270107000000",
+      "statementCount": 4,
+      "statementsSha256": "7f78132ab27f78cf4f5f6346bb894a2c32402abfeac955e2805196074d15bf01",
+      "sha256": "7c7960169245b763079618fd2417a7d99ca0a6794722a0cdcc4143e2e6409065"
     }
   ]
 }
