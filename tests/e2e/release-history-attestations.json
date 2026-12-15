@@ -4040,6 +4040,13 @@
       "statementCount": 4,
       "statementsSha256": "1359b0c271cdadd7b140c2445a023da6d89006128bf45fe397596c1d46eb9cb9",
       "sha256": "8c07be2d9e9ca9a6c59965d9a9b076c891578b530e74c61f24574ce377dd8a81"
+    },
+    {
+      "name": "taxi_pick_drops_first",
+      "version": "20270111000000",
+      "statementCount": 6,
+      "statementsSha256": "a025f6ad762810caf34f26af791e61738d55f294afa5a757a328f0894f638118",
+      "sha256": "6524c0b0326a59c2bdd26ecee724044b886c5ac8e18124c3be8d1bae67f75108"
     }
   ]
 }
