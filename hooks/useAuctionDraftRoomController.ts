@@ -15,7 +15,7 @@ import {
     reportRealtimeCleanup,
     type RealtimeSubscriptionStatus,
 } from '@/lib/realtime'
-import { serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
+import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
 export type DraftTab = 'budgets' | 'history'
 
@@ -129,7 +129,9 @@ export function useAuctionDraftRoomController({
         setLoading(true)
         const task = (async () => {
             try {
-                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId })) : null
+                // A saved room carries no server time, so until a response has set the server clock the room is read
+                // from the server rather than its saved copy.
+                const payload = viewLeagueId && memberId ? await readScreenView<DraftState>(screenScope('draft-room', viewLeagueId, memberId, { draftId: requestedDraftId }), serverClockKnown() ? undefined : { force: true }) : null
                 const s = payload?.draft ? payload : null
                 if (!isCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId) return false
                 writePersistentCache(cacheKey, { state: s })

@@ -7,7 +7,7 @@ import type { DraftState } from '@/lib/draft'
 // Bid button stayed off, and it asked the server to close the nomination long before the deadline. One running
 // 45 seconds slow showed 1:40 on a fresh nomination. The deadline is server time.
 const runtime = vi.hoisted(() => ({ visibility: 'visible', state: vi.fn(), close: vi.fn(), saved: null as { state: unknown } | null }))
-vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: () => runtime.state() }))
+vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (_scope: unknown, options?: { force?: boolean }) => runtime.state(options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
@@ -133,4 +133,17 @@ it('keeps the server time when the phone clock is set right during a nomination'
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
     expect(auction.timeLeft).toBeGreaterThanOrEqual(41)
     expect(auction.timeLeft).toBeLessThanOrEqual(44)
+})
+
+it('reads a reopened room from the server before counting it down', async () => {
+    vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
+    // The screen cache answers a reopened room from its saved copy unless forced, and only a server response
+    // carries a Date header.
+    runtime.state.mockImplementation(async (options?: { force?: boolean }) => {
+        if (options?.force) serverAnswers()
+        return structuredClone(room)
+    })
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    expectServerTimeLeft()
+    expect(runtime.close).not.toHaveBeenCalled()
 })
