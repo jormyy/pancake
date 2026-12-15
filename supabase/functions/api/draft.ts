@@ -29,6 +29,7 @@ const DEFAULT_DRAFT_TIMER_SECONDS = 30
 const NOMINATION_ORDER_MODES = ['user_nominated', 'by_projection', 'alphabetical'] as const
 const ROOKIE_TIMER_EXPIRY_BEHAVIORS = ['auto_pick', 'skip_pick', 'pause_draft', 'commissioner_pick'] as const
 const ROOKIE_DESTINATIONS = ['active', 'taxi', 'drop'] as const
+const LOCK_TIMEOUT = '55P03'
 type NominationOrderMode = (typeof NOMINATION_ORDER_MODES)[number]
 type RookieTimerExpiryBehavior = (typeof ROOKIE_TIMER_EXPIRY_BEHAVIORS)[number]
 type RookieDestination = (typeof ROOKIE_DESTINATIONS)[number]
@@ -522,29 +523,18 @@ export async function autoPickBest(draftId: string, memberId: string, toTaxi = f
   return snakePickResponse(memberId, playerId, rpcData)
 }
 
-async function processExpiredSnakePick(draftId: string, memberId: string): Promise<Record<string, unknown>> {
-  const { data: nextPick, error: nextPickError } = await supabase
-    .from('snake_draft_picks')
-    .select('id, member_id')
-    .eq('draft_id', draftId)
-    .is('player_id', null)
-    .is('skipped_at', null)
-    .order('overall_pick', { ascending: true })
-    .limit(1)
-    .maybeSingle()
-  if (nextPickError) throwDb(nextPickError)
-  if (!nextPick) return { processed: false, picked: false }
-  if (nextPick.member_id !== memberId) {
-    throw new ValidationError("It's not your pick")
-  }
-
+// Any open room in the league may report a clock that reached zero; the database settles it only once its own clock
+// has passed the deadline, so an early, repeated or concurrent report changes nothing.
+async function processExpiredSnakePick(draftId: string): Promise<Record<string, unknown>> {
   const { data, error } = await supabase.rpc('process_expired_snake_pick_atomic', {
     p_draft_id: draftId,
   })
+  // A lock timeout means another room, a pick or the minute job holds this draft; the caller asks again shortly.
+  if (error?.code === LOCK_TIMEOUT) return { processed: false, picked: false }
   if (error) throwDb(error)
 
   const row = (data ?? [])[0]
-  if (!row) return { processed: false, picked: false }
+  if (!row || row.error_code === LOCK_TIMEOUT) return { processed: false, picked: false }
   if (row.error_code || row.error_message) {
     throw new ValidationError(row.error_message ?? row.error_code ?? 'Expired pick processing failed')
   }
@@ -752,8 +742,8 @@ export async function handleDraftRoute(req: Request, path: string): Promise<Resp
 
   if (action.action === 'process-expired-pick') {
     const memberId = uuidField(body, 'memberId')
-    await verifyOwnMember(userId, memberId)
-    return json({ ok: true, ...await processExpiredSnakePick(draftId, memberId) })
+    if (await requireDraftLeagueMember(userId, draftId) !== memberId) throw new NotFoundError('Draft not found')
+    return json({ ok: true, ...await processExpiredSnakePick(draftId) })
   }
 
   if (action.action === 'activate-rookie-league') {
