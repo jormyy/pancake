@@ -19,7 +19,7 @@ BEGIN
   VALUES (l, 'Reset drops', l::text, ua, 'offseason', 2, 1, 'linear');
   INSERT INTO league_members(id, league_id, user_id, role, team_name)
   VALUES (a, l, ua, 'commissioner', 'Alpha'), (b, l, ub, 'manager', 'Beta'), (c, l, uc, 'manager', 'Gamma');
-  INSERT INTO league_seasons(id, league_id, season_year, is_current) VALUES (prior, l, 2141, false), (s, l, 2142, true);
+  INSERT INTO league_seasons(id, league_id, season_year, is_current) VALUES (prior, l, 2091, false), (s, l, 2092, true);
   INSERT INTO standings(league_id, league_season_id, member_id, week_number, wins, losses, ties, points_for)
   VALUES (l, prior, a, 20, 2, 18, 0, 1000), (l, prior, b, 20, 10, 10, 0, 1500), (l, prior, c, 20, 18, 2, 0, 2000);
 
@@ -28,18 +28,18 @@ BEGIN
     VALUES (ids[i], 'Reset', 'Fixture ' || names[i], 'SF', ARRAY['SF'], CASE WHEN i <= 6 THEN 0 ELSE 6 END, 'reset-drops-' || ids[i]);
     INSERT INTO reset_fixture VALUES (names[i], ids[i]);
   END LOOP;
-  UPDATE players SET draft_status = 'drafted', draft_year = 2141, draft_round = 1, draft_overall_pick = array_position(ids, id)
+  UPDATE players SET draft_status = 'drafted', draft_year = 2091, draft_round = 1, draft_overall_pick = array_position(ids, id)
    WHERE id = ANY(ids[1:6]);
   -- A second-year player with few games, so taxi may hold this player.
   UPDATE players SET years_exp = 1, career_regular_season_games = 20 WHERE id = ids[10];
 
   INSERT INTO roster_players(league_id, league_season_id, member_id, player_id, acquired_via, acquisition_cost)
   VALUES (l, s, a, ids[7], 'trade', NULL), (l, s, b, ids[11], 'trade', NULL), (l, s, c, ids[12], 'trade', NULL), (l, s, c, ids[13], 'trade', NULL);
-  -- Free-agent pickups from before continuous waivers keep acquired_via free_agent; new adds can no longer write it.
-  ALTER TABLE roster_players DISABLE TRIGGER prevent_uncleared_waiver_free_agent_add;
+  -- Free-agent pickups from before continuous waivers keep acquired_via free_agent. A new insert can no longer
+  -- write it, so the fixture writes it onto an existing row.
   INSERT INTO roster_players(league_id, league_season_id, member_id, player_id, acquired_via, acquisition_cost)
-  VALUES (l, s, a, ids[8], 'free_agent', 7);
-  ALTER TABLE roster_players ENABLE TRIGGER prevent_uncleared_waiver_free_agent_add;
+  VALUES (l, s, a, ids[8], 'trade', 7);
+  UPDATE roster_players SET acquired_via = 'free_agent' WHERE league_id = l AND player_id = ids[8];
   INSERT INTO roster_players(league_id, league_season_id, member_id, player_id, acquired_via, is_on_ir)
   VALUES (l, s, a, ids[9], 'carry_over', true);
   INSERT INTO private.taxi_acquisition_context(transaction_id, league_id, league_season_id, member_id, player_id, source, related_id)
@@ -48,7 +48,7 @@ BEGIN
   VALUES (l, s, a, ids[10], 'trade', true);
 
   INSERT INTO draft_picks(league_id, season_year, round, original_owner_id, current_owner_id)
-  SELECT l, 2141, round, owner, owner FROM generate_series(1, 2) round CROSS JOIN unnest(ARRAY[a, b, c]) owner;
+  SELECT l, 2091, round, owner, owner FROM generate_series(1, 2) round CROSS JOIN unnest(ARRAY[a, b, c]) owner;
 
   INSERT INTO reset_fixture VALUES ('ua', ua), ('league', l), ('a', a), ('b', b), ('c', c), ('season', s);
 END;
@@ -120,7 +120,7 @@ SELECT team.key AS member, jsonb_agg(to_jsonb(held) ORDER BY held.id) AS snapsho
 DO $$
 DECLARE va_taxi_start int := (SELECT taxi_start_season_year FROM roster_players WHERE id = pg_temp.roster_row('va_taxi'));
 BEGIN
-  IF va_taxi_start IS DISTINCT FROM 2142 THEN RAISE EXCEPTION 'Control: the taxi veteran must start taxi this season, saw %', va_taxi_start; END IF;
+  IF va_taxi_start IS DISTINCT FROM 2092 THEN RAISE EXCEPTION 'Control: the taxi veteran must start taxi this season, saw %', va_taxi_start; END IF;
 
   -- Alpha drops two actives and an IR player for its first pick and its taxi veteran for its second.
   PERFORM pg_temp.pick(1, 'a', 'r1', 'active', ARRAY['va1', 'va2', 'va_ir']);
