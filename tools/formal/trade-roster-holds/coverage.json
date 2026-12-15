@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270110000000_stopped_rookie_draft_board.sql",
-    "sha256": "98be26128a512762105dc91134a5292b0901acc4c3fbc31bc07f15e9045d2c02"
+    "through": "20270111000000_taxi_pick_drops_first.sql",
+    "sha256": "8f208611428b8b45dca7eed77db70c54e3524ef92bb047fef1208113c5825326"
   }
 }

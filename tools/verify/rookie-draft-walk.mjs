@@ -249,7 +249,35 @@ await showBoard(fourth.other)
 await shot(fourth.other, `15-refreshed-board-${fourth.key === 'alpha' ? 'beta' : 'alpha'}`)
 record('reconnect', { offlineThenOnline: fourth.key, refreshed: fourth.key === 'alpha' ? 'beta' : 'alpha' })
 
-for (const [index, name] of [[3, 'E2E Player004'], [4, 'E2E Player006'], [5, 'E2E Player007']]) {
+const beforePick4 = pickState()[fourth.key]
+const taxiDrop = beforePick4.players.find(player => player.endsWith(' (taxi)'))?.slice(0, -' (taxi)'.length)
+check(beforePick4.taxi === fixture.limits.taxi && taxiDrop, `${fourth.key} taxi is not full before pick 4`)
+await showProspects(fourth.s)
+await press(fourth.s, 'Select E2E Player004')
+await text(fourth.s, 'After this pick')
+await press(fourth.s, 'Taxi', 'radio').catch(() => press(fourth.s, 'Taxi', 'tab')).catch(() => press(fourth.s, 'Taxi'))
+await text(fourth.s, 'Your taxi squad is full. Choose who to drop:')
+await press(fourth.s, `Drop ${taxiDrop}`, 'checkbox').catch(() => press(fourth.s, `Drop ${taxiDrop}`))
+await text(fourth.s, `Dropping ${taxiDrop}`)
+await shot(fourth.s, `16-placement-taxi-drop-${fourth.key}`)
+await press(fourth.s, 'Confirm drafting E2E Player004')
+// Wait for the outcome or the refusal, so a refused pick fails the checks below instead of timing out here.
+await text(fourth.s, /You drafted E2E Player004 with pick 4|Your taxi squad is full \(/)
+// The outcome notice can show before the clock moves on, and the refusal before the sheet's buttons come back,
+// so photograph the room once it has settled.
+const refused4 = await fourth.s.page.getByText('Your taxi squad is full (').filter({ visible: true }).count() > 0
+await text(fourth.s, refused4 ? 'Confirm pick' : `Pick 5 of ${afterPick3.board.length}`)
+await shot(fourth.s, `16-result-taxi-drop-${fourth.key}`)
+const afterPick4 = pickState()
+const pick4Text = await fourth.s.page.locator('body').innerText()
+check(afterPick4.board[3].player === 'E2E Player004', `Pick 4 is ${afterPick4.board[3].player}, not E2E Player004`)
+check(afterPick4[fourth.key].players.includes('E2E Player004 (taxi)'), 'Pick 4 did not land on taxi')
+check(!afterPick4[fourth.key].players.some(name => name.startsWith(taxiDrop)), `${taxiDrop} is still on ${fourth.key}`)
+check(afterPick4[fourth.key].taxi === fixture.limits.taxi, `${fourth.key} taxi is ${afterPick4[fourth.key].taxi}, expected ${fixture.limits.taxi}`)
+check(pick4Text.includes(`Added to your taxi squad. Dropped ${taxiDrop}.`), `Pick 4 outcome does not say the rookie joined taxi and ${taxiDrop} was dropped`)
+record('pick4', { team: fourth.key, player: 'E2E Player004', destination: 'taxi', dropped: taxiDrop, roster: afterPick4[fourth.key] })
+
+for (const [index, name] of [[4, 'E2E Player006'], [5, 'E2E Player007']]) {
   const owner = sessionFor(pickState().board[index].owner)
   const roster = pickState()[owner.key]
   const drop = roster.active >= fixture.limits.active ? roster.players.find(player => player.startsWith('Rehearsal Vet')) : null

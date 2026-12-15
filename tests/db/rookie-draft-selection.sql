@@ -293,6 +293,24 @@ BEGIN
     RAISE EXCEPTION 'A full taxi squad must refuse and change nothing';
   END IF;
 
+  -- The draft room offers this pick: "Your taxi squad is full. Choose who to drop:". It rolls back so pick 3 stays open.
+  BEGIN
+    result := pg_temp.try_select('taxi swap', 'a', 'p3', 'taxi', ARRAY[(SELECT id FROM roster_players WHERE player_id = pg_temp.f('p2'))], 3);
+    IF result IS NULL THEN
+      RAISE EXCEPTION 'A full taxi squad must take the rookie when the pick drops a taxi player: %', (SELECT message FROM rookie_errors WHERE step = 'taxi swap');
+    END IF;
+    IF (result->>'taxi_count')::int IS DISTINCT FROM 1
+       OR NOT EXISTS (SELECT 1 FROM roster_players WHERE player_id = pg_temp.f('p3') AND member_id = pg_temp.f('a') AND is_on_taxi)
+       OR NOT EXISTS (SELECT 1 FROM snake_draft_picks WHERE draft_id = d AND overall_pick = 3 AND player_id = pg_temp.f('p3') AND to_taxi)
+       OR EXISTS (SELECT 1 FROM roster_players WHERE player_id = pg_temp.f('p2'))
+       OR NOT EXISTS (SELECT 1 FROM waiver_wire_log WHERE player_id = pg_temp.f('p2'))
+       OR NOT EXISTS (SELECT 1 FROM roster_transactions WHERE player_id = pg_temp.f('p2') AND transaction_type = 'fa_drop') THEN
+      RAISE EXCEPTION 'The pick must put the rookie on taxi and release the dropped taxi player: %', result;
+    END IF;
+    RAISE EXCEPTION USING ERRCODE = 'P0099';
+  EXCEPTION WHEN SQLSTATE 'P0099' THEN NULL;
+  END;
+
   result := pg_temp.try_select('drop rookie', 'a', 'p3', 'drop', '{}', 3);
   IF result IS NULL OR EXISTS (SELECT 1 FROM roster_players WHERE player_id = pg_temp.f('p3'))
      OR NOT EXISTS (SELECT 1 FROM waiver_wire_log WHERE player_id = pg_temp.f('p3'))
