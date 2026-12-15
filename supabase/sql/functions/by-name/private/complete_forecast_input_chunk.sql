@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION private.complete_forecast_input_chunk()
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
-DECLARE requested private.forecast_refresh_requests%ROWTYPE; matchup uuid; due timestamptz; processed integer:=0; input_revision bigint;
+DECLARE candidate private.forecast_refresh_requests%ROWTYPE; requested private.forecast_refresh_requests%ROWTYPE; matchup uuid; due timestamptz; processed integer:=0; input_revision bigint;
 BEGIN
   SELECT matchup_id INTO matchup FROM private.matchup_forecast_expiries WHERE available_at<=now()
     ORDER BY available_at,matchup_id LIMIT 1;
@@ -14,9 +14,18 @@ BEGIN
     DELETE FROM private.matchup_forecast_expiries WHERE matchup_id=matchup AND available_at<=now();
     RETURN jsonb_build_object('processed',0,'remaining',true);
   END IF;
-  SELECT * INTO requested FROM private.forecast_refresh_requests WHERE available_at<=now()
-    ORDER BY available_at,scope LIMIT 1 FOR UPDATE SKIP LOCKED;
-  IF NOT FOUND THEN RETURN jsonb_build_object('processed',0,'remaining',false); END IF;
+  -- A roster write locks its league before that league's request row. A second update of a request row in one
+  -- transaction re-checks its league key, so this locks the league first as well, and leaves a league a write holds.
+  FOR candidate IN SELECT * FROM private.forecast_refresh_requests WHERE available_at<=now() ORDER BY available_at,scope LOOP
+    IF candidate.league_id IS NOT NULL THEN
+      PERFORM 1 FROM public.leagues WHERE id=candidate.league_id FOR KEY SHARE SKIP LOCKED;
+      CONTINUE WHEN NOT FOUND;
+    END IF;
+    SELECT * INTO requested FROM private.forecast_refresh_requests
+      WHERE scope=candidate.scope AND available_at<=now() FOR UPDATE SKIP LOCKED;
+    EXIT WHEN FOUND;
+  END LOOP;
+  IF requested.scope IS NULL THEN RETURN jsonb_build_object('processed',0,'remaining',false); END IF;
   IF requested.matchup_id IS NOT NULL THEN
     matchup:=requested.matchup_id;
   ELSE

@@ -19,7 +19,7 @@ Each historical run reads the claim rules at a past revision and must fail the i
 
 ## Environment
 
-The model keeps the adversary to what the queue promises to survive. Up to `MaxHolders` long workers hold slots. Live-poll and matchup-forecasts are due every minute. One burst of urgent edge and SQL work can arrive. Forecast inputs keep arriving. Matchup-forecasts has real work only after forecast inputs finish. Advisory-lock skips, the 2-second budget, and the degraded scheduler levels are outside the model.
+The model keeps the adversary to what the queue promises to survive. Up to `MaxHolders` long workers hold slots. Live-poll and matchup-forecasts are due every minute. One burst of urgent edge and SQL work can arrive. Forecast inputs keep arriving. Matchup-forecasts has real work only after forecast inputs finish. Advisory-lock skips, the 2-second budget, the early end of a turn that a person's write waits on, and the degraded scheduler levels are outside the model.
 
 ## When the check fails
 

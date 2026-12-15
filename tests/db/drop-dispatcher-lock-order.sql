@@ -126,7 +126,7 @@ $$;
 
 EXECUTE make_next('dispatcher first');
 DO $$
-DECLARE f order_fixture; outcome text; drop_pid integer; dispatcher_pid integer;
+DECLARE f order_fixture; outcome text; ran text; drop_pid integer; dispatcher_pid integer;
 BEGIN
   SELECT * INTO f FROM order_fixture WHERE scenario='dispatcher first';
   drop_pid:=pg_temp.connect('drop');
@@ -137,11 +137,11 @@ BEGIN
   PERFORM pg_temp.start_drop(f,'5s');
   PERFORM extensions.dblink_send_query('drop',format('SELECT public.drop_player_atomic(%L)',f.roster_player_id));
   PERFORM pg_temp.wait_until_blocked(drop_pid,dispatcher_pid);
-  PERFORM pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
+  -- The drop already waits, so the turn stops after its first item, which is not the refresh.
+  ran:=pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
   outcome:=pg_temp.refresh_outcome();
-  PERFORM pg_temp.check_rules(outcome='succeeded' AND pg_temp.ask('dispatcher',
-    format('SELECT count(*) FROM public.standings_current WHERE league_season_id=%L',f.season_id))='2',
-    'a waiting drop does not fail the refresh of its league ('||COALESCE(outcome,'no turn')||')');
+  PERFORM pg_temp.check_rules(outcome='pending' AND ran='1',
+    'a turn that a drop waits on runs one item and leaves the refresh of its league due ('||COALESCE(outcome,'no turn')||', '||COALESCE(ran,'no')||' items)');
   PERFORM extensions.dblink_exec('dispatcher','SET CONSTRAINTS ALL IMMEDIATE');
   PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
   PERFORM * FROM extensions.dblink_get_result('drop') AS t(done text);
@@ -149,6 +149,14 @@ BEGIN
   PERFORM extensions.dblink_exec('drop','COMMIT');
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.roster_players WHERE id=f.roster_player_id),
     'the drop finishes once the dispatcher ends');
+  PERFORM pg_temp.start_dispatcher(f.publication_id);
+  PERFORM pg_temp.ask('dispatcher','SELECT public.dispatch_work()');
+  outcome:=pg_temp.refresh_outcome();
+  PERFORM pg_temp.check_rules(outcome='succeeded' AND pg_temp.ask('dispatcher',
+    format('SELECT count(*) FROM public.standings_current WHERE league_season_id=%L',f.season_id))='2',
+    'the next turn completes the refresh that the drop waited past ('||COALESCE(outcome,'no turn')||')');
+  PERFORM extensions.dblink_exec('dispatcher','SET CONSTRAINTS ALL IMMEDIATE');
+  PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
   PERFORM extensions.dblink_disconnect('drop'),extensions.dblink_disconnect('dispatcher');
 END;
 $$;

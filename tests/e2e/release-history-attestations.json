@@ -4026,6 +4026,13 @@
       "statementCount": 11,
       "statementsSha256": "de6bf473060c8972f794b7594c67535193db7e6f1114f4932e9b484f73c1f1ae",
       "sha256": "d4a7408d1df988d3e632e001867dbd9a57cbb896164b54c4d1570d74597474fb"
+    },
+    {
+      "name": "minute_job_gives_way",
+      "version": "20270109000000",
+      "statementCount": 10,
+      "statementsSha256": "5571473e76937c35ea1b940f1278965d957b54a674a965b7c091391da0cbd032",
+      "sha256": "8a32282d563ac73d34edf13d977d90ab06defd57743ca953d0360391dfdda09e"
     }
   ]
 }

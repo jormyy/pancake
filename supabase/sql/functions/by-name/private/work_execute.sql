@@ -24,7 +24,8 @@ BEGIN
     v_started:=clock_timestamp();
     LOOP
       v_chunk:=private.complete_forecast_input_chunk();
-      EXIT WHEN NOT (v_chunk->>'remaining')::boolean OR clock_timestamp()-v_started>=interval '1 second';
+      EXIT WHEN NOT (v_chunk->>'remaining')::boolean OR clock_timestamp()-v_started>=interval '1 second'
+        OR private.turn_blocks_a_request();
     END LOOP;
     PERFORM private.work_finish(p_id,p_token);
     IF (v_chunk->>'remaining')::boolean THEN
