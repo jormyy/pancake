@@ -68,14 +68,17 @@ COMMIT;
 -- The cron job's limits. Each turn is rolled back, so every scenario starts from the fixture.
 CREATE FUNCTION pg_temp.begin_turn() RETURNS void LANGUAGE plpgsql AS $$
 BEGIN
-  PERFORM extensions.dblink_exec('dispatcher',$sql$
+  -- Forecast work another test left due, such as an all-leagues request, would take the walk's first matchup.
+  PERFORM extensions.dblink_exec('dispatcher',format($sql$
     BEGIN;
     SET LOCAL statement_timeout='5s';
     SET LOCAL lock_timeout='250ms';
     SET LOCAL app.supabase_url='http://127.0.0.1:1';
     SET LOCAL app.edge_internal_token='gives-way-fixture';
     DELETE FROM private.work_items;
-  $sql$);
+    DELETE FROM private.forecast_refresh_requests WHERE league_id IS DISTINCT FROM %L AND league_id IS DISTINCT FROM %L;
+    DELETE FROM private.matchup_forecast_expiries;
+  $sql$,pg_temp.f('drop league'),pg_temp.f('walk league')));
 END;
 $$;
 -- The turn's first step publishes a league's hints, which leaves it holding that league and its screen refresh row.
@@ -113,7 +116,7 @@ $$;
 
 -- A drop locks its league first. The forecast step now leaves that league instead of failing at its lock limit.
 DO $$
-DECLARE walked text;
+DECLARE walked text; held text;
 BEGIN
   PERFORM pg_temp.connect('drop'),pg_temp.connect('dispatcher');
   PERFORM extensions.dblink_exec('drop',$sql$BEGIN; SET LOCAL lock_timeout='500ms'$sql$);
@@ -125,8 +128,10 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN
     RAISE EXCEPTION 'FAIL: the forecast step waits on a league that a drop holds (%)',SQLERRM;
   END;
-  PERFORM pg_temp.check_rules(pg_temp.walk_state(pg_temp.f('drop league'))='due 0' AND pg_temp.walk_state(pg_temp.f('walk league'))='walked',
-    'the forecast step walks another league and leaves the one a drop holds due');
+  held:=pg_temp.walk_state(pg_temp.f('drop league'));
+  walked:=pg_temp.walk_state(pg_temp.f('walk league'));
+  PERFORM pg_temp.check_rules(held='due 0' AND walked='walked',
+    format('the forecast step walks another league and leaves the one a drop holds due (%s, %s)',held,walked));
   PERFORM extensions.dblink_exec('drop','ROLLBACK');
   PERFORM pg_temp.ask('dispatcher',$sql$
     SELECT count(*) FROM generate_series(1,20) step WHERE (private.complete_forecast_input_chunk()->>'remaining')::boolean$sql$);
@@ -139,7 +144,7 @@ $$;
 
 -- A drop waits on the league that the turn's hint step holds. The forecast walk stops after its current matchup.
 DO $$
-DECLARE drop_pid integer; dispatcher_pid integer;
+DECLARE drop_pid integer; dispatcher_pid integer; walked text; pending text;
 BEGIN
   drop_pid:=pg_temp.connect('drop');
   dispatcher_pid:=pg_temp.connect('dispatcher');
@@ -152,9 +157,10 @@ BEGIN
   PERFORM extensions.dblink_send_query('drop',format('SELECT public.drop_player_atomic(%L)',pg_temp.f('rostered')));
   PERFORM pg_temp.wait_on_dispatcher('drop',drop_pid,dispatcher_pid);
   PERFORM pg_temp.check_rules(pg_temp.run_forecast_step()='1','the dispatcher runs the forecast step while a drop waits');
-  PERFORM pg_temp.check_rules(pg_temp.walk_state(pg_temp.f('walk league'))='due 1' AND pg_temp.ask('dispatcher',$sql$
-      SELECT count(*) FROM private.work_items WHERE kind='forecast-inputs' AND status='pending'$sql$)='1',
-    'a drop waiting on the turn stops the forecast walk after one matchup and leaves the rest due');
+  walked:=pg_temp.walk_state(pg_temp.f('walk league'));
+  pending:=pg_temp.ask('dispatcher',$sql$SELECT count(*) FROM private.work_items WHERE kind='forecast-inputs' AND status='pending'$sql$);
+  PERFORM pg_temp.check_rules(walked='due 1' AND pending='1',
+    format('a drop waiting on the turn stops the forecast walk after one matchup and leaves the rest due (%s, %s pending)',walked,pending));
   PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
   PERFORM * FROM extensions.dblink_get_result('drop') AS t(done text);
   PERFORM * FROM extensions.dblink_get_result('drop') AS t(done text);
@@ -167,7 +173,7 @@ $$;
 
 -- A rookie pick waits on the screen refresh row that the turn's hint step holds, and the walk stops the same way.
 DO $$
-DECLARE pick_pid integer; dispatcher_pid integer;
+DECLARE pick_pid integer; dispatcher_pid integer; walked text;
 BEGIN
   pick_pid:=pg_temp.connect('pick');
   dispatcher_pid:=pg_temp.connect('dispatcher');
@@ -181,8 +187,9 @@ BEGIN
     pg_temp.f('draft'),pg_temp.f('pick member'),pg_temp.f('rookie')));
   PERFORM pg_temp.wait_on_dispatcher('pick',pick_pid,dispatcher_pid);
   PERFORM pg_temp.check_rules(pg_temp.run_forecast_step()='1','the dispatcher runs the forecast step while a pick waits');
-  PERFORM pg_temp.check_rules(pg_temp.walk_state(pg_temp.f('walk league'))='due 1',
-    'a rookie pick waiting on the turn stops the forecast walk after one matchup');
+  walked:=pg_temp.walk_state(pg_temp.f('walk league'));
+  PERFORM pg_temp.check_rules(walked='due 1',
+    format('a rookie pick waiting on the turn stops the forecast walk after one matchup (%s)',walked));
   PERFORM extensions.dblink_exec('dispatcher','ROLLBACK');
   PERFORM * FROM extensions.dblink_get_result('pick') AS t(done text);
   PERFORM * FROM extensions.dblink_get_result('pick') AS t(done text);
