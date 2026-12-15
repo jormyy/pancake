@@ -263,6 +263,10 @@ await shot(fourth.s, `16-placement-taxi-drop-${fourth.key}`)
 await press(fourth.s, 'Confirm drafting E2E Player004')
 // Wait for the outcome or the refusal, so a refused pick fails the checks below instead of timing out here.
 await text(fourth.s, /You drafted E2E Player004 with pick 4|Your taxi squad is full \(/)
+// The outcome notice can show before the clock moves on, and the refusal before the sheet's buttons come back,
+// so photograph the room once it has settled.
+const refused4 = await fourth.s.page.getByText('Your taxi squad is full (').filter({ visible: true }).count() > 0
+await text(fourth.s, refused4 ? 'Confirm pick' : `Pick 5 of ${afterPick3.board.length}`)
 await shot(fourth.s, `16-result-taxi-drop-${fourth.key}`)
 const afterPick4 = pickState()
 const pick4Text = await fourth.s.page.locator('body').innerText()
