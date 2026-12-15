@@ -1,6 +1,5 @@
-// A missed rookie pick clock must be settled within seconds of zero, even when the manager on the clock has no room
-// open, and under every expiry rule (PANC-36). Before this, only the on-clock manager's own room reported zero, and
-// only under auto-pick; every other case waited one to two minutes for the minute job.
+// A missed rookie pick clock acts within seconds of zero under every expiry rule, even when the manager on the clock
+// has no room open. Left to the minute job, a walkthrough of a 12-team draft saw it act 45 to 120 seconds late.
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'

@@ -106,8 +106,8 @@ Deno.test('a rookie selection needs a placement and the manager\'s own team', as
   role = 'manager'
 })
 
-// A missed clock must not wait for the manager on the clock to have the room open (PANC-36): any manager in the
-// league reports it, and the database decides whether the deadline has passed.
+// A missed clock does not wait for the manager on the clock to have the room open: any manager in the league
+// reports it, and the database decides whether the deadline has passed.
 Deno.test('a manager who is not on the clock settles a missed rookie clock', async () => {
   role = 'manager'
   expiredPick = { status: 200, body: [{ pick_id: 'pick', draft_id: DRAFT, member_id: ON_THE_CLOCK, player_id: null, picked: false, error_code: null, error_message: null }] }
