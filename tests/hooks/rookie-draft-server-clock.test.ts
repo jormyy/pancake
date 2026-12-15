@@ -5,11 +5,11 @@ import type { RookieDraftState } from '@/lib/rookieDraft'
 
 // A phone whose clock ran 75 seconds fast showed 0:00 with 55 seconds left on its own rookie pick, so its
 // manager could not pick, and one 45 seconds slow showed 1:41 with 0:56 left. The deadline is server time.
-const runtime = vi.hoisted(() => ({ visibility: 'visible', state: vi.fn(), expired: vi.fn() }))
-vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (_scope: unknown, options?: { checkVersion: boolean }) => options?.checkVersion === false ? Promise.resolve({ prospects: [] }) : runtime.state() }))
+const runtime = vi.hoisted(() => ({ visibility: 'visible', state: vi.fn(), expired: vi.fn(), saved: null as { state: unknown } | null }))
+vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (_scope: unknown, options?: { checkVersion?: boolean; force?: boolean }) => options?.checkVersion === false ? Promise.resolve({ prospects: [] }) : runtime.state(options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
-vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
+vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: (key: string) => key.endsWith(':prospects') ? null : runtime.saved, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/rookieDraft', () => ({
     subscribeToRookieDraft: vi.fn(() => ({})), unsubscribeFromRookieDraft: vi.fn(async () => {}),
     activateRookieDraftLeague: vi.fn(), commissionerSnakePick: vi.fn(), makeSnakePick: vi.fn(), makeRookieSelection: vi.fn(),
@@ -54,6 +54,7 @@ beforeEach(async () => {
     vi.useFakeTimers()
     vi.stubGlobal('document', page)
     runtime.visibility = 'visible'
+    runtime.saved = null
     runtime.state.mockReset().mockResolvedValue(room)
     runtime.expired.mockReset().mockResolvedValue({ processed: true })
     clock = await import('@/lib/server-clock')
@@ -96,4 +97,20 @@ it('restarts a clock the phone ran out early once the server answers', async () 
     const left = expectServerTimeLeft()
     await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
     expect(rookie.secondsLeft).toBe(left - 1)
+})
+
+it('reads a reopened room from the server before counting it down', async () => {
+    vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
+    // A reopened room paints from the copy the phone saved, and the screen cache answers from its own saved copy
+    // unless forced; only a server response carries a Date header.
+    runtime.saved = { state: room }
+    runtime.state.mockImplementation(async (options?: { force?: boolean }) => {
+        if (options?.force) serverAnswers()
+        return structuredClone(room)
+    })
+    await act(async () => { screen = create(React.createElement(Probe)) })
+    const left = expectServerTimeLeft()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+    expect(rookie.secondsLeft).toBe(left - 5)
+    expect(runtime.expired).not.toHaveBeenCalled()
 })

@@ -13,7 +13,7 @@ import { dropPlayer, getRoster, type RosterPlayer } from '@/lib/roster'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { reportRealtimeCleanup } from '@/lib/realtime'
 import { partitionRoster } from '@/lib/roster-capacity'
-import { serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
+import { serverClockKnown, serverClockOffset, subscribeServerClock } from '@/lib/server-clock'
 
 type ActiveTab = 'prospects' | 'board'
 type RosterOverflow = {
@@ -231,7 +231,9 @@ export function useRookieDraftRoomController({
         }
         const seq = ++loadSeqRef.current
         try {
-            const payload = leagueId && memberId ? await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId }), { checkVersion: true }) : null
+            // A saved room carries no server time, so until a response has set the server clock the room is read
+            // from the server rather than its saved copy.
+            const payload = leagueId && memberId ? await readScreenView<RookieDraftState>(screenScope('draft-room', leagueId, memberId, { draftId: requestedDraftId }), serverClockKnown() ? { checkVersion: true } : { force: true }) : null
             const data = payload?.draft ? payload : null
             if (!activityIsCurrent(readEpoch) || seq !== loadSeqRef.current || activeDraftIdRef.current !== requestedDraftId || activeReadOwnerRef.current !== readOwnerKey) return false
             const previous = roomSnapshotRef.current
