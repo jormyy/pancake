@@ -124,10 +124,10 @@ BEGIN
     'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'year',pick.season_year,'round',pick.round,
       'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id) ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
       FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used),
-    -- Open swaps for this season's picks and later ones, which the projection runs as the draft would.
+    -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
       'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
-      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=season.season_year));
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=season.season_year-1));
 END;
 $$;
 
