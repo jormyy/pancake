@@ -10,8 +10,10 @@ type Saved = { p_league_id: string; p_source_version: string; p_rows: { id: stri
 const calls: string[] = []
 const saves: Saved[] = []
 let sourceVersion = 'fixture'
-// Each read of the league's pricing inputs takes the next of these pick states; the last one repeats.
-let readings: { slotOdds: number[] | null; slotProjectedAt: string | null }[] = []
+// Each read of the league's pricing inputs takes the next of these pick states; the last one repeats. The league
+// projects three draft years from 2027, and last season's picks only when previousStandings says so.
+type Reading = { slotOdds: number[] | null; slotProjectedAt: string | null; draftYear?: number; previousStandings?: boolean }
+let readings: Reading[] = []
 // Each save answers with the next of these counts, or the number of rows it was sent once they run out.
 let saveAnswers: number[] = []
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async request => {
@@ -21,8 +23,8 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   calls.push(name)
   if (name === 'get_pick_prediction_leagues') return Response.json([league])
   if (name === 'get_pick_prediction_inputs') {
-    const state = readings.length > 1 ? readings.shift()! : readings[0]
-    return Response.json({ leagueId: league, seasonYear: 2027, sourceVersion, teamCount: 3,
+    const { previousStandings = false, ...state } = readings.length > 1 ? readings.shift()! : readings[0]
+    return Response.json({ leagueId: league, seasonYear: 2027, sourceVersion, teamCount: 3, futurePickYears: 3, previousStandings,
       picks: [{ id: pick, draftYear: 2027, round: 1, slot: null, bands, ...state }] })
   }
   if (name === 'get_pick_slot_inputs') return Response.json(reading)
@@ -44,7 +46,7 @@ const request = (authorized: boolean) => new Request('http://localhost/functions
   method: 'POST', headers: { 'content-type': 'application/json', ...(authorized ? { 'x-internal-function-token': 'test' } : {}) },
   body: JSON.stringify({ sourceVersion: 'fixture' }),
 })
-const reset = (states: typeof readings, answers: number[] = []) => {
+const reset = (states: Reading[], answers: number[] = []) => {
   calls.length = 0
   saves.length = 0
   readings = states
@@ -77,6 +79,27 @@ Deno.test('pick refresh route projects a league whose pick has no slot odds, the
   assert.deepEqual(calls, ['get_pick_prediction_leagues', 'get_pick_prediction_inputs', 'get_pick_slot_inputs', 'save_pick_slot_projections',
     'get_pick_prediction_inputs', 'save_pick_predictions', 'complete_pick_prediction_refresh'])
   assert.deepEqual(saves.map(save => save.p_rows.map(row => row.slotProjectedAt)), [['2026-12-17T10:05:00+00:00']])
+})
+
+// A traded pick past the league's three draft years, or last season's pick before its standings are final, never gets
+// slot odds, so it stays unpriced without projecting the league again on every publication.
+Deno.test('pick refresh route does not project for a pick the projection cannot fill', async () => {
+  for (const state of [{ draftYear: 2030 }, { draftYear: 2026, previousStandings: false }]) {
+    reset([{ slotOdds: null, slotProjectedAt: null, ...state }])
+    const response = await handleApiRoute(request(true))
+    assert.deepEqual(await response.json(), { ok: true, result: { updated: 0 } })
+    assert.deepEqual(calls, ['get_pick_prediction_leagues', 'get_pick_prediction_inputs', 'complete_pick_prediction_refresh'])
+  }
+})
+
+// Last season's pick gets odds from its final standings, and the league's last draft year is still projected.
+Deno.test('pick refresh route projects for last season\'s pick once its standings are final and for the last draft year', async () => {
+  for (const state of [{ draftYear: 2026, previousStandings: true }, { draftYear: 2029 }]) {
+    reset([{ slotOdds: null, slotProjectedAt: null, ...state }, { slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:05:00+00:00', ...state }])
+    const response = await handleApiRoute(request(true))
+    assert.deepEqual(await response.json(), { ok: true, result: { updated: 1 } })
+    assert.deepEqual(calls.slice(0, 4), ['get_pick_prediction_leagues', 'get_pick_prediction_inputs', 'get_pick_slot_inputs', 'save_pick_slot_projections'])
+  }
 })
 
 // The daily projection can replace the odds this run read before its save lands; the save then skips the pick and the

@@ -3,7 +3,15 @@ import { SLOT_PROJECTION_VERSION, slotOddsToThirds } from './projectedSlots.ts'
 import { buildPickSlotRows, type PickSlotInput } from './pickSlotProjectionWork.ts'
 
 type PickInput = { id: string; draftYear: number; round: number; slot: number | null; slotOdds: number[] | null; slotProjectedAt: string | null; bands: PickTierOdds | null }
-export type PickPredictionInput = { leagueId: string; seasonYear: number; sourceVersion: string | null; teamCount: number; picks: PickInput[] }
+export type PickPredictionInput = {
+  leagueId: string
+  seasonYear: number
+  sourceVersion: string | null
+  teamCount: number
+  futurePickYears: number
+  previousStandings: boolean
+  picks: PickInput[]
+}
 type PickPredictionRow = {
   id: string
   slot: number | null
@@ -42,8 +50,13 @@ export function buildPickPredictions(input: PickPredictionInput): PickPrediction
   })
 }
 
+// Only a pick the projection can fill calls for one: the league's future pick years, and last season's once every team
+// has its standing. A retained pick outside them never gets odds, so projecting for it would rewrite every pick's odds
+// on each publication and still leave it unpriced.
 function needsSlotOdds(input: PickPredictionInput): boolean {
-  return input.picks.some(pick => pick.bands != null && pick.slot == null && !fittingOdds(pick, input.teamCount))
+  const first = input.seasonYear - (input.previousStandings ? 1 : 0), last = input.seasonYear + Math.max(1, input.futurePickYears) - 1
+  return input.picks.some(pick => pick.bands != null && pick.slot == null && pick.draftYear >= first && pick.draftYear <= last
+    && !fittingOdds(pick, input.teamCount))
 }
 
 export async function projectLeagueSlots(rpc: Rpc, leagueId: string): Promise<number> {

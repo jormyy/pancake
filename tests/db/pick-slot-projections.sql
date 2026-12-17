@@ -430,6 +430,32 @@ SELECT pg_temp.check_rules((SELECT predicted_trade_value=600 AND prediction_vers
   'the release keeps a price made from slot odds')
 FROM slot_fixture f;
 
+-- Pricing projects a league first only for a pick the projection can fill: the league's future pick years, and last
+-- season's once every team has a standing from it.
+DO $$
+DECLARE f record; input jsonb; previous uuid:=gen_random_uuid(); member uuid;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  UPDATE public.leagues SET future_pick_years=4 WHERE id=f.league_id;
+  input:=public.get_pick_prediction_inputs(f.league_id);
+  PERFORM pg_temp.check_rules(input->'futurePickYears'='4'::jsonb AND input->'previousStandings'='false'::jsonb,
+    'pricing reads the league''s future pick years and that no season came before');
+  INSERT INTO public.league_seasons(id,league_id,season_year,is_current) VALUES(previous,f.league_id,2090,false);
+  FOREACH member IN ARRAY f.member_ids[1:2] LOOP
+    INSERT INTO public.standings(league_id,league_season_id,member_id,week_number,wins,losses,ties,points_for)
+    VALUES(f.league_id,previous,member,20,10,10,0,2000);
+  END LOOP;
+  PERFORM pg_temp.check_rules(public.get_pick_prediction_inputs(f.league_id)->'previousStandings'='false'::jsonb,
+    'last season''s picks wait while a team has no standing from it');
+  INSERT INTO public.standings(league_id,league_season_id,member_id,week_number,wins,losses,ties,points_for)
+  VALUES(f.league_id,previous,f.member_ids[3],20,10,10,0,2000);
+  PERFORM pg_temp.check_rules(public.get_pick_prediction_inputs(f.league_id)->'previousStandings'='true'::jsonb,
+    'last season''s picks can be projected once every team has a standing from it');
+  DELETE FROM public.standings WHERE league_season_id=previous;
+  DELETE FROM public.league_seasons WHERE id=previous;
+END;
+$$;
+
 -- The 5 AM Eastern item fans out to one item per league, once per day, and each league item calls the slot job.
 DO $$
 DECLARE f record; queued integer; item bigint; token uuid;
