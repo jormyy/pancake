@@ -340,6 +340,7 @@ function snapshotOn(world, year, season, week, today, teams, rostered, record, s
     for (let y = season; y <= LAST_SEASON; y++) for (let round = 1; round <= ROUNDS; round++) for (let t = 0; t < TEAMS; t++) picks.push({ year: y, round, original: t, owner: t })
     return {
         seasonYear: season, lastYear: LAST_SEASON, rounds: ROUNDS, snake: false, starters: SLOTS.length, rosterSize: ACTIVE, freeAgents,
+        taxiSlots: TAXI, taxiSeasons: TAXI_SEASONS,
         teams: record.wins.map((wins, t) => ({ wins, losses: record.losses[t], ties: record.ties[t], pointsFor: record.points[t] })),
         nbaTeamsByDay: year.playing.slice(firstDay),
         weeks: Array.from({ length: WEEKS - week }, (_, k) => ({ firstDay: 7 * k, lastDay: 7 * k + 6, pairs: schedule[week + k].flat() })),

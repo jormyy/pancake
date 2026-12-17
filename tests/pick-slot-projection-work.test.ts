@@ -30,9 +30,17 @@ describe('daily pick slot job input', () => {
         const seasonPoints = (players: { seasonPoints: number }[]) => players.reduce((sum, player) => sum + player.seasonPoints, 0)
         expect(seasonPoints(snapshot.players)).toBeCloseTo(seasonPoints(engineFixture.players), 0)
         expect(snapshot.rosterSize).toBe(engineFixture.rosterSize)
+        expect(snapshot.taxiSlots).toBe(engineFixture.taxiSlots)
+        expect(snapshot.taxiSeasons).toBe(engineFixture.taxiSeasons)
         const agentKey = (agent: { projection: number | null; seasonGames: number }) => [agent.projection, agent.seasonGames].join('|')
         expect(snapshot.freeAgents!.map(agentKey)).toEqual(engineFixture.freeAgents!.map(agentKey))
         expect(seasonPoints(snapshot.freeAgents!)).toBeCloseTo(seasonPoints(engineFixture.freeAgents!), 0)
+    })
+
+    // An open swap reaches the engine with each team as its index in the reading's team order.
+    it('maps an open pick swap onto team indices', () => {
+        const swaps = [{ year: 2028, round: 1, holderId: reading.teams[3].id, counterpartyId: reading.teams[0].id }]
+        expect(buildSlotSnapshot({ ...reading, swaps }).swaps).toEqual([{ year: 2028, round: 1, holder: 3, counterparty: 0 }])
     })
 
     // The feature's own example and the save function's contract: the winless team's own next first projects to 1.01,

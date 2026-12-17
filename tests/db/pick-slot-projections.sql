@@ -61,6 +61,23 @@ BEGIN
 END;
 $$;
 
+-- The reader gives the engine the open swaps it runs at each projected draft, each team as its member id.
+DO $$
+DECLARE f record; input jsonb;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  INSERT INTO public.draft_pick_swaps(league_id,season_year,round,holder_member_id,counterparty_member_id)
+  VALUES(f.league_id,2092,1,f.member_ids[1],f.member_ids[2]),(f.league_id,2090,1,f.member_ids[1],f.member_ids[3]);
+  INSERT INTO public.draft_pick_swaps(league_id,season_year,round,holder_member_id,counterparty_member_id,status,resolved_at)
+  VALUES(f.league_id,2091,1,f.member_ids[2],f.member_ids[3],'unused',now());
+  input:=public.get_pick_slot_inputs(f.league_id);
+  PERFORM pg_temp.check_rules(input->'swaps'=jsonb_build_array(jsonb_build_object('year',2092,'round',1,
+    'holderId',f.member_ids[1],'counterpartyId',f.member_ids[2])),
+    'the reader returns open swaps for this season''s picks and later ones, and no resolved or earlier swap');
+  DELETE FROM public.draft_pick_swaps WHERE league_id=f.league_id;
+END;
+$$;
+
 -- The reader gives the later-season roster plan the league's roster limits, each taxi player's tenure, the best healthy
 -- free agents for the waiver floor and every NBA team's games played and left for the taxi games rule.
 DO $$
@@ -84,7 +101,8 @@ BEGIN
     ('0029100901',2091,1,'2090-10-23','XRA','XRB','Final'),('0029100902',2091,1,'2090-10-25','XRB','XRA','Final'),
     ('0029100903',2091,2,'2090-10-30','XRA','XRC','Scheduled'),('0019100904',2091,1,'2090-10-10','XRA','XRB','Final');
   input:=public.get_pick_slot_inputs(f.league_id);
-  PERFORM pg_temp.check_rules(input->>'rosterSize'='17' AND input->>'taxiMaxSeasons'='2','the reader returns the roster size and taxi seasons');
+  PERFORM pg_temp.check_rules(input->>'rosterSize'='17' AND input->>'taxiSlots'='3' AND input->>'taxiMaxSeasons'='2',
+    'the reader returns the roster size, taxi seats and taxi seasons');
   PERFORM pg_temp.check_rules((SELECT player->>'location'='taxi' AND player->>'careerGames'='10' AND player->>'taxiStart'='2091'
     FROM jsonb_array_elements(input->'players') player WHERE player->>'memberId'=f.member_ids[1]::text),
     'a taxi player carries his career games and the season his taxi time started');

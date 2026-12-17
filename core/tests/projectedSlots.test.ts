@@ -146,7 +146,7 @@ const GONE = 0, ACTIVE = 1, TAXI = 2
 const place = (plan: RosterPlan, snapshot: SlotProjectionSnapshot, player: number, yearsOut: number) =>
     plan.status[(yearsOut - 1) * snapshot.players.length + player]
 // Players whose value is exactly their projection: no games played yet.
-const player = (location: SlotSnapshotPlayer['location'], projection: number, age: number, taxiLastYear: number | null = null): SlotSnapshotPlayer =>
+const player = (location: SlotSnapshotPlayer['location'], projection: number, age: number | null, taxiLastYear: number | null = null): SlotSnapshotPlayer =>
     ({ team: 0, location, projection, seasonPoints: 0, seasonGames: 0, age, nbaTeam: null, injury: null, returnDay: null, taxiLastYear })
 const freeAgent = (projection: number): SlotSnapshotFreeAgent => ({ projection, seasonPoints: 0, seasonGames: 0 })
 const oneTeam = (players: SlotSnapshotPlayer[], freeAgents: SlotSnapshotFreeAgent[]): SlotProjectionSnapshot => ({
@@ -256,6 +256,96 @@ describe('best legal roster in later seasons', () => {
         const plan = planRosters(snapshot)
         expect(place(plan, snapshot, 20, 1)).toBe(ACTIVE)
         expect(place(plan, snapshot, 19, 1)).toBe(GONE)
+    })
+})
+
+// A league with no games yet whose teams differ only in their rosters, every player of unknown age, so a season's
+// order follows from roster strength and each test changes one team's rookies. Teams 2 and up hold 80-point
+// players: they always draft last and no rookie ever makes their roster, so a pick they own adds nobody.
+const squad = (count: number, perGame: number) => Array.from({ length: count }, () => player('active', perGame, null))
+const prospects = (count: number, perGame: number) => Array.from({ length: count }, () => player('taxi', perGame, null, 2030))
+const league = (rosters: SlotSnapshotPlayer[][], rounds: number, snake = false): SlotProjectionSnapshot => ({
+    seasonYear: 2027, lastYear: 2030, rounds, snake, starters: 10, rosterSize: 20, taxiSlots: 3, taxiSeasons: 2, freeAgents: [],
+    teams: rosters.map(() => ({ wins: 0, losses: 0, ties: 0, pointsFor: 0 })), nbaTeamsByDay: [], weeks: [],
+    players: rosters.flatMap((roster, team) => roster.map(p => ({ ...p, team }))),
+    picks: [2027, 2028, 2029, 2030].flatMap(year => Array.from({ length: rounds }, (_, r) => r + 1)
+        .flatMap(round => rosters.map((_, original) => ({ year, round, original, owner: original })))),
+})
+const giveTo = (snapshot: SlotProjectionSnapshot, year: number, round: number, original: number, owner: number) => {
+    const copy = structuredClone(snapshot)
+    copy.picks[pickIndex(copy, year, round, original)].owner = owner
+    return copy
+}
+const sameOdds = (a: SlotProjectionSnapshot, b: SlotProjectionSnapshot) =>
+    expect(Array.from(projectPickSlots(a).odds)).toEqual(Array.from(projectPickSlots(b).odds))
+
+describe('projected rookies', () => {
+    // The ask: every roster is held to the league's size and a promoted player drops whoever he beats. Team 0 has one
+    // 10-point player among 44s; its two 2027 rookies (27 and 23 points) both beat him, but once the first takes his
+    // place the second ranks 21st and adds nothing, as if he had gone to a team with no room. With a second
+    // 10-point player there is room for both, and the second rookie counts.
+    it('fits competing rookies into the roster spots there are, one rookie per spot', () => {
+        const oneSpot = league([[...squad(19, 44), player('active', 10, null)], squad(20, 43), squad(20, 80)], 2)
+        sameOdds(oneSpot, giveTo(oneSpot, 2027, 2, 0, 2))
+        const twoSpots = league([[...squad(18, 44), ...squad(2, 10)], squad(20, 42), squad(20, 80)], 2)
+        const roomless = projectPickSlots(giveTo(twoSpots, 2027, 2, 0, 2))
+        const pick = pickIndex(twoSpots, 2028, 1, 0)
+        expect(projectPickSlots(twoSpots).expected[pick]).toBeGreaterThan(roomless.expected[pick])
+    })
+
+    // The ask: new picks go to taxi, taxi is limited to the league's seats, and a dropped player stays gone. Team 0's
+    // three taxi seats hold 28-point prospects that never move up; its 2027 first-rounder (27 points, 32.4 a season
+    // later, past the 28.2 roster) finds no seat and is dropped, so he adds nothing even once he would have made the
+    // roster, as if he had gone to a team with no room. With a seat free he waits on taxi and moves up in 2029.
+    it('drops a rookie with no taxi seat for good and moves up a seated one once he beats the roster', () => {
+        const full = league([[...squad(20, 30), ...prospects(3, 28)], squad(20, 30), squad(20, 80)], 2)
+        sameOdds(full, giveTo(full, 2027, 1, 0, 2))
+        const seat = league([[...squad(20, 30), ...prospects(2, 28)], squad(20, 30), squad(20, 80)], 2)
+        const pick = pickIndex(full, 2029, 1, 0)
+        expect(projectPickSlots(seat).expected[pick]).toBeGreaterThan(projectPickSlots(full).expected[pick])
+    })
+
+    // The ask: taxi is limited to the league's seats for a rookie's whole taxi time. Team 0's 35-point roster (33.95
+    // in 2028, 32.93 in 2029, 31.94 in 2030) keeps two 30-point prospects on taxi. Its 2027 first-rounder (27, then
+    // 32.4 and 35.1) waits on the third seat through 2029 and moves up in 2030, so its 2028 first-rounder, who would
+    // move up in 2030 at 32.4, finds no seat in 2029 and is dropped: he adds nothing, as if he had gone to a team
+    // with no room. With one prospect he has a seat and counts in 2030.
+    it('keeps a waiting rookie\'s taxi seat through his taxi time, so the next class may find none', () => {
+        const full = league([[...squad(20, 35), ...prospects(2, 30)], squad(20, 35), squad(20, 80)], 1)
+        sameOdds(full, giveTo(full, 2028, 1, 0, 2))
+        const seat = league([[...squad(20, 35), ...prospects(1, 30)], squad(20, 35), squad(20, 80)], 1)
+        const pick = pickIndex(full, 2030, 1, 0)
+        expect(projectPickSlots(seat).expected[pick]).toBeGreaterThan(projectPickSlots(full).expected[pick])
+    })
+
+    // The approved plan: an open swap runs as private.resolve_rookie_pick_swaps does, so the holder drafts the
+    // counterparty's rookie when that pick comes first, and neither pick's slot moves. The winless team's 2027
+    // first comes before the unbeaten team's, so with the swap the unbeaten team drafts the better rookie.
+    it('gives a swap holder the earlier pick\'s rookie without moving either pick\'s slot', () => {
+        const plain = projectPickSlots(live)
+        const swapped = projectPickSlots({ ...copy(), swaps: [{ year: 2027, round: 1, holder: 7, counterparty: 0 }] })
+        live.picks.forEach((pick, i) => {
+            if (pick.year === 2027) expect(Array.from(swapped.odds.subarray(i * 10, i * 10 + 10))).toEqual(Array.from(plain.odds.subarray(i * 10, i * 10 + 10)))
+        })
+        expect(swapped.expected[pickIndex(live, 2028, 1, 7)]).toBeGreaterThan(plain.expected[pickIndex(live, 2028, 1, 7)])
+        expect(swapped.expected[pickIndex(live, 2028, 1, 0)]).toBeLessThan(plain.expected[pickIndex(live, 2028, 1, 0)])
+    })
+
+    // The swap rule: it runs only while the holder still owns his own pick.
+    it('ignores a swap whose holder has traded his own pick away', () => {
+        const traded = giveTo(live, 2027, 1, 7, 5)
+        sameOdds({ ...traded, swaps: [{ year: 2027, round: 1, holder: 7, counterparty: 0 }] }, traded)
+    })
+
+    // The swap rule in a snake draft: the second round runs in reverse, so team 2, drafting third or fourth, picks
+    // ahead of team 0 there. Team 0 then drafts team 2's 23-point second-rounder instead of its own 17.5, exactly
+    // as if the two picks had been traded; team 0's second open spot makes the difference count.
+    it('runs a swap in a reversed snake round by the reversed order', () => {
+        const snake = league([[...squad(18, 44), ...squad(2, 10)], squad(20, 41.8), squad(20, 80), squad(20, 80)], 2, true)
+        const swapped = { ...snake, swaps: [{ year: 2027, round: 2, holder: 0, counterparty: 2 }] }
+        const exchanged = giveTo(giveTo(snake, 2027, 2, 0, 2), 2027, 2, 2, 0)
+        sameOdds(swapped, exchanged)
+        expect(Array.from(projectPickSlots(exchanged).odds)).not.toEqual(Array.from(projectPickSlots(snake).odds))
     })
 })
 

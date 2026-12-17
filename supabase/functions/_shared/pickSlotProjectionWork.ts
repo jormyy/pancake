@@ -28,6 +28,7 @@ type PlayerInput = {
 }
 type FreeAgentInput = { projection: number | null; perGame: number | null; games: number }
 type PickInput = { id: string; year: number; round: number; originalOwnerId: string; currentOwnerId: string }
+type SwapInput = { year: number; round: number; holderId: string; counterpartyId: string }
 
 export type PickSlotInput = {
   leagueId: string
@@ -37,6 +38,7 @@ export type PickSlotInput = {
   snake: boolean
   starters: number
   rosterSize: number
+  taxiSlots: number
   taxiMaxSeasons: number | null
   teams: TeamRecord[]
   previousTeams: TeamRecord[] | null
@@ -46,6 +48,7 @@ export type PickSlotInput = {
   freeAgents: FreeAgentInput[]
   nbaTeamGames: Record<string, { played: number; left: number }>
   picks: PickInput[]
+  swaps: SwapInput[]
 }
 
 export type PickSlotRow = { id: string; slot: number; odds: number[] }
@@ -135,6 +138,8 @@ export function buildSlotSnapshot(input: PickSlotInput): SlotProjectionSnapshot 
     snake: input.snake,
     starters: input.starters,
     rosterSize: input.rosterSize,
+    taxiSlots: input.taxiSlots,
+    taxiSeasons: input.taxiMaxSeasons,
     teams: input.teams.map(record),
     previousTeams: previous.every(team => team != null) ? previous.map(team => record(team!)) : null,
     nbaTeamsByDay,
@@ -151,6 +156,10 @@ export function buildSlotSnapshot(input: PickSlotInput): SlotProjectionSnapshot 
     picks: input.picks.map(pick => ({
       year: pick.year, round: pick.round,
       original: teamIndex.get(pick.originalOwnerId) ?? -1, owner: teamIndex.get(pick.currentOwnerId) ?? -1,
+    })),
+    swaps: input.swaps.map(swap => ({
+      year: swap.year, round: swap.round,
+      holder: teamIndex.get(swap.holderId) ?? -1, counterparty: teamIndex.get(swap.counterpartyId) ?? -1,
     })),
   }
 }

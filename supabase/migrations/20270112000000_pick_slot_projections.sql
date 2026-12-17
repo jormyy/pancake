@@ -40,7 +40,7 @@ BEGIN
         AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)) candidate;
   RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
-    'rosterSize',league.roster_size,'taxiMaxSeasons',league.taxi_max_seasons,
+    'rosterSize',league.roster_size,'taxiSlots',league.taxi_slots,'taxiMaxSeasons',league.taxi_max_seasons,
     'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
       WHERE league_id=p_league_id AND slot_type NOT IN ('BE','IR')),10),
     -- This season's records count finalized regular-season matchups, as the standings screen does, so they
@@ -123,7 +123,11 @@ BEGIN
         GROUP BY side.team) counts),
     'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'year',pick.season_year,'round',pick.round,
       'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id) ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
-      FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used));
+      FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used),
+    -- Open swaps for this season's picks and later ones, which the projection runs as the draft would.
+    'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
+      'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=season.season_year));
 END;
 $$;
 

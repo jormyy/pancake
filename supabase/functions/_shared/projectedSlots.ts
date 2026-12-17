@@ -2,8 +2,8 @@
 
 // Projected draft slots (model slot-sim-v1): one league snapshot in, slot odds for every pick out.
 // This season plays the remaining head-to-head weeks many times from each roster's daily best lineup.
-// Later seasons give each team its best legal roster a year at a time, add the rookie each earlier projected
-// pick brings to its owner, and rank teams by shrunk roster strength plus noise. The fitted constants come
+// Later seasons give each team its best legal roster a year at a time, carry each earlier projected pick's
+// rookie through its owner's taxi and roster, and rank teams by shrunk roster strength plus noise. The fitted constants come
 // from a backtest of simulated leagues replaying the 2021-22 to 2025-26 NBA seasons under Pancake's rules.
 // The module is self-contained so scripts/generate-edge-shared.mjs can copy it into Edge unchanged.
 
@@ -50,6 +50,11 @@ const SLOT_PROJECTION_RULES = {
     waiverFloorRank: 10,
     // Pancake's taxi rule: past his rookie season, a player with this many career regular-season games leaves taxi.
     taxiCareerGames: 65,
+    // Taxi seats per team when a snapshot names none.
+    taxiSlots: 3,
+    // Seasons a projected rookie may stay on taxi under the games rule: one who plays half his NBA team's 82 games
+    // reaches 65 career games in his second season.
+    rookieTaxiSeasons: 2,
     // Rookie points per game in year one by overall rookie pick, then growth by years since the draft.
     rookieYearOne: [[3, 27], [6, 23], [10, 17.5], [20, 14.5]],
     rookieYearOneLater: 11.5,
@@ -93,6 +98,10 @@ export type SlotSnapshotWeek = {
 
 type SlotSnapshotPick = { year: number; round: number; original: number; owner: number }
 
+// An open swap: at that year's draft, holder takes counterparty's pick in the round when it comes earlier than
+// his own, which then goes to the counterparty pick's owner.
+type SlotSnapshotSwap = { year: number; round: number; holder: number; counterparty: number }
+
 export type SlotProjectionSnapshot = {
     seasonYear: number
     lastYear: number
@@ -109,6 +118,11 @@ export type SlotProjectionSnapshot = {
     // Active players a team may hold, IR and taxi aside; ranks past the start weights' 20 add nothing either way.
     rosterSize?: number | null
     freeAgents?: SlotSnapshotFreeAgent[] | null
+    // Taxi seats per team, and the most seasons a drafted rookie may spend there: null or absent when only the
+    // games rule ends his taxi time.
+    taxiSlots?: number | null
+    taxiSeasons?: number | null
+    swaps?: SlotSnapshotSwap[] | null
 }
 
 type SlotProjectionOptions = { sims?: number; seed?: number }
@@ -242,14 +256,15 @@ export function slotOddsToThirds(odds: ArrayLike<number>, teams = odds.length): 
     return total > 0 ? { early: early / total, mid: mid / total, late: late / total } : { early: 0, mid: 1, late: 0 }
 }
 
-function availability(player: SlotSnapshotPlayer, day: number): number {
+// A player's share of his NBA team's games: early before day until, healthy from then on.
+function injuredUntil(player: SlotSnapshotPlayer): number {
     const rules = SLOT_PROJECTION_RULES
-    if (player.injury === 'out') {
-        const back = player.returnDay == null || !Number.isFinite(player.returnDay) ? rules.outDaysWithoutReturn : player.returnDay
-        return day < back ? 0 : rules.healthyAvailability
-    }
-    if (player.injury === 'day-to-day' && day < rules.dayToDayDays) return rules.dayToDayAvailability
-    return rules.healthyAvailability
+    if (player.injury === 'out') return player.returnDay == null || !Number.isFinite(player.returnDay) ? rules.outDaysWithoutReturn : player.returnDay
+    return player.injury === 'day-to-day' ? rules.dayToDayDays : 0
+}
+function injuredShare(player: SlotSnapshotPlayer): number {
+    const rules = SLOT_PROJECTION_RULES
+    return player.injury === 'out' ? 0 : player.injury === 'day-to-day' ? rules.dayToDayAvailability : rules.healthyAvailability
 }
 
 // Grow-only scratch buffers shared by every call, so a daily run over many leagues allocates no new
@@ -308,6 +323,21 @@ function orderRosters(snapshot: SlotProjectionSnapshot, n: number) {
 }
 
 const GONE = 0, ON_ROSTER = 1, ON_TAXI = 2
+// Rookies a team's later-season strength places one by one; any past the fourth count as the fourth.
+const SHIFTS = 4
+// A projected rookie who never moves up within the projection.
+const NO_SEAT = -2
+
+// Where a newcomer of this value ranks among a season's kept values, best first.
+function rankIn(sortedValue: Float64Array, offset: number, depth: number, value: number): number {
+    let lo = 0, hi = depth
+    while (lo < hi) {
+        const mid = (lo + hi) >> 1
+        if (sortedValue[offset + mid] >= value) lo = mid + 1
+        else hi = mid
+    }
+    return lo
+}
 
 // Later seasons: each team fields its best legal roster, as a manager would. A player's value ages a year at a
 // time and is discounted by the chance he has left the NBA, a waiver-level player taking his place. The best
@@ -316,7 +346,8 @@ const GONE = 0, ON_ROSTER = 1, ON_TAXI = 2
 // or be dropped once his taxi time ends. Keep-or-drop calls take the better of this season's value and next,
 // the leeway a developing rookie earns: an active player is dropped for a waiver-level one when neither beats the
 // floor. A dropped player stays gone. Each team's season is kept as its depth best active values, waiver-level
-// players filling open spots, and every player's place in status.
+// players filling open spots, and every player's place in status. A newcomer that season must beat cut, the last
+// active player or the floor, and prospect holds the best values still on taxi, seats of them at most.
 function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number, value: Float64Array, rosterStart: Int32Array, roster: Int32Array) {
     const rules = SLOT_PROJECTION_RULES
     const players = snapshot.players
@@ -333,6 +364,8 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
     const waiverFloor = found > 0 ? best[found - 1] : 0
     const rosterSize = Math.max(1, Math.floor(snapshot.rosterSize ?? rules.startWeights.length))
     const depth = Math.min(rosterSize, rules.startWeights.length)
+    const seats = Math.max(0, Math.floor(snapshot.taxiSlots ?? rules.taxiSlots))
+    const cut = f64('newcomerCut', years * n), prospect = f64('taxiProspects', years * n * seats), prospects = i32('taxiProspectCount', years * n)
     // Values run one season past the last projected one, for that season's look-ahead.
     const later = f64('later', (years + 1) * P)
     for (let i = 0; i < P; i++) {
@@ -373,6 +406,8 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
         let a = 0
         for (let k = rosterStart[t]; k < rosterStart[t + 1] && a < rosterSize; k++) if (state[roster[k]] === ON_ROSTER) active[a++] = roster[k]
         fill(0, t, a)
+        cut[t] = waiverFloor
+        prospects[t] = 0
     }
     for (let y = 1; y < years; y++) {
         const now = y * P, next = now + P, seasonYear = snapshot.seasonYear + y
@@ -408,11 +443,16 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
                     active[j] = i
                 } else if (ended) state[i] = GONE
             }
+            const c = y * n + t
+            cut[c] = a >= rosterSize ? Math.max(waiverFloor, later[now + active[a - 1]]) : waiverFloor
+            let kept = 0
+            for (let k = 0; k < x && kept < seats; k++) if (state[taxi[k]] === ON_TAXI) prospect[c * seats + kept++] = later[now + taxi[k]]
+            prospects[c] = kept
             fill(y, t, a)
         }
         for (let i = 0; i < P; i++) status[now + i] = state[i]
     }
-    return { waiverFloor, depth, sortedValue, status }
+    return { waiverFloor, depth, sortedValue, status, seats, cut, prospect, prospects }
 }
 
 export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: SlotProjectionOptions = {}): SlotProjectionResult {
@@ -427,9 +467,22 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     const players = snapshot.players
     const { value, rosterStart, roster } = orderRosters(snapshot, n)
 
-    // Expected points and spread for each remaining week from a greedy daily best lineup.
+    // Expected points and spread for each remaining week from a greedy daily best lineup. Each roster place's NBA
+    // team, availability and value go into flat arrays first, so the day loop reads no player object: it runs
+    // before V8 optimizes it, where a property read costs far more than an array read.
     const weeks = snapshot.weeks
     const W = weeks.length
+    const healthy = rules.healthyAvailability
+    const lineTeam = i32('lineTeam', players.length), lineUntil = f64('lineUntil', players.length)
+    const lineShare = f64('lineShare', players.length), lineValue = f64('lineValue', players.length)
+    for (let k = 0; k < rosterStart[n]; k++) {
+        const player = players[roster[k]]
+        // Taxi players cannot start this season; IR players start once their injury lets them.
+        lineTeam[k] = player.location === 'taxi' || player.nbaTeam == null || player.nbaTeam < 0 ? -1 : player.nbaTeam
+        lineUntil[k] = injuredUntil(player)
+        lineShare[k] = injuredShare(player)
+        lineValue[k] = value[roster[k]]
+    }
     const rawMu = f64('rawMu', W * n), rawVar = f64('rawVar', W * n)
     for (let w = 0; w < W; w++) {
         const week = weeks[w]
@@ -439,13 +492,11 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
                 const playing = snapshot.nbaTeamsByDay[d] ?? 0
                 let open = starters
                 for (let k = rosterStart[t]; k < rosterStart[t + 1] && open > 0; k++) {
-                    const player = players[roster[k]]
-                    // Taxi players cannot start this season; IR players start once their injury lets them.
-                    if (player.location === 'taxi' || player.nbaTeam == null || player.nbaTeam < 0) continue
-                    if (((playing >>> player.nbaTeam) & 1) === 0) continue
-                    const share = Math.min(availability(player, d), open)
+                    const team = lineTeam[k]
+                    if (team < 0 || ((playing >>> team) & 1) === 0) continue
+                    const share = Math.min(d < lineUntil[k] ? lineShare[k] : healthy, open)
                     if (share <= 0) continue
-                    const v = value[roster[k]]
+                    const v = lineValue[k]
                     open -= share
                     mu += share * v
                     variance += share * v * v
@@ -496,73 +547,158 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     }
 
     // Later seasons: each team's planned roster, weighted by how often each rank starts, makes its strength.
-    // Suffix sums make the strength a rookie of a given value adds one binary search.
+    // Suffix sums make the strength a rookie of a given value adds one binary search. Row m of them counts m
+    // rookies already ranked above him on that roster, each having pushed the players below down a rank.
     const scale = rules.gamesPerWeek * efficiency
-    const { waiverFloor, depth, sortedValue } = planSeasons(snapshot, n, years, value, rosterStart, roster)
+    const { waiverFloor, depth, sortedValue, seats, cut, prospect, prospects } = planSeasons(snapshot, n, years, value, rosterStart, roster)
     const stride = depth + 1
-    const weightAt = f64('weightAt', stride)
-    for (let i = 0; i <= depth; i++) weightAt[i] = i < depth ? rules.startWeights[i] : 0
-    const suffix = f64('suffix', years * n * stride), baseStrength = f64('baseStrength', years * n)
+    const weightAt = f64('weightAt', stride + SHIFTS)
+    for (let i = 0; i < stride + SHIFTS; i++) weightAt[i] = i < depth ? rules.startWeights[i] : 0
+    const suffix = f64('suffix', years * n * SHIFTS * stride), baseStrength = f64('baseStrength', years * n)
     for (let y = 0; y < years; y++) {
         for (let t = 0; t < n; t++) {
             const offset = (y * n + t) * stride
             let base = 0
             for (let k = 0; k < depth; k++) base += weightAt[k] * sortedValue[offset + k]
-            suffix[offset + depth] = 0
-            for (let k = depth - 1; k >= 0; k--) suffix[offset + k] = suffix[offset + k + 1] + (weightAt[k + 1] - weightAt[k]) * sortedValue[offset + k]
             baseStrength[y * n + t] = base * scale
+            for (let m = 0; m < SHIFTS; m++) {
+                const row = ((y * n + t) * SHIFTS + m) * stride
+                suffix[row + depth] = 0
+                for (let k = depth - 1; k >= 0; k--) suffix[row + k] = suffix[row + k + 1] + (weightAt[k + m + 1] - weightAt[k + m]) * sortedValue[offset + k]
+            }
         }
     }
-    // Rookie points per game by overall pick and years since the draft, so the loops below call no function:
-    // a double returned from a call V8 does not inline is boxed, which cost about 100 KB of garbage a league.
-    const rookieValue = f64('rookieValue', rounds * n * years)
-    for (let o = 0; o < rounds * n; o++) for (let k = 1; k < years; k++) rookieValue[o * years + k] = rookiePointsPerGame(o + 1, k)
+    // Rookie points per game by overall pick and years since the draft, to one season past the last projected one
+    // for the look-ahead, so the loops below call no function: a double returned from a call V8 does not inline is
+    // boxed, which cost about 100 KB of garbage a league.
+    const span = years + 1
+    const rookieValue = f64('rookieValue', rounds * n * span)
+    for (let o = 0; o < rounds * n; o++) for (let k = 1; k < span; k++) rookieValue[o * span + k] = rookiePointsPerGame(o + 1, k)
 
-    // Owner of each pick by draft year, round and original team. A traded pick's rookie joins its owner.
-    const owner = i32('owner', years * rounds * n)
-    for (let i = 0; i < years * rounds * n; i++) owner[i] = i % n
+    // Owner of each pick by draft year, round and original team.
+    const picksTotal = years * rounds * n
+    const owner = i32('owner', picksTotal)
+    for (let i = 0; i < picksTotal; i++) owner[i] = i % n
     for (const pick of snapshot.picks) {
         const y = pick.year - snapshot.seasonYear
         if (y < 0 || y >= years || pick.round < 1 || pick.round > rounds) continue
         if (pick.original < 0 || pick.original >= n || pick.owner < 0 || pick.owner >= n) continue
         owner[(y * rounds + pick.round - 1) * n + pick.original] = pick.owner
     }
+    // Who drafts each pick's rookie: holderIf[2p] as the picks stand, holderIf[2p + 1] when an open swap runs. As
+    // private.resolve_rookie_pick_swaps does at the draft, it runs when the counterparty's pick (swapFirst names
+    // its original team) comes before the holder's own (swapSecond) in that round, and only while the holder
+    // still owns his own pick. Neither pick's slot moves.
+    const swapFirst = i32('swapFirst', picksTotal), swapSecond = i32('swapSecond', picksTotal), holderIf = i32('holderIf', 2 * picksTotal)
+    for (let p = 0; p < picksTotal; p++) { swapFirst[p] = -1; swapSecond[p] = -1; holderIf[2 * p] = owner[p]; holderIf[2 * p + 1] = owner[p] }
+    for (const swap of snapshot.swaps ?? []) {
+        const y = swap.year - snapshot.seasonYear, h = swap.holder, c = swap.counterparty
+        if (y < 0 || y >= years || swap.round < 1 || swap.round > rounds || h < 0 || h >= n || c < 0 || c >= n || h === c) continue
+        const first = (y * rounds + swap.round - 1) * n
+        if (owner[first + h] !== h || swapFirst[first + h] >= 0 || swapFirst[first + c] >= 0) continue
+        swapFirst[first + h] = c; swapSecond[first + h] = h; holderIf[2 * (first + h) + 1] = owner[first + c]
+        swapFirst[first + c] = c; swapSecond[first + c] = h; holderIf[2 * (first + c) + 1] = h
+    }
 
-    // Added strength in season y of the rookies one original team's picks of draft year py bring, by the slot
-    // those picks land in. Rounds held by the same owner share one row, so each simulated season reads one
-    // row per original team and earlier draft year, and an untraded team costs one lookup a year.
-    const entryCap = years * years * rounds * n
-    const entryPick = i32('entryPick', entryCap), entryOwner = i32('entryOwner', entryCap)
-    const rookieRows = f64('rookieRows', entryCap * n)
+    // A projected pick's rookie joins his drafter's taxi the season after his draft year and adds nothing there.
+    // He moves up in the first season he beats the drafter's cut, the last active player or the waiver floor; in
+    // the season after his taxi time he moves up if this season's or next season's value beats it, and is dropped
+    // otherwise. With no taxi seat free when he arrives he is dropped at once: the drafter's better prospects
+    // already on taxi, the rookies the drafter took before him and earlier classes still there keep theirs.
+    // Once active he stays until he falls out of the roster's top depth, then is gone for good. A rookie who would
+    // never move up takes no seat, as his drafter would cut him for any prospect who could. All but the seat
+    // depends only on his slot, so each slot's timeline is worked out here and the draws only seat him.
+    const taxiTime = Math.max(1, Math.min(rules.rookieTaxiSeasons, Math.floor(snapshot.taxiSeasons ?? Infinity)))
+    const timelines = 2 * picksTotal * n
+    const seatAhead = i32('seatAhead', timelines), taxiEnd = i32('taxiEnd', timelines)
+    const promoteAt = i32('promoteAt', timelines), goneAt = i32('goneAt', timelines)
+    for (let py = 0; py + 1 < years; py++) {
+        const arrive = py + 1, lastTaxi = seats > 0 ? py + taxiTime : py
+        for (let r = 0; r < rounds; r++) {
+            const reversed = snapshot.snake && r % 2 === 1
+            for (let o = 0; o < n; o++) {
+                const p = (py * rounds + r) * n + o
+                for (let v = 0; v < (swapFirst[p] >= 0 ? 2 : 1); v++) {
+                    const h = holderIf[2 * p + v]
+                    for (let s = 0; s < n; s++) {
+                        const row = (2 * p + v) * n + s
+                        // rookieValue[at + y] is his value in season y.
+                        const at = (r * n + (reversed ? n - 1 - s : s)) * span - py
+                        let promote = years
+                        for (let y = arrive; y < years; y++) {
+                            const rookie = rookieValue[at + y], bar = cut[y * n + h]
+                            if (y <= lastTaxi) { if (rookie > bar) { promote = y; break } }
+                            else { if (Math.max(rookie, rookieValue[at + y + 1]) > bar) promote = y; break }
+                        }
+                        let ahead = promote === years ? NO_SEAT : -1
+                        if (promote !== arrive && promote !== years) {
+                            const rookie = rookieValue[at + arrive], c = arrive * n + h
+                            ahead = 0
+                            while (ahead < prospects[c] && prospect[c * seats + ahead] >= rookie) ahead++
+                        }
+                        let gone = years
+                        for (let y = promote; y < years; y++) {
+                            if (rankIn(sortedValue, (y * n + h) * stride, depth, rookieValue[at + y]) >= depth) { gone = y; break }
+                        }
+                        seatAhead[row] = ahead
+                        taxiEnd[row] = Math.min(promote - 1, lastTaxi, years - 1)
+                        promoteAt[row] = promote
+                        goneAt[row] = gone
+                    }
+                }
+            }
+        }
+    }
+
+    // The draws seat only the rounds where a rookie may need a seat or a swap may run; elsewhere every rookie's
+    // drafter and place follow from his slot alone.
+    const watch = i32('watchRound', years * rounds)
+    for (let py = 0; py < years; py++) {
+        for (let r = 0; r < rounds; r++) {
+            let needed = 0
+            for (let o = 0; o < n && needed === 0; o++) {
+                const p = (py * rounds + r) * n + o
+                if (swapFirst[p] >= 0) needed = 1
+                else if (py + 1 < years) for (let s = 0; s < n; s++) if (seatAhead[2 * p * n + s] >= 0) { needed = 1; break }
+            }
+            watch[py * rounds + r] = needed
+        }
+    }
+
+    // Added strength of each rookie by season and by his slot, one entry per pick and drafter while he can be
+    // active. Row m of an entry counts m rookies already active for the drafter that season, earlier entries
+    // first; a later rookie who is in fact better is counted below them, which misplaces his weight by one rank's
+    // step at most.
+    const entryCap = Math.max(1, years * (years - 1) * rounds * n)
+    const entryPick = i32('entryPick', entryCap), entryVariant = i32('entryVariant', entryCap)
+    const entryOwner = i32('entryOwner', entryCap), entrySlot = i32('entrySlot', entryCap)
+    const entryPlaces = i32('entryPlaces', entryCap * n), rookieRows = f64('rookieRows', entryCap * SHIFTS * n)
     const yearStart = i32('yearStart', years + 1)
     yearStart[0] = 0
     let entries = 0
     for (let y = 1; y < years; y++) {
         yearStart[y] = entries
         for (let py = 0; py < y; py++) {
-            for (let o = 0; o < n; o++) {
-                const first = entries
-                for (let r = 0; r < rounds; r++) {
-                    const holder = owner[(py * rounds + r) * n + o]
-                    let e = first
-                    while (e < entries && entryOwner[e] !== holder) e++
-                    if (e === entries) {
-                        entryPick[e] = py * n + o
-                        entryOwner[e] = holder
-                        rookieRows.fill(0, e * n, e * n + n)
-                        entries++
-                    }
-                    const offset = (y * n + holder) * stride
-                    for (let s = 0; s < n; s++) {
-                        const slotInRound = snapshot.snake && r % 2 === 1 ? n - 1 - s : s
-                        const rookie = rookieValue[(r * n + slotInRound) * years + y - py]
-                        let lo = 0, hi = depth
-                        while (lo < hi) {
-                            const mid = (lo + hi) >> 1
-                            if (sortedValue[offset + mid] >= rookie) lo = mid + 1
-                            else hi = mid
+            for (let r = 0; r < rounds; r++) {
+                const reversed = snapshot.snake && r % 2 === 1
+                for (let o = 0; o < n; o++) {
+                    const p = (py * rounds + r) * n + o
+                    for (let v = 0; v < (swapFirst[p] >= 0 ? 2 : 1); v++) {
+                        const first = (2 * p + v) * n
+                        let active = 0
+                        for (let s = 0; s < n; s++) if (promoteAt[first + s] <= y && y < goneAt[first + s]) active++
+                        if (active === 0) continue
+                        const e = entries++, h = holderIf[2 * p + v], offset = (y * n + h) * stride
+                        entryPick[e] = p; entryVariant[e] = watch[py * rounds + r] === 1 ? v + 1 : 0; entryOwner[e] = h; entrySlot[e] = py * n + o
+                        for (let s = 0; s < n; s++) {
+                            const on = promoteAt[first + s] <= y && y < goneAt[first + s]
+                            entryPlaces[e * n + s] = on ? 1 : 0
+                            const rookie = rookieValue[(r * n + (reversed ? n - 1 - s : s)) * span + y - py]
+                            const lo = rankIn(sortedValue, offset, depth, rookie)
+                            for (let m = 0; m < SHIFTS; m++) {
+                                rookieRows[(e * SHIFTS + m) * n + s] = on ? scale * (weightAt[lo + m] * rookie + suffix[((y * n + h) * SHIFTS + m) * stride + lo]) : 0
+                            }
                         }
-                        rookieRows[e * n + s] += scale * (weightAt[lo] * rookie + suffix[offset + lo])
                     }
                 }
             }
@@ -595,7 +731,8 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     const counts = i32('counts', years * n * n)
     counts.fill(0, 0, years * n * n)
     simulate(sims, Math.floor(options.seed ?? 20261217), n, years, firstYear, pairCount, pairA, pairB, pairW, MU, SD, teamOffset,
-        wins0, games0, points0, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts)
+        wins0, games0, points0, baseStrength, shrink, noise, counts, rounds, snapshot.snake ? 1 : 0, seats, watch, swapFirst, swapSecond, holderIf,
+        seatAhead, taxiEnd, rules.rookieTaxiSeasons, yearStart, entryPick, entryVariant, entryOwner, entrySlot, entryPlaces, rookieRows)
 
     // Each year gives every slot to one team: rank by expected slot, ties by the draft rule on current standings.
     const uniqueSlot = assignUniqueSlots(n, years, counts, wins0, games0, points0)
@@ -655,11 +792,14 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
 function simulate(
     sims: number, seed: number, n: number, years: number, firstYear: number, pairCount: number, pairA: Int32Array, pairB: Int32Array,
     pairW: Int32Array, MU: Float64Array, SD: Float64Array, teamOffset: number, wins0: Float64Array, games0: Float64Array, points0: Float64Array,
-    baseStrength: Float64Array, yearStart: Int32Array, entryOwner: Int32Array, entryPick: Int32Array, rookieRows: Float64Array,
-    shrink: Float64Array, noise: Float64Array, counts: Int32Array,
+    baseStrength: Float64Array, shrink: Float64Array, noise: Float64Array, counts: Int32Array, rounds: number, snake: number, seats: number,
+    watch: Int32Array, swapFirst: Int32Array, swapSecond: Int32Array, holderIf: Int32Array, seatAhead: Int32Array, taxiEnd: Int32Array, taxiSpan: number,
+    yearStart: Int32Array, entryPick: Int32Array, entryVariant: Int32Array, entryOwner: Int32Array, entrySlot: Int32Array, entryPlaces: Int32Array, rookieRows: Float64Array,
 ): void {
     const table = normals(), wins = f64('wins', n), games = f64('games', n), points = f64('points', n), offset = f64('offset', n)
     const key = f64('key', n), key2 = f64('key2', n), strength = f64('strength', n), order = i32('order', n), slotOf = i32('slotOf', years * n)
+    const live = i32('live', years * rounds * n), load = i32('taxiLoad', (years + taxiSpan) * n), teamAt = i32('teamAt', n), taken = i32('taken', n)
+    live.fill(-1, 0, years * rounds * n)
     // A signed 32-bit start keeps the state a small integer V8 can pass between calls without deoptimizing;
     // the shifts read the same 32 bits either way.
     let x = (seed * 2654435761) | 0 || 1
@@ -668,8 +808,9 @@ function simulate(
             x = playSeason(x, n, pairCount, pairA, pairB, pairW, MU, SD, teamOffset, wins0, games0, points0, counts, table, wins, games, points,
                 offset, key, key2, order, slotOf)
         }
-        x = rankLaterSeasons(x, n, years, firstYear, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts, table,
-            key, strength, slotOf)
+        x = rankLaterSeasons(x, n, years, firstYear, baseStrength, shrink, noise, counts, table, key, strength, slotOf, rounds, snake, seats,
+            watch, swapFirst, swapSecond, holderIf, seatAhead, taxiEnd, taxiSpan, yearStart, entryPick, entryVariant, entryOwner, entrySlot,
+            entryPlaces, rookieRows, live, sim * 3, load, teamAt, taken)
     }
 }
 
@@ -709,16 +850,53 @@ function playSeason(
 }
 
 // The later seasons once: roster strength plus the rookies each earlier draw's slots bring, shrunk and with noise.
+// For each pick of a watched round, live holds stamp plus 0 when its rookie was dropped for want of a taxi seat,
+// else plus which drafter took him (1 as the picks stand, 2 after a swap); a stamp per draw spares clearing it.
+// load counts each team's taxi seats taken by season, taxiSpan seasons past the last for the seats rookies hold there.
 function rankLaterSeasons(
-    seed: number, n: number, years: number, firstYear: number, baseStrength: Float64Array, yearStart: Int32Array, entryOwner: Int32Array,
-    entryPick: Int32Array, rookieRows: Float64Array, shrink: Float64Array, noise: Float64Array, counts: Int32Array, table: Float64Array,
-    key: Float64Array, strength: Float64Array, slotOf: Int32Array,
+    seed: number, n: number, years: number, firstYear: number, baseStrength: Float64Array, shrink: Float64Array, noise: Float64Array,
+    counts: Int32Array, table: Float64Array, key: Float64Array, strength: Float64Array, slotOf: Int32Array, rounds: number, snake: number,
+    seats: number, watch: Int32Array, swapFirst: Int32Array, swapSecond: Int32Array, holderIf: Int32Array, seatAhead: Int32Array,
+    taxiEnd: Int32Array, taxiSpan: number, yearStart: Int32Array, entryPick: Int32Array, entryVariant: Int32Array, entryOwner: Int32Array,
+    entrySlot: Int32Array, entryPlaces: Int32Array, rookieRows: Float64Array, live: Int32Array, stamp: number, load: Int32Array, teamAt: Int32Array,
+    taken: Int32Array,
 ): number {
     let x = seed
+    for (let i = 0; i < (years + taxiSpan) * n; i++) load[i] = 0
     for (let y = firstYear; y < years; y++) {
         const yearBase = y * n
-        for (let t = 0; t < n; t++) strength[t] = baseStrength[yearBase + t]
-        for (let e = yearStart[y], last = yearStart[y + 1]; e < last; e++) strength[entryOwner[e]] += rookieRows[e * n + slotOf[entryPick[e]]]
+        if (y > 0) {
+            // Last draft year's rookies take their taxi seats in draft order.
+            const draft = yearBase - n
+            for (let t = 0; t < n; t++) teamAt[slotOf[draft + t]] = t
+            for (let r = 0; r < rounds; r++) {
+                if (watch[(y - 1) * rounds + r] === 0) continue
+                const reversed = snake === 1 && (r & 1) === 1
+                for (let q = 0; q < n; q++) {
+                    const s = reversed ? n - 1 - q : q, p = ((y - 1) * rounds + r) * n + teamAt[s]
+                    let v = 0
+                    if (swapFirst[p] >= 0) {
+                        const first = slotOf[draft + swapFirst[p]], second = slotOf[draft + swapSecond[p]]
+                        if (reversed ? first > second : first < second) v = 1
+                    }
+                    // Branch-free: whether a rookie finds a seat changes from draw to draw, and mispredicted branches
+                    // here cost more than the work itself. His taxi time spans at most taxiSpan seasons from this one.
+                    const h = holderIf[2 * p + v], row = (2 * p + v) * n + s, ahead = seatAhead[row], end = taxiEnd[row]
+                    const kept = +(ahead < 0) | +(ahead + load[yearBase + h] < seats), waits = kept & +(ahead >= 0)
+                    live[p] = stamp + kept * (v + 1)
+                    for (let k = 0; k < taxiSpan; k++) load[yearBase + k * n + h] += waits & +(y + k <= end)
+                }
+            }
+        }
+        for (let t = 0; t < n; t++) { strength[t] = baseStrength[yearBase + t]; taken[t] = 0 }
+        // Branch-free as the seating is; taken stops at the last shift row.
+        for (let e = yearStart[y], last = yearStart[y + 1]; e < last; e++) {
+            const variant = entryVariant[e]
+            const on = +(variant === 0) | +(live[entryPick[e]] === stamp + variant)
+            const h = entryOwner[e], s = slotOf[entrySlot[e]], m = taken[h]
+            strength[h] += on * rookieRows[(e * SHIFTS + m) * n + s]
+            taken[h] = m + (on & entryPlaces[e * n + s] & +(m < SHIFTS - 1))
+        }
         let mean = 0
         for (let t = 0; t < n; t++) mean += strength[t]
         mean /= n
