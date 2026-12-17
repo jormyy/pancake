@@ -157,7 +157,7 @@ it('rejects a historical response after switching to editable terms', async () =
     expect(latest.quote?.id).toBe('quote-a')
 })
 
-// Review finding: the trade analysis named each pick by the valuation service's bare label, without the slot other pick screens show.
+// The ask covers every pick, so the trade analysis names each pick with its slot rather than the valuation service's bare label.
 it('labels each analysed pick with its slot, and the draft order slot once it is set', async () => {
     const pick = (pickId: string, slots: { projectedSlot: number; draftSlot?: number }) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', ...slots })
     const valued = (assetId: string, label: string) => ({ kind: 'pick' as const, assetId, label, values: { overall: 619, contend: 619, rebuild: 619 },

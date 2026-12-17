@@ -149,7 +149,7 @@ describe('slot beside every pick', () => {
         ]))
     })
 
-    // Review finding: on a phone the slot sat on one line beside badges, locks and buttons and could be cut off.
+    // On a phone a pick label shares its row with badges, locks and buttons, so it must be free to wrap or its slot is cut off.
     it('lets a narrow pick label wrap so its slot is never cut off', async () => {
         const slotted = { ...pick, projectedSlot: 4 }
         const stamped = { seasonYear: slotted.seasonYear, round: 1, originalTeamName: 'A', projectedSlot: 4 }
@@ -193,7 +193,7 @@ describe('slot beside every pick', () => {
         expect(spokenLabels().join('\n')).not.toContain('projected')
     })
 
-    // Review finding: League > History trades listed each pick as a bare label with no slot.
+    // The ask covers every pick, completed trades in League > History included; a screen reader hears each slot in words.
     it('shows each pick slot in completed trade history', async () => {
         const asset = (round: number, slots: { projectedSlot?: number; draftSlot?: number }) => ({ kind: 'pick' as const,
             label: `2028 Round ${round} (orig. B)`, seasonYear: 2028, round, originalTeamName: 'B', ...slots })
