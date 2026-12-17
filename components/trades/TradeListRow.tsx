@@ -79,7 +79,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
             ) : <>
                 <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>{`R${block.asset.round}`}</Text></View>
                 <View style={styles.blockInfo}>
-                    <Text style={styles.blockTitle} numberOfLines={1} accessibilityLabel={label}>
+                    <Text style={styles.blockTitle} numberOfLines={2} accessibilityLabel={label}>
                         {pickLabel(block.asset.seasonYear, block.asset.round)} pick{pickSlotText(block.asset)}
                     </Text>
                     <Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>
@@ -182,7 +182,7 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
         <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
             <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>R{item.pick.round}</Text></View>
             <View style={styles.blockInfo}>
-                <Text style={styles.blockTitle} numberOfLines={1}>{pickLabel(item.pick.seasonYear, item.pick.round)}{pickSlotText(item.pick)}</Text>
+                <Text style={styles.blockTitle} numberOfLines={2}>{pickLabel(item.pick.seasonYear, item.pick.round)}{pickSlotText(item.pick)}</Text>
                 <Text style={styles.blockMeta} numberOfLines={1}>
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
                 </Text>

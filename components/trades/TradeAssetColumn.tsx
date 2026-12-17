@@ -101,7 +101,7 @@ function PickRow({
             </View>
             <View style={styles.playerInfo}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 }}>
-                    <Text style={[styles.playerName, selected && styles.playerNameSelected]} numberOfLines={1}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
+                    <Text style={[styles.playerName, selected && styles.playerNameSelected]} numberOfLines={2}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
                     <LockedAssetNotice locks={locks} />
                 </View>
                 <Text style={styles.playerMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>

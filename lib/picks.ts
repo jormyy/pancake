@@ -22,9 +22,10 @@ export function pickSlot(pick: PickSlots): PickSlot | null {
     const slot = real ?? (pick.projectedSlot != null && pick.projectedSlot >= 1 ? pick.projectedSlot : null)
     if (slot == null) return null
     const number = `${pick.round}.${String(slot).padStart(2, '0')}`
+    // A no-break space keeps "(proj. 1.04)" one word, so a narrow label that wraps moves the whole slot to its next line.
     return real != null
         ? { text: `(${number})`, spoken: `pick ${slot} of round ${pick.round}` }
-        : { text: `(proj. ${number})`, spoken: `projected pick ${slot} of round ${pick.round}` }
+        : { text: `(proj.\u00a0${number})`, spoken: `projected pick ${slot} of round ${pick.round}` }
 }
 
 export function pickSpokenLabel(pick: PickSlots & { seasonYear: DraftYear }): string {

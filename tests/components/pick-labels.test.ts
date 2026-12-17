@@ -7,6 +7,9 @@ import { RosterPickItem } from '@/components/roster/RosterItems'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
 import { AssetList } from '@/components/trades/TradeCard'
 import { TradeBlockListingRow, TradeBlockPickRow } from '@/components/trades/TradeListRow'
+import { TradePickLabel } from '@/components/trades/TradePickLabel'
+import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
+import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { colors, fontWeight } from '@/constants/tokens'
 import { storedDraftYear } from '@/lib/picks'
 
@@ -20,6 +23,8 @@ vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
+vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }) }))
 let screen: ReactTestRenderer
 const pick = { kind: 'pick' as const, id: 'pick', pickId: 'pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', originalOwnerMemberId: 'a', currentTeamName: 'A', currentOwnerMemberId: 'a', isUsed: false }
@@ -102,11 +107,12 @@ it('lets the trade builder select fifth-year picks at 390 pixels', async () => {
 // The ask: every pick shows, in parentheses right beside it, the slot it is projected to land in,
 // and the real slot once the draft order is set.
 describe('slot beside every pick', () => {
+    const pickLock = { assetKind: 'pick' as const, assetId: 'pick', sourceKind: 'trade' as const, sourceId: 'trade', reason: 'Locked' }
     const everySurface = (slots: { projectedSlot: number; draftSlot?: number }) => {
         const slotted = { ...pick, ...slots }
         return React.createElement(React.Fragment, null,
             React.createElement(RosterPickItem, { pick: slotted, myTeamName: 'A' }),
-            React.createElement(PicksBankList, { picks: [slotted], myMemberId: 'a' }),
+            React.createElement(PicksBankList, { picks: [slotted], myMemberId: 'a', locks: [pickLock] }),
             React.createElement(AssetList, { items: [slotted], label: 'You receive' }),
             React.createElement(TradeBlockPickRow, { item: { _type: 'blockPick', pick: slotted }, listed: false, busy: false, myTeamName: 'A', onList: vi.fn() }),
             React.createElement(TradeBlockListingRow, { item: { _type: 'blockItem', item: { id: 'listing', memberId: 'b', teamName: 'B', asset: slotted, note: null, updatedAt: '2026-10-24T12:00:00Z' } }, myMemberId: 'a', blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn() }),
@@ -114,13 +120,13 @@ describe('slot beside every pick', () => {
         )
     }
     const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
-    const slotNodes = () => screen.root.findAll(node => node.type === ('Text' as React.ElementType) && /^\s*\((proj\. )?\d+\.\d{2}\)$/.test(ownText(node)))
+    const slotNodes = () => screen.root.findAll(node => node.type === ('Text' as React.ElementType) && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
     const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
 
     it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
         await act(async () => { screen = create(everySurface({ projectedSlot: 4 })) })
         const slots = slotNodes()
-        expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj. 1.04)'))
+        expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj.\u00a01.04)'))
         for (const node of slots) {
             expect(node.parent?.type).toBe('Text')
             expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
@@ -133,6 +139,28 @@ describe('slot beside every pick', () => {
             'Offer for 2028 Round 1 pick (projected pick 4 of round 1)',
             'Select 2028 Round 1 (projected pick 4 of round 1) pick via A for trade',
         ]))
+    })
+
+    // Review finding: on a phone the slot sat on one line beside badges, locks and buttons and could be cut off.
+    it('lets a narrow pick label wrap so its slot is never cut off', async () => {
+        const slotted = { ...pick, projectedSlot: 4 }
+        await act(async () => { screen = create(React.createElement(React.Fragment, null, everySurface({ projectedSlot: 4 }),
+            React.createElement(TradePickLabel, { pick: slotted }),
+            React.createElement(ParticipantTradePanel, { participant: { memberId: 'a', destinationIds: ['b'], defaultDestinationId: 'b', roster: [], picks: [slotted],
+                selectedPlayerIds: new Set<string>(), selectedPickIds: new Set(['pick']), playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} },
+                myMemberId: 'a', faabEnabled: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: () => 'B',
+                onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), blockedPlayerIds: new Set<string>(), blockedPickIds: new Set<string>(),
+                onPlayerDestinationChange: vi.fn(), onPickDestinationChange: vi.fn(), onFaabChange: vi.fn() }),
+        )) })
+        const slots = slotNodes()
+        expect(slots).toHaveLength(8)
+        for (const node of slots) {
+            const label = node.parent!
+            const ownLine = React.Children.toArray(label.props.children).length === 1
+            expect(ownLine || label.props.numberOfLines === undefined || label.props.numberOfLines >= 2).toBe(true)
+        }
+        const [lock] = screen.root.findAllByType(LockedAssetNotice).filter(node => node.props.locks.length)
+        expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
     })
 
     it('shows the draft order slot without proj. once the order is set', async () => {

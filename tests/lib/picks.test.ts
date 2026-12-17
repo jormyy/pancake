@@ -15,7 +15,7 @@ it('ends the tradeable window at the last future draft year', () => {
 
 // The ask: each pick shows where it is projected to land, and the real slot once the draft order sets it.
 it('marks a projected slot proj. and reads the draft order slot without it', () => {
-    expect(pickSlot({ round: 1, projectedSlot: 3 })).toEqual({ text: '(proj. 1.03)', spoken: 'projected pick 3 of round 1' })
+    expect(pickSlot({ round: 1, projectedSlot: 3 })).toEqual({ text: '(proj.\u00a01.03)', spoken: 'projected pick 3 of round 1' })
     expect(pickSlot({ round: 2, projectedSlot: 3, draftSlot: 10 })).toEqual({ text: '(2.10)', spoken: 'pick 10 of round 2' })
     expect(pickSpokenLabel({ seasonYear: storedDraftYear(2027), round: 1, projectedSlot: 1 })).toBe('2027 Round 1 (projected pick 1 of round 1)')
 })

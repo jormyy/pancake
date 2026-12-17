@@ -172,7 +172,7 @@ export function ParticipantTradePanel({
                                 <Text style={styles.pickCircleText}>{yearShort(pick.seasonYear)}</Text>
                             </View>
                             <View style={styles.assetCopy}>
-                                <Text style={styles.assetName} numberOfLines={1} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
+                                <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
                                 <Text style={styles.assetMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>
                             </View>
                             {removeButton('pick', pick.pickId, `${label} pick via ${pick.originalTeamName}`)}

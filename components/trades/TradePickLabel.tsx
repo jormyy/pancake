@@ -4,7 +4,7 @@ import { tradePickLabelParts, tradePickSpokenLabel, type TradePickContext } from
 import { pickSlotText } from '@/components/PickSlotText'
 import type { TradePickItem } from '@/lib/trades'
 
-export function TradePickLabel({ pick, context, showDirection = true, lines = 1 }: { pick: TradePickItem; context?: TradePickContext; showDirection?: boolean; lines?: number }) {
+export function TradePickLabel({ pick, context, showDirection = true, lines = 2 }: { pick: TradePickItem; context?: TradePickContext; showDirection?: boolean; lines?: number }) {
     const { name, rest } = tradePickLabelParts(pick, context, showDirection)
     return (
         <Text style={styles.label} accessibilityLabel={tradePickSpokenLabel(pick, context, showDirection)} numberOfLines={lines}>
