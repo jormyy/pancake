@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { pickAgeFactor, predictedPickValue, predictPickFinishes, projectedPickStrength } from '../supabase/functions/_shared/pickPredictions'
+import { buildPickPredictions } from '../supabase/functions/_shared/pickPredictionWork'
 
 const teams = [
   { id: 'a', wins: 1, ties: 0, players: [{ value: 100 * (8 + Math.log(3)) / (8 - Math.log(3)), age: 27 }] },
@@ -48,5 +49,43 @@ describe('closed-form pick predictions', () => {
     expect(pickAgeFactor(35)).toBeLessThan(pickAgeFactor(29))
     expect(predictPickFinishes([], [])).toEqual([])
     expect(() => predictedPickValue({ early: 1, mid: 1, late: 0 }, { early: 700, mid: 500, late: 300 })).toThrow('sum to one')
+  })
+})
+
+// The chosen design values picks from the daily slot odds: each slot's chance is split across the early, middle
+// and late thirds by how much of the slot falls in each third. Bands are a live league's 2027 first-round values.
+describe('pick values from projected slot odds', () => {
+  const bands = { early: 750.1, mid: 496.7, late: 391.4 }
+  const league = Array.from({ length: 10 }, (_, index) => ({ id: `team-${index}`, wins: 0, ties: 0, players: [{ value: 300, age: 27 }] }))
+  const input = (pick: { slot: number | null; slotOdds?: number[] | null }) => ({ leagueId: 'league', seasonYear: 2027, sourceVersion: 'source',
+    seasonGames: 1, teams: league, games: [], picks: [{ id: 'pick', draftYear: 2027, round: 1, originalOwnerId: 'team-0', bands, ...pick }] })
+  const onSlot = (slot: number) => Array.from({ length: 10 }, (_, index) => Number(index === slot - 1))
+
+  it('prices a pick sure to land fourth of ten as one third early and two thirds middle', () => {
+    const [row] = buildPickPredictions(input({ slot: null, slotOdds: onSlot(4) }))
+    expect(row.odds.early).toBeCloseTo(1 / 3, 12)
+    expect(row.odds.mid).toBeCloseTo(2 / 3, 12)
+    expect(row.odds.late).toBe(0)
+    expect(row.value).toBeCloseTo(750.1 / 3 + 496.7 * 2 / 3, 9)
+    expect(row.details).toEqual({ expectedSlot: 4, years: 0, model: 'slot-sim-v1' })
+  })
+
+  it('prices a pick split between first and last as half early and half late', () => {
+    const [row] = buildPickPredictions(input({ slot: null, slotOdds: onSlot(1).map((odds, index) => index === 9 ? 0.5 : odds / 2) }))
+    expect(row.odds).toEqual({ early: 0.5, mid: 0, late: 0.5 })
+    expect(row.value).toBeCloseTo((750.1 + 391.4) / 2, 9)
+    expect(row.details.expectedSlot).toBeCloseTo(5.5, 12)
+  })
+
+  it('prices a pick at its set draft slot once the order is known', () => {
+    const [row] = buildPickPredictions(input({ slot: 9, slotOdds: onSlot(2) }))
+    expect(row.odds).toEqual({ early: 0, mid: 0, late: 1 })
+    expect(row.value).toBe(391.4)
+  })
+
+  it('keeps the season-finish model for a pick the slot projection has not reached', () => {
+    const [row] = buildPickPredictions(input({ slot: null, slotOdds: null }))
+    expect(row.details.model).toBe('pick-finish-v1')
+    expect(row.odds.early + row.odds.mid + row.odds.late).toBeCloseTo(1, 12)
   })
 })
