@@ -12,7 +12,7 @@ The second command prints, for this season and for one to four years out:
 - the share projected exactly;
 - engine run times.
 
-Each accuracy row has a floor: the figures the approved design measured on the same 100 held-out leagues (the even-numbered ones of 1 to 200). That measurement was one draw of those leagues, so a row is below the floor only when it is worse than the design's figure by more than two standard errors of the difference between two draws. The command exits 1 when any row is below its floor.
+Each accuracy row has a hard limit: the figures the approved design measured on the same 100 held-out leagues (the even-numbered ones of 1 to 200). A row passes only when its share within one slot is at least the design's figure and its average miss is at most the design's figure. Each row also prints its standard error across leagues, for reading only: it widens no limit. The command exits 1 when any row misses its limit.
 
 The simulated leagues depend only on the box scores, not on the order `collect.mjs` happened to download them in, so two downloads give the same result.
 

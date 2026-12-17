@@ -1,10 +1,10 @@
-// Backtest of the projected pick slot engine (slot-sim-v1) against its accuracy floor.
+// Backtest of the projected pick slot engine (slot-sim-v1) against its accuracy limits.
 // Simulated 10-team leagues under Pancake's rules replay real NBA box scores from 2021-22 through 2025-26:
 // managers draft a startup roster, set daily lineups, add at most one free agent a week, keep young players
 // on taxi for up to two seasons while they are rookies or short of 65 career games, and draft rookies in NBA
 // draft order with a linear draft, worst record first. Nobody trades.
 // At weeks 0, 4, 8 and 12 of each season the shipped engine projects every pick from what is known that day,
-// and each league's final standings give the real slots. Exits 1 when any row falls below the floor.
+// and each league's final standings give the real slots. Exits 1 when any row misses its limit.
 // Usage: node scripts/backtest/pick-slots/backtest.mjs <data directory from collect.mjs> [first league] [last league]
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
@@ -13,13 +13,10 @@ import path from 'node:path'
 const { lastTaxiYear, projectPickSlots } = createRequire(import.meta.url)('@pancake/core')
 
 // One team per slot, measured by the approved design on 100 held-out leagues (the even ones of 1 to 200):
-// share within one slot in percent and average miss in slots, as its evaluation printed them.
-// Those leagues kept every drafted rookie on taxi for one season and read box scores in download order; these
-// keep him for two, as Pancake does, and read them sorted, so they are another draw of the same leagues.
-// Both draws carry sampling error, so a row falls below the floor only when it is worse than the design's
-// figure by more than two standard errors of the difference between two draws: two times the square root of
-// two times this run's standard error, taken across leagues because one league's picks rise and fall together.
-const FLOOR = [
+// share within one slot in percent and average miss in slots, as its evaluation printed them. Each is a hard
+// limit: a row passes only when its share within one is at least the figure and its average miss at most it.
+// The standard errors print for reading and widen no limit.
+const LIMITS = [
     { key: '0w0', label: 'This season, preseason', withinOne: 49.4, miss: 1.94 },
     { key: '0w4', label: 'This season, week 4', withinOne: 58.7, miss: 1.55 },
     { key: '0w8', label: 'This season, week 8', withinOne: 68.1, miss: 1.21 },
@@ -349,7 +346,7 @@ function snapshotOn(world, year, season, week, today, teams, rostered, record, s
 }
 
 const world = loadWorld()
-const tally = new Map(FLOOR.map(row => [row.key, { count: 0, miss: 0, withinOne: 0, exact: 0, leagues: [] }]))
+const tally = new Map(LIMITS.map(row => [row.key, { count: 0, miss: 0, withinOne: 0, exact: 0, leagues: [] }]))
 const timings = []
 for (let league = firstLeague + (firstLeague % 2); league <= lastLeague; league += 2) {
     const projections = []
@@ -359,7 +356,7 @@ for (let league = firstLeague + (firstLeague % 2); league <= lastLeague; league 
         timings.push(performance.now() - started)
         projections.push({ season, week, snapshot, slots: result.projectedSlot })
     })
-    const own = new Map(FLOOR.map(row => [row.key, { count: 0, miss: 0, withinOne: 0 }]))
+    const own = new Map(LIMITS.map(row => [row.key, { count: 0, miss: 0, withinOne: 0 }]))
     for (const { season, week, snapshot, slots } of projections) {
         snapshot.picks.forEach((pick, i) => {
             if (pick.round !== 1) return
@@ -384,18 +381,18 @@ function clusterError(bucket, field) {
     return Math.sqrt(spread * k / (k - 1)) / bucket.count
 }
 
-let below = 0
-console.log('Checkpoint               Picks  Within one (design, allowance)   Average miss (design, allowance)   Exact')
-for (const row of FLOOR) {
+let missed = 0
+console.log('Checkpoint               Picks  Within one (limit, SE)       Average miss (limit, SE)      Exact')
+for (const row of LIMITS) {
     const bucket = tally.get(row.key)
     const withinOne = 100 * bucket.withinOne / bucket.count, miss = bucket.miss / bucket.count
-    const shareSlack = 200 * Math.SQRT2 * clusterError(bucket, 'withinOne'), missSlack = 2 * Math.SQRT2 * clusterError(bucket, 'miss')
-    const ok = withinOne >= row.withinOne - shareSlack && miss <= row.miss + missSlack
-    if (!ok) below++
-    console.log(`${row.label.padEnd(24)} ${String(bucket.count).padStart(5)}  ${withinOne.toFixed(1).padStart(5)}% (${row.withinOne.toFixed(1)}% ± ${shareSlack.toFixed(1)})      ${miss.toFixed(3).padStart(5)} (${row.miss.toFixed(2)} ± ${missSlack.toFixed(3)})        ${(100 * bucket.exact / bucket.count).toFixed(1).padStart(5)}%  ${ok ? 'ok' : 'BELOW FLOOR'}`)
+    const ok = withinOne >= row.withinOne && miss <= row.miss
+    if (!ok) missed++
+    const shareError = 100 * clusterError(bucket, 'withinOne'), missError = clusterError(bucket, 'miss')
+    console.log(`${row.label.padEnd(24)} ${String(bucket.count).padStart(5)}  ${withinOne.toFixed(2).padStart(6)}% (${row.withinOne.toFixed(1)}%, ${shareError.toFixed(2)})      ${miss.toFixed(3).padStart(5)} (${row.miss.toFixed(2)}, ${missError.toFixed(3)})        ${(100 * bucket.exact / bucket.count).toFixed(1).padStart(5)}%  ${ok ? 'ok' : 'MISSES LIMIT'}`)
 }
 timings.sort((a, b) => a - b)
 const at = share => timings[Math.min(timings.length - 1, Math.floor(share * timings.length))].toFixed(2)
 console.log(`Engine runs ${timings.length}: median ${at(0.5)} ms, 95th ${at(0.95)} ms, 99th ${at(0.99)} ms, slowest ${timings[timings.length - 1].toFixed(2)} ms`)
-if (below) { console.log(`${below} row(s) below the floor`); process.exit(1) }
-console.log('Every row meets the floor')
+if (missed) { console.log(`${missed} row(s) miss their limit`); process.exit(1) }
+console.log('Every row meets its limit')
