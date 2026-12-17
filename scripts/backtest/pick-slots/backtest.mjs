@@ -37,7 +37,7 @@ const SCORING = { pts: 1, reb: 1, ast: 2, stl: 4, blk: 4, to: -2, tpm: 1, fgm: 2
 
 const addDays = (date, days) => new Date(Date.parse(date) + days * 86400e3).toISOString().slice(0, 10)
 // Box score times are UTC; six hours back puts every evening tipoff on its US calendar day.
-const gameDay = iso => new Date(Date.parse(iso) - 6 * 3600e3).toISOString().slice(0, 10)
+export const gameDay = iso => new Date(Date.parse(iso) - 6 * 3600e3).toISOString().slice(0, 10)
 const fantasyPoints = line => Object.entries(SCORING).reduce((sum, [stat, weight]) => sum + weight * (line[stat] || 0), 0)
 function random(seed) {
     let a = seed >>> 0 || 1, b = 0x9e3779b9
@@ -77,10 +77,12 @@ export function loadWorld(dataDir, lastSeason = LAST_SEASON) {
             if (!teamDates.has(row.t)) teamDates.set(row.t, new Set())
             teamDates.get(row.t).add(date)
             let player = players.get(row.a)
-            if (!player) players.set(row.a, player = { id: row.a, position: row.p, lines: [] })
-            player.position = row.p || player.position
+            if (!player) players.set(row.a, player = { id: row.a, lines: [] })
+            // A lineup uses the position the player had in that game, or his last one before it when the box score
+            // leaves it out: never one he is listed at later.
+            const position = row.p || player.lines[player.lines.length - 1]?.position || null
             const played = !row.dnp && row.min > 0
-            player.lines.push({ date, team: row.t, points: played ? fantasyPoints(row) : 0, played })
+            player.lines.push({ date, team: row.t, points: played ? fantasyPoints(row) : 0, played, position })
         }
         const summary = new Map()
         for (const player of players.values()) {
@@ -245,7 +247,7 @@ export function runLeague(world, league, observe) {
                     for (const id of ranked) {
                         const line = year.players.get(id)?.byDay.get(date)
                         if (!line || !line.played) continue
-                        const eligible = ELIGIBLE[year.players.get(id).position] ?? []
+                        const eligible = ELIGIBLE[line.position] ?? []
                         let slot = open.findIndex(name => eligible[0] === name)
                         if (slot < 0) slot = open.findIndex(name => eligible.includes(name))
                         if (slot < 0) slot = open.indexOf('UTIL')
