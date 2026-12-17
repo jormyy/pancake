@@ -91,6 +91,9 @@ BEGIN
     WHERE player->>'memberId'=f.member_ids[2]::text),'an active player has no taxi start');
   PERFORM pg_temp.check_rules(jsonb_array_length(input->'freeAgents')=1 AND (input->'freeAgents'->0->>'perGame')::numeric=30
     AND input->'freeAgents'->0->>'games'='5','free agents leave out rostered, injured and under-three-game players');
+  PERFORM pg_temp.check_rules((SELECT regular_season_end IS NULL FROM public.league_seasons WHERE id=f.season_id)
+    AND input->'games'='[["2090-10-30","XRA","XRC"]]'::jsonb,
+    'a season with no cutoff date still gives the engine the games left in its unfinished matchup weeks');
   PERFORM pg_temp.check_rules(input->'nbaTeamGames'->'XRA'='{"played":2,"left":1}'::jsonb
     AND input->'nbaTeamGames'->'XRC'='{"played":0,"left":1}'::jsonb,'team games count regular-season games only, played and left');
   DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100901','0029100902','0029100903','0019100904');

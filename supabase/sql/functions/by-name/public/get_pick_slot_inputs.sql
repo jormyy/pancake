@@ -65,9 +65,14 @@ BEGIN
       LEFT JOIN public.matchup_forecasts forecast ON forecast.matchup_id=matchup.id AND forecast.valid_until>now()
       WHERE matchup.league_season_id=season.id AND matchup.matchup_type='regular_season'
         AND NOT matchup.is_finalized AND NOT matchup.is_voided),
+    -- The league's last regular-season matchup week ends the games, since a new or advanced season leaves
+    -- regular_season_end unset.
     'games',(SELECT COALESCE(jsonb_agg(jsonb_build_array(game.game_date,game.home_team,game.away_team) ORDER BY game.game_date,game.id),'[]'::jsonb)
       FROM public.nba_games game WHERE game.season_year=season.season_year AND public.is_regular_season_game_id(game.nba_game_id)
-        AND game.game_date BETWEEN today AND season.regular_season_end AND game.status<>'Final'),
+        AND game.status<>'Final' AND game.game_date BETWEEN today AND (SELECT max(last_week.week_end) FROM public.matchups matchup
+          JOIN public.season_weeks last_week ON last_week.season_year=season.season_year
+            AND last_week.week_number=COALESCE(matchup.end_week_number,matchup.week_number)
+          WHERE matchup.league_season_id=season.id AND matchup.matchup_type='regular_season' AND NOT matchup.is_voided)),
     'players',(SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId',roster.member_id,
       'location',CASE WHEN roster.is_on_taxi THEN 'taxi' WHEN roster.is_on_ir THEN 'ir' ELSE 'active' END,
       'projection',projection.projection_fantasy_points,
