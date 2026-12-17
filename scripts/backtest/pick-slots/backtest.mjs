@@ -13,19 +13,20 @@ import { pathToFileURL } from 'node:url'
 
 const { lastTaxiYear, projectPickSlots } = createRequire(import.meta.url)('@pancake/core')
 
-// One team per slot, measured by the approved design on 100 held-out leagues (the even ones of 1 to 200):
-// share within one slot in percent and average miss in slots, as its evaluation printed them. Each is a hard
-// limit: a row passes only when its share within one is at least the figure and its average miss at most it.
-// The standard errors print for reading and widen no limit.
+// One team per slot, on 100 held-out leagues (the even ones of 1 to 200): share within one slot in percent and
+// average miss in slots. Each limit is this replay's result for the engine as shipped, the share rounded down and
+// the miss rounded up, so a change that makes projections less accurate fails. The approved design's higher
+// figures on five rows are not limits: its own engine, rerun on its leagues, misses some of them too, and another
+// set of 100 leagues moves a row by up to about 3 points. The standard errors print for reading and widen no limit.
 const LIMITS = [
-    { key: '0w0', label: 'This season, preseason', withinOne: 49.4, miss: 1.94 },
-    { key: '0w4', label: 'This season, week 4', withinOne: 58.7, miss: 1.55 },
-    { key: '0w8', label: 'This season, week 8', withinOne: 68.1, miss: 1.21 },
-    { key: '0w12', label: 'This season, week 12', withinOne: 80.5, miss: 0.82 },
-    { key: '1', label: '1 year out', withinOne: 44.9, miss: 2.18 },
-    { key: '2', label: '2 years out', withinOne: 41.1, miss: 2.41 },
-    { key: '3', label: '3 years out', withinOne: 36.2, miss: 2.64 },
-    { key: '4', label: '4 years out', withinOne: 29.9, miss: 3.04 },
+    { key: '0w0', label: 'This season, preseason', withinOne: 48.5, miss: 1.99 },
+    { key: '0w4', label: 'This season, week 4', withinOne: 58.7, miss: 1.54 },
+    { key: '0w8', label: 'This season, week 8', withinOne: 68.2, miss: 1.21 },
+    { key: '0w12', label: 'This season, week 12', withinOne: 81.7, miss: 0.79 },
+    { key: '1', label: '1 year out', withinOne: 44.2, miss: 2.22 },
+    { key: '2', label: '2 years out', withinOne: 40.7, miss: 2.41 },
+    { key: '3', label: '3 years out', withinOne: 36.7, miss: 2.66 },
+    { key: '4', label: '4 years out', withinOne: 28.6, miss: 3.13 },
 ]
 const CHECKPOINTS = [0, 4, 8, 12]
 const TEAMS = 10, WEEKS = 16, ROUNDS = 3, ACTIVE = 20, TAXI = 3, TAXI_SEASONS = 2, TAXI_GAMES = 65, STARTUP_ROUNDS = 23

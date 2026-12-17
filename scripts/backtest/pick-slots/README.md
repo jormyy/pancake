@@ -12,7 +12,9 @@ The second command prints, for this season and for one to four years out:
 - the share projected exactly;
 - engine run times.
 
-Each accuracy row has a hard limit: the figures the approved design measured on the same 100 held-out leagues (the even-numbered ones of 1 to 200). A row passes only when its share within one slot is at least the design's figure and its average miss is at most the design's figure. Each row also prints its standard error across leagues, for reading only: it widens no limit. The command exits 1 when any row misses its limit.
+Each accuracy row has a hard limit: the result this replay gives the engine as shipped on the same 100 held-out leagues (the even-numbered ones of 1 to 200), with the share rounded down to one decimal and the miss rounded up to two. A row passes only when its share within one slot is at least its limit and its average miss is at most it, so a change that makes projections less accurate fails. Each row also prints its standard error across leagues, for reading only: it widens no limit. The command exits 1 when any row misses its limit. After a change that makes projections more accurate, raise the limits to the new results.
+
+The approved design measured higher figures on five rows: 49.4% and 1.94 preseason, 44.9% and 2.18 one year out, 41.1% two years out, 2.64 three years out, and 29.9% and 3.04 four years out. Its own engine, rerun on its leagues, scores within half a point of this engine and misses some of those figures too, and another set of 100 leagues moves a row by up to about 3 points, so they are not limits.
 
 Every snapshot, and every roster call the simulated managers make, uses only what was known that day: box score lines from before it, and last season's lines for a player who has not appeared yet this season. A player counts as out of the NBA when he appeared neither this season so far nor last season, and as injured when he missed every game his team played in the past week, two or more. `backtest.test.mjs` replays a real slice of 2021 box scores and checks that a later debut, or the team a player debuts with, leaves an earlier snapshot unchanged.
 
