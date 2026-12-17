@@ -7,7 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { gunzipSync } from 'node:zlib'
-import { gameDay, loadWorld, runLeague } from './backtest.mjs'
+import { gameDay, LIMITS, loadWorld, meetsLimit, runLeague } from './backtest.mjs'
 
 // Real box score lines from the last week of 2020-21, the first two weeks of 2021-22 and the first five weeks of
 // 2022-23, as collect.mjs writes them.
@@ -77,4 +77,12 @@ test('a free agent who has not played by the preseason day is not picked up that
     assert.notDeepEqual(delayed.rostered, opening.rostered, 'the preseason picks up someone else when those players have not played')
     const neverDebut = returning.filter(line => !delayed.debutsLater.has(line.a))
     assert.deepEqual(replay(2023, 0, withSeason(2023, neverDebut)).snapshot, delayed.snapshot)
+})
+
+test('each accuracy row fails when one more pick lands outside one slot, or the misses add one more slot', () => {
+    for (const limit of LIMITS) {
+        assert.equal(meetsLimit(limit, { ...limit }), true, limit.label)
+        assert.equal(meetsLimit(limit, { ...limit, withinOne: limit.withinOne - 1 }), false, limit.label)
+        assert.equal(meetsLimit(limit, { ...limit, slotsMissed: limit.slotsMissed + 1 }), false, limit.label)
+    }
 })

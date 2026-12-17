@@ -13,21 +13,27 @@ import { pathToFileURL } from 'node:url'
 
 const { lastTaxiYear, projectPickSlots } = createRequire(import.meta.url)('@pancake/core')
 
-// One team per slot, on 100 held-out leagues (the even ones of 1 to 200): share within one slot in percent and
-// average miss in slots. Each limit is this replay's result for the engine as shipped, the share rounded down and
-// the miss rounded up, so a change that makes projections less accurate fails. The approved design's higher
-// figures on five rows are not limits: its own engine, rerun on its leagues, misses some of them too, and another
-// set of 100 leagues moves a row by up to about 3 points. The standard errors print for reading and widen no limit.
-const LIMITS = [
-    { key: '0w0', label: 'This season, preseason', withinOne: 48.5, miss: 1.99 },
-    { key: '0w4', label: 'This season, week 4', withinOne: 58.7, miss: 1.54 },
-    { key: '0w8', label: 'This season, week 8', withinOne: 68.2, miss: 1.21 },
-    { key: '0w12', label: 'This season, week 12', withinOne: 81.7, miss: 0.79 },
-    { key: '1', label: '1 year out', withinOne: 44.2, miss: 2.22 },
-    { key: '2', label: '2 years out', withinOne: 40.7, miss: 2.41 },
-    { key: '3', label: '3 years out', withinOne: 36.7, miss: 2.66 },
-    { key: '4', label: '4 years out', withinOne: 28.6, miss: 3.13 },
+// One team per slot, on 100 held-out leagues (the even ones of 1 to 200). Each limit is this replay's exact result
+// for the engine as shipped: the first-round picks it projected, how many landed within one slot of their real
+// slot, and the sum of every miss in slots. A row passes only when its share within one slot is at least the
+// limit's and its average miss at most the limit's, compared exactly, so a change that projects even one pick
+// worse fails. The approved design's higher figures on five rows are not limits: its own engine, rerun on its
+// leagues, misses some of them too, and another set of 100 leagues moves a row by up to about 3 points. The
+// standard errors print for reading and widen no limit.
+export const LIMITS = [
+    { key: '0w0', label: 'This season, preseason', picks: 5000, withinOne: 2426, slotsMissed: 9906 },
+    { key: '0w4', label: 'This season, week 4', picks: 5000, withinOne: 2939, slotsMissed: 7656 },
+    { key: '0w8', label: 'This season, week 8', picks: 5000, withinOne: 3413, slotsMissed: 6016 },
+    { key: '0w12', label: 'This season, week 12', picks: 5000, withinOne: 4087, slotsMissed: 3918 },
+    { key: '1', label: '1 year out', picks: 16000, withinOne: 7083, slotsMissed: 35462 },
+    { key: '2', label: '2 years out', picks: 12000, withinOne: 4893, slotsMissed: 28844 },
+    { key: '3', label: '3 years out', picks: 8000, withinOne: 2941, slotsMissed: 21274 },
+    { key: '4', label: '4 years out', picks: 4000, withinOne: 1144, slotsMissed: 12516 },
 ]
+// Cross-multiplied in whole numbers, so no rounding can let a decline through; a run over other leagues compares
+// its shares and averages with the limit's.
+export const meetsLimit = (limit, result) =>
+    result.withinOne * limit.picks >= limit.withinOne * result.picks && result.slotsMissed * limit.picks <= limit.slotsMissed * result.picks
 const CHECKPOINTS = [0, 4, 8, 12]
 const TEAMS = 10, WEEKS = 16, ROUNDS = 3, ACTIVE = 20, TAXI = 3, TAXI_SEASONS = 2, TAXI_GAMES = 65, STARTUP_ROUNDS = 23
 const FIRST_SEASON = 2022, LAST_SEASON = 2026
@@ -396,14 +402,20 @@ function main() {
     }
 
     let missed = 0
-    console.log('Checkpoint               Picks  Within one (limit, SE)       Average miss (limit, SE)      Exact')
+    const percent = (part, whole) => (100 * part / whole).toFixed(2)
+    console.log('Checkpoint               Picks   Within one slot: count, share (limit; SE)   Slots missed: total, average (limit; SE)   Exact')
     for (const row of LIMITS) {
         const bucket = tally.get(row.key)
-        const withinOne = 100 * bucket.withinOne / bucket.count, miss = bucket.miss / bucket.count
-        const ok = withinOne >= row.withinOne && miss <= row.miss
+        const ok = meetsLimit(row, { picks: bucket.count, withinOne: bucket.withinOne, slotsMissed: bucket.miss })
         if (!ok) missed++
-        const shareError = 100 * clusterError(bucket, 'withinOne'), missError = clusterError(bucket, 'miss')
-        console.log(`${row.label.padEnd(24)} ${String(bucket.count).padStart(5)}  ${withinOne.toFixed(2).padStart(6)}% (${row.withinOne.toFixed(1)}%, ${shareError.toFixed(2)})      ${miss.toFixed(3).padStart(5)} (${row.miss.toFixed(2)}, ${missError.toFixed(3)})        ${(100 * bucket.exact / bucket.count).toFixed(1).padStart(5)}%  ${ok ? 'ok' : 'MISSES LIMIT'}`)
+        const within = `${bucket.withinOne} ${percent(bucket.withinOne, bucket.count)}% (${row.withinOne} of ${row.picks}, ${percent(row.withinOne, row.picks)}%; ${(100 * clusterError(bucket, 'withinOne')).toFixed(2)})`
+        const miss = `${bucket.miss} ${(bucket.miss / bucket.count).toFixed(3)} (${row.slotsMissed}, ${(row.slotsMissed / row.picks).toFixed(3)}; ${clusterError(bucket, 'miss').toFixed(3)})`
+        console.log(`${row.label.padEnd(24)} ${String(bucket.count).padStart(5)}   ${within.padEnd(42)}  ${miss.padEnd(40)}  ${percent(bucket.exact, bucket.count).padStart(6)}%  ${ok ? 'ok' : 'MISSES LIMIT'}`)
+    }
+    console.log('This run as LIMITS rows:')
+    for (const row of LIMITS) {
+        const bucket = tally.get(row.key)
+        console.log(`    { key: '${row.key}', label: '${row.label}', picks: ${bucket.count}, withinOne: ${bucket.withinOne}, slotsMissed: ${bucket.miss} },`)
     }
     timings.sort((a, b) => a - b)
     const at = share => timings[Math.min(timings.length - 1, Math.floor(share * timings.length))].toFixed(2)
