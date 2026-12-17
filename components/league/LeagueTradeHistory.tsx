@@ -6,7 +6,7 @@ import { ListHeader } from '@/components/ui/ListHeader'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { colors, spacing, textStyles } from '@/constants/tokens'
 import { formatLeagueDate } from '@/lib/timezone'
-import type { CompletedTradeHistory, ManagerTradeCount, TradeSeason } from '@/lib/league-history'
+import { historyAssetLabel, type CompletedTradeHistory, type ManagerTradeCount, type TradeSeason } from '@/lib/league-history'
 
 function seasonLabel(year: number) {
     return `${year - 1}–${String(year).slice(-2)}`
@@ -125,7 +125,7 @@ export function LeagueTradeHistory({ trades, tradeCounts, tradeSeasons }: {
                                         {trade.participants.map(participant => (
                                             <View key={participant.memberId} style={styles.participant}>
                                                 <Text style={textStyles.rowTitle} numberOfLines={1}>{participant.teamName}</Text>
-                                                <Text style={textStyles.meta}>{`Received ${participant.received.length ? participant.received.map(asset => asset.label).join(' · ') : 'no assets'}`}</Text>
+                                                <Text style={textStyles.meta}>{`Received ${participant.received.length ? participant.received.map(historyAssetLabel).join(' · ') : 'no assets'}`}</Text>
                                             </View>
                                         ))}
                                     </View>

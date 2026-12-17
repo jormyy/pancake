@@ -9,7 +9,10 @@ import { AssetList } from '@/components/trades/TradeCard'
 import { TradeBlockListingRow, TradeBlockPickRow } from '@/components/trades/TradeListRow'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
+import { LeagueTradeHistory } from '@/components/league/LeagueTradeHistory'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
+import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
+import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { colors, fontWeight } from '@/constants/tokens'
 import { storedDraftYear } from '@/lib/picks'
 
@@ -151,6 +154,9 @@ describe('slot beside every pick', () => {
                 myMemberId: 'a', faabEnabled: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: () => 'B',
                 onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), blockedPlayerIds: new Set<string>(), blockedPickIds: new Set<string>(),
                 onPlayerDestinationChange: vi.fn(), onPickDestinationChange: vi.fn(), onFaabChange: vi.fn() }),
+            React.createElement(TradeAnalysisSummary, { participantName: String, analysis: { strategy: 'overall', teams: [], sources: [], confidence: 0.7, missingInputs: [], assumptions: [],
+                assets: [{ kind: 'pick', assetId: 'pick', label: tradeAnalysisPickLabel(slotted), values: { overall: 619, contend: 619, rebuild: 619 }, ranges: {},
+                    components: { production: 0, projection: 0, market: 705, age: 0, healthMultiplier: 1, movementMultiplier: 1, replacement: 0, rosterSlot: 0, package: 0, shortTermPoints: 0, longTermValue: 705 }, sources: [], confidence: 0.7, missingInputs: [], assumptions: [] }] } }),
         )) })
         const slots = slotNodes()
         expect(slots).toHaveLength(8)
@@ -159,6 +165,8 @@ describe('slot beside every pick', () => {
             const ownLine = React.Children.toArray(label.props.children).length === 1
             expect(ownLine || label.props.numberOfLines === undefined || label.props.numberOfLines >= 2).toBe(true)
         }
+        const analysed = screen.root.findAll(node => node.type === ('Text' as React.ElementType) && node.props.children === tradeAnalysisPickLabel(slotted))
+        expect(analysed.map(node => node.props.numberOfLines)).toEqual([2])
         const [lock] = screen.root.findAllByType(LockedAssetNotice).filter(node => node.props.locks.length)
         expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
     })
@@ -168,5 +176,20 @@ describe('slot beside every pick', () => {
         expect(slotNodes().map(node => ownText(node).trim())).toEqual(Array(6).fill('(1.07)'))
         expect(spokenLabels()).toContain('2028 Round 1 (pick 7 of round 1)')
         expect(spokenLabels().join('\n')).not.toContain('projected')
+    })
+
+    // Review finding: League > History trades listed each pick as a bare label with no slot.
+    it('shows each pick slot in completed trade history', async () => {
+        const asset = (round: number, slots: { projectedSlot?: number; draftSlot?: number }) => ({ kind: 'pick' as const,
+            label: `2028 Round ${round} (orig. B)`, seasonYear: 2028, round, originalTeamName: 'B', ...slots })
+        await act(async () => { screen = create(React.createElement(LeagueTradeHistory, {
+            trades: [{ id: 'trade', seasonId: 'season', completedAt: '2027-10-24T12:00:00Z', participants: [
+                { memberId: 'a', teamName: 'A', received: [asset(1, { projectedSlot: 4 }), asset(2, { projectedSlot: 4, draftSlot: 7 }), { kind: 'faab', label: '$5 FAAB' }] },
+                { memberId: 'b', teamName: 'B', received: [{ kind: 'pick', label: '2029 Round 1 (orig. A)' }] },
+            ] }],
+            tradeCounts: [], tradeSeasons: [{ id: 'season', year: 2028, isCurrent: true, count: 1, withoutManagers: 0 }],
+        })) })
+        expect(text()).toContain('Received 2028 Round 1 (proj.\u00a01.04) (orig. B) · 2028 Round 2 (2.07) (orig. B) · $5 FAAB')
+        expect(text()).toContain('Received 2029 Round 1 (orig. A)')
     })
 })

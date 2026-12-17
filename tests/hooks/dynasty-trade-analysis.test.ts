@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 import type { TradeEstimateQuote } from '@/lib/trade-estimates'
+import { storedDraftYear } from '@/lib/picks'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string }) => void),
     delay: false, pendingRefresh: null as null | (() => void) }))
@@ -153,4 +154,20 @@ it('rejects a historical response after switching to editable terms', async () =
     await render(base)
     await act(async () => { previous.resolve({ ...quote('old'), tradeId: 'completed-trade' }); await previous.promise })
     expect(latest.quote?.id).toBe('quote-a')
+})
+
+// Review finding: the trade analysis named each pick by the valuation service's bare label, without the slot other pick screens show.
+it('labels each analysed pick with its slot, and the draft order slot once it is set', async () => {
+    const pick = (pickId: string, slots: { projectedSlot: number; draftSlot?: number }) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', ...slots })
+    const valued = (assetId: string, label: string) => ({ kind: 'pick' as const, assetId, label, values: { overall: 619, contend: 619, rebuild: 619 },
+        ranges: {}, components: { production: 0, projection: 0, market: 705, age: 0, healthMultiplier: 1, movementMultiplier: 1, replacement: 0, rosterSlot: 0, package: 0, shortTermPoints: 0, longTermValue: 705 }, sources: [], confidence: 0.7, missingInputs: [], assumptions: [] })
+    const analysed = quote()
+    analysed.analysis.assets = [valued('projected', '2028 Round 1 · A'), valued('ordered', '2028 Round 1 · A'), valued('elsewhere', '2029 Round 2 · B')]
+    mocks.request.mockResolvedValue(analysed)
+    const picks = [pick('projected', { projectedSlot: 4 }), pick('ordered', { projectedSlot: 4, draftSlot: 7 })]
+    await render({ ...base,
+        participants: [{ memberId: 'member-a', destinationIds: ['member-b'], defaultDestinationId: 'member-b', roster: [], picks,
+            selectedPlayerIds: new Set<string>(), selectedPickIds: new Set(['projected', 'ordered']), playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} }],
+        items: picks.map(({ pickId }) => ({ kind: 'pick' as const, pickId, fromMemberId: 'member-a', toMemberId: 'member-b' })) })
+    expect(latest.analysis?.assets.map(asset => asset.label)).toEqual(['2028 Round 1 (proj.\u00a01.04) · A', '2028 Round 1 (1.07) · A', '2029 Round 2 · B'])
 })

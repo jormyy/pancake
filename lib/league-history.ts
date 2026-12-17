@@ -1,3 +1,6 @@
+import { storedDraftYear } from '@/lib/picks'
+import { tradePickLabel } from '@/lib/trade-pick-label'
+
 export type HistoryStanding = {
     memberId: string
     teamName: string
@@ -30,6 +33,11 @@ export type TradeSeason = {
 type HistoryTradeAsset = {
     kind: 'player' | 'pick' | 'faab'
     label: string
+    seasonYear?: number
+    round?: number
+    originalTeamName?: string
+    projectedSlot?: number | null
+    draftSlot?: number | null
 }
 
 type HistoryTradeParticipant = {
@@ -50,4 +58,12 @@ export type ManagerTradeCount = {
     teamName: string
     count: number
     seasonCounts?: Record<string, number>
+}
+
+// A pick reads as it does on trade screens, with its slot; an older server sends only the plain label.
+export function historyAssetLabel(asset: HistoryTradeAsset): string {
+    return asset.kind === 'pick' && asset.seasonYear != null && asset.round != null
+        ? tradePickLabel({ seasonYear: storedDraftYear(asset.seasonYear), round: asset.round, originalTeamName: asset.originalTeamName ?? 'Team',
+            projectedSlot: asset.projectedSlot, draftSlot: asset.draftSlot }, undefined, false)
+        : asset.label
 }

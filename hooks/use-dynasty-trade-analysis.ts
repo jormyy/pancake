@@ -7,6 +7,7 @@ import { type TradeEstimateQuote, type TradeRevaluation } from '@/lib/trade-esti
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 import type { Json } from '@/types/database'
 import type { MultiTeamTradeItemPayload, TradePickItem } from '@/lib/trades'
+import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
@@ -88,7 +89,7 @@ export function useDynastyTradeAnalysis(input: Input): {
                 if (cancelled || sequence.current !== request || currentScope.current !== scope) return
                 const analysis = { ...value.analysis, assets: value.analysis.assets.map(asset => {
                     const pick = asset.kind === 'pick' ? picksRef.current.get(asset.assetId) : undefined
-                    return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear } : asset
+                    return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear, label: tradeAnalysisPickLabel(pick) } : asset
                 }) }
                 setResult({ scope, value: { ...value, analysis }, error: null })
 

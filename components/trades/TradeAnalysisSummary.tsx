@@ -65,7 +65,7 @@ export function TradeAnalysisSummary({
                                         positions={player?.eligible_positions ?? (player?.position ? [player.position] : [])}
                                         injuryStatus={player?.injury_status} yearsExp={player?.years_exp} careerGames={player?.career_regular_season_games}
                                         stats={<Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>} /> : <View style={styles.assetCopy}>
-                                        <Text style={styles.assetName} numberOfLines={1}>{asset.label}</Text>
+                                        <Text style={styles.assetName} numberOfLines={2}>{asset.label}</Text>
                                         <Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>
                                     </View>}
                                 </View>
