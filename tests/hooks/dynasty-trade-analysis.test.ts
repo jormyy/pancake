@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 import type { TradeEstimateQuote } from '@/lib/trade-estimates'
 import { storedDraftYear } from '@/lib/picks'
+import { analysedPick } from '@/lib/trade-pick-label'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string }) => void),
     delay: false, pendingRefresh: null as null | (() => void) }))
@@ -170,6 +171,11 @@ it('labels each analysed pick with its slot, and the draft order slot once it is
             selectedPlayerIds: new Set<string>(), selectedPickIds: new Set(['projected', 'ordered']), playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} }],
         items: picks.map(({ pickId }) => ({ kind: 'pick' as const, pickId, fromMemberId: 'member-a', toMemberId: 'member-b' })) })
     expect(latest.analysis?.assets.map(asset => asset.label)).toEqual(['2028 Round 1 (proj.\u00a01.04) · A', '2028 Round 1 (1.07) · A', '2029 Round 2 · B'])
+    expect(latest.analysis?.assets.map(analysedPick)).toEqual([
+        { seasonYear: 2028, round: 1, originalTeamName: 'A', projectedSlot: 4, draftSlot: undefined },
+        { seasonYear: 2028, round: 1, originalTeamName: 'A', projectedSlot: 4, draftSlot: 7 },
+        null,
+    ])
 })
 
 // The ask: the slot changes as each day's projection refreshes, and the real slot replaces it once the draft order is set.

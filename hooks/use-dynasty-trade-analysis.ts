@@ -116,7 +116,8 @@ export function useDynastyTradeAnalysis(input: Input): {
     const labelled = useRef<{ valued: DynastyTradeAnalysis | null; pickLabels: string; analysis: DynastyTradeAnalysis | null }>({ valued: null, pickLabels: '', analysis: null })
     if (labelled.current.valued !== valued || labelled.current.pickLabels !== pickLabels) labelled.current = { valued, pickLabels, analysis: valued && { ...valued, assets: valued.assets.map(asset => {
         const pick = asset.kind === 'pick' ? picks.get(asset.assetId) : undefined
-        return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear, label: tradeAnalysisPickLabel(pick) } : asset
+        return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear, originalTeamName: pick.originalTeamName,
+            projectedSlot: pick.projectedSlot, draftSlot: pick.draftSlot, label: tradeAnalysisPickLabel(pick) } : asset
     }) } }
     return {
         analysis: labelled.current.analysis,

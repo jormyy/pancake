@@ -129,6 +129,7 @@ describe('slot beside every pick', () => {
     const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
     const slotNodes = () => screen.root.findAll(node => node.type === ('Text' as React.ElementType) && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
     const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
+    const shownText = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shownText(child)).join('')
 
     it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
         await act(async () => { screen = create(everySurface({ projectedSlot: 4 })) })
@@ -151,6 +152,7 @@ describe('slot beside every pick', () => {
     // Review finding: on a phone the slot sat on one line beside badges, locks and buttons and could be cut off.
     it('lets a narrow pick label wrap so its slot is never cut off', async () => {
         const slotted = { ...pick, projectedSlot: 4 }
+        const stamped = { seasonYear: slotted.seasonYear, round: 1, originalTeamName: 'A', projectedSlot: 4 }
         await act(async () => { screen = create(React.createElement(React.Fragment, null, everySurface({ projectedSlot: 4 }),
             React.createElement(TradePickLabel, { pick: slotted }),
             React.createElement(ParticipantTradePanel, { participant: { memberId: 'a', destinationIds: ['b'], defaultDestinationId: 'b', roster: [], picks: [slotted],
@@ -159,18 +161,18 @@ describe('slot beside every pick', () => {
                 onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), blockedPlayerIds: new Set<string>(), blockedPickIds: new Set<string>(),
                 onPlayerDestinationChange: vi.fn(), onPickDestinationChange: vi.fn(), onFaabChange: vi.fn() }),
             React.createElement(TradeAnalysisSummary, { participantName: String, analysis: { strategy: 'overall', teams: [], sources: [], confidence: 0.7, missingInputs: [], assumptions: [],
-                assets: [{ kind: 'pick', assetId: 'pick', label: tradeAnalysisPickLabel(slotted), values: { overall: 619, contend: 619, rebuild: 619 }, ranges: {},
+                assets: [{ kind: 'pick', assetId: 'pick', label: tradeAnalysisPickLabel(slotted), ...stamped, values: { overall: 619, contend: 619, rebuild: 619 }, ranges: {},
                     components: { production: 0, projection: 0, market: 705, age: 0, healthMultiplier: 1, movementMultiplier: 1, replacement: 0, rosterSlot: 0, package: 0, shortTermPoints: 0, longTermValue: 705 }, sources: [], confidence: 0.7, missingInputs: [], assumptions: [] }] } }),
         )) })
         const slots = slotNodes()
-        expect(slots).toHaveLength(8)
+        expect(slots).toHaveLength(9)
         for (const node of slots) {
             const label = node.parent!
             const ownLine = React.Children.toArray(label.props.children).length === 1
             expect(ownLine || label.props.numberOfLines === undefined || label.props.numberOfLines >= 2).toBe(true)
         }
-        const analysed = screen.root.findAll(node => node.type === ('Text' as React.ElementType) && node.props.children === tradeAnalysisPickLabel(slotted))
-        expect(analysed.map(node => node.props.numberOfLines)).toEqual([2])
+        const analysed = slots.filter(node => node.parent!.props.accessibilityLabel === '2028 Round 1 (projected pick 4 of round 1) · A')
+        expect(analysed.map(node => node.parent!.props.numberOfLines)).toEqual([2])
         const [lock] = screen.root.findAllByType(LockedAssetNotice).filter(node => node.props.locks.length)
         expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
     })
@@ -202,7 +204,31 @@ describe('slot beside every pick', () => {
             ] }],
             tradeCounts: [], tradeSeasons: [{ id: 'season', year: 2028, isCurrent: true, count: 1, withoutManagers: 0 }],
         })) })
-        expect(text()).toContain('Received 2028 Round 1 (proj.\u00a01.04) (orig. B) · 2028 Round 2 (2.07) (orig. B) · $5 FAAB')
-        expect(text()).toContain('Received 2029 Round 1 (orig. A)')
+        const slots = slotNodes()
+        expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)', '(2.07)'])
+        for (const node of slots) expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+        const line = slots[0].parent!
+        expect(slots[1].parent).toBe(line)
+        expect(shownText(line)).toBe('Received 2028 Round 1 (proj.\u00a01.04) (orig. B) · 2028 Round 2 (2.07) (orig. B) · $5 FAAB')
+        expect(line.props.accessibilityLabel).toBe('Received 2028 Round 1 (projected pick 4 of round 1) (orig. B) · 2028 Round 2 (pick 7 of round 2) (orig. B) · $5 FAAB')
+        expect(spokenLabels()).toContain('Received 2029 Round 1 (orig. A)')
+    })
+
+    // The ask covers every pick, the trade analysis included; a screen reader hears the slot in words, not "proj. 1.04".
+    it('shows each analysed pick slot muted and speaks it in full, and keeps an older saved analysis label as it was', async () => {
+        const valued = (assetId: string, fields: { label: string } & Record<string, unknown>) => ({ kind: 'pick' as const, assetId, values: { overall: 619, contend: 619, rebuild: 619 }, ranges: {},
+            components: { production: 0, projection: 0, market: 705, age: 0, healthMultiplier: 1, movementMultiplier: 1, replacement: 0, rosterSlot: 0, package: 0, shortTermPoints: 0, longTermValue: 705 }, sources: [], confidence: 0.7, missingInputs: [], assumptions: [], ...fields })
+        const held = (round: number, slots: { projectedSlot: number; draftSlot?: number }) => ({ seasonYear: storedDraftYear(2028), round, originalTeamName: 'A', ...slots })
+        await act(async () => { screen = create(React.createElement(TradeAnalysisSummary, { participantName: String, analysis: { strategy: 'overall', teams: [], sources: [], confidence: 0.7, missingInputs: [], assumptions: [], assets: [
+            valued('projected', { label: tradeAnalysisPickLabel(held(1, { projectedSlot: 4 })), ...held(1, { projectedSlot: 4 }) }),
+            valued('ordered', { label: tradeAnalysisPickLabel(held(2, { projectedSlot: 4, draftSlot: 7 })), ...held(2, { projectedSlot: 4, draftSlot: 7 }) }),
+            valued('saved', { label: '2029 Round 1 · B', seasonYear: 2029, round: 1 }),
+        ] } })) })
+        const slots = slotNodes()
+        expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)', '(2.07)'])
+        for (const node of slots) expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+        expect(slots.map(node => shownText(node.parent!))).toEqual(['2028 Round 1 (proj.\u00a01.04) · A', '2028 Round 2 (2.07) · A'])
+        expect(slots.map(node => node.parent!.props.accessibilityLabel)).toEqual(['2028 Round 1 (projected pick 4 of round 1) · A', '2028 Round 2 (pick 7 of round 2) · A'])
+        expect(text()).toContain('2029 Round 1 · B')
     })
 })
