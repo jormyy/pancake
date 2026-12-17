@@ -83,7 +83,8 @@ it('shows the league pick lock after its label', async () => {
     await render(React.createElement(PicksBankList, { picks: [{ id: 'pick', seasonYear: storedDraftYear(2028), round: 1, isUsed: false, originalOwnerMemberId: 'me', currentOwnerMemberId: 'me', originalTeamName: 'Team', currentTeamName: 'Team' }], myMemberId: 'me', locks: [pickLock] }))
     check()
     const icon = screen.root.findByType(LockedAssetNotice)
-    expect((icon.parent!.children[0] as import('react-test-renderer').ReactTestInstance).props.children).toBe('2028 R1')
+    const label = icon.parent!.children[0] as import('react-test-renderer').ReactTestInstance
+    expect(React.Children.toArray(label.props.children).join('')).toBe('2028 R1')
 })
 
 it('explains a disabled drop without invoking the destructive action', async () => {
