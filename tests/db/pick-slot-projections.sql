@@ -1,0 +1,221 @@
+BEGIN;
+\ir rules-support.sql
+-- Projected draft slots: the daily job reads a league, saves one projected slot and its odds per unused pick, and
+-- every pick screen shows that slot until the draft order sets the real one.
+CREATE TEMP TABLE slot_fixture AS SELECT f.*, ARRAY[]::uuid[] AS pick_ids, NULL::uuid AS other_pick, NULL::uuid AS used_pick
+FROM pg_temp.rules_fixture(3,2091) f;
+GRANT SELECT ON slot_fixture TO authenticated;
+CREATE FUNCTION pg_temp.slot_rows(p_picks uuid[],p_slots int[],p_odds jsonb[]) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_agg(jsonb_build_object('id',p_picks[i],'slot',p_slots[i],'odds',p_odds[i]) ORDER BY i)
+  FROM generate_subscripts(p_picks,1) i
+$$;
+DO $$
+DECLARE f record; other record; picks uuid[]:=ARRAY[]::uuid[]; year int; member int; pick uuid;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  -- Two draft years of one round for three teams: picks[1..3] are 2091, picks[4..6] are 2092, by team.
+  FOREACH year IN ARRAY ARRAY[2091,2092] LOOP
+    FOR member IN 1..3 LOOP
+      pick:=gen_random_uuid();
+      picks:=picks||pick;
+      INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+      VALUES(pick,f.league_id,year,1,f.member_ids[member],f.member_ids[member]);
+    END LOOP;
+  END LOOP;
+  UPDATE slot_fixture SET pick_ids=picks,used_pick=gen_random_uuid();
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,used_at)
+  SELECT used_pick,f.league_id,2091,2,f.member_ids[1],f.member_ids[1],true,now() FROM slot_fixture;
+  SELECT * INTO other FROM pg_temp.rules_fixture(3,2091);
+  UPDATE slot_fixture SET other_pick=gen_random_uuid();
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+  SELECT other_pick,other.league_id,2091,1,other.member_ids[1],other.member_ids[1] FROM slot_fixture;
+  INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end)
+  VALUES(2091,1,'2090-10-22','2090-10-28'),(2091,2,'2090-10-29','2090-11-04');
+  INSERT INTO public.matchups(league_id,league_season_id,week_number,home_member_id,away_member_id,home_points,away_points,
+    winner_member_id,is_finalized,finalized_at)
+  VALUES(f.league_id,f.season_id,1,f.member_ids[1],f.member_ids[2],110.5,90,f.member_ids[1],true,now());
+  INSERT INTO public.matchups(league_id,league_season_id,week_number,home_member_id,away_member_id,home_points,away_points)
+  VALUES(f.league_id,f.season_id,2,f.member_ids[3],f.member_ids[1],20,35);
+END;
+$$;
+
+-- The reader gives the engine each team's record from finalized games, the games still to play and the unused picks.
+DO $$
+DECLARE f record; input jsonb;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  input:=public.get_pick_slot_inputs(f.league_id);
+  PERFORM pg_temp.check_rules(jsonb_array_length(input->'teams')=3,'the reader returns every team');
+  PERFORM pg_temp.check_rules((SELECT team->>'wins'='1' AND team->>'losses'='0' AND (team->>'pointsFor')::numeric=110.5
+    FROM jsonb_array_elements(input->'teams') team WHERE team->>'id'=f.member_ids[1]::text),'a finalized win counts for the winner');
+  PERFORM pg_temp.check_rules((SELECT team->>'wins'='0' AND team->>'losses'='1' FROM jsonb_array_elements(input->'teams') team
+    WHERE team->>'id'=f.member_ids[2]::text),'a finalized loss counts for the loser');
+  PERFORM pg_temp.check_rules((SELECT team->>'wins'='0' AND team->>'losses'='0' FROM jsonb_array_elements(input->'teams') team
+    WHERE team->>'id'=f.member_ids[3]::text),'an unfinished game counts for nobody');
+  PERFORM pg_temp.check_rules(jsonb_array_length(input->'matchups')=1 AND input->'matchups'->0->>'week'='2'
+    AND input->'matchups'->0->>'weekStart'='2090-10-29' AND (input->'matchups'->0->>'awayPoints')::numeric=35,
+    'the unfinished week is returned with its dates and points so far');
+  PERFORM pg_temp.check_rules((SELECT array_agg(pick->>'id' ORDER BY pick->>'id') FROM jsonb_array_elements(input->'picks') pick)
+    =(SELECT array_agg(id::text ORDER BY id::text) FROM unnest(f.pick_ids) id),'the reader returns this league''s unused picks only');
+  PERFORM pg_temp.check_rules(input->'previousTeams'='null'::jsonb,'a league without a finished season has no previous records');
+END;
+$$;
+
+-- The reader gives the later-season roster plan the league's roster limits, each taxi player's tenure, the best healthy
+-- free agents for the waiver floor and every NBA team's games played and left for the taxi games rule.
+DO $$
+DECLARE f record; input jsonb; rookie uuid:=gen_random_uuid(); starter uuid:=gen_random_uuid(); healthy uuid:=gen_random_uuid();
+  injured uuid:=gen_random_uuid(); new_agent uuid:=gen_random_uuid();
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  UPDATE public.leagues SET roster_size=17,taxi_slots=3,taxi_max_seasons=2 WHERE id=f.league_id;
+  INSERT INTO public.players(id,first_name,last_name,nba_team,career_regular_season_games,injury_status) VALUES
+    (rookie,'Synthetic','Rookie','XRA',10,NULL),(starter,'Synthetic','Starter','XRA',400,NULL),
+    (healthy,'Synthetic','Healthy','XRB',300,NULL),(injured,'Synthetic','Injured','XRB',300,'Out'),
+    (new_agent,'Synthetic','New','XRB',2,NULL);
+  PERFORM private.authorize_taxi_acquisition(f.league_id,f.season_id,f.member_ids[1],rookie,'draft',gen_random_uuid());
+  INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id,acquired_via,is_on_taxi)
+    VALUES(f.league_id,f.season_id,f.member_ids[1],rookie,'draft',true),(f.league_id,f.season_id,f.member_ids[2],starter,'draft',false);
+  INSERT INTO public.player_season_averages(league_id,league_season_id,season_year,player_id,averages,avg_fantasy_points,version) VALUES
+    (f.league_id,f.season_id,2091,starter,'{"games_played":10}',60,1),(f.league_id,f.season_id,2091,healthy,'{"games_played":5}',30,1),
+    (f.league_id,f.season_id,2091,injured,'{"games_played":5}',40,1),(f.league_id,f.season_id,2091,new_agent,'{"games_played":2}',50,1);
+  INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status) VALUES
+    ('0029100901',2091,1,'2090-10-23','XRA','XRB','Final'),('0029100902',2091,1,'2090-10-25','XRB','XRA','Final'),
+    ('0029100903',2091,2,'2090-10-30','XRA','XRC','Scheduled'),('0019100904',2091,1,'2090-10-10','XRA','XRB','Final');
+  input:=public.get_pick_slot_inputs(f.league_id);
+  PERFORM pg_temp.check_rules(input->>'rosterSize'='17' AND input->>'taxiMaxSeasons'='2','the reader returns the roster size and taxi seasons');
+  PERFORM pg_temp.check_rules((SELECT player->>'location'='taxi' AND player->>'careerGames'='10' AND player->>'taxiStart'='2091'
+    FROM jsonb_array_elements(input->'players') player WHERE player->>'memberId'=f.member_ids[1]::text),
+    'a taxi player carries his career games and the season his taxi time started');
+  PERFORM pg_temp.check_rules((SELECT player->'taxiStart'='null'::jsonb FROM jsonb_array_elements(input->'players') player
+    WHERE player->>'memberId'=f.member_ids[2]::text),'an active player has no taxi start');
+  PERFORM pg_temp.check_rules(jsonb_array_length(input->'freeAgents')=1 AND (input->'freeAgents'->0->>'perGame')::numeric=30
+    AND input->'freeAgents'->0->>'games'='5','free agents leave out rostered, injured and under-three-game players');
+  PERFORM pg_temp.check_rules(input->'nbaTeamGames'->'XRA'='{"played":2,"left":1}'::jsonb
+    AND input->'nbaTeamGames'->'XRC'='{"played":0,"left":1}'::jsonb,'team games count regular-season games only, played and left');
+  DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100901','0029100902','0029100903','0019100904');
+  DELETE FROM public.player_season_averages WHERE league_id=f.league_id;
+  DELETE FROM public.roster_players WHERE league_id=f.league_id;
+  DELETE FROM public.players WHERE id IN (rookie,starter,healthy,injured,new_agent);
+END;
+$$;
+
+-- The save keeps one projected slot and its odds per pick, and refuses rows that would break the one-team-per-slot rule.
+DO $$
+DECLARE f record; odds jsonb[]:=ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]; rows jsonb; saved integer;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  rows:=pg_temp.slot_rows(f.pick_ids,ARRAY[1,2,3,3,1,2],odds||ARRAY[odds[3],odds[1],odds[2]]);
+  saved:=public.save_pick_slot_projections(f.league_id,rows,'slot-sim-v1');
+  PERFORM pg_temp.check_rules(saved=6,'every projected pick is saved');
+  PERFORM pg_temp.check_rules((SELECT projected_slot=3 AND projected_slot_odds=ARRAY[0.1,0.3,0.6]::real[]
+    AND slot_projection_version='slot-sim-v1' AND slot_projected_at IS NOT NULL FROM public.draft_picks WHERE id=f.pick_ids[4]),
+    'a saved pick keeps its slot, its odds in slot order, the model and the time');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,4],odds),'slot-sim-v1'),'Invalid projected pick slots or odds.','a slot past the team count fails');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],ARRAY['[0.6,0.3,0.0]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]),'slot-sim-v1'),
+    'Invalid projected pick slots or odds.','odds that do not sum to one fail');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],ARRAY['[0.7,0.3]','[0.3,0.7]','[0.5,0.5]']::jsonb[]),'slot-sim-v1'),
+    'Invalid projected pick slots or odds.','odds for a different number of teams fail');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,1,3],odds),'slot-sim-v1'),
+    'Two picks of one draft round share a projected slot.','two picks of one round cannot share a slot');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(ARRAY[f.other_pick],ARRAY[1],ARRAY['[1,0,0]']::jsonb[]),'slot-sim-v1'),
+    'Projected slots name a pick this league cannot project.','another league''s pick fails');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
+    pg_temp.slot_rows(ARRAY[f.used_pick],ARRAY[1],ARRAY['[1,0,0]']::jsonb[]),'slot-sim-v1'),
+    'Projected slots name a pick this league cannot project.','a used pick fails');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,rows,'slot-sim-v0'),
+    'Unknown pick slot projection version.','an unknown model fails');
+  PERFORM pg_temp.reject_rules(format('UPDATE public.draft_picks SET projected_slot_odds=NULL WHERE id=%L',f.pick_ids[1]),
+    '%draft_picks_projected_slot_valid%','a slot cannot be stored without its odds');
+  PERFORM pg_temp.reject_rules(format('UPDATE public.draft_picks SET projected_slot=4 WHERE id=%L',f.pick_ids[1]),
+    '%draft_picks_projected_slot_valid%','a stored slot cannot pass the number of odds');
+  saved:=public.save_pick_slot_projections(f.league_id,pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],odds),'slot-sim-v1');
+  PERFORM pg_temp.check_rules(saved=3 AND NOT EXISTS(SELECT 1 FROM public.draft_picks WHERE id=ANY(f.pick_ids[4:6])
+    AND num_nonnulls(projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)>0),
+    'a pick the newest projection leaves out loses its old slot');
+  PERFORM public.save_pick_slot_projections(f.league_id,rows,'slot-sim-v1');
+END;
+$$;
+
+-- Only the service role runs the job; members read slots through the pick screens.
+SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_projections(uuid,jsonb,text)','EXECUTE')
+  AND NOT has_function_privilege(role,'public.get_pick_slot_inputs(uuid)','EXECUTE')
+  AND NOT has_function_privilege(role,'public.enqueue_pick_slot_projections()','EXECUTE'),role||' cannot run the slot job')
+FROM unnest(ARRAY['anon','authenticated']) role;
+SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_projections(uuid,jsonb,text)','EXECUTE'),
+  'the service role can save projected slots');
+
+SELECT set_config('request.jwt.claim.sub',(SELECT user_ids[2]::text FROM slot_fixture),true);
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.check_rules((SELECT pick->>'projectedSlot'='3' AND pick->'draftSlot'='null'::jsonb
+  FROM jsonb_array_elements(public.view_picks(f.league_id,f.member_ids[2])->'picks') pick WHERE pick->>'id'=f.pick_ids[4]::text),
+  'the picks screen shows the projected slot before a draft order exists')
+FROM slot_fixture f;
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','',true);
+DO $$
+DECLARE f record; draft uuid:=gen_random_uuid();
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  INSERT INTO public.drafts(id,league_id,league_season_id) VALUES(draft,f.league_id,f.season_id);
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+  VALUES(draft,2,1,2,f.member_ids[1],f.pick_ids[4]);
+END;
+$$;
+SELECT set_config('request.jwt.claim.sub',(SELECT user_ids[2]::text FROM slot_fixture),true);
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.check_rules((SELECT pick->>'draftSlot'='2' AND pick->>'projectedSlot'='3'
+  FROM jsonb_array_elements(public.view_picks(f.league_id,f.member_ids[2])->'picks') pick WHERE pick->>'id'=f.pick_ids[4]::text),
+  'the picks screen gives the real slot once the draft order sets it')
+FROM slot_fixture f;
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','',true);
+
+-- Trade values read the slot odds, and a saved value names the model that priced it.
+DO $$
+DECLARE f record; input jsonb; source text:='slot-fixture-source'; bands jsonb:='{"early":700,"mid":500,"late":300}';
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
+  input:=public.get_pick_prediction_inputs(f.league_id);
+  PERFORM pg_temp.check_rules((SELECT pick->'slotOdds'=to_jsonb(ARRAY[0.1,0.3,0.6]::real[]) FROM jsonb_array_elements(input->'picks') pick
+    WHERE pick->>'id'=f.pick_ids[4]::text),'pick values read the saved slot odds');
+  PERFORM public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[1],
+    'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands',bands,'value',560,
+    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1.5,'years',0))),source);
+  PERFORM pg_temp.check_rules((SELECT prediction_version='slot-sim-v1' FROM public.draft_picks WHERE id=f.pick_ids[1]),
+    'a value priced from slot odds is stored under the slot model');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_predictions(%L,%L,%L)',f.league_id,jsonb_build_array(jsonb_build_object(
+    'id',f.pick_ids[1],'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands',bands,'value',560,'details','{}'::jsonb)),source),
+    'Invalid predicted pick values or odds.','a value without its model fails');
+END;
+$$;
+
+-- The 5 AM Eastern item fans out to one item per league, once per day.
+DO $$
+DECLARE f record; queued integer;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  DELETE FROM private.work_items WHERE kind='pick-slot-projections';
+  PERFORM private.enqueue_scheduled_work('2091-01-08 04:59 America/New_York');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections'),
+    'the daily projection waits until five Eastern, after the player sync');
+  PERFORM private.enqueue_scheduled_work('2091-01-08 05:00 America/New_York');
+  PERFORM pg_temp.check_rules((SELECT count(*)=1 AND bool_and(payload='{}'::jsonb) FROM private.work_items WHERE kind='pick-slot-projections'),
+    'five Eastern queues one league-wide projection item');
+  queued:=public.enqueue_pick_slot_projections();
+  PERFORM pg_temp.check_rules(queued>=2 AND (SELECT count(*)=1 FROM private.work_items WHERE kind='pick-slot-projections'
+    AND league_id=f.league_id AND payload->>'leagueId'=f.league_id::text),'the league-wide item queues one item for each league');
+  PERFORM public.enqueue_pick_slot_projections();
+  PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id),
+    'a second fan-out on the same day queues nothing new');
+END;
+$$;
+
+SELECT count(*) AS checks_passed FROM rules_checks;
+ROLLBACK;

@@ -1,0 +1,110 @@
+-- Canonical SQL source for public.get_pick_slot_inputs.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.get_pick_slot_inputs(p_league_id uuid)
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
+DECLARE league public.leagues%ROWTYPE; season public.league_seasons%ROWTYPE; previous_id uuid; player_ids uuid[];
+  free_agent_ids uuid[]; today date := (now() AT TIME ZONE 'America/New_York')::date;
+BEGIN
+  SELECT * INTO league FROM public.leagues WHERE id=p_league_id AND deleted_at IS NULL;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO season FROM public.league_seasons WHERE league_id=p_league_id ORDER BY is_current DESC,season_year DESC LIMIT 1;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT id INTO previous_id FROM public.league_seasons
+    WHERE league_id=p_league_id AND season_year<season.season_year ORDER BY season_year DESC LIMIT 1;
+  SELECT COALESCE(array_agg(player_id),'{}') INTO player_ids FROM public.roster_players
+    WHERE league_id=p_league_id AND league_season_id=season.id;
+  -- The best healthy free agents by this season's fantasy average over three games or more; the Edge job values
+  -- them as it values rostered players, and the best of them sets the waiver floor.
+  SELECT COALESCE(array_agg(candidate.player_id ORDER BY candidate.avg_fantasy_points DESC,candidate.player_id),'{}')
+    INTO free_agent_ids
+    FROM (SELECT average.player_id,average.avg_fantasy_points FROM public.player_season_averages average
+        JOIN public.players player ON player.id=average.player_id
+      WHERE average.league_id=p_league_id AND average.season_year=season.season_year
+        AND average.avg_fantasy_points IS NOT NULL AND COALESCE((average.averages->>'games_played')::integer,0)>=3
+        AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)
+      ORDER BY average.avg_fantasy_points DESC,average.player_id LIMIT 25) candidate;
+  RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,
+    'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
+    'rosterSize',league.roster_size,'taxiMaxSeasons',league.taxi_max_seasons,
+    'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
+      WHERE league_id=p_league_id AND slot_type NOT IN ('BE','IR')),10),
+    -- This season's records count finalized regular-season matchups, as the standings screen does, so they
+    -- meet the unfinalized matchups below without a gap or an overlap.
+    'teams',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',record.id,'wins',record.wins,'losses',record.losses,
+      'ties',record.ties,'pointsFor',record.points_for) ORDER BY record.id),'[]'::jsonb)
+      FROM (SELECT member.id,count(matchup.id) FILTER (WHERE matchup.winner_member_id=member.id) AS wins,
+          count(matchup.id) FILTER (WHERE matchup.winner_member_id IS NOT NULL AND matchup.winner_member_id<>member.id) AS losses,
+          count(matchup.id) FILTER (WHERE matchup.winner_member_id IS NULL) AS ties,
+          COALESCE(sum(CASE WHEN matchup.home_member_id=member.id THEN matchup.home_points ELSE matchup.away_points END),0) AS points_for
+        FROM public.league_members member LEFT JOIN public.matchups matchup ON matchup.league_season_id=season.id
+          AND member.id IN (matchup.home_member_id,matchup.away_member_id) AND matchup.is_finalized AND NOT matchup.is_voided
+          AND matchup.matchup_type='regular_season'
+        WHERE member.league_id=p_league_id GROUP BY member.id) record),
+    -- Last season's picks are drafted in the order public.generate_linear_draft_order builds from these rows,
+    -- so they are left out when any team has none.
+    'previousTeams',(SELECT CASE WHEN count(*)=count(record.member_id) THEN jsonb_agg(jsonb_build_object('id',member.id,
+      'wins',record.wins,'losses',record.losses,'ties',record.ties,'pointsFor',record.points_for) ORDER BY member.id) END
+      FROM public.league_members member LEFT JOIN LATERAL (SELECT standing.member_id,standing.wins,standing.losses,standing.ties,standing.points_for
+        FROM public.standings standing WHERE previous_id IS NOT NULL AND standing.league_id=p_league_id
+          AND standing.league_season_id=previous_id AND standing.member_id=member.id ORDER BY standing.week_number DESC LIMIT 1) record ON true
+      WHERE member.league_id=p_league_id),
+    'matchups',(SELECT COALESCE(jsonb_agg(jsonb_build_object('week',matchup.week_number,'weekStart',first_week.week_start,
+      'weekEnd',last_week.week_end,'home',matchup.home_member_id,'away',matchup.away_member_id,
+      'homePoints',COALESCE(matchup.home_points,0),'awayPoints',COALESCE(matchup.away_points,0),
+      'homeFinal',(SELECT (team->>'projectedFinal')::numeric FROM jsonb_array_elements(forecast.forecast->'teams') team
+        WHERE team->>'memberId'=matchup.home_member_id::text AND jsonb_typeof(team->'projectedFinal')='number' LIMIT 1),
+      'awayFinal',(SELECT (team->>'projectedFinal')::numeric FROM jsonb_array_elements(forecast.forecast->'teams') team
+        WHERE team->>'memberId'=matchup.away_member_id::text AND jsonb_typeof(team->'projectedFinal')='number' LIMIT 1))
+      ORDER BY matchup.week_number,matchup.id),'[]'::jsonb)
+      FROM public.matchups matchup
+      JOIN public.season_weeks first_week ON first_week.season_year=season.season_year AND first_week.week_number=matchup.week_number
+      JOIN public.season_weeks last_week ON last_week.season_year=season.season_year
+        AND last_week.week_number=COALESCE(matchup.end_week_number,matchup.week_number)
+      LEFT JOIN public.matchup_forecasts forecast ON forecast.matchup_id=matchup.id AND forecast.valid_until>now()
+      WHERE matchup.league_season_id=season.id AND matchup.matchup_type='regular_season'
+        AND NOT matchup.is_finalized AND NOT matchup.is_voided),
+    'games',(SELECT COALESCE(jsonb_agg(jsonb_build_array(game.game_date,game.home_team,game.away_team) ORDER BY game.game_date,game.id),'[]'::jsonb)
+      FROM public.nba_games game WHERE game.season_year=season.season_year AND public.is_regular_season_game_id(game.nba_game_id)
+        AND game.game_date BETWEEN today AND season.regular_season_end AND game.status<>'Final'),
+    'players',(SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId',roster.member_id,
+      'location',CASE WHEN roster.is_on_taxi THEN 'taxi' WHEN roster.is_on_ir THEN 'ir' ELSE 'active' END,
+      'projection',projection.projection_fantasy_points,
+      'perGame',COALESCE(average.avg_fantasy_points,source_fantasy.avg_fantasy_points),
+      'games',COALESCE((average.averages->>'games_played')::integer,source_average.games_played,0),
+      'birthdate',player.birthdate,'nbaTeam',player.nba_team,'injuryStatus',player.injury_status,
+      'returnDate',CASE WHEN pg_input_is_valid(player.injury_expected_return,'date') THEN player.injury_expected_return::date END,
+      'nbaDraftNumber',player.nba_draft_number,'careerGames',player.career_regular_season_games,
+      'taxiStart',CASE WHEN roster.is_on_taxi THEN COALESCE(roster.taxi_start_season_year,season.season_year) END)
+      ORDER BY roster.member_id,player.id),'[]'::jsonb)
+      FROM public.roster_players roster JOIN public.players player ON player.id=roster.player_id
+      LEFT JOIN public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',player_ids,1000,0) projection
+        ON projection.player_id=player.id
+      LEFT JOIN public.player_season_averages average ON average.league_id=p_league_id AND average.player_id=player.id
+        AND average.season_year=season.season_year
+      LEFT JOIN public.mv_player_season_averages source_average ON source_average.player_id=player.id
+        AND source_average.season_year=season.season_year
+      LEFT JOIN LATERAL (SELECT fantasy.avg_fantasy_points FROM public.v_player_avg_fantasy_points fantasy
+        WHERE average.player_id IS NULL AND fantasy.league_id=p_league_id AND fantasy.player_id=player.id
+          AND fantasy.season_year=season.season_year OFFSET 0) source_fantasy ON true
+      WHERE roster.league_id=p_league_id AND roster.league_season_id=season.id),
+    'freeAgents',(SELECT COALESCE(jsonb_agg(jsonb_build_object('projection',projection.projection_fantasy_points,
+      'perGame',average.avg_fantasy_points,'games',COALESCE((average.averages->>'games_played')::integer,0))
+      ORDER BY candidate.position),'[]'::jsonb)
+      FROM unnest(free_agent_ids) WITH ORDINALITY candidate(player_id,position)
+      JOIN public.player_season_averages average ON average.league_id=p_league_id
+        AND average.season_year=season.season_year AND average.player_id=candidate.player_id
+      LEFT JOIN public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',free_agent_ids,1000,0) projection
+        ON projection.player_id=candidate.player_id),
+    -- Every NBA team's regular-season games played and left, over the whole NBA season, for the taxi games rule.
+    'nbaTeamGames',(SELECT COALESCE(jsonb_object_agg(counts.team,jsonb_build_object('played',counts.played,'left',counts.remaining)),'{}'::jsonb)
+      FROM (SELECT side.team,count(*) FILTER (WHERE game.status='Final') AS played,count(*) FILTER (WHERE game.status<>'Final') AS remaining
+        FROM public.nba_games game CROSS JOIN LATERAL (VALUES (game.home_team),(game.away_team)) side(team)
+        WHERE game.season_year=season.season_year AND public.is_regular_season_game_id(game.nba_game_id) AND side.team IS NOT NULL
+        GROUP BY side.team) counts),
+    'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'year',pick.season_year,'round',pick.round,
+      'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id) ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
+      FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used));
+END;
+$$;

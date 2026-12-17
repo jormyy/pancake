@@ -1,0 +1,42 @@
+-- Canonical SQL source for public.save_pick_slot_projections.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE team_count integer; updated integer;
+BEGIN
+  IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
+    RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
+  END IF;
+  SELECT count(*) INTO team_count FROM public.league_members WHERE league_id=p_league_id;
+  IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
+    WHERE jsonb_typeof(row->'slot') IS DISTINCT FROM 'number' OR (row->>'slot')::numeric NOT BETWEEN 1 AND team_count
+      OR (row->>'slot')::numeric<>trunc((row->>'slot')::numeric)
+      OR jsonb_typeof(row->'odds') IS DISTINCT FROM 'array' OR jsonb_array_length(row->'odds')<>team_count
+      OR EXISTS(SELECT 1 FROM jsonb_array_elements(row->'odds') odds WHERE jsonb_typeof(odds) IS DISTINCT FROM 'number'
+        OR (odds#>>'{}')::numeric NOT BETWEEN 0 AND 1)
+      OR abs((SELECT sum((odds#>>'{}')::numeric) FROM jsonb_array_elements(row->'odds') odds)-1)>0.000001) THEN
+    RAISE EXCEPTION 'Invalid projected pick slots or odds.' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
+    LEFT JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id AND NOT pick.is_used
+    GROUP BY row->>'id' HAVING count(*)>1 OR bool_or(pick.id IS NULL)) THEN
+    RAISE EXCEPTION 'Projected slots name a pick this league cannot project.' USING ERRCODE='22023';
+  END IF;
+  -- One team per slot: within a draft year and round, no two picks may share a projected slot.
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid
+    GROUP BY pick.season_year,pick.round,(row->>'slot')::integer HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'Two picks of one draft round share a projected slot.' USING ERRCODE='22023';
+  END IF;
+  UPDATE public.draft_picks pick SET projected_slot=(row->>'slot')::smallint,
+    projected_slot_odds=ARRAY(SELECT (odds#>>'{}')::real FROM jsonb_array_elements(row->'odds') WITH ORDINALITY entry(odds,ordinal) ORDER BY ordinal),
+    slot_projection_version=p_version,slot_projected_at=now()
+    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
+  GET DIAGNOSTICS updated=ROW_COUNT;
+  UPDATE public.draft_picks pick SET projected_slot=NULL,projected_slot_odds=NULL,slot_projection_version=NULL,slot_projected_at=NULL
+    WHERE pick.league_id=p_league_id AND NOT pick.is_used AND pick.slot_projection_version IS NOT NULL
+      AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row WHERE (row->>'id')::uuid=pick.id);
+  RETURN updated;
+END;
+$$;

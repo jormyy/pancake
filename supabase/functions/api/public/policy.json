@@ -4841,6 +4841,49 @@
             ],
             "maxLength": 32
           }
+        },
+        "projectedSlot": {
+          "sql": "pk.projected_slot",
+          "schema": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "projectedSlotOdds": {
+          "sql": "pk.projected_slot_odds",
+          "schema": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "maxItems": 64,
+            "items": {
+              "type": "number"
+            },
+            "x-overflow": "truncate"
+          }
+        },
+        "slotProjectionVersion": {
+          "sql": "pk.slot_projection_version",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 32
+          }
+        },
+        "slotProjectedAt": {
+          "sql": "pk.slot_projected_at",
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 64
+          }
         }
       },
       "filters": {

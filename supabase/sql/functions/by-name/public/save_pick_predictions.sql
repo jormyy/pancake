@@ -15,11 +15,12 @@ BEGIN
       OR jsonb_typeof(row->'odds'->'late') IS DISTINCT FROM 'number'
       OR (row->>'value')::numeric<LEAST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)-0.000001
       OR (row->>'value')::numeric>GREATEST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)+0.000001
-      OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001) THEN
+      OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001
+      OR row->'details'->>'model' IS NULL OR row->'details'->>'model' NOT IN ('slot-sim-v1','pick-finish-v1')) THEN
     RAISE EXCEPTION 'Invalid predicted pick values or odds.' USING ERRCODE='22023';
   END IF;
   UPDATE public.draft_picks pick SET predicted_tier_odds=row->'odds',predicted_trade_value=(row->>'value')::numeric,
-    predicted_value_bands=row->'bands',prediction_details=row->'details',prediction_version='pick-finish-v1',
+    predicted_value_bands=row->'bands',prediction_details=row->'details',prediction_version=row->'details'->>'model',
     predicted_at=now(),prediction_source_sha256=p_source_version
     FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
   GET DIAGNOSTICS updated=ROW_COUNT;

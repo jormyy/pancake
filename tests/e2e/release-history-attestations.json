@@ -4047,6 +4047,20 @@
       "statementCount": 6,
       "statementsSha256": "a025f6ad762810caf34f26af791e61738d55f294afa5a757a328f0894f638118",
       "sha256": "6524c0b0326a59c2bdd26ecee724044b886c5ac8e18124c3be8d1bae67f75108"
+    },
+    {
+      "name": "pick_slot_projections",
+      "version": "20270112000000",
+      "statementCount": 17,
+      "statementsSha256": "8abb5099178a8b38112606398bebd6b7f085d6eac7d6149b789906e5736cacee",
+      "sha256": "6cb91d9ee2ffb83028c3cd6d2abac6e97b6710f4f0a6b9744b17fd92d67dfa6c"
+    },
+    {
+      "name": "public_pick_slot_fields",
+      "version": "20270112000100",
+      "statementCount": 11,
+      "statementsSha256": "9d763b267609fbc05989ea3aaed3ef2178937a041ef9f29c0cabad97bbddccc3",
+      "sha256": "b78d06c249809249887349af9a438a98745a3c53651d0582e2f8a4f9e15a2e6e"
     }
   ]
 }

@@ -32,7 +32,8 @@ BEGIN
           WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))/3.0) THEN 'early'
           WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))*2/3.0) THEN 'mid'
           ELSE 'late' END)),
-      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'))
+      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
+      'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)
     ELSE jsonb_build_object('kind', 'faab', 'amount', item.faab_amount) END
     || jsonb_build_object('fromMemberId', item.from_member_id, 'toMemberId', item.to_member_id) ORDER BY item.id), '[]')
   INTO items FROM public.trade_items item LEFT JOIN public.players player ON player.id = item.player_id

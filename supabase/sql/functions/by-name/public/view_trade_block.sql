@@ -18,10 +18,12 @@ BEGIN
       'avgFantasyPoints', COALESCE(average.avg_fantasy_points, source_fantasy.avg_fantasy_points),
       'avgMinutesPlayed', COALESCE(average.averages->'avg_minutes_played', to_jsonb(source_average.avg_minutes_played)))
     ELSE jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown')) END) ORDER BY item.updated_at DESC, item.id), '[]')
+      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
+      'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round) END) ORDER BY item.updated_at DESC, item.id), '[]')
   INTO items FROM public.trade_block_items item JOIN public.league_members member ON member.id = item.member_id
     LEFT JOIN public.players player ON player.id = item.player_id LEFT JOIN public.draft_picks pick ON pick.id = item.pick_id
     LEFT JOIN public.league_members original ON original.id = pick.original_owner_id
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id
     LEFT JOIN public.roster_players roster ON roster.player_id = item.player_id AND roster.member_id = item.member_id
       AND roster.league_season_id = (context->>'seasonId')::uuid
     LEFT JOIN public.player_season_averages average ON average.league_id = p_league_id AND average.player_id = item.player_id

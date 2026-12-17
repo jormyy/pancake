@@ -4,7 +4,7 @@ import path from 'node:path'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const policyPath = 'supabase/functions/api/public/policy.json'
-const migrationPath = 'supabase/migrations/20270101000000_public_read_catch_up.sql'
+const migrationPath = 'supabase/migrations/20270112000100_public_pick_slot_fields.sql'
 const quote = value => `'${value.replaceAll("'", "''")}'`
 
 function contractFor(policy) {
@@ -173,13 +173,13 @@ export async function generate(check = false) {
   const contract = JSON.stringify(contractFor(policy), null, 2)+'\n'
   const projection = projectionSql(policy, await readFile(path.join(root, 'supabase/sql/functions/by-name', ...policy.projectionSource.function.split('.'))+'.sql', 'utf8'))
   const sql = sqlFor(policy, projection)
-  const baseline = await readFile(path.join(root,'supabase/migrations/20261214010700_public_projection_batch.sql'),'utf8')
+  const baseline = await readFile(path.join(root,'supabase/migrations/20270101000000_public_read_catch_up.sql'),'utf8')
   const oldRead = baseline.slice(baseline.indexOf('CREATE OR REPLACE FUNCTION public.public_read_v2'),baseline.indexOf('\nREVOKE ALL ON FUNCTION public.public_read_v2'))
   const rollback = `BEGIN;\nSET LOCAL lock_timeout='3s';\nSET LOCAL statement_timeout='30s';\n${oldRead}\nREVOKE ALL ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) FROM PUBLIC,anon,authenticated;\nGRANT EXECUTE ON FUNCTION public.public_read_v2(uuid,text,jsonb,text) TO service_role;\nNOTIFY pgrst,'reload schema';\nCOMMIT;\n`
   const outputs = {
     'supabase/sql/functions/by-name/private/public_projection_rows.sql': projection.slice(0,projection.indexOf('\nREVOKE ALL'))+'\n',
     [migrationPath]: sql,
-    'supabase/rollbacks/20270101000000_public_read_catch_up.sql': rollback,
+    'supabase/rollbacks/20270112000100_public_pick_slot_fields.sql': rollback,
     'supabase/functions/api/public/schema-v2.json': contract,
     'packages/pancake-cli/schemas/v2.json': contract,
     'packages/pancake-cli/schemas/options-v2.json': JSON.stringify(Object.fromEntries(Object.entries(policy.resources).map(([name, item]) => [name, { filters: Object.keys(item.filters), filterFields: item.filters, order: item.order, tieBreaker: policy.tieBreaker, direction: item.direction ?? 'asc', ...(item.requiredAny ? { requiredAny: item.requiredAny } : {}), sorts: Object.entries(item.fields).filter(([, field]) => !(Array.isArray(field.schema.type)?field.schema.type:[field.schema.type]).some(type=>['object','array'].includes(type))).map(([key]) => key) }])), null, 2)+'\n',
