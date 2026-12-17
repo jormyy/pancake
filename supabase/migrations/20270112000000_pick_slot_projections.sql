@@ -38,7 +38,8 @@ BEGIN
       WHERE average.league_id=p_league_id AND average.season_year=season.season_year
         AND average.avg_fantasy_points IS NOT NULL AND COALESCE((average.averages->>'games_played')::integer,0)>=3
         AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)) candidate;
-  RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,
+  -- readAt orders projections: save_pick_slot_projections keeps one only while no projection read later is saved.
+  RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,'readAt',now(),
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
     'rosterSize',league.roster_size,'taxiSlots',league.taxi_slots,'taxiMaxSeasons',league.taxi_max_seasons,
     'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
@@ -121,22 +122,38 @@ BEGIN
         FROM public.nba_games game CROSS JOIN LATERAL (VALUES (game.home_team),(game.away_team)) side(team)
         WHERE game.season_year=season.season_year AND public.is_regular_season_game_id(game.nba_game_id) AND side.team IS NOT NULL
         GROUP BY side.team) counts),
+    -- slot is the pick's place in its round once the league's draft order sets it, as get_pick_prediction_inputs reads it.
     'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'year',pick.season_year,'round',pick.round,
-      'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id) ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
-      FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used),
+      'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id,'slot',slot.pick_in_round)
+      ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
+      FROM public.draft_picks pick
+      LEFT JOIN LATERAL (SELECT pick_in_round FROM public.snake_draft_picks WHERE draft_pick_id=pick.id ORDER BY picked_at DESC NULLS LAST,id LIMIT 1) slot ON true
+      WHERE pick.league_id=p_league_id AND NOT pick.is_used),
     -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
       'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
-      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=season.season_year-1));
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=private.draft_year_for_season(season.season_year)));
 END;
 $$;
 
-CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text)
+CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text,p_read_at timestamptz)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE team_count integer; updated integer;
 BEGIN
+  -- p_read_at is the readAt of the get_pick_slot_inputs reading the rows were projected from. Returns how many picks
+  -- were saved, or NULL with nothing changed when a projection read after it is already saved.
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
+  END IF;
+  IF p_read_at IS NULL OR p_read_at>now() THEN
+    RAISE EXCEPTION 'A pick slot projection needs the time its inputs were read.' USING ERRCODE='22023';
+  END IF;
+  -- The daily job and the pricing job can project one league at once. Saves of a league take turns, and each pick's
+  -- slot_projected_at holds the read time of the projection saved on it, so a slower save of an older reading
+  -- leaves the newer projection, its omissions and its prices as they are.
+  PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
+  IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
+    RETURN NULL;
   END IF;
   SELECT count(*) INTO team_count FROM public.league_members WHERE league_id=p_league_id;
   IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
@@ -162,7 +179,7 @@ BEGIN
   -- prices the league again right after this save; if that fails, readers use the round's value bands, never old odds.
   UPDATE public.draft_picks pick SET projected_slot=(row->>'slot')::smallint,
     projected_slot_odds=ARRAY(SELECT (odds#>>'{}')::real FROM jsonb_array_elements(row->'odds') WITH ORDINALITY entry(odds,ordinal) ORDER BY ordinal),
-    slot_projection_version=p_version,slot_projected_at=now(),
+    slot_projection_version=p_version,slot_projected_at=p_read_at,
     predicted_tier_odds=NULL,predicted_trade_value=NULL,predicted_value_bands=NULL,prediction_details=NULL,prediction_version=NULL,
     predicted_at=NULL,prediction_source_sha256=NULL
     FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
@@ -193,8 +210,8 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION public.get_pick_slot_inputs(uuid),public.save_pick_slot_projections(uuid,jsonb,text),public.enqueue_pick_slot_projections() FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.get_pick_slot_inputs(uuid),public.save_pick_slot_projections(uuid,jsonb,text),public.enqueue_pick_slot_projections() TO service_role;
+REVOKE ALL ON FUNCTION public.get_pick_slot_inputs(uuid),public.save_pick_slot_projections(uuid,jsonb,text,timestamptz),public.enqueue_pick_slot_projections() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_pick_slot_inputs(uuid),public.save_pick_slot_projections(uuid,jsonb,text,timestamptz),public.enqueue_pick_slot_projections() TO service_role;
 
 CREATE OR REPLACE FUNCTION public.save_pick_predictions(p_league_id uuid,p_rows jsonb,p_source_version text)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -383,6 +400,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.view_trade_details(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE context jsonb; trade public.trades%ROWTYPE; participants jsonb; items jsonb; estimate jsonb; unavailable text; result jsonb; analysis_context jsonb;
+  teams integer;
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
   SELECT * INTO trade FROM public.trades WHERE id = (p_params->>'tradeId')::uuid AND league_id = p_league_id;
@@ -393,6 +411,11 @@ BEGIN
     ORDER BY participant.sort_order, member.team_name, participant.member_id), '[]')
   INTO participants FROM public.trade_participants participant LEFT JOIN public.league_members member ON member.id = participant.member_id
     WHERE participant.trade_id = trade.id;
+  SELECT count(*) INTO teams FROM public.league_members WHERE league_id = p_league_id;
+  WITH pick_values AS MATERIALIZED (
+    SELECT value.* FROM public.get_dynasty_pick_values(p_league_id) value
+    WHERE EXISTS(SELECT 1 FROM public.trade_items item WHERE item.trade_id = trade.id AND item.pick_id IS NOT NULL)
+  )
   SELECT COALESCE(jsonb_agg(CASE WHEN item.player_id IS NOT NULL THEN jsonb_build_object('kind', 'player',
       'tradeValue', (SELECT ranking.trade_value FROM public.dynasty_rankings ranking WHERE ranking.player_id=player.id AND ranking.source='onenumberhoops.com' ORDER BY ranking.fetched_at DESC,ranking.source_rank LIMIT 1),
       'playerId', player.id, 'playerName', COALESCE(player.display_name, 'Unknown'), 'position', player.position,
@@ -404,12 +427,14 @@ BEGIN
       'avgFantasyPoints', COALESCE(average.avg_fantasy_points, source_fantasy.avg_fantasy_points),
       'avgMinutesPlayed', COALESCE(average.averages->'avg_minutes_played', to_jsonb(source_average.avg_minutes_played)))
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      -- A set draft slot outranks a price made from slot odds before the order was set.
-      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM public.get_dynasty_pick_values(p_league_id) value
-        WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
+      -- A set draft slot outranks a price made from slot odds before the order was set. Its tier and the bands' year
+      -- follow the pricing job (get_pick_prediction_inputs): thirds of the league's teams, the nearest year with bands.
+      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
+        WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM pick_values band WHERE band.round=pick.round
+          ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1) AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))/3.0) THEN 'early'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))*2/3.0) THEN 'mid'
+          WHEN slot.pick_in_round<=ceil(teams/3.0) THEN 'early'
+          WHEN slot.pick_in_round<=ceil(teams*2/3.0) THEN 'mid'
           ELSE 'late' END)),
       'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
       'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)
@@ -531,12 +556,14 @@ BEGIN
       'avgFantasyPoints', player.avg_fantasy_points,
       'avgMinutesPlayed', player.avg_minutes_played)
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      -- A set draft slot outranks a price made from slot odds before the order was set.
+      -- A set draft slot outranks a price made from slot odds before the order was set. Its tier and the bands' year
+      -- follow the pricing job (get_pick_prediction_inputs): thirds of the league's teams, the nearest year with bands.
       'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
-        WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
+        WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM pick_values band WHERE band.round=pick.round
+          ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1) AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)/3.0) THEN 'early'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)*2/3.0) THEN 'mid'
+          WHEN slot.pick_in_round<=ceil(teams/3.0) THEN 'early'
+          WHEN slot.pick_in_round<=ceil(teams*2/3.0) THEN 'mid'
           ELSE 'late' END)),
       'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
       'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)

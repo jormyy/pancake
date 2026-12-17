@@ -2,12 +2,24 @@
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
-CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text)
+CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text,p_read_at timestamptz)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE team_count integer; updated integer;
 BEGIN
+  -- p_read_at is the readAt of the get_pick_slot_inputs reading the rows were projected from. Returns how many picks
+  -- were saved, or NULL with nothing changed when a projection read after it is already saved.
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
+  END IF;
+  IF p_read_at IS NULL OR p_read_at>now() THEN
+    RAISE EXCEPTION 'A pick slot projection needs the time its inputs were read.' USING ERRCODE='22023';
+  END IF;
+  -- The daily job and the pricing job can project one league at once. Saves of a league take turns, and each pick's
+  -- slot_projected_at holds the read time of the projection saved on it, so a slower save of an older reading
+  -- leaves the newer projection, its omissions and its prices as they are.
+  PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
+  IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
+    RETURN NULL;
   END IF;
   SELECT count(*) INTO team_count FROM public.league_members WHERE league_id=p_league_id;
   IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
@@ -33,7 +45,7 @@ BEGIN
   -- prices the league again right after this save; if that fails, readers use the round's value bands, never old odds.
   UPDATE public.draft_picks pick SET projected_slot=(row->>'slot')::smallint,
     projected_slot_odds=ARRAY(SELECT (odds#>>'{}')::real FROM jsonb_array_elements(row->'odds') WITH ORDINALITY entry(odds,ordinal) ORDER BY ordinal),
-    slot_projection_version=p_version,slot_projected_at=now(),
+    slot_projection_version=p_version,slot_projected_at=p_read_at,
     predicted_tier_odds=NULL,predicted_trade_value=NULL,predicted_value_bands=NULL,prediction_details=NULL,prediction_version=NULL,
     predicted_at=NULL,prediction_source_sha256=NULL
     FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;

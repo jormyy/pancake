@@ -43,6 +43,20 @@ describe('daily pick slot job input', () => {
         expect(buildSlotSnapshot({ ...reading, swaps }).swaps).toEqual([{ year: 2028, round: 1, holder: 3, counterparty: 0 }])
     })
 
+    // The approved plan: a pick's real slot replaces its projection once the league's draft order sets it. While last
+    // season's rookie draft is under way, the reader gives each of its unused picks its place in the round; this
+    // league has no finished season to order them by, so only that place can put them in the draft.
+    it('saves last season\'s unused picks at their places in the assigned draft order', () => {
+        const order = reading.teams.map((team, index) => ({
+            id: `last-season-${index}`, year: 2026, round: 1, originalOwnerId: team.id, currentOwnerId: team.id, slot: 10 - index,
+        }))
+        expect(reading.previousTeams).toBeNull()
+        const rows = buildPickSlotRows({ ...reading, picks: [...order, ...reading.picks] })
+        expect(order.map(pick => rows.find(row => row.id === pick.id))).toEqual(order.map(pick => ({
+            id: pick.id, slot: pick.slot, odds: Array.from({ length: 10 }, (_, slot) => slot + 1 === pick.slot ? 1 : 0),
+        })))
+    })
+
     // The feature's own example and the save function's contract: the winless team's own next first projects to 1.01,
     // and every unused pick gets one row with a chance for each of the league's slots.
     it('writes one row per unused pick and projects the winless team\'s next first to 1.01', () => {

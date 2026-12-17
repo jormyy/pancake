@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION public.view_trade_details(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' AS $$
 DECLARE context jsonb; trade public.trades%ROWTYPE; participants jsonb; items jsonb; estimate jsonb; unavailable text; result jsonb; analysis_context jsonb;
+  teams integer;
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
   SELECT * INTO trade FROM public.trades WHERE id = (p_params->>'tradeId')::uuid AND league_id = p_league_id;
@@ -15,6 +16,11 @@ BEGIN
     ORDER BY participant.sort_order, member.team_name, participant.member_id), '[]')
   INTO participants FROM public.trade_participants participant LEFT JOIN public.league_members member ON member.id = participant.member_id
     WHERE participant.trade_id = trade.id;
+  SELECT count(*) INTO teams FROM public.league_members WHERE league_id = p_league_id;
+  WITH pick_values AS MATERIALIZED (
+    SELECT value.* FROM public.get_dynasty_pick_values(p_league_id) value
+    WHERE EXISTS(SELECT 1 FROM public.trade_items item WHERE item.trade_id = trade.id AND item.pick_id IS NOT NULL)
+  )
   SELECT COALESCE(jsonb_agg(CASE WHEN item.player_id IS NOT NULL THEN jsonb_build_object('kind', 'player',
       'tradeValue', (SELECT ranking.trade_value FROM public.dynasty_rankings ranking WHERE ranking.player_id=player.id AND ranking.source='onenumberhoops.com' ORDER BY ranking.fetched_at DESC,ranking.source_rank LIMIT 1),
       'playerId', player.id, 'playerName', COALESCE(player.display_name, 'Unknown'), 'position', player.position,
@@ -26,12 +32,14 @@ BEGIN
       'avgFantasyPoints', COALESCE(average.avg_fantasy_points, source_fantasy.avg_fantasy_points),
       'avgMinutesPlayed', COALESCE(average.averages->'avg_minutes_played', to_jsonb(source_average.avg_minutes_played)))
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      -- A set draft slot outranks a price made from slot odds before the order was set.
-      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM public.get_dynasty_pick_values(p_league_id) value
-        WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
+      -- A set draft slot outranks a price made from slot odds before the order was set. Its tier and the bands' year
+      -- follow the pricing job (get_pick_prediction_inputs): thirds of the league's teams, the nearest year with bands.
+      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
+        WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM pick_values band WHERE band.round=pick.round
+          ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1) AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))/3.0) THEN 'early'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id))*2/3.0) THEN 'mid'
+          WHEN slot.pick_in_round<=ceil(teams/3.0) THEN 'early'
+          WHEN slot.pick_in_round<=ceil(teams*2/3.0) THEN 'mid'
           ELSE 'late' END)),
       'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
       'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)

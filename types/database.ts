@@ -7439,7 +7439,12 @@ export type Database = {
         Returns: number
       }
       save_pick_slot_projections: {
-        Args: { p_league_id: string; p_rows: Json; p_version: string }
+        Args: {
+          p_league_id: string
+          p_read_at: string
+          p_rows: Json
+          p_version: string
+        }
         Returns: number
       }
       save_trade_estimate_quote: {

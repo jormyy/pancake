@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 const reading = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
 const league = reading.leagueId as string
 const calls: string[] = []
-const saved: Record<string, { p_rows: { id: string; slot?: number | null; slotProjectedAt?: string | null; details?: { model: string } }[]; p_version?: string; p_source_version?: string }> = {}
+const saved: Record<string, { p_rows: { id: string; slot?: number | null; slotProjectedAt?: string | null; details?: { model: string } }[]; p_version?: string; p_read_at?: string; p_source_version?: string }> = {}
 let sourceVersion: string | null = 'values-1'
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async request => {
   const path = new URL(request.url).pathname
@@ -57,6 +57,8 @@ Deno.test('a league item saves every pick slot, then reprices the league picks f
   assert.deepEqual(await response.json(), { ok: true, result: { projected: reading.picks.length, valued: 1 } })
   assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_projections', 'get_pick_prediction_inputs', 'save_pick_predictions'])
   assert.equal(saved.save_pick_slot_projections.p_version, 'slot-sim-v1')
+  // The save keeps the projection only while none read later is saved, so it names when its inputs were read.
+  assert.equal(saved.save_pick_slot_projections.p_read_at, reading.readAt)
   assert.deepEqual(saved.save_pick_slot_projections.p_rows.map(row => row.id), reading.picks.map((pick: { id: string }) => pick.id))
   assert.equal(saved.save_pick_predictions.p_source_version, 'values-1')
   assert.deepEqual(saved.save_pick_predictions.p_rows.map(row => [row.id, row.details?.model, row.slotProjectedAt]),

@@ -62,7 +62,10 @@ function needsSlotOdds(input: PickPredictionInput): boolean {
 export async function projectLeagueSlots(rpc: Rpc, leagueId: string): Promise<number> {
   const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId }) as PickSlotInput | null
   if (!input || input.teams.length < 2) return 0
-  return Number(await rpc('save_pick_slot_projections', { p_league_id: leagueId, p_rows: buildPickSlotRows(input), p_version: SLOT_PROJECTION_VERSION }))
+  // A save that a projection read later already superseded returns null and counts no pick.
+  return Number(await rpc('save_pick_slot_projections', {
+    p_league_id: leagueId, p_rows: buildPickSlotRows(input), p_version: SLOT_PROJECTION_VERSION, p_read_at: input.readAt,
+  }))
 }
 
 // The daily projection can replace a league's slot odds between this read and the save. The save then skips those

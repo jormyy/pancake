@@ -24,7 +24,8 @@ BEGIN
       WHERE average.league_id=p_league_id AND average.season_year=season.season_year
         AND average.avg_fantasy_points IS NOT NULL AND COALESCE((average.averages->>'games_played')::integer,0)>=3
         AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)) candidate;
-  RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,
+  -- readAt orders projections: save_pick_slot_projections keeps one only while no projection read later is saved.
+  RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,'readAt',now(),
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
     'rosterSize',league.roster_size,'taxiSlots',league.taxi_slots,'taxiMaxSeasons',league.taxi_max_seasons,
     'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
@@ -107,12 +108,16 @@ BEGIN
         FROM public.nba_games game CROSS JOIN LATERAL (VALUES (game.home_team),(game.away_team)) side(team)
         WHERE game.season_year=season.season_year AND public.is_regular_season_game_id(game.nba_game_id) AND side.team IS NOT NULL
         GROUP BY side.team) counts),
+    -- slot is the pick's place in its round once the league's draft order sets it, as get_pick_prediction_inputs reads it.
     'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'year',pick.season_year,'round',pick.round,
-      'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id) ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
-      FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND NOT pick.is_used),
+      'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id,'slot',slot.pick_in_round)
+      ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
+      FROM public.draft_picks pick
+      LEFT JOIN LATERAL (SELECT pick_in_round FROM public.snake_draft_picks WHERE draft_pick_id=pick.id ORDER BY picked_at DESC NULLS LAST,id LIMIT 1) slot ON true
+      WHERE pick.league_id=p_league_id AND NOT pick.is_used),
     -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
       'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
-      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=season.season_year-1));
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=private.draft_year_for_season(season.season_year)));
 END;
 $$;

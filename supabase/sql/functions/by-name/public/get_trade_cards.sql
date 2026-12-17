@@ -74,12 +74,14 @@ BEGIN
       'avgFantasyPoints', player.avg_fantasy_points,
       'avgMinutesPlayed', player.avg_minutes_played)
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      -- A set draft slot outranks a price made from slot odds before the order was set.
+      -- A set draft slot outranks a price made from slot odds before the order was set. Its tier and the bands' year
+      -- follow the pricing job (get_pick_prediction_inputs): thirds of the league's teams, the nearest year with bands.
       'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
-        WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
+        WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM pick_values band WHERE band.round=pick.round
+          ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1) AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)/3.0) THEN 'early'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)*2/3.0) THEN 'mid'
+          WHEN slot.pick_in_round<=ceil(teams/3.0) THEN 'early'
+          WHEN slot.pick_in_round<=ceil(teams*2/3.0) THEN 'mid'
           ELSE 'late' END)),
       'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
       'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)

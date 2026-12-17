@@ -27,13 +27,14 @@ type PlayerInput = {
   taxiStart: number | null
 }
 type FreeAgentInput = { projection: number | null; perGame: number | null; games: number }
-type PickInput = { id: string; year: number; round: number; originalOwnerId: string; currentOwnerId: string }
+type PickInput = { id: string; year: number; round: number; originalOwnerId: string; currentOwnerId: string; slot?: number | null }
 type SwapInput = { year: number; round: number; holderId: string; counterpartyId: string }
 
 export type PickSlotInput = {
   leagueId: string
   seasonYear: number
   today: string
+  readAt: string
   futurePickYears: number
   snake: boolean
   starters: number
@@ -156,6 +157,7 @@ export function buildSlotSnapshot(input: PickSlotInput): SlotProjectionSnapshot 
     picks: input.picks.map(pick => ({
       year: pick.year, round: pick.round,
       original: teamIndex.get(pick.originalOwnerId) ?? -1, owner: teamIndex.get(pick.currentOwnerId) ?? -1,
+      ...(pick.slot == null ? {} : { slot: Number(pick.slot) }),
     })),
     swaps: input.swaps.map(swap => ({
       year: swap.year, round: swap.round,
