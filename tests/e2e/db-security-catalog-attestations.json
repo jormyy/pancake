@@ -2966,7 +2966,7 @@
     },
     {
       "filename": "20270112000000_pick_slot_projections.sql",
-      "sha256": "6cb91d9ee2ffb83028c3cd6d2abac6e97b6710f4f0a6b9744b17fd92d67dfa6c"
+      "sha256": "b18a055eef1ff0fc4847c5c5d6464d59801d6c1a08e0a7897dfa37865fbddf14"
     },
     {
       "filename": "20270112000100_public_pick_slot_fields.sql",
