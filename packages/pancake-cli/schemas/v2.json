@@ -4534,12 +4534,14 @@
                 "maxLength": 32
               },
               "projectedSlot": {
+                "x-extension": "pick-slots",
                 "type": [
                   "integer",
                   "null"
                 ]
               },
               "projectedSlotOdds": {
+                "x-extension": "pick-slots",
                 "type": [
                   "array",
                   "null"
@@ -4551,6 +4553,7 @@
                 "x-overflow": "truncate"
               },
               "slotProjectionVersion": {
+                "x-extension": "pick-slots",
                 "type": [
                   "string",
                   "null"
@@ -4558,6 +4561,7 @@
                 "maxLength": 32
               },
               "slotProjectedAt": {
+                "x-extension": "pick-slots",
                 "type": [
                   "string",
                   "null"
@@ -4580,11 +4584,7 @@
               "predictedValueBands",
               "predictedTierOdds",
               "predictedAt",
-              "predictionVersion",
-              "projectedSlot",
-              "projectedSlotOdds",
-              "slotProjectionVersion",
-              "slotProjectedAt"
+              "predictionVersion"
             ]
           }
         },

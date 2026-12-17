@@ -29,6 +29,7 @@ Override it with `PANCAKE_API_URL` or `--api-url` when needed.
 
 Every data command except `leagues` requires `--league`. Use `describe` for commands, filters, schemas, and exit codes.
 The JSON contract is `schemas/v2.json`. Continue pagination with the returned `nextCursor` and unchanged options.
+Fields added to v2 after its first release name an `x-extension` in that contract and are optional. The CLI asks for every extension its contract names in a `Pancake-Extensions` request header. A server that does not send those fields still reads correctly. Version 2.1.0 adds the `pick-slots` extension: each `pick-values` row gains `projectedSlot`, `projectedSlotOdds`, `slotProjectionVersion` and `slotProjectedAt`.
 Version two replaces token-scoped access. Version one routes return HTTP 410.
 
 Beyond the original league, roster, schedule, stats, draft, and trade reads, the CLI exposes `player-games`, `nba-games`, `player-season-totals`, `player-windows`, `weekly-standings`, `weeks`, `league-history`, `playoff-bracket`, `playoff-seeds`, `season-settings`, `dynasty-rankings`, `dynasty-pick-values`, `pick-values`, `draft-order`, `draft-swaps`, `trade-terms`, and `rookie-prospects`.

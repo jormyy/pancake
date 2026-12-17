@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, rm, readdir, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { run } from '../../packages/pancake-cli/bin/pancake.mjs'
 import contract from '../../packages/pancake-cli/schemas/v2.json'
+import options from '../../packages/pancake-cli/schemas/options-v2.json'
+import { createPublicHandler } from '../../supabase/functions/api/public/handler'
 import fixture from '../fixtures/public-cli/league-v2.json'
 
 const league='11111111-1111-4111-8111-111111111111'
@@ -189,5 +192,75 @@ describe('public CLI v2',()=>{
       expect(result.stdout).toBe('')
       expect(result.stderr).not.toContain('SECRET')
     }
+  })
+})
+
+// A traded 2028 first-round pick as public_read_v2 returns it after the daily slot projection: ten slot odds that sum
+// to one, and tier odds and a trade value read from them.
+const pick={id:'6f1c2b0e-4d1a-4c3e-9a57-1b2d3e4f5a60',leagueId:league,seasonYear:2028,round:1,
+  teamId:'2c9a51d4-7e0b-4f6a-8d3c-5b1e9f2a7c44',teamName:'Harbor Hawks',originalTeamId:'8e4d2f17-3b6c-4a95-b0e1-7c2a9d5f3e18',originalTeamName:'Lakeside Owls',
+  isUsed:false,usedAt:null,predictedTradeValue:50.6,predictedValueBands:{early:58,mid:40,late:27},predictedTierOdds:{early:0.6267,mid:0.32,late:0.0533},
+  predictedAt:'2026-12-17T10:00:06.204+00:00',predictionVersion:'slot-sim-v1',
+  projectedSlot:3,projectedSlotOdds:[0.12,0.21,0.24,0.17,0.11,0.07,0.04,0.02,0.01,0.01],slotProjectionVersion:'slot-sim-v1',slotProjectedAt:'2026-12-17T10:00:04.512+00:00'}
+const slotFields=['projectedSlot','projectedSlotOdds','slotProjectionVersion','slotProjectedAt']
+const earlierPick=Object.fromEntries(Object.entries(pick).filter(([key])=>!slotFields.includes(key)))
+type Fields=Record<string,{'x-extension'?:string}>
+type Contract={resources:Record<string,{properties:{items:{items:{properties:Fields}}}}>}
+// The 2.0.0 package shipped this contract and option list without the extension fields. Its validator differs from
+// this one only for optional fields, and that contract has none, so this file with it behaves as the installed client.
+async function releasedClient() {
+  const directory=await mkdtemp(path.join(tmpdir(),'public-cli-2.0.0-'));temporary.push(directory)
+  const shipped=structuredClone(contract) as Contract
+  const added=new Set<string>()
+  for(const resource of Object.values(shipped.resources)){
+    const fields=resource.properties.items.items.properties
+    for(const [key,field] of Object.entries(fields)) if(field['x-extension']){added.add(key);delete fields[key]}
+  }
+  const shippedOptions=structuredClone(options) as Record<string,{sorts:string[]}>
+  for(const resource of Object.values(shippedOptions)) resource.sorts=resource.sorts.filter(key=>!added.has(key))
+  await mkdir(path.join(directory,'bin'));await mkdir(path.join(directory,'schemas'))
+  await copyFile('packages/pancake-cli/bin/pancake.mjs',path.join(directory,'bin','pancake.mjs'))
+  await writeFile(path.join(directory,'schemas','v2.json'),JSON.stringify(shipped))
+  await writeFile(path.join(directory,'schemas','options-v2.json'),JSON.stringify(shippedOptions))
+  return (await import(pathToFileURL(path.join(directory,'bin','pancake.mjs')).href)).run as typeof run
+}
+function server(rows:Record<string,unknown>[]) {
+  const asked:(string|null)[]=[]
+  const handler=createPublicHandler({admit:async()=>({status:200}),read:async()=>({status:200,items:rows,hasMore:false})},()=>0)
+  const fetch=async(url:string,init:RequestInit)=>{
+    const request=new Request(url,init)
+    asked.push(request.headers.get('pancake-extensions'))
+    return (await handler(request,new URL(url).pathname))!
+  }
+  return {asked,fetch}
+}
+async function readPicks(client:typeof run,fetch:(url:string,init:RequestInit)=>Promise<Response>) {
+  let stdout='',stderr=''
+  const code=await client(['pick-values','--league',league,'--api-url','http://localhost:58921','--no-cache','--json'],
+    {stdout:{isTTY:false,write:(value:string)=>{stdout+=value}},stderr:{write:(value:string)=>{stderr+=value}},env:{},fetch})
+  return {code,stderr,items:code===0?JSON.parse(stdout).items:[]}
+}
+describe('pick slot fields across CLI generations',()=>{
+  it('serves an installed 2.0.0 client the pick-values shape it shipped with',async()=>{
+    const {asked,fetch}=server([pick])
+    const result=await readPicks(await releasedClient(),fetch)
+    expect(result).toEqual({code:0,stderr:'',items:[earlierPick]})
+    expect(asked).toEqual([null])
+  })
+  it('gives the 2.1.0 client each pick\'s projected slot and odds',async()=>{
+    const {asked,fetch}=server([pick])
+    const result=await readPicks(run,fetch)
+    expect(result).toEqual({code:0,stderr:'',items:[pick]})
+    expect(asked).toEqual(['pick-slots'])
+  })
+  it('lets the 2.1.0 client read pick-values from a server without the slot fields',async()=>{
+    const fetch=async()=>Response.json({$schema:'urn:pancake:public:v2:pick-values',version:2,resource:'pick-values',items:[earlierPick],nextCursor:null})
+    expect(await readPicks(run,fetch)).toEqual({code:0,stderr:'',items:[earlierPick]})
+  })
+  it('rejects a slot field outside its schema',async()=>{
+    const fetch=async()=>Response.json({$schema:'urn:pancake:public:v2:pick-values',version:2,resource:'pick-values',items:[{...pick,projectedSlot:'3'}],nextCursor:null})
+    const result=await readPicks(run,fetch)
+    expect(result.code).toBe(7)
+    expect(JSON.parse(result.stderr).error.message).toBe('Invalid response field type')
   })
 })

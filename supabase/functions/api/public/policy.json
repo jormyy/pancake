@@ -4845,6 +4845,7 @@
         "projectedSlot": {
           "sql": "pk.projected_slot",
           "schema": {
+            "x-extension": "pick-slots",
             "type": [
               "integer",
               "null"
@@ -4854,6 +4855,7 @@
         "projectedSlotOdds": {
           "sql": "pk.projected_slot_odds",
           "schema": {
+            "x-extension": "pick-slots",
             "type": [
               "array",
               "null"
@@ -4868,6 +4870,7 @@
         "slotProjectionVersion": {
           "sql": "pk.slot_projection_version",
           "schema": {
+            "x-extension": "pick-slots",
             "type": [
               "string",
               "null"
@@ -4878,6 +4881,7 @@
         "slotProjectedAt": {
           "sql": "pk.slot_projected_at",
           "schema": {
+            "x-extension": "pick-slots",
             "type": [
               "string",
               "null"

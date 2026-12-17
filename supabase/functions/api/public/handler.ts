@@ -1,4 +1,4 @@
-import { definition, policy, publicContract, publicValue, READS_PER_MINUTE, resourceNames, type Resource } from './policy.ts'
+import { definition, extensionNames, listShape, policy, publicValue, READS_PER_MINUTE, resourceNames, type Resource } from './policy.ts'
 import { renderFailure, renderPage, type LeagueContext } from './web.ts'
 export { publicContract, resourceNames } from './policy.ts'
 
@@ -13,10 +13,11 @@ const headers = {
   'Content-Type': 'application/json; charset=utf-8',
   'Cache-Control': 'public, no-cache, max-age=0, must-revalidate',
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'if-none-match, content-type',
+  'Access-Control-Allow-Headers': 'if-none-match, content-type, pancake-extensions',
   'Access-Control-Allow-Methods': 'GET, OPTIONS',
   'Access-Control-Expose-Headers': 'ETag, Retry-After',
   'X-Content-Type-Options': 'nosniff',
+  Vary: 'Pancake-Extensions',
 }
 const webHeaders = { ...headers, 'Content-Type': 'text/markdown; charset=utf-8', 'Cache-Control': 'no-store' }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -122,7 +123,7 @@ async function parse(url: URL, resource: Resource): Promise<Query | number> {
   return { league, params: { ...params, offset }, limit, offset, scope }
 }
 
-async function load(read: PublicRead, resource: Resource, query: Query, clientKey: string): Promise<Page | Outcome> {
+async function load(read: PublicRead, resource: Resource, query: Query, clientKey: string, extensions: ReadonlySet<string>): Promise<Page | Outcome> {
   const { league, params, limit, offset, scope } = query
   let result: Awaited<ReturnType<PublicRead>>
   try { result = await read(league,resource,params,clientKey) } catch { return { status: 503 } }
@@ -130,7 +131,7 @@ async function load(read: PublicRead, resource: Resource, query: Query, clientKe
   if (!Array.isArray(result.items) || result.items.length>limit || typeof result.hasMore!=='boolean') return { status: 503 }
   if (resource !== 'leagues' && result.items.some(row => !row || typeof row !== 'object' || (row as Record<string,unknown>).leagueId !== league)) return { status: 503 }
   let items: unknown[]
-  try { items=publicValue(result.items,publicContract.resources[resource].properties.items) as unknown[] } catch { return { status: 503 } }
+  try { items=publicValue(result.items,listShape(resource,extensions)) as unknown[] } catch { return { status: 503 } }
   let count=items.length
   let page: Page
   do {
@@ -150,7 +151,7 @@ async function leagueContext(read: PublicRead, resource: Resource, query: Query,
   if (resource === 'leagues') return { league: null }
   const season = query.params.season
   const params: Params = { limit: 1, offset: 0, ...(season === undefined ? {} : { season }) }
-  const result = await load(read, 'league', { league: query.league, params, limit: 1, offset: 0, scope: '' }, clientKey)
+  const result = await load(read, 'league', { league: query.league, params, limit: 1, offset: 0, scope: '' }, clientKey, extensionNames)
   if (result.status !== 200) return result
   const row = (result as Page).items[0] as Record<string, unknown> | undefined
   if (!row) return { status: 404 }
@@ -191,7 +192,9 @@ export function createPublicHandler(source: PublicSource, limit = createLimiter(
       let admission: Outcome
       try { admission = await source.admit(clientKey) } catch { return fail({ status: 503 }) }
       if (admission.status !== 200) return fail({ status: knownStatus(admission.status), retryAfter: admission.retryAfter })
-      const page = await load(source.read, resource, query, clientKey)
+      // Web pages are read by people, so they show every field; a JSON client names the extensions its schema knows.
+      const extensions = web ? extensionNames : new Set((request.headers.get('pancake-extensions') ?? '').split(',').map(name => name.trim().toLowerCase()))
+      const page = await load(source.read, resource, query, clientKey, extensions)
       if (page.status !== 200) return fail(page)
       const { text, items, nextCursor } = page as Page
       if (web) {

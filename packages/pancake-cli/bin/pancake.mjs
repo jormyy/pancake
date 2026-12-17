@@ -13,6 +13,10 @@ const maximumBytes = 2 * 1024 * 1024
 const defaultApiUrl = 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api'
 const exitCodes = { success: 0, usage: 2, missing: 4, limited: 5, network: 6, server: 7 }
 const resources = Object.keys(contract.resources)
+// Fields added after v2 shipped belong to a named extension; asking for the ones this schema knows keeps a server
+// from sending them to clients installed earlier, whose schema would reject them.
+const extensions = [...new Set(Object.values(contract.resources).flatMap(resource =>
+  Object.values(resource.properties.items.items.properties).flatMap(field => field['x-extension'] ? [field['x-extension']] : [])))].sort()
 const filters = [...new Set(['league', 'limit', 'cursor', 'season', 'week', 'team', 'player', 'draft', 'trade', 'query', 'position', 'sort', 'direction',
   ...Object.values(supported).flatMap(item => item.filters)])]
 const idLookups = { league: 'leagues', team: 'teams', player: 'players', draft: 'drafts', trade: 'trades' }
@@ -69,10 +73,8 @@ function validate(value, schema) {
   if (schema.properties) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new CliError('Invalid response object', 7)
     if (Object.keys(value).some(key => !Object.hasOwn(schema.properties, key))) throw new CliError('Unexpected response field', 7)
-    for (const key of schema.required) {
-      if (!Object.hasOwn(value, key)) throw new CliError('Missing response field', 7)
-      validate(value[key], schema.properties[key])
-    }
+    if (schema.required.some(key => !Object.hasOwn(value, key))) throw new CliError('Missing response field', 7)
+    for (const key of Object.keys(value)) validate(value[key], schema.properties[key])
   } else if (schema.items) {
     if (!Array.isArray(value)) throw new CliError('Invalid response list', 7)
     value.forEach(item => validate(item, schema.items))
@@ -186,7 +188,7 @@ async function remoteRead(name, options, params, environment, fetcher) {
   const signal = AbortSignal.timeout(15000)
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      response = await fetcher(url, { headers: cached ? { 'If-None-Match': cached.etag } : {}, redirect: 'error', signal })
+      response = await fetcher(url, { headers: { ...(extensions.length ? { 'Pancake-Extensions': extensions.join(', ') } : {}), ...(cached ? { 'If-None-Match': cached.etag } : {}) }, redirect: 'error', signal })
       receivedResponse = true
       if (![502,503,504].includes(response.status) || attempt === 2) break
       await response.body?.cancel()
@@ -246,7 +248,7 @@ export async function run(args, io = {}) {
     const [name, target, ...extra] = positional
     if (extra.length || (target && !['describe', 'explain'].includes(name))) throw new CliError('Unexpected arguments', 2)
     let result
-    if (options.version) result = { version: '2.0.0', schemaVersion: 2 }
+    if (options.version) result = { version: '2.1.0', schemaVersion: 2 }
     else if (options.help || !name || name === 'describe') result = description(target)
     else if (name === 'explain') result = explain(target)
     else if (resources.includes(name)) {

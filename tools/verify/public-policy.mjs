@@ -10,10 +10,13 @@ const quote = value => `'${value.replaceAll("'", "''")}'`
 function contractFor(policy) {
   const resources = Object.fromEntries(Object.entries(policy.resources).map(([name, definition]) => {
     const properties = Object.fromEntries(Object.entries(definition.fields).map(([key, value]) => [key, value.schema]))
+    // A field added after v2 shipped names an x-extension and stays optional: installed v2 clients reject any field
+    // outside their schema, so the API sends it only to a client that asks for that extension.
+    const required = Object.keys(properties).filter(key => !properties[key]['x-extension'])
     return [name, { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: `urn:pancake:public:v2:${name}`,
       type: 'object', additionalProperties: false, required: ['$schema', 'version', 'resource', 'items', 'nextCursor'],
       properties: { $schema: { const: `urn:pancake:public:v2:${name}` }, version: { const: 2 }, resource: { const: name },
-        items: { type: 'array', maxItems: policy.maxLimit, items: { type: 'object', additionalProperties: false, properties, required: Object.keys(properties) } },
+        items: { type: 'array', maxItems: policy.maxLimit, items: { type: 'object', additionalProperties: false, properties, required } },
         nextCursor: { type: ['string', 'null'], maxLength: 256 } } }]
   }))
   return { $schema: 'https://json-schema.org/draft/2020-12/schema', version: 2, resources }
