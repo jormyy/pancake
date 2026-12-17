@@ -277,9 +277,9 @@ BEGIN
 END;
 $$;
 
--- The 5 AM Eastern item fans out to one item per league, once per day.
+-- The 5 AM Eastern item fans out to one item per league, once per day, and each league item calls the slot job.
 DO $$
-DECLARE f record; queued integer;
+DECLARE f record; queued integer; item bigint; token uuid;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   DELETE FROM private.work_items WHERE kind='pick-slot-projections';
@@ -292,9 +292,19 @@ BEGIN
   queued:=public.enqueue_pick_slot_projections();
   PERFORM pg_temp.check_rules(queued>=2 AND (SELECT count(*)=1 FROM private.work_items WHERE kind='pick-slot-projections'
     AND league_id=f.league_id AND payload->>'leagueId'=f.league_id::text),'the league-wide item queues one item for each league');
+  PERFORM set_config('app.supabase_url','http://127.0.0.1:1',true);
+  PERFORM set_config('app.edge_internal_token','pick-slot-test',true);
+  UPDATE private.work_items SET status='running',lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes'
+    WHERE kind='pick-slot-projections' AND league_id=f.league_id RETURNING id,lease_token INTO item,token;
+  PERFORM private.work_execute(item,token);
+  PERFORM pg_temp.check_rules((SELECT request.url='http://127.0.0.1:1/functions/v1/api/picks/slot-projections-work'
+    AND convert_from(request.body,'UTF8')::jsonb->>'leagueId'=f.league_id::text FROM net.http_request_queue request ORDER BY request.id DESC LIMIT 1),
+    'a league item posts its league to the api function''s slot projection route');
+  -- A retried league-wide item can fan out again after the league items ran; each league still runs once a day.
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=item;
   PERFORM public.enqueue_pick_slot_projections();
   PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id),
-    'a second fan-out on the same day queues nothing new');
+    'a second fan-out on the same day queues nothing new, even after the league item ran');
 END;
 $$;
 
