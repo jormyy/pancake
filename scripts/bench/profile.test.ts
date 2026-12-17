@@ -27,19 +27,25 @@ Deno.test('only the published rankings selector permits an external POST', async
 })
 
 // The feature's speed bound: each league's pick projection finishes under 10 ms. The fixture is a real league in
-// week 9 with 150 picks; the median and p95 of warm runs carry the bound, and the report keeps the slowest run.
-Deno.test('a league\'s pick slot projection runs under 10 ms', async () => {
+// week 9 with 150 picks. Every call after the first carries the bound, with no warm-up left out, so the leagues
+// that run while V8 is still optimizing the engine count. The first call in a fresh process runs the engine before
+// V8 has compiled it: V8's optimizing compile of the two draw functions alone takes about 10 ms, so that call is
+// reported and held only to a bound that catches a regression.
+const FIRST_CALL_LIMIT_MS = 75
+Deno.test('a league\'s pick slot projection runs under 10 ms after the first', async () => {
   const { projectPickSlots } = await import('../../core/src/picks/projectedSlots.ts')
   const snapshot = JSON.parse(await Deno.readTextFile(new URL('../../core/tests/fixtures/pick-slot-snapshot.json', import.meta.url)))
-  for (let seed = 0; seed < 40; seed++) projectPickSlots(snapshot, { seed })
-  const samples: number[] = []
-  for (let seed = 0; seed < 200; seed++) {
+  const time = (seed: number) => {
     const started = performance.now()
     projectPickSlots(snapshot, { seed })
-    samples.push(performance.now() - started)
+    return performance.now() - started
   }
+  const first = time(0)
+  const samples: number[] = []
+  for (let seed = 1; seed <= 200; seed++) samples.push(time(seed))
   const result = summarize(samples)
   if (!result) throw Error('No timing samples')
-  console.log(`pick slot projection ms: median ${result.median.toFixed(2)} p95 ${result.p95.toFixed(2)} max ${result.max?.toFixed(2)}`)
-  if (result.median >= 10 || result.p95 >= 10) throw Error(`Pick slot projection too slow: ${JSON.stringify(result)}`)
+  console.log(`pick slot projection ms: first ${first.toFixed(2)}, then median ${result.median.toFixed(2)} p95 ${result.p95.toFixed(2)} max ${result.max?.toFixed(2)}`)
+  if (result.median >= 10 || result.p95 >= 10) throw Error(`Pick slot projection too slow after the first call: ${JSON.stringify(result)}`)
+  if (first >= FIRST_CALL_LIMIT_MS) throw Error(`First pick slot projection too slow: ${first.toFixed(2)} ms`)
 })
