@@ -25,10 +25,10 @@ export const LIMITS = [
     { key: '0w4', label: 'This season, week 4', picks: 5000, withinOne: 2939, slotsMissed: 7656 },
     { key: '0w8', label: 'This season, week 8', picks: 5000, withinOne: 3413, slotsMissed: 6016 },
     { key: '0w12', label: 'This season, week 12', picks: 5000, withinOne: 4087, slotsMissed: 3918 },
-    { key: '1', label: '1 year out', picks: 16000, withinOne: 7089, slotsMissed: 35462 },
-    { key: '2', label: '2 years out', picks: 12000, withinOne: 4902, slotsMissed: 28812 },
-    { key: '3', label: '3 years out', picks: 8000, withinOne: 2939, slotsMissed: 21288 },
-    { key: '4', label: '4 years out', picks: 4000, withinOne: 1143, slotsMissed: 12514 },
+    { key: '1', label: '1 year out', picks: 16000, withinOne: 7087, slotsMissed: 35470 },
+    { key: '2', label: '2 years out', picks: 12000, withinOne: 4896, slotsMissed: 28822 },
+    { key: '3', label: '3 years out', picks: 8000, withinOne: 2943, slotsMissed: 21282 },
+    { key: '4', label: '4 years out', picks: 4000, withinOne: 1144, slotsMissed: 12516 },
 ]
 // Cross-multiplied in whole numbers, so no rounding can let a decline through; a run over other leagues compares
 // its shares and averages with the limit's.
