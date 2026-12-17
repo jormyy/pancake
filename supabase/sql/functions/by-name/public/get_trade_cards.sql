@@ -40,7 +40,8 @@ BEGIN
   ), pick_values AS MATERIALIZED (
     SELECT value.* FROM public.get_dynasty_pick_values(p_league_id) value
     WHERE EXISTS(SELECT 1 FROM chosen trade JOIN public.trade_items item ON item.trade_id=trade.id
-      JOIN public.draft_picks pick ON pick.id=item.pick_id WHERE pick.predicted_trade_value IS NULL)
+      JOIN public.draft_picks pick ON pick.id=item.pick_id WHERE pick.predicted_trade_value IS NULL
+        OR EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id))
   ), player_data AS MATERIALIZED (
     SELECT player.id,player.display_name,player.position,player.eligible_positions,player.nba_team,player.nba_id,
       player.injury_status,player.years_exp,player.nba_draft_number,player.career_regular_season_games,
@@ -73,7 +74,8 @@ BEGIN
       'avgFantasyPoints', player.avg_fantasy_points,
       'avgMinutesPlayed', player.avg_minutes_played)
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      'tradeValue', COALESCE(pick.predicted_trade_value,(SELECT value.trade_value FROM pick_values value
+      -- A set draft slot outranks a price made from slot odds before the order was set.
+      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
         WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
           WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)/3.0) THEN 'early'

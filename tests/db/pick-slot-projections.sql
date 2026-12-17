@@ -309,6 +309,84 @@ BEGIN
 END;
 $$;
 
+-- A price stands on the slot odds it was made from or on a set draft slot. A draft slot set after pricing outranks
+-- the price on trade cards and details.
+CREATE TEMP TABLE price_fixture(trade_id uuid);
+DO $$
+DECLARE f record; source text:='slot-fixture-source'; bands jsonb:='{"early":700,"mid":500,"late":300}';
+  odds jsonb[]:=ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]; trade uuid;
+  priced jsonb; saved integer; a uuid; c uuid;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  a:=f.pick_ids[5]; c:=f.pick_ids[6];
+  UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    VALUES(2092,1,'early',700,false,now()),(2092,1,'mid',500,false,now()),(2092,1,'late',300,false,now())
+    ON CONFLICT(draft_year,round,tier) DO UPDATE SET trade_value=EXCLUDED.trade_value;
+  -- 2092 slots: the first team's pick second, the second team's pick first, the third team's pick third.
+  PERFORM public.save_pick_slot_projections(f.league_id,pg_temp.slot_rows(f.pick_ids,ARRAY[1,2,3,2,1,3],
+    odds||ARRAY[odds[2],odds[1],odds[3]]),'slot-sim-v1');
+  -- Three teams split slot odds into thirds one slot each: 0.6*700+0.3*500+0.1*300 and 0.1*700+0.3*500+0.6*300.
+  priced:=jsonb_build_array(
+    jsonb_build_object('id',a,'slot',NULL,'slotProjectedAt',(SELECT slot_projected_at FROM public.draft_picks WHERE id=a),
+      'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands',bands,'value',600,
+      'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1.5,'years',1)),
+    jsonb_build_object('id',c,'slot',NULL,'slotProjectedAt',(SELECT slot_projected_at FROM public.draft_picks WHERE id=c),
+      'odds',jsonb_build_object('early',0.1,'mid',0.3,'late',0.6),'bands',bands,'value',400,
+      'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',2.5,'years',1)));
+  saved:=public.save_pick_predictions(f.league_id,priced,source);
+  PERFORM pg_temp.check_rules(saved=2,'both traded picks are priced from their slot odds');
+  -- An open offer between the second and third teams, each giving the other its 2092 first.
+  INSERT INTO public.trades(league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+    VALUES(f.league_id,f.season_id,f.member_ids[2],f.member_ids[3],'pending') RETURNING id INTO trade;
+  INSERT INTO public.trade_participants(trade_id,league_id,member_id,sort_order,is_initiator,proposed_at)
+    VALUES(trade,f.league_id,f.member_ids[2],0,true,now()),(trade,f.league_id,f.member_ids[3],1,false,now());
+  INSERT INTO public.trade_items(trade_id,league_id,side,pick_id,from_member_id,to_member_id)
+    VALUES(trade,f.league_id,'proposer',a,f.member_ids[2],f.member_ids[3]),(trade,f.league_id,'recipient',c,f.member_ids[3],f.member_ids[2]);
+  INSERT INTO price_fixture VALUES(trade);
+END;
+$$;
+CREATE FUNCTION pg_temp.pick_prices(p_pick uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE f record; trade uuid:=(SELECT trade_id FROM price_fixture); key text:=repeat('c',64); estimate jsonb; reanalysis jsonb;
+  public_row jsonb;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[2]::text,true);
+  estimate:=private.build_trade_estimate_inputs(f.user_ids[2],f.member_ids[2],jsonb_build_array(
+    jsonb_build_object('fromMemberId',f.member_ids[2],'toMemberId',f.member_ids[3],'pickId',f.pick_ids[5]),
+    jsonb_build_object('fromMemberId',f.member_ids[3],'toMemberId',f.member_ids[2],'pickId',f.pick_ids[6])),false);
+  DELETE FROM public.trade_estimate_history WHERE trade_id=trade AND formula_version='pick-slot-fixture';
+  reanalysis:=public.get_trade_estimate_reanalysis_inputs(trade,'pick-slot-fixture');
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[2]::text,true);
+  SELECT item INTO public_row FROM jsonb_array_elements(public.public_read_v2(f.league_id,'pick-values','{}',key)->'items') item
+    WHERE item->>'id'=p_pick::text;
+  RETURN jsonb_build_object(
+    'card',(SELECT item->'tradeValue' FROM jsonb_array_elements(public.get_trade_cards(f.league_id,f.member_ids[2],ARRAY[trade])->0->'routedItems') item
+      WHERE item->>'pickId'=p_pick::text),
+    'detail',(SELECT item->'tradeValue' FROM jsonb_array_elements(public.view_trade_details(f.league_id,f.member_ids[2],
+      jsonb_build_object('tradeId',trade,'includeRosterPreview',false))->'trade'->'routedItems') item WHERE item->>'pickId'=p_pick::text),
+    'estimate',(SELECT pick->'valueBands'->'mid' FROM jsonb_array_elements(estimate->'picks') pick WHERE pick->>'id'=p_pick::text),
+    'reanalysis',(SELECT pick->'valueBands'->'mid' FROM jsonb_array_elements(reanalysis->'picks') pick WHERE pick->>'id'=p_pick::text),
+    'public',public_row->'predictedTradeValue');
+END;
+$$;
+DO $$
+DECLARE f record; draft uuid; odds jsonb[]:=ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[];
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5])='{"card":600,"detail":600,"estimate":600,"reanalysis":600,"public":600}'::jsonb,
+    'every trade reader shows a price made from the current slot odds');
+  PERFORM pg_temp.check_rules((pg_temp.pick_prices(f.pick_ids[6])->>'card')::numeric=400,'trade cards show the other pick''s price');
+  -- The draft order now sets the third team's pick first, after it was priced as likely third.
+  SELECT draft_id INTO draft FROM public.snake_draft_picks WHERE draft_pick_id=f.pick_ids[4];
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+  VALUES(draft,1,1,1,f.member_ids[3],f.pick_ids[6]);
+  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[6])->'card'='700'::jsonb
+    AND pg_temp.pick_prices(f.pick_ids[6])->'detail'='700'::jsonb,
+    'trade cards and details value a pick by its set draft slot before it is priced again');
+END;
+$$;
+
 -- The 5 AM Eastern item fans out to one item per league, once per day, and each league item calls the slot job.
 DO $$
 DECLARE f record; queued integer; item bigint; token uuid;
