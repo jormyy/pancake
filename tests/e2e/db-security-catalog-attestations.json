@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270112000100",
+  "candidateVersion": "20270112000200",
   "common": {
     "functions": [
       {
@@ -2966,11 +2966,15 @@
     },
     {
       "filename": "20270112000000_pick_slot_projections.sql",
-      "sha256": "b18a055eef1ff0fc4847c5c5d6464d59801d6c1a08e0a7897dfa37865fbddf14"
+      "sha256": "3886cb4c7fbe99b08b542b90871c6a6c61b8fca0b8df930ac214790f31c115ef"
     },
     {
       "filename": "20270112000100_public_pick_slot_fields.sql",
       "sha256": "b78d06c249809249887349af9a438a98745a3c53651d0582e2f8a4f9e15a2e6e"
+    },
+    {
+      "filename": "20270112000200_pick_slot_activity_history.sql",
+      "sha256": "c83f07a52f29f4764f3faeb22f784e1226503e323fb6c95a720917866c50a8db"
     }
   ],
   "preMigration": {

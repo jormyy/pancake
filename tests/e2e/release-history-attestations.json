@@ -4051,9 +4051,9 @@
     {
       "name": "pick_slot_projections",
       "version": "20270112000000",
-      "statementCount": 17,
-      "statementsSha256": "e3e126aed347ad15e88eb994ce1c43609469c3eb4bfb77de0602636199781154",
-      "sha256": "b18a055eef1ff0fc4847c5c5d6464d59801d6c1a08e0a7897dfa37865fbddf14"
+      "statementCount": 18,
+      "statementsSha256": "e4679a8df2385a1fc099c45b860267441355f403df7ab758f4ce961d07244189",
+      "sha256": "3886cb4c7fbe99b08b542b90871c6a6c61b8fca0b8df930ac214790f31c115ef"
     },
     {
       "name": "public_pick_slot_fields",
@@ -4061,6 +4061,13 @@
       "statementCount": 11,
       "statementsSha256": "9d763b267609fbc05989ea3aaed3ef2178937a041ef9f29c0cabad97bbddccc3",
       "sha256": "b78d06c249809249887349af9a438a98745a3c53651d0582e2f8a4f9e15a2e6e"
+    },
+    {
+      "name": "pick_slot_activity_history",
+      "version": "20270112000200",
+      "statementCount": 5,
+      "statementsSha256": "f1d868cd9412af6799dcf0893d21cb417f0f4a137a3600077cb7696f0209a594",
+      "sha256": "c83f07a52f29f4764f3faeb22f784e1226503e323fb6c95a720917866c50a8db"
     }
   ]
 }
