@@ -7,7 +7,7 @@ import type { SlotProjectionSnapshot } from '../supabase/functions/_shared/proje
 // The same real 10-team league and day as the engine fixture, shaped as get_pick_slot_inputs returns it, with
 // team, pick and league ids replaced. The engine fixture was converted from those pulls by a separate script,
 // so the two agreeing checks the reader-to-engine mapping against an independent conversion.
-const reading = readingJson as PickSlotInput
+const reading = readingJson as unknown as PickSlotInput
 const engineFixture = snapshotJson as SlotProjectionSnapshot
 const games = (pairs: number[]) => Array.from({ length: pairs.length / 2 }, (_, index) =>
     [pairs[2 * index], pairs[2 * index + 1]].sort((a, b) => a - b).join('-')).sort()

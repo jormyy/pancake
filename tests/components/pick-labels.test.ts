@@ -114,7 +114,7 @@ describe('slot beside every pick', () => {
         )
     }
     const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
-    const slotNodes = () => screen.root.findAll(node => node.type === 'Text' && /^\s*\((proj\. )?\d+\.\d{2}\)$/.test(ownText(node)))
+    const slotNodes = () => screen.root.findAll(node => node.type === ('Text' as React.ElementType) && /^\s*\((proj\. )?\d+\.\d{2}\)$/.test(ownText(node)))
     const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
 
     it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
