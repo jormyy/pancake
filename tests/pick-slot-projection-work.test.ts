@@ -61,4 +61,32 @@ describe('daily pick slot job input', () => {
         const rows = buildPickSlotRows({ ...reading, futurePickYears: 2 })
         expect(new Set(rows.map(row => reading.picks.find(pick => pick.id === row.id)!.year))).toEqual(new Set([2027, 2028]))
     })
+
+    // The ask: the projection refreshes every day, from current injuries and the schedule. The next day's reading of
+    // this league rules the 4-3 third team's three best players out past the season, or postpones the next four
+    // weeks of games for the NBA team carrying most of its points, which still plays after them; either way its own
+    // 2027 first projects earlier. The job keeps nothing between runs, so the new day projects the same after the
+    // old day as it does on its own.
+    it('moves a team\'s pick on the next day\'s run after an injury or a postponed schedule, keeping nothing from the day before', () => {
+        const team = reading.teams[2]
+        expect(team).toMatchObject({ wins: 4, losses: 3 })
+        const pick = reading.picks.find(pick => pick.year === 2027 && pick.round === 1 && pick.originalOwnerId === team.id)!.id
+        const expectedSlot = (rows: { id: string; odds: number[] }[]) => rows.find(row => row.id === pick)!.odds.reduce((sum, odds, slot) => sum + odds * (slot + 1), 0)
+        const active = reading.players.filter(player => player.memberId === team.id && player.location === 'active')
+            .sort((a, b) => (b.perGame ?? 0) - (a.perGame ?? 0))
+        const best = new Set(active.slice(0, 3))
+        const injured = { ...reading, players: reading.players.map(player => best.has(player) ? { ...player, injuryStatus: 'Out', returnDate: '2027-06-30' } : player) }
+        const pointsBy = new Map<string, number>()
+        for (const player of active) if (player.nbaTeam) pointsBy.set(player.nbaTeam, (pointsBy.get(player.nbaTeam) ?? 0) + (player.perGame ?? 0))
+        const [carrier] = [...pointsBy].sort((a, b) => b[1] - a[1])[0]
+        const fourWeeksOn = Date.parse(reading.today) + 28 * 86_400_000
+        const postponed = { ...reading, games: reading.games.filter(([date, home, away]) => (home !== carrier && away !== carrier) || Date.parse(date) >= fourWeeksOn) }
+        expect(postponed.games.some(([, home, away]) => home === carrier || away === carrier)).toBe(true)
+
+        const injuredDay = buildPickSlotRows(injured)
+        const dayBefore = buildPickSlotRows(reading)
+        expect(buildPickSlotRows(injured)).toEqual(injuredDay)
+        expect(expectedSlot(injuredDay)).toBeLessThan(expectedSlot(dayBefore))
+        expect(expectedSlot(buildPickSlotRows(postponed))).toBeLessThan(expectedSlot(dayBefore))
+    })
 })

@@ -78,6 +78,38 @@ BEGIN
 END;
 $$;
 
+-- The projection refreshes every day: in a season with no cutoff date, the next daily read gives the engine a
+-- player's new injury and a game the NBA moved or added, so that day's odds come from the new inputs.
+DO $$
+DECLARE f record; day_one jsonb; day_two jsonb; starter uuid:=gen_random_uuid();
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  INSERT INTO public.players(id,first_name,last_name,nba_team) VALUES(starter,'Synthetic','Starter','XRA');
+  INSERT INTO public.roster_players(league_id,league_season_id,member_id,player_id,acquired_via)
+    VALUES(f.league_id,f.season_id,f.member_ids[1],starter,'draft');
+  INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
+    VALUES('0029100911',2091,2,'2090-10-30','XRA','XRC','Scheduled');
+  day_one:=public.get_pick_slot_inputs(f.league_id);
+  UPDATE public.players SET injury_status='Out',injury_expected_return='2090-11-02' WHERE id=starter;
+  UPDATE public.nba_games SET game_date='2090-11-03' WHERE nba_game_id='0029100911';
+  INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status)
+    VALUES('0029100912',2091,2,'2090-11-01','XRB','XRA','Scheduled');
+  day_two:=public.get_pick_slot_inputs(f.league_id);
+  PERFORM pg_temp.check_rules((SELECT regular_season_end IS NULL FROM public.league_seasons WHERE id=f.season_id)
+    AND day_one->'games'='[["2090-10-30","XRA","XRC"]]'::jsonb
+    AND day_two->'games'='[["2090-11-01","XRB","XRA"],["2090-11-03","XRA","XRC"]]'::jsonb,
+    'with no cutoff date, the next daily read gives the engine a moved game and an added one');
+  PERFORM pg_temp.check_rules((SELECT player->'injuryStatus'='null'::jsonb AND player->'returnDate'='null'::jsonb
+      FROM jsonb_array_elements(day_one->'players') player WHERE player->>'memberId'=f.member_ids[1]::text)
+    AND (SELECT player->>'injuryStatus'='Out' AND player->>'returnDate'='2090-11-02'
+      FROM jsonb_array_elements(day_two->'players') player WHERE player->>'memberId'=f.member_ids[1]::text),
+    'the next daily read gives the engine a player''s new injury and expected return');
+  DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100911','0029100912');
+  DELETE FROM public.roster_players WHERE league_id=f.league_id;
+  DELETE FROM public.players WHERE id=starter;
+END;
+$$;
+
 -- The reader gives the later-season roster plan the league's roster limits, each taxi player's tenure, the best healthy
 -- free agents for the waiver floor and every NBA team's games played and left for the taxi games rule.
 DO $$
