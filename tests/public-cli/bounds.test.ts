@@ -44,6 +44,19 @@ it.each(resourceNames)('bounds every public string in %s without losing the reco
   expect(body.items[0].id).toBe(row.id)
 })
 
+// Slot odds hold one chance per team in slot order, and the public contract allows at most 64 teams' worth.
+it('keeps the first 64 slot odds of a pick in slot order',async()=>{
+  const shape=publicContract.resources['pick-values'].properties.items.items
+  const odds=Array.from({length:65},(_,index)=>(index+1)/10000)
+  const row={...sample(shape) as Record<string,unknown>,projectedSlotOdds:odds}
+  const handler=createPublicHandler({admit:async()=>({status:200}),read:async()=>({status:200,items:[row],hasMore:false})},()=>0)
+  const response=(await handler(new Request(`http://localhost/public/v2/pick-values?league=${league}`,{headers:{'pancake-extensions':'pick-slots'}}),'/public/v2/pick-values'))!
+  expect(response.status).toBe(200)
+  const kept=(await response.json()).items[0].projectedSlotOdds
+  expect(kept).toHaveLength(64)
+  expect(kept).toEqual(odds.slice(0,64))
+})
+
 it('keeps every record reachable when bounded strings fill the wire budget',async()=>{
   const shape=publicContract.resources['player-stats'].properties.items.items
   const base=sample(shape) as Record<string,unknown>

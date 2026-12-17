@@ -177,8 +177,10 @@ BEGIN
   PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
     pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],ARRAY['[0.6,0.3,0.0]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]),'slot-sim-v1'),
     'Invalid projected pick slots or odds.','odds that do not sum to one fail');
+  -- Four odds that sum to one, with slots inside three teams, pass the table's own bounds, so only the save's team
+  -- count check can refuse them.
   PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
-    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],ARRAY['[0.7,0.3]','[0.3,0.7]','[0.5,0.5]']::jsonb[]),'slot-sim-v1'),
+    pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],ARRAY['[0.4,0.3,0.2,0.1]','[0.25,0.25,0.25,0.25]','[0.1,0.2,0.3,0.4]']::jsonb[]),'slot-sim-v1'),
     'Invalid projected pick slots or odds.','odds for a different number of teams fail');
   PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_slot_projections(%L,%L,%L)',f.league_id,
     pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,1,3],odds),'slot-sim-v1'),
