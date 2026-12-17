@@ -205,23 +205,75 @@ FROM slot_fixture f;
 RESET ROLE;
 SELECT set_config('request.jwt.claim.sub','',true);
 
--- Trade values read the slot odds, and a saved value names the model that priced it.
+-- Trade values come only from a pick's set draft slot or an unused pick's slot odds. A save names the slot and the
+-- odds revision it priced from, and skips a pick whose slot or odds changed after that read.
 DO $$
 DECLARE f record; input jsonb; source text:='slot-fixture-source'; bands jsonb:='{"early":700,"mid":500,"late":300}';
+  read_at timestamptz; priced jsonb; saved integer;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
   input:=public.get_pick_prediction_inputs(f.league_id);
-  PERFORM pg_temp.check_rules((SELECT pick->'slotOdds'=to_jsonb(ARRAY[0.1,0.3,0.6]::real[]) FROM jsonb_array_elements(input->'picks') pick
-    WHERE pick->>'id'=f.pick_ids[4]::text),'pick values read the saved slot odds');
-  PERFORM public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[1],
+  PERFORM pg_temp.check_rules(input->>'teamCount'='3','pick values read the league''s team count');
+  PERFORM pg_temp.check_rules((SELECT pick->'slotOdds'=to_jsonb(ARRAY[0.1,0.3,0.6]::real[]) AND pick->>'slot'='2'
+    FROM jsonb_array_elements(input->'picks') pick WHERE pick->>'id'=f.pick_ids[4]::text),'pick values read the saved slot odds and the set draft slot');
+  SELECT slot_projected_at INTO read_at FROM public.draft_picks WHERE id=f.pick_ids[1];
+  PERFORM pg_temp.check_rules((SELECT (pick->>'slotProjectedAt')::timestamptz=read_at
+    FROM jsonb_array_elements(input->'picks') pick WHERE pick->>'id'=f.pick_ids[1]::text),'pick values read each pick''s slot odds revision');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM jsonb_array_elements(input->'picks') pick WHERE pick->>'id'=f.used_pick::text),
+    'a used pick without a draft slot has nothing to be priced from');
+  priced:=jsonb_build_object('id',f.pick_ids[1],'slot',NULL,'slotProjectedAt',read_at-interval '1 second',
     'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands',bands,'value',560,
-    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1.5,'years',0))),source);
-  PERFORM pg_temp.check_rules((SELECT prediction_version='slot-sim-v1' FROM public.draft_picks WHERE id=f.pick_ids[1]),
-    'a value priced from slot odds is stored under the slot model');
-  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_predictions(%L,%L,%L)',f.league_id,jsonb_build_array(jsonb_build_object(
-    'id',f.pick_ids[1],'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands',bands,'value',560,'details','{}'::jsonb)),source),
+    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1.5,'years',0));
+  saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(priced),source);
+  PERFORM pg_temp.check_rules(saved=0 AND (SELECT predicted_trade_value IS NULL FROM public.draft_picks WHERE id=f.pick_ids[1]),
+    'a value priced from older slot odds is skipped');
+  saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_set(priced,'{slotProjectedAt}',to_jsonb(read_at))),source);
+  PERFORM pg_temp.check_rules(saved=1 AND (SELECT predicted_trade_value=560 AND prediction_version='slot-sim-v1'
+    AND prediction_source_sha256=source FROM public.draft_picks WHERE id=f.pick_ids[1]),'a value priced from the current slot odds is saved under the slot model');
+  saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(priced||jsonb_build_object('id',f.pick_ids[4],
+    'slotProjectedAt',(SELECT slot_projected_at FROM public.draft_picks WHERE id=f.pick_ids[4]))),source);
+  PERFORM pg_temp.check_rules(saved=0,'a value priced before the draft order set the pick''s slot is skipped');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_predictions(%L,%L,%L)',f.league_id,
+    jsonb_build_array(jsonb_set(priced,'{details,model}','"pick-finish-v1"')),source),
+    'Invalid predicted pick values or odds.','a value from the retired season-finish model fails');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_predictions(%L,%L,%L)',f.league_id,
+    jsonb_build_array(priced-'slotProjectedAt'),source),'Invalid predicted pick values or odds.','a value that does not name its slot odds revision fails');
+  PERFORM pg_temp.reject_rules(format('SELECT public.save_pick_predictions(%L,%L,%L)',f.league_id,jsonb_build_array(jsonb_set(priced,'{details}','{}')),source),
     'Invalid predicted pick values or odds.','a value without its model fails');
+END;
+$$;
+
+-- Trade re-analysis waits for every pick the pricing can value and no other: a set draft slot or an unused pick's
+-- slot odds for its league's team count.
+DO $$
+DECLARE f record; source text:='slot-fixture-source'; held boolean:=false;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
+  UPDATE public.draft_picks SET prediction_source_sha256=source WHERE id NOT IN (f.pick_ids[2],f.used_pick,f.other_pick);
+  UPDATE public.draft_picks SET prediction_source_sha256=NULL WHERE id IN (f.pick_ids[2],f.used_pick,f.other_pick);
+  BEGIN
+    PERFORM public.complete_pick_prediction_refresh(source);
+  EXCEPTION WHEN SQLSTATE '40001' THEN held:=true;
+  END;
+  PERFORM pg_temp.check_rules(held,'an unpriced pick with slot odds holds trade re-analysis');
+  UPDATE public.draft_picks SET prediction_source_sha256=source WHERE id=f.pick_ids[2];
+  UPDATE public.draft_picks SET projected_slot=NULL,projected_slot_odds=NULL,slot_projection_version=NULL,slot_projected_at=NULL,
+    prediction_source_sha256=NULL WHERE id=f.pick_ids[4];
+  held:=false;
+  BEGIN
+    PERFORM public.complete_pick_prediction_refresh(source);
+  EXCEPTION WHEN SQLSTATE '40001' THEN held:=true;
+  END;
+  PERFORM pg_temp.check_rules(held,'an unpriced pick with a set draft slot holds trade re-analysis');
+  UPDATE public.draft_picks SET prediction_source_sha256=source WHERE id=f.pick_ids[4];
+  UPDATE public.draft_picks SET projected_slot=NULL,projected_slot_odds=NULL,slot_projection_version=NULL,slot_projected_at=NULL,
+    prediction_source_sha256=NULL WHERE id=f.pick_ids[6];
+  UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds=ARRAY[0.5,0.5]::real[],slot_projection_version='slot-sim-v1',
+    slot_projected_at=now() WHERE id=f.other_pick;
+  PERFORM pg_temp.check_rules(public.complete_pick_prediction_refresh(source),
+    'a used pick without a slot, a pick without odds and odds for another team count do not hold trade re-analysis');
 END;
 $$;
 

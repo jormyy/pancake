@@ -16,13 +16,20 @@ BEGIN
       OR (row->>'value')::numeric<LEAST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)-0.000001
       OR (row->>'value')::numeric>GREATEST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)+0.000001
       OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001
-      OR row->'details'->>'model' IS NULL OR row->'details'->>'model' NOT IN ('slot-sim-v1','pick-finish-v1')) THEN
+      OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
+      OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
+      OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')) THEN
     RAISE EXCEPTION 'Invalid predicted pick values or odds.' USING ERRCODE='22023';
   END IF;
+  -- Each row names the draft slot and slot odds revision it was priced from. A pick whose slot or odds changed after
+  -- that read keeps its price, so a slower worker cannot overwrite a price from newer odds; the worker reads again.
   UPDATE public.draft_picks pick SET predicted_tier_odds=row->'odds',predicted_trade_value=(row->>'value')::numeric,
     predicted_value_bands=row->'bands',prediction_details=row->'details',prediction_version=row->'details'->>'model',
     predicted_at=now(),prediction_source_sha256=p_source_version
-    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
+    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+      AND pick.slot_projected_at IS NOT DISTINCT FROM (row->>'slotProjectedAt')::timestamptz
+      AND (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
+        ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) IS NOT DISTINCT FROM (row->>'slot')::integer;
   GET DIAGNOSTICS updated=ROW_COUNT;
   RETURN updated;
 END;

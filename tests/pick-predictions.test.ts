@@ -54,11 +54,12 @@ describe('closed-form pick predictions', () => {
 
 // The chosen design values picks from the daily slot odds: each slot's chance is split across the early, middle
 // and late thirds by how much of the slot falls in each third. Bands are a live league's 2027 first-round values.
+// The season-finish model is retired, so a pick with neither a set slot nor odds for its league has no price.
 describe('pick values from projected slot odds', () => {
   const bands = { early: 750.1, mid: 496.7, late: 391.4 }
-  const league = Array.from({ length: 10 }, (_, index) => ({ id: `team-${index}`, wins: 0, ties: 0, players: [{ value: 300, age: 27 }] }))
-  const input = (pick: { slot: number | null; slotOdds?: number[] | null }) => ({ leagueId: 'league', seasonYear: 2027, sourceVersion: 'source',
-    seasonGames: 1, teams: league, games: [], picks: [{ id: 'pick', draftYear: 2027, round: 1, originalOwnerId: 'team-0', bands, ...pick }] })
+  const slotProjectedAt = '2026-12-17T10:00:00.123456+00:00'
+  const input = (pick: { slot: number | null; slotOdds: number[] | null }) => ({ leagueId: 'league', seasonYear: 2027, sourceVersion: 'source',
+    teamCount: 10, picks: [{ id: 'pick', draftYear: 2027, round: 1, slotProjectedAt, bands, ...pick }] })
   const onSlot = (slot: number) => Array.from({ length: 10 }, (_, index) => Number(index === slot - 1))
 
   it('prices a pick sure to land fourth of ten as one third early and two thirds middle', () => {
@@ -81,11 +82,20 @@ describe('pick values from projected slot odds', () => {
     const [row] = buildPickPredictions(input({ slot: 9, slotOdds: onSlot(2) }))
     expect(row.odds).toEqual({ early: 0, mid: 0, late: 1 })
     expect(row.value).toBe(391.4)
+    expect(row.details).toEqual({ expectedSlot: 9, years: 0, model: 'slot-sim-v1' })
   })
 
-  it('keeps the season-finish model for a pick the slot projection has not reached', () => {
-    const [row] = buildPickPredictions(input({ slot: null, slotOdds: null }))
-    expect(row.details.model).toBe('pick-finish-v1')
-    expect(row.odds.early + row.odds.mid + row.odds.late).toBeCloseTo(1, 12)
+  // A save skips a pick whose slot or odds changed after this read, so each row carries what it read.
+  it('names the slot and the slot odds revision each price was read from', () => {
+    const [row] = buildPickPredictions(input({ slot: 9, slotOdds: onSlot(2) }))
+    expect([row.slot, row.slotProjectedAt]).toEqual([9, slotProjectedAt])
+  })
+
+  it('leaves a pick with no set slot and no slot odds unpriced', () => {
+    expect(buildPickPredictions(input({ slot: null, slotOdds: null }))).toEqual([])
+  })
+
+  it('leaves a pick unpriced when its odds were made for another number of teams', () => {
+    expect(buildPickPredictions(input({ slot: null, slotOdds: onSlot(4).slice(0, 8) }))).toEqual([])
   })
 })

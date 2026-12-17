@@ -204,13 +204,20 @@ BEGIN
       OR (row->>'value')::numeric<LEAST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)-0.000001
       OR (row->>'value')::numeric>GREATEST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)+0.000001
       OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001
-      OR row->'details'->>'model' IS NULL OR row->'details'->>'model' NOT IN ('slot-sim-v1','pick-finish-v1')) THEN
+      OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
+      OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
+      OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')) THEN
     RAISE EXCEPTION 'Invalid predicted pick values or odds.' USING ERRCODE='22023';
   END IF;
+  -- Each row names the draft slot and slot odds revision it was priced from. A pick whose slot or odds changed after
+  -- that read keeps its price, so a slower worker cannot overwrite a price from newer odds; the worker reads again.
   UPDATE public.draft_picks pick SET predicted_tier_odds=row->'odds',predicted_trade_value=(row->>'value')::numeric,
     predicted_value_bands=row->'bands',prediction_details=row->'details',prediction_version=row->'details'->>'model',
     predicted_at=now(),prediction_source_sha256=p_source_version
-    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
+    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+      AND pick.slot_projected_at IS NOT DISTINCT FROM (row->>'slotProjectedAt')::timestamptz
+      AND (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
+        ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) IS NOT DISTINCT FROM (row->>'slot')::integer;
   GET DIAGNOSTICS updated=ROW_COUNT;
   RETURN updated;
 END;
@@ -226,29 +233,53 @@ BEGIN
   WITH bands AS MATERIALIZED (
     SELECT * FROM public.get_dynasty_pick_values(p_league_id)
   )
+  -- Picks are priced from a set draft slot or an unused pick's slot odds, so a used pick without a slot is left out.
+  -- complete_pick_prediction_refresh waits only on picks that have one or the other.
   SELECT jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,
-    'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),
-    'seasonGames',(SELECT NULLIF(count(*)*2.0/GREATEST(1,team_count),0) FROM public.matchups
-      WHERE league_season_id=season.id AND matchup_type='regular_season' AND NOT is_voided),
-    'teams',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',member.id,'wins',COALESCE(record.wins,0),'ties',COALESCE(record.ties,0),
-      'players',(SELECT COALESCE(jsonb_agg(jsonb_build_object('value',COALESCE(ranking.trade_value,0),'age',ranking.age)),'[]'::jsonb)
-        FROM public.roster_players roster LEFT JOIN public.dynasty_rankings ranking
-          ON ranking.player_id=roster.player_id AND ranking.source='onenumberhoops.com'
-        WHERE roster.member_id=member.id AND roster.league_season_id=season.id)) ORDER BY member.id),'[]'::jsonb)
-      FROM public.league_members member LEFT JOIN LATERAL (SELECT wins,ties FROM public.standings
-        WHERE member_id=member.id AND league_season_id=season.id ORDER BY week_number DESC LIMIT 1) record ON true
-      WHERE member.league_id=p_league_id),
-    'games',(SELECT COALESCE(jsonb_agg(jsonb_build_object('home',home_member_id,'away',away_member_id) ORDER BY id),'[]'::jsonb)
-      FROM public.matchups WHERE league_season_id=season.id AND matchup_type='regular_season' AND NOT is_finalized AND NOT is_voided),
+    'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'teamCount',team_count,
     'picks',(SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'draftYear',pick.season_year,'round',pick.round,
-      'originalOwnerId',pick.original_owner_id,'slot',slot.pick_in_round,
-      'slotOdds',CASE WHEN pick.slot_projection_version='slot-sim-v1' THEN to_jsonb(pick.projected_slot_odds) END,
+      'slot',slot.pick_in_round,
+      'slotOdds',CASE WHEN NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1' THEN to_jsonb(pick.projected_slot_odds) END,
+      'slotProjectedAt',pick.slot_projected_at,
       'bands',(SELECT jsonb_object_agg(value.tier,value.trade_value) FROM bands value
         WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM bands band
           WHERE band.round=pick.round ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1))) ORDER BY pick.id),'[]'::jsonb) FROM public.draft_picks pick
       LEFT JOIN LATERAL (SELECT pick_in_round FROM public.snake_draft_picks WHERE draft_pick_id=pick.id ORDER BY picked_at DESC NULLS LAST,id LIMIT 1) slot ON true
-      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3)) INTO result;
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND (NOT pick.is_used OR slot.pick_in_round IS NOT NULL))) INTO result;
   RETURN result;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.complete_pick_prediction_refresh(p_source_version text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_scope record; v_scan bigint;
+BEGIN
+  PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  -- The picks get_pick_prediction_inputs can price: a set draft slot, or an unused pick's slot odds for its team count.
+  IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.round BETWEEN 1 AND 3
+    AND EXISTS(SELECT 1 FROM public.league_seasons WHERE league_id=pick.league_id)
+    AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
+    AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id)
+      OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
+        AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=pick.league_id)))) THEN
+    RAISE EXCEPTION 'Every league pick must refresh before trade re-analysis.' USING ERRCODE='40001';
+  END IF;
+  PERFORM public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
+  FOR v_scope IN SELECT DISTINCT queued.league_id,queued.league_season_id,queued.version
+    FROM private.screen_refresh_queue queued JOIN public.trades trade ON trade.league_season_id=queued.league_season_id
+    WHERE trade.status IN ('pending','accepted') LOOP
+    v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
+      (now() AT TIME ZONE 'America/New_York')::date::text,now(),
+      jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
+        'version',v_scope.version,'sourcePublication',true),v_scope.league_id);
+    IF v_scan IS NOT NULL THEN
+      UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
+        FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
+        AND trade.status IN ('pending','accepted');
+    END IF;
+  END LOOP;
+  RETURN true;
 END;
 $$;
 

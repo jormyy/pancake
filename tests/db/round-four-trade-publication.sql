@@ -23,6 +23,9 @@ BEGIN
   SELECT content_sha256 INTO source_version FROM private.trade_value_sync_state WHERE id;
   INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id)
     VALUES(f.league_id,2028,1,f.member_ids[1],f.member_ids[1]) ON CONFLICT DO NOTHING;
+  -- Pick values come only from slot odds or a set draft slot, so the waiting pick needs odds for both teams.
+  UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds=ARRAY[0.5,0.5]::real[],slot_projection_version='slot-sim-v1',
+    slot_projected_at=now() WHERE league_id=f.league_id AND season_year=2028 AND round=1 AND original_owner_id=f.member_ids[1];
   PERFORM pg_temp.check_rules(NOT public.complete_pick_prediction_refresh('old-source'),'old prediction source cannot rearm analysis');
   BEGIN
     PERFORM public.complete_pick_prediction_refresh(source_version);
