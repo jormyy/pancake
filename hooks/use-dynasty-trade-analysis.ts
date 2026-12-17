@@ -51,9 +51,10 @@ export function useDynastyTradeAnalysis(input: Input): {
     currentScope.current = scope
     const itemsRef = useRef(input.items)
     itemsRef.current = input.items
-    const picksRef = useRef(new Map<string, TradePickItem>())
-    picksRef.current = new Map([...input.participants.flatMap(participant => participant.picks), ...(input.historicalPicks ?? [])]
+    // A pick still held by a participant carries today's slot; the saved trade's copy only fills in picks that moved since.
+    const picks = new Map([...(input.historicalPicks ?? []), ...input.participants.flatMap(participant => participant.picks)]
         .map(pick => [pick.pickId, pick]))
+    const pickLabels = [...picks.values()].map(pick => `${pick.pickId} ${tradeAnalysisPickLabel(pick)}`).join('\n')
     const debounceMs = input.debounceMs ?? 0
 
     useEffect(() => {
@@ -87,12 +88,7 @@ export function useDynastyTradeAnalysis(input: Input): {
             })
             void requested.then(value => {
                 if (cancelled || sequence.current !== request || currentScope.current !== scope) return
-                const analysis = { ...value.analysis, assets: value.analysis.assets.map(asset => {
-                    const pick = asset.kind === 'pick' ? picksRef.current.get(asset.assetId) : undefined
-                    return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear, label: tradeAnalysisPickLabel(pick) } : asset
-                }) }
-                setResult({ scope, value: { ...value, analysis }, error: null })
-
+                setResult({ scope, value, error: null })
             }).catch(error => {
                 if (cancelled || sequence.current !== request || currentScope.current !== scope) return
                 setResult({ scope, value: null, error: error instanceof Error ? error.message : 'Trade estimate unavailable.' })
@@ -113,8 +109,17 @@ export function useDynastyTradeAnalysis(input: Input): {
     }, [active, result, scope, retry])
 
     const shown = active && result?.scope === scope ? result : null
+    // Pick labels follow the newest pick data on each render, not the quote's arrival, so a daily slot refresh or a new
+    // draft order relabels an analysis whose terms are unchanged. The analysis stays the same object until a label
+    // changes, because screens hold and save it by identity.
+    const valued = shown?.value?.analysis ?? null
+    const labelled = useRef<{ valued: DynastyTradeAnalysis | null; pickLabels: string; analysis: DynastyTradeAnalysis | null }>({ valued: null, pickLabels: '', analysis: null })
+    if (labelled.current.valued !== valued || labelled.current.pickLabels !== pickLabels) labelled.current = { valued, pickLabels, analysis: valued && { ...valued, assets: valued.assets.map(asset => {
+        const pick = asset.kind === 'pick' ? picks.get(asset.assetId) : undefined
+        return pick ? { ...asset, round: pick.round, seasonYear: pick.seasonYear, label: tradeAnalysisPickLabel(pick) } : asset
+    }) } }
     return {
-        analysis: shown?.value?.analysis ?? null,
+        analysis: labelled.current.analysis,
         quote: !input.tradeId && shown?.value && 'id' in shown.value ? shown.value : null,
         seasonYear: shown?.value?.seasonYear ?? null,
         calculatedAt: shown?.value?.createdAt ?? null,
