@@ -29,6 +29,8 @@ Deno.test('only the published rankings selector permits an external POST', async
 // The feature's speed target: a league's pick projection under 10 ms. The fixture is a real league in week 9 with
 // 150 picks. The 200 calls after the first all count, with no warm-up left out, and their median and 95th
 // percentile must stay under 10 ms; a single call can still pass 10 ms when the machine pauses to collect garbage.
+// The Edge job projects league after league in one process, so each timed call follows an untimed one on a league
+// of another shape, with one draft year fewer, whose leftovers in the engine's shared buffers must not slow it.
 // The first call in a fresh process runs the engine before V8 has compiled it: V8's optimizing compile of the two
 // draw functions alone takes about 10 ms, so that call is reported and held only to a bound that catches a regression.
 const FIRST_CALL_LIMIT_MS = 75
@@ -41,8 +43,12 @@ Deno.test('a league\'s pick slot projections after the first take under 10 ms at
     return performance.now() - started
   }
   const first = time(0)
+  const shorter = { ...snapshot, lastYear: snapshot.lastYear - 1, picks: snapshot.picks.filter((pick: { year: number }) => pick.year < snapshot.lastYear) }
   const samples: number[] = []
-  for (let seed = 1; seed <= 200; seed++) samples.push(time(seed))
+  for (let seed = 1; seed <= 200; seed++) {
+    projectPickSlots(shorter, { seed })
+    samples.push(time(seed))
+  }
   const result = summarize(samples)
   if (!result) throw Error('No timing samples')
   console.log(`pick slot projection ms: first ${first.toFixed(2)}, then median ${result.median.toFixed(2)} p95 ${result.p95.toFixed(2)} max ${result.max?.toFixed(2)}`)

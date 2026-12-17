@@ -657,9 +657,13 @@ function projectPickSlots(snapshot, options = {}) {
     // boxed, which cost about 100 KB of garbage a league.
     const span = years + 1;
     const rookieValue = f64('rookieValue', rounds * n * span);
-    for (let o = 0; o < rounds * n; o++)
+    // His draft year, before he plays, is worth 0. It is set each call, as the buffer is shared with calls of other
+    // shapes and classOf below compares whole rows: a stale value would split a class and cost cache hits.
+    for (let o = 0; o < rounds * n; o++) {
+        rookieValue[o * span] = 0;
         for (let k = 1; k < span; k++)
             rookieValue[o * span + k] = rookiePointsPerGame(o + 1, k);
+    }
     // Picks whose rookies are worth the same every season share a class: such rookies are interchangeable on a
     // roster, so a team's later seasons depend only on the classes of the rookies it drafted (see rankLaterSeasons).
     const classOf = i32('classOf', rounds * n);
