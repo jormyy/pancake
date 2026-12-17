@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270112000200",
+  "candidateVersion": "20270112000300",
   "common": {
     "functions": [
       {
@@ -2966,7 +2966,7 @@
     },
     {
       "filename": "20270112000000_pick_slot_projections.sql",
-      "sha256": "3886cb4c7fbe99b08b542b90871c6a6c61b8fca0b8df930ac214790f31c115ef"
+      "sha256": "c14e70ab10794ce4af2203e57813b9fcca9188d6dd7209180efdfdd86c5081a4"
     },
     {
       "filename": "20270112000100_public_pick_slot_fields.sql",
@@ -2975,6 +2975,10 @@
     {
       "filename": "20270112000200_pick_slot_activity_history.sql",
       "sha256": "c83f07a52f29f4764f3faeb22f784e1226503e323fb6c95a720917866c50a8db"
+    },
+    {
+      "filename": "20270112000300_retire_season_finish_pick_prices.sql",
+      "sha256": "ee38a410b0fe949afb1540d13537866db47eb7bfabb99dc8d07e68717cad64d6"
     }
   ],
   "preMigration": {
