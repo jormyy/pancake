@@ -28,11 +28,15 @@ vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'Segmente
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }) }))
+const viewport = vi.hoisted(() => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }))
+vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => viewport }))
 let screen: ReactTestRenderer
 const pick = { kind: 'pick' as const, id: 'pick', pickId: 'pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', originalOwnerMemberId: 'a', currentTeamName: 'A', currentOwnerMemberId: 'a', isUsed: false }
 const text = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join(' ')
-afterEach(async () => { await act(async () => screen?.unmount()) })
+afterEach(async () => {
+    await act(async () => screen?.unmount())
+    viewport.viewportWidth = 390
+})
 
 it('shows the three stored pick years and labels accessible pick rows', async () => {
     await act(async () => { screen = create(React.createElement(PicksBankList, { picks: [2028, 2029, 2030].map(year => ({ ...pick, id: String(year), seasonYear: storedDraftYear(year) })) })) })
@@ -169,6 +173,15 @@ describe('slot beside every pick', () => {
         expect(analysed.map(node => node.props.numberOfLines)).toEqual([2])
         const [lock] = screen.root.findAllByType(LockedAssetNotice).filter(node => node.props.locks.length)
         expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
+    })
+
+    // The ask covers every pick: past 440 pixels the league picks table puts the slot beside the round, not on a line of its own.
+    it('shows the projected slot beside the round in the wide league picks table', async () => {
+        viewport.viewportWidth = 1024
+        await act(async () => { screen = create(React.createElement(PicksBankList, { picks: [{ ...pick, projectedSlot: 4 }], myMemberId: 'a' })) })
+        const slots = slotNodes()
+        expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)'])
+        expect(ownText(slots[0].parent!)).toBe('R1')
     })
 
     it('shows the draft order slot without proj. once the order is set', async () => {
