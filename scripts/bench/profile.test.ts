@@ -25,3 +25,21 @@ Deno.test('only the published rankings selector permits an external POST', async
   }
   if (providerReadAllowed(new Request('https://example.test',{headers:{authorization:'private'}}))) throw Error('Credential-bearing request permitted')
 })
+
+// The feature's speed bound: each league's pick projection finishes under 10 ms. The fixture is a real league in
+// week 9 with 150 picks; the median and p95 of warm runs carry the bound, and the report keeps the slowest run.
+Deno.test('a league\'s pick slot projection runs under 10 ms', async () => {
+  const { projectPickSlots } = await import('../../core/src/picks/projectedSlots.ts')
+  const snapshot = JSON.parse(await Deno.readTextFile(new URL('../../core/tests/fixtures/pick-slot-snapshot.json', import.meta.url)))
+  for (let seed = 0; seed < 40; seed++) projectPickSlots(snapshot, { seed })
+  const samples: number[] = []
+  for (let seed = 0; seed < 200; seed++) {
+    const started = performance.now()
+    projectPickSlots(snapshot, { seed })
+    samples.push(performance.now() - started)
+  }
+  const result = summarize(samples)
+  if (!result) throw Error('No timing samples')
+  console.log(`pick slot projection ms: median ${result.median.toFixed(2)} p95 ${result.p95.toFixed(2)} max ${result.max?.toFixed(2)}`)
+  if (result.median >= 10 || result.p95 >= 10) throw Error(`Pick slot projection too slow: ${JSON.stringify(result)}`)
+})

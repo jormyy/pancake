@@ -221,6 +221,9 @@ const outputs = [
   ['supabase/functions/_shared/dynastyEngine.ts', await dynastyEngine()],
   ['supabase/functions/_shared/dynastyEngineTradeValues.ts', `${HEADER}${pruneEdgeExports(rewriteImportDeclarations(await read('core/src/dynasty/tradeScoring.ts'), 'dynastyEngineTradeValues', { './decisionEngine': './dynastyEngine.ts' }), 'dynastyEngineTradeValues', ['scoreTradeSides', 'curveTradeValue', 'compareTradeTotals'])}`],
   ['supabase/functions/_shared/matchupForecast.ts', await matchupForecast()],
+  ['supabase/functions/_shared/projectedSlots.ts', `${HEADER}${pruneEdgeExports(await read('core/src/picks/projectedSlots.ts'), 'projectedSlots', [
+    'playerValue', 'SlotProjectionOptions', 'SlotProjectionResult', 'SlotSnapshotFreeAgent', 'TaxiTenure',
+  ], ['planRosters', 'RosterPlan'])}`],
   ['supabase/functions/_shared/lineupAssignments.ts', await lineupAssignments()],
   ['supabase/functions/_shared/lineupSlots.ts', `${HEADER}${await read('core/src/positions/lineupSlots.ts')}`],
   ['supabase/functions/_shared/fetchAllPages.ts', `${HEADER}${await read('core/src/db/fetchAllPages.ts')}`],
