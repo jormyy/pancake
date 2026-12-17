@@ -158,12 +158,18 @@ BEGIN
     GROUP BY pick.season_year,pick.round,(row->>'slot')::integer HAVING count(*)>1) THEN
     RAISE EXCEPTION 'Two picks of one draft round share a projected slot.' USING ERRCODE='22023';
   END IF;
+  -- A price stands on the slot odds it was made from, so new or dropped odds also drop it and its details. The job
+  -- prices the league again right after this save; if that fails, readers use the round's value bands, never old odds.
   UPDATE public.draft_picks pick SET projected_slot=(row->>'slot')::smallint,
     projected_slot_odds=ARRAY(SELECT (odds#>>'{}')::real FROM jsonb_array_elements(row->'odds') WITH ORDINALITY entry(odds,ordinal) ORDER BY ordinal),
-    slot_projection_version=p_version,slot_projected_at=now()
+    slot_projection_version=p_version,slot_projected_at=now(),
+    predicted_tier_odds=NULL,predicted_trade_value=NULL,predicted_value_bands=NULL,prediction_details=NULL,prediction_version=NULL,
+    predicted_at=NULL,prediction_source_sha256=NULL
     FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id;
   GET DIAGNOSTICS updated=ROW_COUNT;
-  UPDATE public.draft_picks pick SET projected_slot=NULL,projected_slot_odds=NULL,slot_projection_version=NULL,slot_projected_at=NULL
+  UPDATE public.draft_picks pick SET projected_slot=NULL,projected_slot_odds=NULL,slot_projection_version=NULL,slot_projected_at=NULL,
+    predicted_tier_odds=NULL,predicted_trade_value=NULL,predicted_value_bands=NULL,prediction_details=NULL,prediction_version=NULL,
+    predicted_at=NULL,prediction_source_sha256=NULL
     WHERE pick.league_id=p_league_id AND NOT pick.is_used AND pick.slot_projection_version IS NOT NULL
       AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row WHERE (row->>'id')::uuid=pick.id);
   RETURN updated;

@@ -310,7 +310,8 @@ END;
 $$;
 
 -- A price stands on the slot odds it was made from or on a set draft slot. A draft slot set after pricing outranks
--- the price on trade cards and details.
+-- the price on trade cards and details, and new or dropped odds leave no price for any trade reader, so a failed
+-- pricing after the projection falls back to the round's value bands.
 CREATE TEMP TABLE price_fixture(trade_id uuid);
 DO $$
 DECLARE f record; source text:='slot-fixture-source'; bands jsonb:='{"early":700,"mid":500,"late":300}';
@@ -384,8 +385,50 @@ BEGIN
   PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[6])->'card'='700'::jsonb
     AND pg_temp.pick_prices(f.pick_ids[6])->'detail'='700'::jsonb,
     'trade cards and details value a pick by its set draft slot before it is priced again');
+  -- The next projection saves new odds, and the pricing after it fails.
+  PERFORM public.save_pick_slot_projections(f.league_id,pg_temp.slot_rows(f.pick_ids,ARRAY[1,2,3,2,1,3],
+    odds||ARRAY[odds[3],odds[2],odds[1]]),'slot-sim-v1');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.draft_picks WHERE id=ANY(f.pick_ids) AND num_nonnulls(predicted_tier_odds,
+    predicted_trade_value,predicted_value_bands,prediction_details,prediction_version,predicted_at,prediction_source_sha256)>0),
+    'new slot odds drop every price and its details made from the earlier odds');
+  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5])='{"card":500,"detail":500,"estimate":500,"reanalysis":500,"public":null}'::jsonb,
+    'after new odds and a failed pricing, every trade reader falls back to the round''s middle value');
 END;
 $$;
+-- A projection that leaves a pick out drops its odds and the price made from them.
+DO $$
+DECLARE f record; source text:='slot-fixture-source'; read_at timestamptz; saved integer;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  SELECT slot_projected_at INTO read_at FROM public.draft_picks WHERE id=f.pick_ids[5];
+  saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[5],'slot',NULL,
+    'slotProjectedAt',read_at,'odds',jsonb_build_object('early',0.3,'mid',0.4,'late',0.3),'bands','{"early":700,"mid":500,"late":300}'::jsonb,
+    'value',500,'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',2,'years',1))),source);
+  PERFORM pg_temp.check_rules(saved=1,'the pick is priced from its new odds');
+  PERFORM public.save_pick_slot_projections(f.league_id,pg_temp.slot_rows(f.pick_ids[1:3],ARRAY[1,2,3],
+    ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]),'slot-sim-v1');
+  PERFORM pg_temp.check_rules((SELECT num_nonnulls(projected_slot_odds,predicted_tier_odds,predicted_trade_value,predicted_value_bands,
+    prediction_details,prediction_version,predicted_at,prediction_source_sha256)=0 FROM public.draft_picks WHERE id=f.pick_ids[5]),
+    'a pick the projection leaves out loses its odds and its price');
+  -- A price from the retired season-finish model sits on a pick from before the release, beside a slot model price.
+  UPDATE public.draft_picks SET predicted_tier_odds='{"early":0.5,"mid":0.5,"late":0}',predicted_trade_value=600,
+    predicted_value_bands='{"early":700,"mid":500,"late":300}',prediction_details='{"model":"pick-finish-v1"}',
+    prediction_version='pick-finish-v1',predicted_at=now()-interval '1 day',prediction_source_sha256=source WHERE id=f.used_pick;
+  SELECT slot_projected_at INTO read_at FROM public.draft_picks WHERE id=f.pick_ids[1];
+  saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[1],'slot',NULL,
+    'slotProjectedAt',read_at,'odds',jsonb_build_object('early',0.6,'mid',0.3,'late',0.1),'bands','{"early":700,"mid":500,"late":300}'::jsonb,
+    'value',600,'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1.5,'years',0))),source);
+  PERFORM pg_temp.check_rules(saved=1,'a pick is priced under the slot model before the release clears old prices');
+END;
+$$;
+\ir ../../supabase/migrations/20270112000300_retire_season_finish_pick_prices.sql
+SELECT pg_temp.check_rules((SELECT num_nonnulls(predicted_tier_odds,predicted_trade_value,predicted_value_bands,prediction_details,
+  prediction_version,predicted_at,prediction_source_sha256)=0 FROM public.draft_picks WHERE id=f.used_pick),
+  'the release clears a price and its details from the retired season-finish model')
+FROM slot_fixture f;
+SELECT pg_temp.check_rules((SELECT predicted_trade_value=600 AND prediction_version='slot-sim-v1' FROM public.draft_picks WHERE id=f.pick_ids[1]),
+  'the release keeps a price made from slot odds')
+FROM slot_fixture f;
 
 -- The 5 AM Eastern item fans out to one item per league, once per day, and each league item calls the slot job.
 DO $$
