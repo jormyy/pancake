@@ -41,7 +41,7 @@ BEGIN
     SELECT value.* FROM public.get_dynasty_pick_values(p_league_id) value
     WHERE EXISTS(SELECT 1 FROM chosen trade JOIN public.trade_items item ON item.trade_id=trade.id
       JOIN public.draft_picks pick ON pick.id=item.pick_id WHERE pick.predicted_trade_value IS NULL
-        OR EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id))
+        OR EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)))
   ), player_data AS MATERIALIZED (
     SELECT player.id,player.display_name,player.position,player.eligible_positions,player.nba_team,player.nba_id,
       player.injury_status,player.years_exp,player.nba_draft_number,player.career_regular_season_games,
@@ -89,7 +89,8 @@ BEGIN
     || jsonb_build_object('fromMemberId', item.from_member_id, 'toMemberId', item.to_member_id) ORDER BY item.id), '[]')
     AS value FROM public.trade_items item JOIN chosen trade ON trade.id=item.trade_id LEFT JOIN player_data player ON player.id = item.player_id
     LEFT JOIN public.draft_picks pick ON pick.id = item.pick_id AND pick.league_id=p_league_id LEFT JOIN public.league_members original ON original.id = pick.original_owner_id AND original.league_id=p_league_id
-    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
 
     GROUP BY item.trade_id
 

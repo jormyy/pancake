@@ -31,7 +31,9 @@ BEGIN
       'bands',(SELECT jsonb_object_agg(value.tier,value.trade_value) FROM bands value
         WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM bands band
           WHERE band.round=pick.round ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1))) ORDER BY pick.id),'[]'::jsonb) FROM public.draft_picks pick
-      LEFT JOIN LATERAL (SELECT pick_in_round FROM public.snake_draft_picks WHERE draft_pick_id=pick.id ORDER BY picked_at DESC NULLS LAST,id LIMIT 1) slot ON true
+      -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+      LEFT JOIN LATERAL (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
+        ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) slot ON true
       WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND (NOT pick.is_used OR slot.pick_in_round IS NOT NULL))) INTO result;
   RETURN result;
 END;

@@ -63,6 +63,6 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270112000300_retire_season_finish_pick_prices.sql",
-    "sha256": "f18218320717cfe899a5b66fe8ebfa515d0d087bdf035c01b2959079cffd38e6"
+    "sha256": "1ac50c936b1bf1f92aaf05f3ba9685e145fcf69cfdaea00dcf9832d2da27585b"
   }
 }

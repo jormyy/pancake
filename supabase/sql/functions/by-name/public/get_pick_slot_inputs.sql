@@ -113,7 +113,9 @@ BEGIN
       'originalOwnerId',pick.original_owner_id,'currentOwnerId',pick.current_owner_id,'slot',slot.pick_in_round)
       ORDER BY pick.season_year,pick.round,pick.id),'[]'::jsonb)
       FROM public.draft_picks pick
-      LEFT JOIN LATERAL (SELECT pick_in_round FROM public.snake_draft_picks WHERE draft_pick_id=pick.id ORDER BY picked_at DESC NULLS LAST,id LIMIT 1) slot ON true
+      -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+      LEFT JOIN LATERAL (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
+        ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) slot ON true
       WHERE pick.league_id=p_league_id AND NOT pick.is_used),
     -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,

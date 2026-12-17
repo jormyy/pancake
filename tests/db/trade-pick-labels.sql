@@ -24,13 +24,18 @@ SELECT set_config('request.jwt.claim.sub','',true);
 SELECT public.accept_trade_atomic((SELECT id FROM pick_trade),(SELECT member_ids[2] FROM pick_fixture));
 UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=(SELECT id FROM pick_trade);
 SELECT public.complete_accepted_trade_atomic((SELECT id FROM pick_trade));
+-- The league's draft order sets the second-round pick third. A practice (mock) room links the first-round pick at the
+-- top of its own order, which is no pick's real slot.
 DO $$
-DECLARE f record; draft uuid:=gen_random_uuid();
+DECLARE f record; draft uuid:=gen_random_uuid(); practice uuid:=gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM pick_fixture;
   INSERT INTO drafts(id,league_id,league_season_id) VALUES(draft,f.league_id,f.season_id);
   INSERT INTO snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
   SELECT draft,6,2,3,f.member_ids[1],id FROM draft_picks WHERE league_id=f.league_id AND round=2;
+  INSERT INTO drafts(id,league_id,league_season_id,is_mock) VALUES(practice,f.league_id,f.season_id,true);
+  INSERT INTO snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+  SELECT practice,1,1,1,f.member_ids[1],id FROM draft_picks WHERE league_id=f.league_id AND round=1 AND season_year=2028 AND original_owner_id=f.member_ids[3];
 END;
 $$;
 SELECT set_config('request.jwt.claim.sub',(SELECT user_ids[1]::text FROM pick_fixture),true);
@@ -45,7 +50,8 @@ SELECT pg_temp.check_rules(
   (SELECT pick->>'originalTeamName'='Justin' AND pick->>'fromTeamName'='Mike' AND pick->>'toTeamName'='Matthew' FROM jsonb_array_elements(trade_picks) pick WHERE pick->>'round'='1'),
   'original team stays distinct from sender')
 FROM public.get_league_activity_feed((SELECT league_id FROM pick_fixture)) WHERE transaction_type='trade_completed';
--- Completed trades show each pick's slot as the other pick screens do: the projection, and the draft order slot once it is set.
+-- Completed trades show each pick's slot as the other pick screens do: the projection, and the league's draft order
+-- slot once it is set, never a practice room's.
 SELECT pg_temp.check_rules(
   (SELECT jsonb_agg(jsonb_build_array(pick->'round',pick->'projectedSlot',pick->'draftSlot') ORDER BY pick->>'round') FROM jsonb_array_elements(trade_picks) pick)
     ='[[1,2,null],[2,1,3]]'::jsonb,

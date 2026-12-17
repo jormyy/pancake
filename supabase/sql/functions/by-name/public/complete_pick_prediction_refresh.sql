@@ -12,7 +12,8 @@ BEGIN
   IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.round BETWEEN 1 AND 3
     AND EXISTS(SELECT 1 FROM public.league_seasons WHERE league_id=pick.league_id)
     AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
-    AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id)
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
       OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
         AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=pick.league_id)))) THEN
     RAISE EXCEPTION 'Every league pick must refresh before trade re-analysis.' USING ERRCODE='40001';

@@ -334,7 +334,7 @@ $$;
 -- Trade re-analysis waits for every pick the pricing can value and no other: a set draft slot or an unused pick's
 -- slot odds for its league's team count.
 DO $$
-DECLARE f record; source text:='slot-fixture-source'; held boolean:=false;
+DECLARE f record; source text:='slot-fixture-source'; held boolean:=false; practice uuid:=gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
@@ -359,8 +359,12 @@ BEGIN
     prediction_source_sha256=NULL WHERE id=f.pick_ids[6];
   UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds=ARRAY[0.5,0.5]::real[],slot_projection_version='slot-sim-v1',
     slot_projected_at=now() WHERE id=f.other_pick;
+  -- A practice (mock) room linked to the pick without odds gives it no slot, so the pricing still cannot value it.
+  INSERT INTO public.drafts(id,league_id,league_season_id,draft_type,status,is_mock) VALUES(practice,f.league_id,f.season_id,'snake','in_progress',true);
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id) VALUES(practice,1,1,1,f.member_ids[1],f.pick_ids[6]);
   PERFORM pg_temp.check_rules(public.complete_pick_prediction_refresh(source),
-    'a used pick without a slot, a pick without odds and odds for another team count do not hold trade re-analysis');
+    'a used pick without a slot, a pick without odds that a practice room links and odds for another team count do not hold trade re-analysis');
+  DELETE FROM public.drafts WHERE id=practice;
 END;
 $$;
 
@@ -371,10 +375,14 @@ CREATE TEMP TABLE price_fixture(trade_id uuid);
 DO $$
 DECLARE f record; source text:='slot-fixture-source'; bands jsonb:='{"early":700,"mid":500,"late":300}';
   odds jsonb[]:=ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[]; trade uuid;
-  priced jsonb; saved integer; a uuid; c uuid;
+  priced jsonb; saved integer; a uuid; c uuid; practice uuid:=gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   a:=f.pick_ids[5]; c:=f.pick_ids[6];
+  -- A practice (mock) room has linked the second team's 2092 first at the top of its order. That is not the league's
+  -- draft order, so every reader below still treats the pick as having no set slot.
+  INSERT INTO public.drafts(id,league_id,league_season_id,draft_type,status,is_mock) VALUES(practice,f.league_id,f.season_id,'snake','in_progress',true);
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id) VALUES(practice,1,1,1,f.member_ids[2],a);
   UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
   INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
     VALUES(2092,1,'early',700,false,now()),(2092,1,'mid',500,false,now()),(2092,1,'late',300,false,now())
@@ -406,6 +414,12 @@ BEGIN
   INSERT INTO price_fixture VALUES(trade);
 END;
 $$;
+-- The trade scorer values a pick at its set slot's tier band, thirds of the league's three teams, and at the middle
+-- band before a slot is set; estimate and reanalysis give the band their inputs hand it that way.
+CREATE FUNCTION pg_temp.scored_band(p_pick jsonb) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT p_pick->'valueBands'->(CASE WHEN p_pick->'slot'='null'::jsonb THEN 'mid' WHEN (p_pick->>'slot')::int=1 THEN 'early'
+    WHEN (p_pick->>'slot')::int=2 THEN 'mid' ELSE 'late' END)
+$$;
 CREATE FUNCTION pg_temp.pick_prices(p_pick uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE f record; trade uuid:=(SELECT trade_id FROM price_fixture); key text:=repeat('c',64); estimate jsonb; reanalysis jsonb;
   public_row jsonb;
@@ -425,9 +439,33 @@ BEGIN
       WHERE item->>'pickId'=p_pick::text),
     'detail',(SELECT item->'tradeValue' FROM jsonb_array_elements(public.view_trade_details(f.league_id,f.member_ids[2],
       jsonb_build_object('tradeId',trade,'includeRosterPreview',false))->'trade'->'routedItems') item WHERE item->>'pickId'=p_pick::text),
-    'estimate',(SELECT pick->'valueBands'->'mid' FROM jsonb_array_elements(estimate->'picks') pick WHERE pick->>'id'=p_pick::text),
-    'reanalysis',(SELECT pick->'valueBands'->'mid' FROM jsonb_array_elements(reanalysis->'picks') pick WHERE pick->>'id'=p_pick::text),
+    'estimate',(SELECT pg_temp.scored_band(pick) FROM jsonb_array_elements(estimate->'picks') pick WHERE pick->>'id'=p_pick::text),
+    'reanalysis',(SELECT pg_temp.scored_band(pick) FROM jsonb_array_elements(reanalysis->'picks') pick WHERE pick->>'id'=p_pick::text),
     'public',public_row->'predictedTradeValue');
+END;
+$$;
+-- The practice room's order sets no pick's slot: the slot job and pricing inputs, the picks screen, the trade block,
+-- trade cards and details all leave the linked pick without one. Each reader returns one row for the pick.
+DO $$
+DECLARE f record; trade uuid:=(SELECT trade_id FROM price_fixture); a uuid;
+BEGIN
+  SELECT * INTO f FROM slot_fixture;
+  a:=f.pick_ids[5];
+  INSERT INTO public.trade_block_items(league_id,member_id,pick_id) VALUES(f.league_id,f.member_ids[2],a);
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[2]::text,true);
+  PERFORM pg_temp.check_rules(jsonb_build_array(
+    (SELECT jsonb_agg(pick->'slot') FROM jsonb_array_elements(public.get_pick_slot_inputs(f.league_id)->'picks') pick WHERE pick->>'id'=a::text),
+    (SELECT jsonb_agg(pick->'slot') FROM jsonb_array_elements(public.get_pick_prediction_inputs(f.league_id)->'picks') pick WHERE pick->>'id'=a::text),
+    (SELECT jsonb_agg(pick->'draftSlot') FROM jsonb_array_elements(public.view_picks(f.league_id,f.member_ids[2])->'picks') pick WHERE pick->>'id'=a::text),
+    (SELECT jsonb_agg(item->'asset'->'draftSlot') FROM jsonb_array_elements(public.view_trade_block(f.league_id,f.member_ids[2])->'items') item
+      WHERE item->'asset'->>'pickId'=a::text),
+    (SELECT jsonb_agg(item->'draftSlot') FROM jsonb_array_elements(public.get_trade_cards(f.league_id,f.member_ids[2],ARRAY[trade])->0->'routedItems') item
+      WHERE item->>'pickId'=a::text),
+    (SELECT jsonb_agg(item->'draftSlot') FROM jsonb_array_elements(public.view_trade_details(f.league_id,f.member_ids[2],
+      jsonb_build_object('tradeId',trade,'includeRosterPreview',false))->'trade'->'routedItems') item WHERE item->>'pickId'=a::text))
+    ='[[null],[null],[null],[null],[null],[null]]'::jsonb,'a practice room''s order gives no reader a slot for the pick it links');
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  DELETE FROM public.trade_block_items WHERE pick_id=a;
 END;
 $$;
 DO $$
@@ -464,16 +502,17 @@ BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE public.snake_draft_picks SET pick_in_round=2 WHERE draft_pick_id=f.pick_ids[6];
   prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices->'card'='500'::jsonb AND prices->'detail'='500'::jsonb,
-    'trade cards and details value the second slot of three at the middle tier');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":500,"detail":500,"estimate":500,"reanalysis":500}'::jsonb,
+    'every trade reader values the second slot of three at the middle tier');
   UPDATE public.snake_draft_picks SET pick_in_round=3 WHERE draft_pick_id=f.pick_ids[6];
   prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices->'card'='300'::jsonb AND prices->'detail'='300'::jsonb,
-    'trade cards and details value the third slot of three at the late tier');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":300,"detail":300,"estimate":300,"reanalysis":300}'::jsonb,
+    'every trade reader values the third slot of three at the late tier');
+  -- The pick's stored price and bands were dropped with the earlier odds, so only the nearest year's bands remain.
   UPDATE public.dynasty_pick_values SET draft_year=2093,trade_value=trade_value+10 WHERE draft_year=2092 AND round=1;
   prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices->'card'='310'::jsonb AND prices->'detail'='310'::jsonb,
-    'with no bands for the pick''s own year, trade cards and details use the nearest year''s');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":310,"detail":310,"estimate":310,"reanalysis":310}'::jsonb,
+    'with no bands for the pick''s own year, quotes, reanalysis, trade cards and details use the nearest year''s');
   UPDATE public.dynasty_pick_values SET draft_year=2092,trade_value=trade_value-10 WHERE draft_year=2093 AND round=1;
   UPDATE public.snake_draft_picks SET pick_in_round=1 WHERE draft_pick_id=f.pick_ids[6];
 END;

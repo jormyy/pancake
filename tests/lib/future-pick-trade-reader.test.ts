@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import { getPicksForMembers } from '@/lib/trades'
 
-const state = vi.hoisted(() => ({ horizon: 5, error: null as null | Error, calls: [] as unknown[][], year: 2027, drafts: [] as { league_seasons: { season_year: number } }[] }))
+const state = vi.hoisted(() => ({ horizon: 5, error: null as null | Error, calls: [] as unknown[][], year: 2027, drafts: [] as { league_seasons: { season_year: number } }[],
+    slots: {} as Record<number, { pick_in_round: number; room: { is_mock: boolean } }[]> }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: (table: string) => {
     let first = -Infinity
@@ -16,12 +17,13 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: (table: string) => {
         single: async () => ({ data: { future_pick_years: state.horizon, league_seasons: [{ season_year: state.year }] }, error: state.error }),
         then: (resolve: (value: unknown) => unknown) => resolve({ data: table === 'drafts' ? state.drafts : Array.from({ length: 20 }, (_, index) => 2024 + index).filter(year => year >= first && year <= last).map(season_year => ({
             id: String(season_year), current_owner_id: 'member', season_year, round: 1, original_owner: { team_name: 'Owner' },
+            draft_slot: state.slots[season_year] ?? [],
         })), error: null }),
     }
     return query
 } } }))
 
-beforeEach(() => { state.horizon = 5; state.error = null; state.calls = []; state.year = 2027; state.drafts = [] })
+beforeEach(() => { state.horizon = 5; state.error = null; state.calls = []; state.year = 2027; state.drafts = []; state.slots = {} })
 
 it.each([3, 5, 10])('bounds available trade picks by the league’s %i-year setting', async horizon => {
     state.horizon = horizon
@@ -49,4 +51,12 @@ it('excludes the live rookie draft calendar year without hiding the next draft',
     const result = await getPicksForMembers(['member'], 'league', { tradeableOnly: true })
     expect(result.member.some(pick => pick.seasonYear === 2027)).toBe(false)
     expect(result.member.some(pick => pick.seasonYear === 2028)).toBe(true)
+})
+
+// A practice (mock) room can link league picks into its own order; the pick's real slot comes only from the league's draft.
+it('reads a pick\'s slot from the league\'s draft and never from a practice room linked to it', async () => {
+    state.slots = { 2027: [{ pick_in_round: 1, room: { is_mock: true } }], 2028: [{ pick_in_round: 4, room: { is_mock: false } }] }
+    const result = await getPicksForMembers(['member'], 'league')
+    expect(result.member.filter(pick => pick.seasonYear <= 2029).map(pick => [pick.seasonYear, pick.draftSlot]))
+        .toEqual([[2026, null], [2027, null], [2028, 4], [2029, null]])
 })

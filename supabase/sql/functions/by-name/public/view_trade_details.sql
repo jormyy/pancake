@@ -47,7 +47,8 @@ BEGIN
     || jsonb_build_object('fromMemberId', item.from_member_id, 'toMemberId', item.to_member_id) ORDER BY item.id), '[]')
   INTO items FROM public.trade_items item LEFT JOIN public.players player ON player.id = item.player_id
     LEFT JOIN public.draft_picks pick ON pick.id = item.pick_id LEFT JOIN public.league_members original ON original.id = pick.original_owner_id
-    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
     LEFT JOIN public.player_season_averages average ON average.league_id = p_league_id AND average.player_id = item.player_id
       AND average.season_year = public.current_season_year_et()
     LEFT JOIN public.mv_player_season_averages source_average ON average.player_id IS NULL AND source_average.player_id = item.player_id

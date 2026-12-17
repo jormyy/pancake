@@ -2966,7 +2966,7 @@
     },
     {
       "filename": "20270112000000_pick_slot_projections.sql",
-      "sha256": "1b2c0460c789a5dd803aad9dc5722573dc7a0f08621c79fd2ba045c16b736acd"
+      "sha256": "b4fb7ec81c2072dc10bce5e9d6128967c77cdea31c0b345af81e584072899580"
     },
     {
       "filename": "20270112000100_public_pick_slot_fields.sql",
@@ -2974,7 +2974,7 @@
     },
     {
       "filename": "20270112000200_pick_slot_activity_history.sql",
-      "sha256": "c83f07a52f29f4764f3faeb22f784e1226503e323fb6c95a720917866c50a8db"
+      "sha256": "426a311627466ccdf0064598cee6bdd86a9f577001b407d947e7cd1d1f6aaed2"
     },
     {
       "filename": "20270112000300_retire_season_finish_pick_prices.sql",

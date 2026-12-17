@@ -13,7 +13,8 @@ BEGIN
     'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round) ORDER BY pick.season_year, pick.round, pick.id), '[]')
   INTO picks FROM public.draft_picks pick LEFT JOIN public.league_members original ON original.id = pick.original_owner_id
     LEFT JOIN public.league_members owner ON owner.id = pick.current_owner_id
-    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
   WHERE pick.league_id = p_league_id AND NOT pick.is_used
     AND pick.season_year BETWEEN (context->'season'->>'season_year')::int - 1
       AND (context->'season'->>'season_year')::int + (context->'league'->>'future_pick_years')::int - 1

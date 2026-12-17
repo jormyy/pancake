@@ -105,7 +105,8 @@ BEGIN
     FROM public.trade_items item
     JOIN public.draft_picks pick ON pick.id = item.pick_id AND pick.league_id = p_league_id
     LEFT JOIN public.league_members owner ON owner.id = pick.original_owner_id AND owner.league_id = p_league_id
-    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
     WHERE item.league_id = p_league_id AND item.pick_id IS NOT NULL
     GROUP BY item.trade_id, item.to_member_id, item.pick_id
     UNION ALL
