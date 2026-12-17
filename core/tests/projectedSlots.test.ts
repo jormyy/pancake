@@ -283,7 +283,9 @@ describe('projected rookies', () => {
     // The ask: every roster is held to the league's size and a promoted player drops whoever he beats. Team 0 has one
     // 10-point player among 44s; its two 2027 rookies (27 and 23 points) both beat him, but once the first takes his
     // place the second ranks 21st and adds nothing, as if he had gone to a team with no room. With a second
-    // 10-point player there is room for both, and the second rookie counts.
+    // 10-point player there is room for both, and the second rookie counts. With four 10-point players and all six
+    // 2027 picks, the three 27-point first-rounders and one 23-point second-rounder fill the four spots, and the
+    // other two second-rounders add nothing: no more than one rookie counts per spot, however many there are.
     it('fits competing rookies into the roster spots there are, one rookie per spot', () => {
         const oneSpot = league([[...squad(19, 44), player('active', 10, null)], squad(20, 43), squad(20, 80)], 2)
         sameOdds(oneSpot, giveTo(oneSpot, 2027, 2, 0, 2))
@@ -291,31 +293,77 @@ describe('projected rookies', () => {
         const roomless = projectPickSlots(giveTo(twoSpots, 2027, 2, 0, 2))
         const pick = pickIndex(twoSpots, 2028, 1, 0)
         expect(projectPickSlots(twoSpots).expected[pick]).toBeGreaterThan(roomless.expected[pick])
+        let allSix = league([[...squad(16, 44), ...squad(4, 10)], squad(20, 42), squad(20, 80)], 2)
+        for (const round of [1, 2]) for (const original of [1, 2]) allSix = giveTo(allSix, 2027, round, original, 0)
+        const bestFour = giveTo(giveTo(allSix, 2027, 2, 1, 2), 2027, 2, 2, 2)
+        sameOdds(allSix, bestFour)
+        const bestThree = projectPickSlots(giveTo(bestFour, 2027, 2, 0, 2))
+        expect(projectPickSlots(bestFour).expected[pick]).toBeGreaterThan(bestThree.expected[pick])
     })
 
-    // The ask: new picks go to taxi, taxi is limited to the league's seats, and a dropped player stays gone. Team 0's
-    // three taxi seats hold 28-point prospects that never move up; its 2027 first-rounder (27 points, 32.4 a season
-    // later, past the 28.2 roster) finds no seat and is dropped, so he adds nothing even once he would have made the
-    // roster, as if he had gone to a team with no room. With a seat free he waits on taxi and moves up in 2029.
+    // The ask: new picks go to taxi, taxi is limited to the league's seats, and a dropped player stays gone. The
+    // seats go to the best prospects by the better of this season's value and next. Team 0's three taxi seats hold
+    // 34-point prospects (32.98 in 2028, 31.99 a season later) that never pass its 36-point roster; its 2027
+    // first-rounder (27 points in 2028, 32.4 a season later) ranks below them, finds no seat and is dropped, so he adds
+    // nothing even in 2030, when his 35.1 would beat the 32.86 roster: as if he had gone to a team with no room. With
+    // a seat free he waits on taxi and moves up in 2030.
     it('drops a rookie with no taxi seat for good and moves up a seated one once he beats the roster', () => {
-        const full = league([[...squad(20, 30), ...prospects(3, 28)], squad(20, 30), squad(20, 80)], 2)
+        const full = league([[...squad(20, 36), ...prospects(3, 34)], squad(20, 30), squad(20, 80)], 2)
         sameOdds(full, giveTo(full, 2027, 1, 0, 2))
-        const seat = league([[...squad(20, 30), ...prospects(2, 28)], squad(20, 30), squad(20, 80)], 2)
-        const pick = pickIndex(full, 2029, 1, 0)
-        expect(projectPickSlots(seat).expected[pick]).toBeGreaterThan(projectPickSlots(full).expected[pick])
-    })
-
-    // The ask: taxi is limited to the league's seats for a rookie's whole taxi time. Team 0's 35-point roster (33.95
-    // in 2028, 32.93 in 2029, 31.94 in 2030) keeps two 30-point prospects on taxi. Its 2027 first-rounder (27, then
-    // 32.4 and 35.1) waits on the third seat through 2029 and moves up in 2030, so its 2028 first-rounder, who would
-    // move up in 2030 at 32.4, finds no seat in 2029 and is dropped: he adds nothing, as if he had gone to a team
-    // with no room. With one prospect he has a seat and counts in 2030.
-    it('keeps a waiting rookie\'s taxi seat through his taxi time, so the next class may find none', () => {
-        const full = league([[...squad(20, 35), ...prospects(2, 30)], squad(20, 35), squad(20, 80)], 1)
-        sameOdds(full, giveTo(full, 2028, 1, 0, 2))
-        const seat = league([[...squad(20, 35), ...prospects(1, 30)], squad(20, 35), squad(20, 80)], 1)
+        const seat = league([[...squad(20, 36), ...prospects(2, 34)], squad(20, 30), squad(20, 80)], 2)
         const pick = pickIndex(full, 2030, 1, 0)
         expect(projectPickSlots(seat).expected[pick]).toBeGreaterThan(projectPickSlots(full).expected[pick])
+    })
+
+    // The ask: this year's picks go straight to taxi, where they develop or get replaced by next year's draft. With one
+    // taxi seat, team 0's 2027 second-rounder (23 points in 2028, 27.6 in 2029, 29.9 in 2030) holds it until its 2028
+    // first-rounder arrives in 2029 at 27 with 32.4 to come, which beats his 29.9 to keep the seat: the older rookie is
+    // dropped for good, so giving him away changes nothing. Without the newer rookie he keeps the seat and moves up
+    // in 2030 past the 27.38 roster, so then he counts.
+    it('gives a taxi seat to a better rookie from the next draft and drops the one he replaces', () => {
+        const oneSeat = { ...league([squad(20, 30), squad(20, 30), squad(20, 80)], 2), taxiSlots: 1 }
+        const bothClasses = giveTo(giveTo(oneSeat, 2027, 1, 0, 2), 2028, 2, 0, 2)
+        sameOdds(bothClasses, giveTo(bothClasses, 2027, 2, 0, 2))
+        const olderOnly = giveTo(bothClasses, 2028, 1, 0, 2)
+        const pick = pickIndex(oneSeat, 2030, 1, 0)
+        expect(projectPickSlots(olderOnly).expected[pick]).toBeGreaterThan(projectPickSlots(giveTo(olderOnly, 2027, 2, 0, 2)).expected[pick])
+    })
+
+    // The ask: rookies get leeway because they develop. With one taxi season, team 0's 2027 first-rounder must move up
+    // or go in 2029: his 32.4 then trails the 33.40 roster, but his 35.1 the season after beats it, so he moves up and
+    // the player he beat goes, which leaves team 0 weaker in 2029. He stays though he ranks last, and in 2030 his 35.1
+    // leads the 32.40 roster, so team 0 is stronger then than without him.
+    it('keeps a rookie who moves up on next season\'s value on the roster while he trails it', () => {
+        const oneTaxiSeason = { ...league([squad(20, 35.5), squad(20, 35.5), squad(20, 80)], 1), taxiSeasons: 1 }
+        const without = projectPickSlots(giveTo(oneTaxiSeason, 2027, 1, 0, 2))
+        const withRookie = projectPickSlots(oneTaxiSeason)
+        const in2029 = pickIndex(oneTaxiSeason, 2029, 1, 0), in2030 = pickIndex(oneTaxiSeason, 2030, 1, 0)
+        expect(withRookie.expected[in2029]).toBeLessThan(without.expected[in2029])
+        expect(withRookie.expected[in2030]).toBeGreaterThan(without.expected[in2030])
+    })
+
+    // The ask: picks of previous years count. Last season's unused picks join their drafters' taxi this season in the
+    // slot last season's final standings give them. Team 0 finished last, so its unused 2026 first-rounder is the
+    // first pick: 32.4 points in 2028, past team 0's 29.1 roster, so team 0 is stronger in 2028 than when the pick is
+    // the 80-point team's.
+    it('adds last season\'s unused picks to their drafters\' rosters', () => {
+        const previousTeams = [[2, 14], [8, 8], [14, 2]].map(([wins, losses]) => ({ wins, losses, ties: 0, pointsFor: 1 }))
+        const unused = { ...league([squad(20, 30), squad(20, 30), squad(20, 80)], 1), previousTeams }
+        unused.picks = [...[0, 1, 2].map(original => ({ year: 2026, round: 1, original, owner: original })), ...unused.picks]
+        const pick = pickIndex(unused, 2028, 1, 0)
+        expect(projectPickSlots(unused).expected[pick]).toBeGreaterThan(projectPickSlots(giveTo(unused, 2026, 1, 0, 2)).expected[pick])
+    })
+
+    // The swap rule holds for last season's unused picks too. Team 0, last season's best team, holds a swap with team
+    // 1, its worst, so team 0 drafts the first pick's 27-point rookie instead of the fourth pick's 23, exactly as if
+    // the two picks had been traded; team 0's open spots make the difference count.
+    it('runs a swap on last season\'s unused pick by last season\'s standings', () => {
+        const previousTeams = [[14, 2], [2, 14], [8, 8], [9, 7]].map(([wins, losses]) => ({ wins, losses, ties: 0, pointsFor: 1 }))
+        const unused = { ...league([[...squad(18, 44), ...squad(2, 10)], squad(20, 41.8), squad(20, 80), squad(20, 80)], 1), previousTeams }
+        unused.picks = [...[0, 1, 2, 3].map(original => ({ year: 2026, round: 1, original, owner: original })), ...unused.picks]
+        const exchanged = giveTo(giveTo(unused, 2026, 1, 0, 1), 2026, 1, 1, 0)
+        sameOdds({ ...unused, swaps: [{ year: 2026, round: 1, holder: 0, counterparty: 1 }] }, exchanged)
+        expect(Array.from(projectPickSlots(exchanged).odds)).not.toEqual(Array.from(projectPickSlots(unused).odds))
     })
 
     // The approved plan: an open swap runs as private.resolve_rookie_pick_swaps does, so the holder drafts the
