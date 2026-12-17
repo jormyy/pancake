@@ -67,6 +67,8 @@ export type TradePickItem = {
     seasonYear: DraftYear
     round: number
     originalTeamName: string
+    projectedSlot?: number | null
+    draftSlot?: number | null
     fromMemberId?: string | null
     toMemberId?: string | null
 }
@@ -154,6 +156,8 @@ type TradePickQueryRow = {
     id: string
     season_year: number
     round: number
+    projected_slot: number | null
+    draft_slot: { pick_in_round: number }[] | null
     original_owner: TeamNameRow
 }
 type MemberTradePickQueryRow = TradePickQueryRow & { current_owner_id: string }
@@ -182,6 +186,8 @@ type TradeItemQueryRow = {
     draft_picks: {
         season_year: number
         round: number
+        projected_slot: number | null
+        draft_slot: { pick_in_round: number }[] | null
         original_owner: TeamNameRow
     } | null
 }
@@ -310,6 +316,8 @@ export async function getPicksForMembers(
             current_owner_id,
             season_year,
             round,
+            projected_slot,
+            draft_slot:snake_draft_picks!snake_draft_picks_draft_pick_id_fkey ( pick_in_round ),
             original_owner:league_members!draft_picks_original_owner_id_fkey ( team_name )
         `)
         .in('current_owner_id', uniqueMemberIds)
@@ -340,6 +348,8 @@ export async function getPicksForMembers(
             seasonYear: draftYear,
             round: row.round,
             originalTeamName: row.original_owner?.team_name ?? 'Unknown',
+            projectedSlot: row.projected_slot,
+            draftSlot: row.draft_slot?.[0]?.pick_in_round ?? null,
         })
     }
     return picks
@@ -540,6 +550,8 @@ const TRADE_SELECT = `
                 draft_picks (
                     season_year,
                     round,
+                    projected_slot,
+                    draft_slot:snake_draft_picks!snake_draft_picks_draft_pick_id_fkey ( pick_in_round ),
                     original_owner:league_members!draft_picks_original_owner_id_fkey ( team_name )
                 )
             )
@@ -579,6 +591,8 @@ function mapTradeRow(row: TradeQueryRow, memberId: string): Trade {
                 seasonYear: storedDraftYear(item.draft_picks.season_year),
                 round: item.draft_picks?.round,
                 originalTeamName: item.draft_picks?.original_owner?.team_name ?? 'Unknown',
+                projectedSlot: item.draft_picks.projected_slot,
+                draftSlot: item.draft_picks.draft_slot?.[0]?.pick_in_round ?? null,
                 fromMemberId,
                 toMemberId,
             } satisfies RoutedTradeItem

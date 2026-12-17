@@ -1,5 +1,6 @@
 import { SectionBand } from '@/components/ui/SectionBand'
-import { pickLabel } from '@/lib/picks'
+import { pickLabel, pickSlot, pickSpokenLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { memo, useState, type ReactNode } from 'react'
@@ -60,9 +61,10 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
     const { push } = useRouter()
     const block = item.item
     const mine = block.memberId === myMemberId
+    const slot = block.asset.kind === 'pick' ? pickSlot(block.asset) : null
     const label = block.asset.kind === 'player'
         ? block.asset.playerName
-        : `${pickLabel(block.asset.seasonYear, block.asset.round)} pick`
+        : `${pickLabel(block.asset.seasonYear, block.asset.round)} pick${slot ? ` (${slot.spoken})` : ''}`
     const positions = block.asset.kind === 'player' ? playerEligiblePositions(block.asset) : []
     const note = block.note?.trim() ?? ''
     const busy = disabled || blockBusyId === block.id
@@ -77,7 +79,9 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
             ) : <>
                 <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>{`R${block.asset.round}`}</Text></View>
                 <View style={styles.blockInfo}>
-                    <Text style={styles.blockTitle} numberOfLines={1}>{label}</Text>
+                    <Text style={styles.blockTitle} numberOfLines={1} accessibilityLabel={label}>
+                        {pickLabel(block.asset.seasonYear, block.asset.round)} pick{pickSlotText(block.asset)}
+                    </Text>
                     <Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>
                 </View>
             </>}
@@ -178,14 +182,14 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
         <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
             <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>R{item.pick.round}</Text></View>
             <View style={styles.blockInfo}>
-                <Text style={styles.blockTitle} numberOfLines={1}>{pickLabel(item.pick.seasonYear, item.pick.round)}</Text>
+                <Text style={styles.blockTitle} numberOfLines={1}>{pickLabel(item.pick.seasonYear, item.pick.round)}{pickSlotText(item.pick)}</Text>
                 <Text style={styles.blockMeta} numberOfLines={1}>
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
                 </Text>
             </View>
             <Pressable style={[styles.blockAction, styles.listAction, listed && styles.blockActionDisabled]}
                 onPress={() => onList(item.pick)} disabled={listed || busy}
-                accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${pickLabel(item.pick.seasonYear, item.pick.round)} pick on trade block`}
+                accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${pickSpokenLabel(item.pick)} pick on trade block`}
                 accessibilityState={{ disabled: listed || busy }}>
                 <Text style={styles.blockActionText} numberOfLines={1}>{listed ? 'Listed' : 'List'}</Text>
             </Pressable>

@@ -2,7 +2,7 @@ import { orderTradeAssets, type TradePickOrder } from '@/lib/trade-assets'
 import { TradePlayerLink, type TradePlayerLinkProps } from '@/components/trades/TradePlayerLink'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { tradePickLabel, type TradePickContext } from '@/lib/trade-pick-label'
+import { tradePickSpokenLabel, type TradePickContext } from '@/lib/trade-pick-label'
 import type { TradePickItem } from '@/lib/trades'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { useMemo } from 'react'
@@ -95,7 +95,7 @@ export function MultiTeamTradeOverview({ participants, items, compact = false, c
                                     <Pressable style={styles.removeAsset}
                                         onPress={() => onRemoveItem(item.key)} accessibilityRole="button"
                                         accessibilityState={{ selected: true }}
-                                        accessibilityLabel={`Remove ${item.pick ? tradePickLabel(item.pick, pickContext, showPickDirection) : item.label} sent by ${participantLabels.get(item.fromMemberId) ?? 'Unknown team'} from trade`}>
+                                        accessibilityLabel={`Remove ${item.pick ? tradePickSpokenLabel(item.pick, pickContext, showPickDirection) : item.label} sent by ${participantLabels.get(item.fromMemberId) ?? 'Unknown team'} from trade`}>
                                         <Text style={styles.removeAssetText} numberOfLines={1}>Remove</Text>
                                     </Pressable>
                                 ) : null}

@@ -4,7 +4,8 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { SwitchRow } from '@/components/ui/SwitchRow'
-import { pickLabel } from '@/lib/picks'
+import { pickLabel, pickSpokenLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { isTaxiEligible } from '@pancake/core'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
@@ -233,7 +234,9 @@ export const RosterPickItem = memo(function RosterPickItem({
             </View>
             <View style={styles.info}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                    <Text style={styles.name}>{pickLabel(pick.seasonYear, pick.round)}</Text>
+                    <Text style={styles.name} accessibilityLabel={pickSpokenLabel(pick)}>
+                        {pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}
+                    </Text>
                     <LockedAssetNotice locks={locks} />
                 </View>
                 {!isOwn ? (

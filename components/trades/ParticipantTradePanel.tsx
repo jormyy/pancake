@@ -10,7 +10,8 @@ import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
-import { pickLabel } from '@/lib/picks'
+import { pickLabel, pickSpokenLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 import { yearShort } from '@/lib/format'
 import { playerSeasonContextText } from '@/lib/player-context'
 import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
@@ -163,7 +164,7 @@ export function ParticipantTradePanel({
                 )
             })}
             {picks.map((pick) => {
-                const label = pickLabel(pick.seasonYear, pick.round)
+                const label = pickSpokenLabel(pick)
                 return (
                     <View key={`pick:${pick.pickId}`} style={styles.assetRow}>
                         <View style={styles.assetLine}>
@@ -171,7 +172,7 @@ export function ParticipantTradePanel({
                                 <Text style={styles.pickCircleText}>{yearShort(pick.seasonYear)}</Text>
                             </View>
                             <View style={styles.assetCopy}>
-                                <Text style={styles.assetName} numberOfLines={1}>{label}</Text>
+                                <Text style={styles.assetName} numberOfLines={1} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
                                 <Text style={styles.assetMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>
                             </View>
                             {removeButton('pick', pick.pickId, `${label} pick via ${pick.originalTeamName}`)}

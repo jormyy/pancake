@@ -1,12 +1,13 @@
 import '../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, expect, it, vi } from 'vitest'
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
 import { RosterPickItem } from '@/components/roster/RosterItems'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
 import { AssetList } from '@/components/trades/TradeCard'
-import { TradeBlockPickRow } from '@/components/trades/TradeListRow'
+import { TradeBlockListingRow, TradeBlockPickRow } from '@/components/trades/TradeListRow'
+import { colors, fontWeight } from '@/constants/tokens'
 import { storedDraftYear } from '@/lib/picks'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
@@ -96,4 +97,48 @@ it('lets the trade builder select fifth-year picks at 390 pixels', async () => {
     expect(fifthYear).toBeDefined()
     await act(async () => fifthYear?.props.onPress())
     expect(onTogglePick).toHaveBeenCalledWith('2032-3')
+})
+
+// The ask: every pick shows, in parentheses right beside it, the slot it is projected to land in,
+// and the real slot once the draft order is set.
+describe('slot beside every pick', () => {
+    const everySurface = (slots: { projectedSlot: number; draftSlot?: number }) => {
+        const slotted = { ...pick, ...slots }
+        return React.createElement(React.Fragment, null,
+            React.createElement(RosterPickItem, { pick: slotted, myTeamName: 'A' }),
+            React.createElement(PicksBankList, { picks: [slotted], myMemberId: 'a' }),
+            React.createElement(AssetList, { items: [slotted], label: 'You receive' }),
+            React.createElement(TradeBlockPickRow, { item: { _type: 'blockPick', pick: slotted }, listed: false, busy: false, myTeamName: 'A', onList: vi.fn() }),
+            React.createElement(TradeBlockListingRow, { item: { _type: 'blockItem', item: { id: 'listing', memberId: 'b', teamName: 'B', asset: slotted, note: null, updatedAt: '2026-10-24T12:00:00Z' } }, myMemberId: 'a', blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn() }),
+            React.createElement(TradeAssetColumn, { roster: [], picks: [slotted], avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), emptyText: 'None' }),
+        )
+    }
+    const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
+    const slotNodes = () => screen.root.findAll(node => node.type === 'Text' && /^\s*\((proj\. )?\d+\.\d{2}\)$/.test(ownText(node)))
+    const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
+
+    it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
+        await act(async () => { screen = create(everySurface({ projectedSlot: 4 })) })
+        const slots = slotNodes()
+        expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj. 1.04)'))
+        for (const node of slots) {
+            expect(node.parent?.type).toBe('Text')
+            expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+        }
+        expect(spokenLabels()).toEqual(expect.arrayContaining([
+            '2028 Round 1 (projected pick 4 of round 1)',
+            '2028 Round 1 (projected pick 4 of round 1), from A, owner You, original pick',
+            '2028 Round 1 (projected pick 4 of round 1) (orig. A)',
+            'List 2028 Round 1 (projected pick 4 of round 1) pick on trade block',
+            'Offer for 2028 Round 1 pick (projected pick 4 of round 1)',
+            'Select 2028 Round 1 (projected pick 4 of round 1) pick via A for trade',
+        ]))
+    })
+
+    it('shows the draft order slot without proj. once the order is set', async () => {
+        await act(async () => { screen = create(everySurface({ projectedSlot: 4, draftSlot: 7 })) })
+        expect(slotNodes().map(node => ownText(node).trim())).toEqual(Array(6).fill('(1.07)'))
+        expect(spokenLabels()).toContain('2028 Round 1 (pick 7 of round 1)')
+        expect(spokenLabels().join('\n')).not.toContain('projected')
+    })
 })

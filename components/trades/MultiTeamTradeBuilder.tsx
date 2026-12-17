@@ -1,7 +1,7 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { playerSeasonContextText } from '@/lib/player-context'
-import { pickLabel } from '@/lib/picks'
+import { pickSpokenLabel } from '@/lib/picks'
 import type { TradePickContext } from '@/lib/trade-pick-label'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { useMemo, useState } from 'react'
@@ -100,7 +100,7 @@ export function MultiTeamTradeBuilder({
         const label = item.kind === 'player'
             ? player?.players.display_name ?? assetLabels?.get(assetKey) ?? 'Player'
             : item.kind === 'pick'
-                ? pick ? pickLabel(pick.seasonYear, pick.round) : assetLabels?.get(assetKey) ?? 'Draft pick'
+                ? pick ? pickSpokenLabel(pick) : assetLabels?.get(assetKey) ?? 'Draft pick'
                 : `$${item.faabAmount} FAAB`
         const sender = participants.find((participant) => participant.memberId === item.fromMemberId)
         const available = item.kind === 'player'
