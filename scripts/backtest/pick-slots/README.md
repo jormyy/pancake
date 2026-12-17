@@ -1,0 +1,19 @@
+# Projected pick slot backtest
+
+Measures the projected pick slot engine (`core/src/picks/projectedSlots.ts`) against real NBA seasons.
+
+1. `npm run backtest:pick-slots:collect -- /tmp/pick-slot-data` downloads every completed regular-season box score from 2020-21 through 2025-26, plus each player's birth date and NBA draft slot, into a folder outside the repository. It needs network access.
+2. `npm run backtest:pick-slots -- /tmp/pick-slot-data` simulates 100 ten-team leagues under Pancake's rules over the 2021-22 to 2025-26 seasons. It runs the engine at weeks 0, 4, 8 and 12 of each season and compares every projected first-round slot with where that pick really landed. It runs on one core in a few minutes.
+
+The second command prints, for this season and for one to four years out:
+
+- the share of picks projected within one slot of the real slot;
+- the average miss in slots;
+- the share projected exactly;
+- engine run times.
+
+Each accuracy row has a floor: the figures the approved design measured on the same 100 held-out leagues (the even-numbered ones of 1 to 200). That measurement was one draw of those leagues, so a row is below the floor only when it is worse than the design's figure by more than two standard errors of the difference between two draws. The command exits 1 when any row is below its floor.
+
+The simulated leagues depend only on the box scores, not on the order `collect.mjs` happened to download them in, so two downloads give the same result.
+
+Optional third and fourth arguments pick the first and last league, for example `npm run backtest:pick-slots -- /tmp/pick-slot-data 2 20` for a quick run. Only even-numbered leagues are measured; the odd-numbered ones are kept for fitting the engine's constants.

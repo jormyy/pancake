@@ -1,0 +1,72 @@
+// Downloads the box scores the pick slot backtest replays: every completed regular-season NBA game from
+// 2020-21 through 2025-26 as one JSON line per player and game, plus each player's birth date and NBA draft slot.
+// Usage: node scripts/backtest/pick-slots/collect.mjs <data directory outside the repository>
+import fs from 'node:fs'
+import path from 'node:path'
+
+const SEASONS = [2021, 2022, 2023, 2024, 2025, 2026]
+const dir = path.resolve(process.argv[2] ?? '')
+if (!process.argv[2]) throw new Error('Pass the data directory, for example node scripts/backtest/pick-slots/collect.mjs /tmp/pick-slot-data')
+fs.mkdirSync(dir, { recursive: true })
+
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+async function get(url) {
+    for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+            const response = await fetch(url, { headers: { 'User-Agent': 'pick-slot-backtest/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(20000) })
+            if (response.ok) return await response.json()
+            if (response.status === 404) return null
+        } catch { /* retried below */ }
+        await pause(500 * (attempt + 1))
+    }
+    throw new Error(`Download failed after four tries: ${url}`)
+}
+async function pool(items, width, work) {
+    let next = 0
+    await Promise.all(Array.from({ length: width }, async () => { while (next < items.length) await work(items[next++]) }))
+}
+const day = date => date.toISOString().slice(0, 10).replace(/-/g, '')
+
+for (const season of SEASONS) {
+    const file = path.join(dir, `box_${season}.jsonl`)
+    if (fs.existsSync(file)) { console.error(`${season}: already collected`); continue }
+    const events = new Map()
+    const days = []
+    for (let date = new Date(Date.UTC(season - 1, 9, 1)); date < new Date(Date.UTC(season, 4, 1)); date = new Date(date.getTime() + 86400000)) days.push(day(date))
+    await pool(days, 8, async date => {
+        const board = await get(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard?dates=${date}`)
+        // Season type 2 is the regular season; preseason, play-in and playoff games are left out.
+        for (const event of board?.events ?? []) if (event.season?.type === 2 && event.competitions?.[0]?.status?.type?.completed) events.set(event.id, event.date)
+    })
+    const rows = []
+    await pool([...events], 12, async ([id, date]) => {
+        const summary = await get(`https://site.api.espn.com/apis/site/v2/sports/basketball/nba/summary?event=${id}`)
+        if (!summary) return
+        const tipoff = summary.header?.competitions?.[0]?.date ?? date
+        for (const team of summary.boxscore?.players ?? []) {
+            const table = team.statistics?.[0]
+            if (!table) continue
+            const column = Object.fromEntries(table.names.map((name, index) => [name, index]))
+            for (const athlete of table.athletes ?? []) {
+                const base = { s: season, g: id, d: tipoff, t: team.team?.abbreviation, a: athlete.athlete?.id, n: athlete.athlete?.displayName, p: athlete.athlete?.position?.abbreviation }
+                if (athlete.didNotPlay || !athlete.stats?.length) { rows.push({ ...base, dnp: 1 }); continue }
+                const stat = name => athlete.stats[column[name]]
+                const [fgm, fga] = stat('FG').split('-').map(Number), [tpm, tpa] = stat('3PT').split('-').map(Number), [ftm, fta] = stat('FT').split('-').map(Number)
+                rows.push({ ...base, min: Number(stat('MIN')) || 0, pts: +stat('PTS'), fgm, fga, tpm, tpa, ftm, fta, reb: +stat('REB'), ast: +stat('AST'), to: +stat('TO'), stl: +stat('STL'), blk: +stat('BLK') })
+            }
+        }
+    })
+    fs.writeFileSync(file, rows.map(row => JSON.stringify(row)).join('\n'))
+    console.error(`${season}: ${events.size} games, ${rows.length} player lines`)
+}
+
+const athleteFile = path.join(dir, 'athletes.json')
+const ids = new Set()
+for (const season of SEASONS) for (const line of fs.readFileSync(path.join(dir, `box_${season}.jsonl`), 'utf8').split('\n')) if (line) ids.add(JSON.parse(line).a)
+const athletes = fs.existsSync(athleteFile) ? JSON.parse(fs.readFileSync(athleteFile, 'utf8')) : {}
+await pool([...ids].filter(id => id && !athletes[id]), 12, async id => {
+    const athlete = await get(`https://sports.core.api.espn.com/v2/sports/basketball/leagues/nba/athletes/${id}`).catch(() => null)
+    athletes[id] = { dob: athlete?.dateOfBirth ?? null, draft: athlete?.draft ? { year: athlete.draft.year, round: athlete.draft.round, pick: athlete.draft.selection } : null }
+})
+fs.writeFileSync(athleteFile, JSON.stringify(athletes))
+console.error(`athletes: ${Object.keys(athletes).length}`)
