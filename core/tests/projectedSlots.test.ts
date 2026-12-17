@@ -173,12 +173,13 @@ describe('taxi tenure', () => {
 })
 
 describe('best legal roster in later seasons', () => {
-    // The ask: the best waiver player's points a game set the floor. The fixture's best free agent scored 493.05
-    // points in 19 games with a 27.68 projection, blended over twelve games.
-    it('sets the waiver floor from the best free agent', () => {
-        const floor = (493.05 + 27.68 * 12) / 31
+    // The chosen floor: the tenth-best free agent's points a game. The fixture's tenth best of its 25 scored 613.08
+    // points in 26 games with a 23.75 projection, blended over twelve games; its best, at 26.62, does not set it.
+    it('sets the waiver floor from the tenth-best free agent', () => {
+        const floor = (613.08 + 23.75 * 12) / 38
         expect(projectPickSlots(live, { sims: 1 }).waiverFloor).toBeCloseTo(floor, 12)
         expect(planRosters(live).waiverFloor).toBeCloseTo(floor, 12)
+        expect(planRosters({ ...copy(), freeAgents: [freeAgent(24), freeAgent(20)] }).waiverFloor).toBe(20)
         expect(planRosters({ ...copy(), freeAgents: [] }).waiverFloor).toBe(0)
     })
 
@@ -197,7 +198,7 @@ describe('best legal roster in later seasons', () => {
     })
 
     // The ask's example team: three rookies on taxi, one whose taxi time ends after this season (24 games played)
-    // and two after next season (7 and 20 games). None projects near the 26.62 waiver floor, so none moves up.
+    // and two after next season (7 and 20 games). None projects near the 23.63 waiver floor, so none moves up.
     it('drops a real team\'s taxi rookies when their taxi time ends and keeps them until then', () => {
         const plan = planRosters(live)
         const taxi = live.players.flatMap((p, i) => p.team === 3 && p.location === 'taxi' ? [i] : [])

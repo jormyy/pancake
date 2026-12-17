@@ -15,16 +15,15 @@ BEGIN
     WHERE league_id=p_league_id AND season_year<season.season_year ORDER BY season_year DESC LIMIT 1;
   SELECT COALESCE(array_agg(player_id),'{}') INTO player_ids FROM public.roster_players
     WHERE league_id=p_league_id AND league_season_id=season.id;
-  -- The best healthy free agents by this season's fantasy average over three games or more; the Edge job values
-  -- them as it values rostered players, and the best of them sets the waiver floor.
+  -- Every healthy free agent with three games or more this season; the Edge job values them as it values rostered
+  -- players, and the tenth best by that value sets the waiver floor.
   SELECT COALESCE(array_agg(candidate.player_id ORDER BY candidate.avg_fantasy_points DESC,candidate.player_id),'{}')
     INTO free_agent_ids
     FROM (SELECT average.player_id,average.avg_fantasy_points FROM public.player_season_averages average
         JOIN public.players player ON player.id=average.player_id
       WHERE average.league_id=p_league_id AND average.season_year=season.season_year
         AND average.avg_fantasy_points IS NOT NULL AND COALESCE((average.averages->>'games_played')::integer,0)>=3
-        AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)
-      ORDER BY average.avg_fantasy_points DESC,average.player_id LIMIT 25) candidate;
+        AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)) candidate;
   RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
     'rosterSize',league.roster_size,'taxiMaxSeasons',league.taxi_max_seasons,

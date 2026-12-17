@@ -300,7 +300,7 @@ function runLeague(world, league, observe) {
 
 // The engine's input as the daily job would build it on that day: records so far, the weeks left with their
 // matchups, NBA teams playing each day from today, every rostered player with his projection, games so far,
-// age, NBA team, injury and last taxi season, and the best healthy free agents with three games or more.
+// age, NBA team, injury and last taxi season, and every healthy free agent with three games or more.
 // A player who missed his team's last two games or more in the past week is out.
 function snapshotOn(world, year, season, week, today, teams, rostered, record, schedule, prior, seasonSoFar, nbaTeamOn) {
     const firstDay = year.days.indexOf(today)
@@ -335,7 +335,6 @@ function snapshotOn(world, year, season, week, today, teams, rostered, record, s
         .filter(player => !rostered.has(player.id) && !isOut(player))
         .map(player => [player.id, ...seasonSoFar(player.id, today)])
         .filter(([, games]) => games >= 3)
-        .sort((a, b) => b[2] / b[1] - a[2] / a[1]).slice(0, 25)
         .map(([id, games, points]) => ({ projection: prior(id), seasonPoints: points, seasonGames: games }))
     const picks = []
     for (let y = season; y <= LAST_SEASON; y++) for (let round = 1; round <= ROUNDS; round++) for (let t = 0; t < TEAMS; t++) picks.push({ year: y, round, original: t, owner: t })

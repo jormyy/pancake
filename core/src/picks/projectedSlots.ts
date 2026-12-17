@@ -43,6 +43,9 @@ const SLOT_PROJECTION_RULES = {
     // the next season, by age at the start of the season: 2021-22 to 2025-26, 1,250 player seasons.
     yearlyExit: [[30, 0.023], [36, 0.08]],
     yearlyExitLater: 0.11,
+    // The tenth-best free agent by value sets the waiver floor: each of ten teams could claim one at that level,
+    // so a good bench player is not counted as waiver-level.
+    waiverFloorRank: 10,
     // Pancake's taxi rule: past his rookie season, a player with this many career regular-season games leaves taxi.
     taxiCareerGames: 65,
     // Rookie points per game in year one by overall rookie pick, then growth by years since the draft.
@@ -73,7 +76,7 @@ export type SlotSnapshotPlayer = {
     taxiLastYear?: number | null
 }
 
-// A healthy unrostered player; the best of them sets the waiver floor.
+// A healthy unrostered player; the tenth best of them, or the last when fewer, sets the waiver floor.
 export type SlotSnapshotFreeAgent = Pick<SlotSnapshotPlayer, 'projection' | 'seasonPoints' | 'seasonGames'>
 
 type SlotSnapshotRecord = { wins: number; losses: number; ties: number; pointsFor: number }
@@ -112,7 +115,7 @@ export type SlotProjectionResult = {
     version: typeof SLOT_PROJECTION_VERSION
     teams: number
     efficiency: number
-    // Points a game of the best free agent: in later seasons nobody below it stays active.
+    // Points a game of the tenth-best free agent: in later seasons nobody below it stays active.
     waiverFloor: number
     // Row i holds pick i's chance of each slot 1..teams; a row of zeros means no projection.
     odds: Float64Array
@@ -316,8 +319,16 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
     const rules = SLOT_PROJECTION_RULES
     const players = snapshot.players
     const P = players.length
-    let waiverFloor = 0
-    for (const agent of snapshot.freeAgents ?? []) waiverFloor = Math.max(waiverFloor, playerValue(agent))
+    const rank = rules.waiverFloorRank, best = f64('bestFreeAgents', rank)
+    let found = 0
+    for (const agent of snapshot.freeAgents ?? []) {
+        const v = playerValue(agent)
+        if (found === rank && v <= best[rank - 1]) continue
+        let j = found < rank ? found++ : rank - 1
+        while (j > 0 && best[j - 1] < v) { best[j] = best[j - 1]; j-- }
+        best[j] = v
+    }
+    const waiverFloor = found > 0 ? best[found - 1] : 0
     const rosterSize = Math.max(1, Math.floor(snapshot.rosterSize ?? rules.startWeights.length))
     const depth = Math.min(rosterSize, rules.startWeights.length)
     // Values run one season past the last projected one, for that season's look-ahead.

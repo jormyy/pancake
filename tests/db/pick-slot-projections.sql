@@ -66,6 +66,7 @@ $$;
 DO $$
 DECLARE f record; input jsonb; rookie uuid:=gen_random_uuid(); starter uuid:=gen_random_uuid(); healthy uuid:=gen_random_uuid();
   injured uuid:=gen_random_uuid(); new_agent uuid:=gen_random_uuid();
+  agents uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,25));
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE public.leagues SET roster_size=17,taxi_slots=3,taxi_max_seasons=2 WHERE id=f.league_id;
@@ -91,6 +92,13 @@ BEGIN
     WHERE player->>'memberId'=f.member_ids[2]::text),'an active player has no taxi start');
   PERFORM pg_temp.check_rules(jsonb_array_length(input->'freeAgents')=1 AND (input->'freeAgents'->0->>'perGame')::numeric=30
     AND input->'freeAgents'->0->>'games'='5','free agents leave out rostered, injured and under-three-game players');
+  -- The tenth best by blended value sets the floor, so a free agent with a lower season average must still be read.
+  INSERT INTO public.players(id,first_name,last_name,nba_team) SELECT id,'Synthetic','Agent'||n,'XRC'
+    FROM unnest(agents) WITH ORDINALITY agent(id,n);
+  INSERT INTO public.player_season_averages(league_id,league_season_id,season_year,player_id,averages,avg_fantasy_points,version)
+    SELECT f.league_id,f.season_id,2091,id,'{"games_played":4}',30+n,1 FROM unnest(agents) WITH ORDINALITY agent(id,n);
+  PERFORM pg_temp.check_rules(jsonb_array_length(public.get_pick_slot_inputs(f.league_id)->'freeAgents')=26,
+    'the reader returns every eligible free agent, not a shortlist by season average');
   PERFORM pg_temp.check_rules((SELECT regular_season_end IS NULL FROM public.league_seasons WHERE id=f.season_id)
     AND input->'games'='[["2090-10-30","XRA","XRC"]]'::jsonb,
     'a season with no cutoff date still gives the engine the games left in its unfinished matchup weeks');
@@ -99,7 +107,7 @@ BEGIN
   DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100901','0029100902','0029100903','0019100904');
   DELETE FROM public.player_season_averages WHERE league_id=f.league_id;
   DELETE FROM public.roster_players WHERE league_id=f.league_id;
-  DELETE FROM public.players WHERE id IN (rookie,starter,healthy,injured,new_agent);
+  DELETE FROM public.players WHERE id IN (rookie,starter,healthy,injured,new_agent) OR id=ANY(agents);
 END;
 $$;
 
