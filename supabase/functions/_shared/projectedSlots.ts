@@ -337,6 +337,7 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
             } else aged = value[i] * Math.pow(rules.unknownAgeYearlyFactor, y)
             later[y * P + i] = stay * aged + (1 - stay) * waiverFloor
         }
+        later[i] = value[i]
     }
     let longest = 0
     for (let t = 0; t < n; t++) longest = Math.max(longest, rosterStart[t + 1] - rosterStart[t])
@@ -347,6 +348,21 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
     }
     const stride = depth + 1
     const sortedValue = f64('sortedValue', years * n * stride), status = i32('rosterStatus', years * P)
+    const fill = (y: number, t: number, kept: number) => {
+        const offset = (y * n + t) * stride
+        let open = rosterSize - kept, j = 0
+        for (let k = 0; k < depth; k++) {
+            const v = j < kept ? later[y * P + active[j]] : -1
+            if (open > 0 && waiverFloor >= v) { sortedValue[offset + k] = waiverFloor; open-- }
+            else { sortedValue[offset + k] = v; j++ }
+        }
+    }
+    // Row 0 is this season's roster as it stands, taxi aside, for a season with no matchups to play from.
+    for (let t = 0; t < n; t++) {
+        let a = 0
+        for (let k = rosterStart[t]; k < rosterStart[t + 1] && a < rosterSize; k++) if (state[roster[k]] === ON_ROSTER) active[a++] = roster[k]
+        fill(0, t, a)
+    }
     for (let y = 1; y < years; y++) {
         const now = y * P, next = now + P, seasonYear = snapshot.seasonYear + y
         for (let t = 0; t < n; t++) {
@@ -381,14 +397,7 @@ function planSeasons(snapshot: SlotProjectionSnapshot, n: number, years: number,
                     active[j] = i
                 } else if (ended) state[i] = GONE
             }
-            const kept = a
-            const offset = (y * n + t) * stride
-            let open = rosterSize - kept, j = 0
-            for (let k = 0; k < depth; k++) {
-                const v = j < kept ? later[now + active[j]] : -1
-                if (open > 0 && waiverFloor >= v) { sortedValue[offset + k] = waiverFloor; open-- }
-                else { sortedValue[offset + k] = v; j++ }
-            }
+            fill(y, t, a)
         }
         for (let i = 0; i < P; i++) status[now + i] = state[i]
     }
@@ -483,7 +492,7 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     const weightAt = f64('weightAt', stride)
     for (let i = 0; i <= depth; i++) weightAt[i] = i < depth ? rules.startWeights[i] : 0
     const suffix = f64('suffix', years * n * stride), baseStrength = f64('baseStrength', years * n)
-    for (let y = 1; y < years; y++) {
+    for (let y = 0; y < years; y++) {
         for (let t = 0; t < n; t++) {
             const offset = (y * n + t) * stride
             let base = 0
@@ -515,6 +524,7 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     const entryPick = i32('entryPick', entryCap), entryOwner = i32('entryOwner', entryCap)
     const rookieRows = f64('rookieRows', entryCap * n)
     const yearStart = i32('yearStart', years + 1)
+    yearStart[0] = 0
     let entries = 0
     for (let y = 1; y < years; y++) {
         yearStart[y] = entries
@@ -564,11 +574,17 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
         noise[y] = Math.sqrt(rules.teamSpread[h] * rules.teamSpread[h] + luck * luck)
     }
     const teamOffset = pairCount > 0 ? rules.teamOffsetSpread : 0
+    // A season with no matchups played or left has no schedule yet; it ranks by roster strength like a later
+    // season, with this season's lasting team error, rather than by its all-zero records.
+    let played = 0
+    for (let t = 0; t < n; t++) played += games0[t]
+    const firstYear = pairCount === 0 && played === 0 ? 0 : 1
+    if (firstYear === 0) noise[0] = Math.sqrt(rules.teamOffsetSpread * rules.teamOffsetSpread + luck * luck)
 
     const counts = i32('counts', years * n * n)
     counts.fill(0, 0, years * n * n)
     simulate({
-        sims, n, years, seed: Math.floor(options.seed ?? 20261217), pairCount, pairA, pairB, pairW, MU, SD, teamOffset,
+        sims, n, years, firstYear, seed: Math.floor(options.seed ?? 20261217), pairCount, pairA, pairB, pairW, MU, SD, teamOffset,
         wins0, games0, points0, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts,
     })
 
@@ -626,6 +642,8 @@ type Simulation = {
     sims: number
     n: number
     years: number
+    // 0 when this season ranks by roster strength, 1 when it plays its matchups.
+    firstYear: number
     seed: number
     pairCount: number
     pairA: Int32Array
@@ -677,37 +695,39 @@ function simulate(input: Simulation): void {
 // and recompiled a dozen leagues later, running about three times slower until that finished. It lives apart
 // from the rest of the projection so a rarely taken branch there cannot deoptimize it.
 function simulateOnce(input: Simulation, scratch: Scratch, seed: number): number {
-    const { n, years, pairCount, pairA, pairB, pairW, MU, SD, teamOffset, wins0, games0, points0 } = input
+    const { n, years, firstYear, pairCount, pairA, pairB, pairW, MU, SD, teamOffset, wins0, games0, points0 } = input
     const { baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts } = input
     const { table, wins, games, points, offset, key, key2, strength, order, slotOf } = scratch
     let x = seed
 
-    for (let t = 0; t < n; t++) {
-        wins[t] = wins0[t]; games[t] = games0[t]; points[t] = points0[t]
-        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-        offset[t] = teamOffset * table[x >>> 16]
+    if (firstYear === 1) {
+        for (let t = 0; t < n; t++) {
+            wins[t] = wins0[t]; games[t] = games0[t]; points[t] = points0[t]
+            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+            offset[t] = teamOffset * table[x >>> 16]
+        }
+        for (let i = 0; i < pairCount; i++) {
+            const a = pairA[i], b = pairB[i], w = pairW[i]
+            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+            const za = table[x >>> 16]
+            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+            const zb = table[x >>> 16]
+            const sa = MU[w + a] + offset[a] + SD[w + a] * za
+            const sb = MU[w + b] + offset[b] + SD[w + b] * zb
+            points[a] += sa; points[b] += sb; games[a]++; games[b]++
+            if (sa > sb) wins[a]++
+            else wins[b]++
+        }
+        for (let t = 0; t < n; t++) {
+            const g = games[t] > 1 ? games[t] : 1
+            key[t] = wins[t] / g
+            key2[t] = points[t] / g
+        }
+        rankDraftOrder(order, n, key, key2)
+        for (let s = 0; s < n; s++) { slotOf[order[s]] = s; counts[order[s] * n + s]++ }
     }
-    for (let i = 0; i < pairCount; i++) {
-        const a = pairA[i], b = pairB[i], w = pairW[i]
-        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-        const za = table[x >>> 16]
-        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-        const zb = table[x >>> 16]
-        const sa = MU[w + a] + offset[a] + SD[w + a] * za
-        const sb = MU[w + b] + offset[b] + SD[w + b] * zb
-        points[a] += sa; points[b] += sb; games[a]++; games[b]++
-        if (sa > sb) wins[a]++
-        else wins[b]++
-    }
-    for (let t = 0; t < n; t++) {
-        const g = games[t] > 1 ? games[t] : 1
-        key[t] = wins[t] / g
-        key2[t] = points[t] / g
-    }
-    rankDraftOrder(order, n, key, key2)
-    for (let s = 0; s < n; s++) { slotOf[order[s]] = s; counts[order[s] * n + s]++ }
 
-    for (let y = 1; y < years; y++) {
+    for (let y = firstYear; y < years; y++) {
         const yearBase = y * n
         for (let t = 0; t < n; t++) strength[t] = baseStrength[yearBase + t]
         for (let e = yearStart[y], last = yearStart[y + 1]; e < last; e++) strength[entryOwner[e]] += rookieRows[e * n + slotOf[entryPick[e]]]

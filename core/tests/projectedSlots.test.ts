@@ -104,6 +104,26 @@ describe('projected pick slots', () => {
         expect(result.expected[loser2028]).toBeLessThan(kept.expected[loser2028])
     })
 
+    // The approved forecast: a season with no schedule yet is forecast, not settled. One team of 45-point players
+    // outscores the league's typical 25 to 30 by about four times the spread, and one of 12-point players trails by as
+    // much, so they land last and first; the eight live rosters between them are uncertain.
+    it('ranks a season with no schedule yet by roster strength instead of a fixed order', () => {
+        const unplayed = copy()
+        unplayed.teams = unplayed.teams.map(() => ({ wins: 0, losses: 0, ties: 0, pointsFor: 0 }))
+        unplayed.weeks = []
+        for (const player of unplayed.players) {
+            if (player.team === 0) Object.assign(player, { projection: 45, seasonPoints: 0, seasonGames: 0 })
+            if (player.team === 9) Object.assign(player, { projection: 12, seasonPoints: 0, seasonGames: 0 })
+        }
+        const result = projectPickSlots(unplayed)
+        expect(result.expected[pickIndex(unplayed, 2027, 1, 0)]).toBeGreaterThan(9)
+        expect(result.expected[pickIndex(unplayed, 2027, 1, 9)]).toBeLessThan(2)
+        for (let original = 1; original <= 8; original++) {
+            const i = pickIndex(unplayed, 2027, 1, original)
+            expect(Math.max(...result.odds.subarray(i * 10, i * 10 + 10))).toBeLessThan(0.95)
+        }
+    })
+
     // The league's draft order rule: lower win rate first, and on equal win rates more points per game first.
     it('settles last season\'s unused picks by its final standings', () => {
         const teams = [
