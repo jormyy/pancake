@@ -374,13 +374,16 @@ describe('projected rookies', () => {
 
     // The ask: new picks go to taxi, which holds only the league's seats. Team 0 owns two of last season's unused
     // first-rounders (27 points this season, 32.4 the next) and has one taxi seat behind a full 30-point roster, so one
-    // rookie takes the seat and the other is dropped when drafted: team 0 projects as if it had only one of them.
+    // rookie takes the seat and the other is dropped when drafted: team 0 projects as if it had only one of them. A seat
+    // a rookie drafted earlier already holds counts too: behind a 34-point prospect the one rookie is dropped.
     it('seats last season\'s unused picks only up to the league\'s taxi seats', () => {
         const previousTeams = [[2, 14], [8, 8], [14, 2]].map(([wins, losses]) => ({ wins, losses, ties: 0, pointsFor: 1 }))
         const oneSeat = { ...league([squad(20, 30), squad(20, 30), squad(20, 80)], 1), taxiSlots: 1, previousTeams }
         oneSeat.picks = [...[0, 1, 2].map(original => ({ year: 2026, round: 1, original, owner: original })), ...oneSeat.picks]
         const both = giveTo(oneSeat, 2026, 1, 1, 0)
         sameOdds(both, giveTo(both, 2026, 1, 1, 2))
+        const seated = { ...oneSeat, players: [...oneSeat.players, ...prospects(1, 34).map(prospect => ({ ...prospect, team: 0 }))] }
+        sameOdds(seated, giveTo(seated, 2026, 1, 0, 2))
     })
 
     // The approved plan: a pick's real slot replaces its projection once the league's draft order sets it. Last season's
