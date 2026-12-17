@@ -115,6 +115,12 @@ export function leagueResourceAffects(change: LeagueChange, resources: ResourceD
         && (!detail.member_id || !selection.memberId || detail.member_id === selection.memberId))
 }
 
+// A pick's projected slot changes with an inventory hint for picks; its real slot appears when the league sets or
+// reseeds its draft order, which changes only draft rows and so arrives as a version change.
+export function leaguePickSlotsChanged(change: LeagueChange): boolean {
+    return leagueResourceAffects(change, ['picks']) || change.topic === 'version' && Boolean(change.changes?.some(item => item.topic === 'draft'))
+}
+
 export function leagueChangeReceiver(leagueId: string, receive: Listener) {
     const revisions = new Map<string, bigint>()
     const consume = (row: Record<string, unknown>) => {

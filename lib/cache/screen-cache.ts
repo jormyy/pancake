@@ -499,18 +499,20 @@ export function saveScreenView<T>(scope: ScreenScope, value: T, version: string,
     for (const listener of contextListeners) listener()
 }
 
+// A screen that shows picks lists 'draft': setting or reseeding a league's draft order changes only draft rows, and
+// a pick's label then switches from its projected slot to its real one.
 const dependencies: Record<ScreenName, string[]> = {
     home: ['roster', 'lineup', 'score', 'stat', 'player_stats', 'game', 'resources', 'inventory', 'announcement', 'forecast', 'settings', 'member', 'season'],
-    roster: ['roster', 'lineup', 'inventory', 'resources', 'settings', 'member', 'season', 'trade', 'claim'],
+    roster: ['roster', 'lineup', 'inventory', 'resources', 'settings', 'member', 'season', 'trade', 'claim', 'draft'],
     players: ['roster', 'inventory', 'resources', 'score', 'stat', 'player_stats', 'game', 'settings', 'season', 'claim'],
     player: ['roster', 'inventory', 'resources', 'stat', 'player_stats', 'game', 'settings', 'season', 'trade', 'claim'],
-    trades: ['trade', 'roster', 'inventory', 'resources', 'member', 'settings', 'season'],
-    'trade-block': ['trade', 'roster', 'inventory', 'resources', 'member', 'season'],
-    'trade-details': ['trade', 'roster', 'inventory', 'resources', 'member', 'settings', 'season'],
-    'trade-analysis': ['trade', 'resources', 'roster', 'inventory', 'settings', 'season'],
+    trades: ['trade', 'roster', 'inventory', 'resources', 'member', 'settings', 'season', 'draft'],
+    'trade-block': ['trade', 'roster', 'inventory', 'resources', 'member', 'season', 'draft'],
+    'trade-details': ['trade', 'roster', 'inventory', 'resources', 'member', 'settings', 'season', 'draft'],
+    'trade-analysis': ['trade', 'resources', 'roster', 'inventory', 'settings', 'season', 'draft'],
     league: ['score', 'roster', 'inventory', 'resources', 'member', 'settings', 'season', 'draft', 'activity', 'announcement'],
     'league-schedule': ['score', 'member', 'settings', 'season'],
-    standings: ['score', 'member', 'season'], activity: ['activity', 'roster', 'inventory', 'trade', 'announcement', 'member'],
+    standings: ['score', 'member', 'season'], activity: ['activity', 'roster', 'inventory', 'trade', 'announcement', 'member', 'draft'],
     picks: ['inventory', 'trade', 'draft', 'member', 'season'], settings: ['settings', 'inventory', 'member', 'season'],
     lineup: ['trade', 'claim', 'inventory', 'lineup', 'roster', 'game', 'stat', 'settings', 'resources', 'season'],
     'claim-editor': ['trade', 'roster', 'inventory', 'claim', 'member', 'settings', 'season'],

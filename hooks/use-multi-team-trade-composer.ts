@@ -4,6 +4,8 @@ import { getRostersForMembers, type RosterPlayer } from '@/lib/roster'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, getRosterStatsMaps } from '@/lib/roster-stats'
 import { getPicksForMembers, type Trade, type TradePickItem } from '@/lib/trades'
 import { getErrorMessage } from '@/lib/shared/errors'
+import { deferLeagueRefresh, leaguePickSlotsChanged, listenForLeagueChanges } from '@/lib/league-changes'
+import { useScope } from '@/hooks/use-scope'
 import {
     buildMultiTeamTradeItems,
     createMultiTeamTradeState,
@@ -46,6 +48,9 @@ export function useMultiTeamTradeComposer({
     }>({ rosters: {}, picks: {} })
     const participantRosters = participantAssets.rosters
     const participantPicks = participantAssets.picks
+    const loadedPickOwners = useRef<string[]>([])
+    loadedPickOwners.current = Object.keys(participantPicks)
+    const pickRefreshScope = useScope(leagueId, myMemberId)
     const [avgMap, setAvgMap] = useState(EMPTY_AVG_MAP)
     const [avgStatsMap, setAvgStatsMap] = useState(EMPTY_STATS_MAP)
     const [rosterLoading, setRosterLoading] = useState(false)
@@ -243,6 +248,25 @@ export function useMultiTeamTradeComposer({
             if (rosterLoadSeqRef.current === requestId) rosterLoadSeqRef.current += 1
         }
     }, [allowInactiveTrades, enabled, leagueId, myMemberId, participantIds, participantPicks, participantRosters, recipientMemberId, retryToken, selectedParticipantKey, canRead, capture, isCurrent, epoch])
+
+    // The daily refresh moves each pick's projected slot and a set draft order gives it a real one, so loaded picks are
+    // read again on those changes. Selections are held apart in the composer state and stay as they are.
+    useEffect(() => {
+        if (!enabled || !leagueId) return
+        const reload = deferLeagueRefresh(async () => {
+            const owners = loadedPickOwners.current
+            if (!owners.length || !canRead()) return
+            const generation = capture()
+            const ticket = pickRefreshScope.latest(() => isCurrent(generation))
+            const picks = await getPicksForMembers(owners, leagueId, { tradeableOnly: true })
+            ticket.commit(() => setParticipantAssets(current => ({ ...current, picks: Object.fromEntries(Object.entries(current.picks)
+                .map(([memberId, held]) => [memberId, picks[memberId] ?? held])) })))
+        })
+        let registering = true
+        const stop = listenForLeagueChanges(leagueId, change => { if (!registering && leaguePickSlotsChanged(change)) reload.trigger() })
+        registering = false
+        return () => { stop(); reload.cancel() }
+    }, [enabled, leagueId, canRead, capture, isCurrent, pickRefreshScope])
 
     useEffect(() => {
         const requestId = ++statsLoadSeqRef.current

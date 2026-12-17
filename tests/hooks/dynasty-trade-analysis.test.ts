@@ -7,13 +7,14 @@ import type { TradeEstimateQuote } from '@/lib/trade-estimates'
 import { storedDraftYear } from '@/lib/picks'
 import { analysedPick } from '@/lib/trade-pick-label'
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string }) => void),
+const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string; changes?: { topic: string }[] }) => void),
     delay: false, pendingRefresh: null as null | (() => void) }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: (path: string, body: unknown) => { mocks.view(path, body); return path.endsWith('/revalue') ? mocks.revalue(body).then((revaluation: TradeEstimateQuote) => ({ revaluation })) : mocks.request(body).then((quote: TradeEstimateQuote) => ({ quote })) } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
-vi.mock('@/lib/league-changes', () => ({
+vi.mock('@/lib/league-changes', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/league-changes')>(),
     deferLeagueRefresh: (fn: () => void) => ({ trigger: () => { if (mocks.delay) mocks.pendingRefresh = fn; else fn() }, cancel: vi.fn() }),
     listenForLeagueChanges: (_league: string, fn: typeof mocks.change) => { mocks.change = fn; return () => { mocks.change = null } },
 }))
@@ -121,6 +122,21 @@ it('refreshes source changes and expiry without changing selected terms', async 
     expect(mocks.request.mock.calls.every(call => JSON.stringify(call[0].items) === JSON.stringify(base.items))).toBe(true)
     expect(mocks.request.mock.calls.length).toBeGreaterThanOrEqual(3)
     expect(mocks.view).toHaveBeenLastCalledWith('/trades/estimate', expect.objectContaining({ memberId: 'member-a', items: base.items }))
+})
+
+// Setting the league's draft order gives a traded pick its real slot, which changes the pick's value; that arrives
+// only as a version change for draft rows.
+it('quotes again when the league sets its draft order and not for unrelated versions', async () => {
+    await render()
+    mocks.request.mockResolvedValue(quote('ordered'))
+    await act(async () => { mocks.change?.({ topic: 'version', changes: [{ topic: 'announcement' }] }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+    expect(latest.quote?.id).toBe('quote-a')
+    await act(async () => { mocks.change?.({ topic: 'version', changes: [{ topic: 'draft' }] }) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(mocks.request).toHaveBeenCalledTimes(2)
+    expect(latest.quote?.id).toBe('ordered')
 })
 
 it('rejects a prior input response during the source refresh delay', async () => {

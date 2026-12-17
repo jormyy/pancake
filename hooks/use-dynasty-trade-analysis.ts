@@ -10,7 +10,7 @@ import type { MultiTeamTradeItemPayload, TradePickItem } from '@/lib/trades'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { useOnlineStatus } from '@/hooks/use-online-status'
 import { usePanelActivity } from '@/contexts/panel-activity'
-import { deferLeagueRefresh, listenForLeagueChanges } from '@/lib/league-changes'
+import { deferLeagueRefresh, leaguePickSlotsChanged, listenForLeagueChanges } from '@/lib/league-changes'
 
 type Input = {
     enabled: boolean
@@ -62,7 +62,7 @@ export function useDynastyTradeAnalysis(input: Input): {
         const refresh = deferLeagueRefresh(() => setRefresh(value => value + 1))
         let registering = true
         const stop = listenForLeagueChanges(input.leagueId, change => {
-            if (!registering && ['catchup', 'roster', 'inventory', 'resources'].includes(change.topic)) {
+            if (!registering && (['catchup', 'roster', 'inventory', 'resources'].includes(change.topic) || leaguePickSlotsChanged(change))) {
                 sequence.current++
                 setResult(null)
                 refresh.trigger()

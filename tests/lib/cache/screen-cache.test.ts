@@ -238,16 +238,30 @@ describe('versioned screen cache', () => {
     it('keeps an unrelated screen and refetches an awarded claim within one bump', async () => {
         saveScreenView(scope, { claims: [{ status: 'pending' }] }, '1')
         const stop = subscribeScreenView(scope, () => {})
-        bump('draft'); await readScreenView(scope)
+        bump('announcement'); await readScreenView(scope)
         expect(mocks.fetch).not.toHaveBeenCalled()
         bump('claims')
         expect(await readScreenView(scope)).toEqual({ claims: [{ status: 'awarded' }] })
         expect(mocks.fetch).toHaveBeenCalledTimes(1); stop()
     })
+    // The roster, trades, trade block, trade details and activity views carry each pick's real slot once the league
+    // sets its draft order, which changes only draft rows; the projected-pick label must switch without a reload.
+    it('refetches every cached view that lists picks when the draft order changes', async () => {
+        const screens = ['roster', 'trades', 'trade-block', 'trade-details', 'activity'] as const
+        const scopes = screens.map(screen => ({ ...scope, screen }) satisfies ScreenScope)
+        for (const selected of scopes) saveScreenView(selected, { picks: [{ projectedSlot: 3, draftSlot: null }] }, '1')
+        const stops = scopes.map(selected => subscribeScreenView(selected, () => {}))
+        try {
+            bump('draft')
+            mocks.fetch.mockImplementation(async () => Response.json({ picks: [{ projectedSlot: 3, draftSlot: 1 }] }))
+            for (const selected of scopes) expect(await readScreenView(selected)).toEqual({ picks: [{ projectedSlot: 3, draftSlot: 1 }] })
+            expect(mocks.fetch).toHaveBeenCalledTimes(screens.length)
+        } finally { for (const stop of stops) stop() }
+    })
     it('refetches accepted trades and treats missing version ranges as catchup', async () => {
         const trades: ScreenScope = { ...scope, screen: 'trades' }
         saveScreenView(trades, { trades: [{ status: 'pending' }] }, '1')
-        mocks.version = '3'; mocks.changes = [{ version: '3', topic: 'draft', scope: {}, created_at: '' }]
+        mocks.version = '3'; mocks.changes = [{ version: '3', topic: 'announcement', scope: {}, created_at: '' }]
         await readScreenView(trades); expect(mocks.fetch).toHaveBeenCalledTimes(1)
         mocks.version = '4'; mocks.changes = [{ version: '4', topic: 'trade', scope: {}, created_at: '' }]
         mocks.fetch.mockResolvedValue(new Response(JSON.stringify({ trades: [{ status: 'accepted' }] })))

@@ -122,6 +122,13 @@ function TradesScreen() {
         refresh: refreshHistoryFeed,
         loadMore: loadMoreHistory,
     } = useTradeHistoryFeed(myMemberId, leagueId, tab === 'history', user?.id ?? null)
+    // The analyzer keeps the trade it opened with for its terms. Its pick labels follow that trade's newest copy in the
+    // refreshed lists, so a pick no participant holds any more still shows today's slot.
+    const analyzerPicks = useMemo(() => {
+        if (!ownedAnalyzerTrade) return undefined
+        const latest = trades.find(trade => trade.id === ownedAnalyzerTrade.id) ?? historyTrades.find(trade => trade.id === ownedAnalyzerTrade.id)
+        return latest?.routedItems.filter(item => item.kind === 'pick')
+    }, [historyTrades, ownedAnalyzerTrade, trades])
     const decisionsDisabled = online && (tradesSnapshot || Boolean(tradesError))
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
     const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, onChanged: load })
@@ -347,7 +354,7 @@ function TradesScreen() {
 
     if (ownedAnalyzerTrade) return <Page title="Trade value">
         <PageHeader title="Trade value" showTitle onBack={() => setAnalyzerTrade(null)} backLabel="Back to trades" />
-        <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} />
+        <TradeAnalyzer key={`${user?.id}:${leagueId}:${myMemberId}:${ownedAnalyzerTrade.id}`} prefillTrade={ownedAnalyzerTrade} currentPicks={analyzerPicks} />
         {resourceStatus}
     </Page>
 
