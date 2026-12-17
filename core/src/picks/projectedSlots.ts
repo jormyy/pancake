@@ -608,10 +608,8 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
 
     const counts = i32('counts', years * n * n)
     counts.fill(0, 0, years * n * n)
-    simulate({
-        sims, n, years, firstYear, seed: Math.floor(options.seed ?? 20261217), pairCount, pairA, pairB, pairW, MU, SD, teamOffset,
-        wins0, games0, points0, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts,
-    })
+    simulate(sims, Math.floor(options.seed ?? 20261217), n, years, firstYear, pairCount, pairA, pairB, pairW, MU, SD, teamOffset,
+        wins0, games0, points0, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts)
 
     // Each year gives every slot to one team: rank by expected slot, ties by the draft rule on current standings.
     const uniqueSlot = assignUniqueSlots(n, years, counts, wins0, games0, points0)
@@ -663,95 +661,74 @@ export function projectPickSlots(snapshot: SlotProjectionSnapshot, options: Slot
     return { version: SLOT_PROJECTION_VERSION, teams: n, efficiency, waiverFloor, odds, expected, projectedSlot }
 }
 
-type Simulation = {
-    sims: number
-    n: number
-    years: number
-    // 0 when this season ranks by roster strength, 1 when it plays its matchups.
-    firstYear: number
-    seed: number
-    pairCount: number
-    pairA: Int32Array
-    pairB: Int32Array
-    pairW: Int32Array
-    MU: Float64Array
-    SD: Float64Array
-    teamOffset: number
-    wins0: Float64Array
-    games0: Float64Array
-    points0: Float64Array
-    baseStrength: Float64Array
-    yearStart: Int32Array
-    entryOwner: Int32Array
-    entryPick: Int32Array
-    rookieRows: Float64Array
-    shrink: Float64Array
-    noise: Float64Array
-    counts: Int32Array
-}
-
-type Scratch = {
-    table: Float64Array
-    wins: Float64Array
-    games: Float64Array
-    points: Float64Array
-    offset: Float64Array
-    key: Float64Array
-    key2: Float64Array
-    strength: Float64Array
-    order: Int32Array
-    slotOf: Int32Array
-}
-
-function simulate(input: Simulation): void {
-    const { n, years } = input
-    const scratch: Scratch = {
-        table: normals(), wins: f64('wins', n), games: f64('games', n), points: f64('points', n), offset: f64('offset', n),
-        key: f64('key', n), key2: f64('key2', n), strength: f64('strength', n), order: i32('order', n), slotOf: i32('slotOf', years * n),
-    }
+// The draws run in two functions called once per draw: one plays this season's matchups, one ranks the later
+// seasons. Each is optimized whole during the first league; one long loop would be entered by on-stack replacement
+// and recompiled a dozen leagues later, running about three times slower until that finished. Every array goes in
+// as a parameter rather than an object field: V8 ties optimized code to the type it recorded for an object's
+// fields, and a fresh object on the next league discarded that code, leaving the second league as slow as the first.
+function simulate(
+    sims: number, seed: number, n: number, years: number, firstYear: number, pairCount: number, pairA: Int32Array, pairB: Int32Array,
+    pairW: Int32Array, MU: Float64Array, SD: Float64Array, teamOffset: number, wins0: Float64Array, games0: Float64Array, points0: Float64Array,
+    baseStrength: Float64Array, yearStart: Int32Array, entryOwner: Int32Array, entryPick: Int32Array, rookieRows: Float64Array,
+    shrink: Float64Array, noise: Float64Array, counts: Int32Array,
+): void {
+    const table = normals(), wins = f64('wins', n), games = f64('games', n), points = f64('points', n), offset = f64('offset', n)
+    const key = f64('key', n), key2 = f64('key2', n), strength = f64('strength', n), order = i32('order', n), slotOf = i32('slotOf', years * n)
     // A signed 32-bit start keeps the state a small integer V8 can pass between calls without deoptimizing;
     // the shifts read the same 32 bits either way.
-    let x = (input.seed * 2654435761) | 0 || 1
-    for (let sim = 0; sim < input.sims; sim++) x = simulateOnce(input, scratch, x)
+    let x = (seed * 2654435761) | 0 || 1
+    for (let sim = 0; sim < sims; sim++) {
+        if (firstYear === 1) {
+            x = playSeason(x, n, pairCount, pairA, pairB, pairW, MU, SD, teamOffset, wins0, games0, points0, counts, table, wins, games, points,
+                offset, key, key2, order, slotOf)
+        }
+        x = rankLaterSeasons(x, n, years, firstYear, baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts, table,
+            key, strength, slotOf)
+    }
 }
 
-// One simulated future per call, the xorshift state passed in and returned. Called thousands of times per
-// league, it is optimized whole during the first league; one long loop would be entered by on-stack replacement
-// and recompiled a dozen leagues later, running about three times slower until that finished. It lives apart
-// from the rest of the projection so a rarely taken branch there cannot deoptimize it.
-function simulateOnce(input: Simulation, scratch: Scratch, seed: number): number {
-    const { n, years, firstYear, pairCount, pairA, pairB, pairW, MU, SD, teamOffset, wins0, games0, points0 } = input
-    const { baseStrength, yearStart, entryOwner, entryPick, rookieRows, shrink, noise, counts } = input
-    const { table, wins, games, points, offset, key, key2, strength, order, slotOf } = scratch
+// This season once: the remaining matchups from each team's weekly mean and spread plus a lasting team error.
+function playSeason(
+    seed: number, n: number, pairCount: number, pairA: Int32Array, pairB: Int32Array, pairW: Int32Array, MU: Float64Array, SD: Float64Array,
+    teamOffset: number, wins0: Float64Array, games0: Float64Array, points0: Float64Array, counts: Int32Array, table: Float64Array,
+    wins: Float64Array, games: Float64Array, points: Float64Array, offset: Float64Array, key: Float64Array, key2: Float64Array,
+    order: Int32Array, slotOf: Int32Array,
+): number {
     let x = seed
-
-    if (firstYear === 1) {
-        for (let t = 0; t < n; t++) {
-            wins[t] = wins0[t]; games[t] = games0[t]; points[t] = points0[t]
-            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-            offset[t] = teamOffset * table[x >>> 16]
-        }
-        for (let i = 0; i < pairCount; i++) {
-            const a = pairA[i], b = pairB[i], w = pairW[i]
-            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-            const za = table[x >>> 16]
-            x ^= x << 13; x ^= x >>> 17; x ^= x << 5
-            const zb = table[x >>> 16]
-            const sa = MU[w + a] + offset[a] + SD[w + a] * za
-            const sb = MU[w + b] + offset[b] + SD[w + b] * zb
-            points[a] += sa; points[b] += sb; games[a]++; games[b]++
-            if (sa > sb) wins[a]++
-            else wins[b]++
-        }
-        for (let t = 0; t < n; t++) {
-            const g = games[t] > 1 ? games[t] : 1
-            key[t] = wins[t] / g
-            key2[t] = points[t] / g
-        }
-        rankDraftOrder(order, n, key, key2)
-        for (let s = 0; s < n; s++) { slotOf[order[s]] = s; counts[order[s] * n + s]++ }
+    for (let t = 0; t < n; t++) {
+        wins[t] = wins0[t]; games[t] = games0[t]; points[t] = points0[t]
+        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+        offset[t] = teamOffset * table[x >>> 16]
     }
+    for (let i = 0; i < pairCount; i++) {
+        const a = pairA[i], b = pairB[i], w = pairW[i]
+        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+        const za = table[x >>> 16]
+        x ^= x << 13; x ^= x >>> 17; x ^= x << 5
+        const zb = table[x >>> 16]
+        const sa = MU[w + a] + offset[a] + SD[w + a] * za
+        const sb = MU[w + b] + offset[b] + SD[w + b] * zb
+        points[a] += sa; points[b] += sb; games[a]++; games[b]++
+        if (sa > sb) wins[a]++
+        else wins[b]++
+    }
+    for (let t = 0; t < n; t++) {
+        const g = games[t] > 1 ? games[t] : 1
+        key[t] = wins[t] / g
+        key2[t] = points[t] / g
+    }
+    rankDraftOrder(order, n, key, key2)
+    for (let s = 0; s < n; s++) { slotOf[order[s]] = s; counts[order[s] * n + s]++ }
+    return x
+}
 
+// The later seasons once: roster strength plus the rookies each earlier draw's slots bring, shrunk and with noise.
+function rankLaterSeasons(
+    seed: number, n: number, years: number, firstYear: number, baseStrength: Float64Array, yearStart: Int32Array, entryOwner: Int32Array,
+    entryPick: Int32Array, rookieRows: Float64Array, shrink: Float64Array, noise: Float64Array, counts: Int32Array, table: Float64Array,
+    key: Float64Array, strength: Float64Array, slotOf: Int32Array,
+): number {
+    let x = seed
     for (let y = firstYear; y < years; y++) {
         const yearBase = y * n
         for (let t = 0; t < n; t++) strength[t] = baseStrength[yearBase + t]
