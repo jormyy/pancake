@@ -60,10 +60,20 @@
         "npm:ws@^8.21.3"
       ],
       "overrides": {
+        "@expo/cli@54": {
+          "tar@7": "file:packages/expo-cli-tar"
+        },
         "@xmldom/xmldom": "0.8.15",
         "fast-uri": "3.1.2",
         "js-yaml": "4.3.2",
+        "metro@0.83.3": {
+          "image-size@1": "file:packages/image-size-cjs"
+        },
         "postcss": "8.5.26",
+        "query-string@7": {
+          "decode-uri-component@0.2": "file:packages/decode-uri-component-cjs"
+        },
+        "semver@7": "7.8.6",
         "uuid": "11.1.1"
       }
     },
@@ -73,6 +83,27 @@
           "dependencies": [
             "npm:typescript@^5.7.3",
             "npm:vitest@^4.1.9"
+          ]
+        }
+      },
+      "packages/decode-uri-component-cjs": {
+        "packageJson": {
+          "dependencies": [
+            "npm:decode-uri-component@0.5.1"
+          ]
+        }
+      },
+      "packages/expo-cli-tar": {
+        "packageJson": {
+          "dependencies": [
+            "npm:tar@8.1.9"
+          ]
+        }
+      },
+      "packages/image-size-cjs": {
+        "packageJson": {
+          "dependencies": [
+            "npm:image-size@2.4.0"
           ]
         }
       }

@@ -1,0 +1,8 @@
+{
+  "name": "@pancake/image-size-cjs",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "image-size": "2.4.0"
+  }
+}
