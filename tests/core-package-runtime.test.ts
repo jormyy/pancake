@@ -30,6 +30,8 @@ describe('@pancake/core package runtime', () => {
         )).toBe(13.9)
     })
 
+    // The check compiles all of core with tsc: about 1.5 s alone on an 8-core Linux machine, and 2 to 7 s while the
+    // gate runs every suite at once, past vitest's 5 s default.
     it('keeps committed CommonJS output in sync with core source', () => {
         const result = spawnSync('npm', ['run', 'check:core-cjs'], {
             cwd: process.cwd(),
@@ -37,5 +39,5 @@ describe('@pancake/core package runtime', () => {
         })
 
         expect(result.status, result.stderr || result.stdout).toBe(0)
-    })
+    }, 30_000)
 })
