@@ -16,16 +16,26 @@ export function pickLabel(year: DraftYear, round: number): string {
 export type PickSlots = { round: number; projectedSlot?: number | null; draftSlot?: number | null }
 type PickSlot = { text: string; spoken: string }
 
-// The draft order's slot wins once it is set; until then the daily projection stands in, marked "proj.".
-export function pickSlot(pick: PickSlots): PickSlot | null {
+// The draft order's slot wins once it is set; until then the daily projection stands in, marked "proj." on its label.
+function shownSlot(pick: PickSlots): { slot: number; real: boolean } | null {
     const real = pick.draftSlot != null && pick.draftSlot >= 1 ? pick.draftSlot : null
     const slot = real ?? (pick.projectedSlot != null && pick.projectedSlot >= 1 ? pick.projectedSlot : null)
-    if (slot == null) return null
-    const number = `${pick.round}.${String(slot).padStart(2, '0')}`
+    return slot == null ? null : { slot, real: real != null }
+}
+
+export function pickSlot(pick: PickSlots): PickSlot | null {
+    const shown = shownSlot(pick)
+    if (!shown) return null
+    const number = `${pick.round}.${String(shown.slot).padStart(2, '0')}`
     // A no-break space keeps "(proj. 1.04)" one word, so a narrow label that wraps moves the whole slot to its next line.
-    return real != null
-        ? { text: `(${number})`, spoken: `pick ${slot} of round ${pick.round}` }
-        : { text: `(proj.\u00a0${number})`, spoken: `projected pick ${slot} of round ${pick.round}` }
+    return shown.real
+        ? { text: `(${number})`, spoken: `pick ${shown.slot} of round ${pick.round}` }
+        : { text: `(proj.\u00a0${number})`, spoken: `projected pick ${shown.slot} of round ${pick.round}` }
+}
+
+// A list ordered by this number reads in the order of the slots its labels show.
+export function pickSlotNumber(pick: PickSlots): number | null {
+    return shownSlot(pick)?.slot ?? null
 }
 
 export function pickSpokenLabel(pick: PickSlots & { seasonYear: DraftYear }): string {
