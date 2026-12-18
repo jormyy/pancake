@@ -15,7 +15,7 @@ export function tradeDraft({ items, participants, memberId, participantName, not
     const routedItems = items.flatMap((item): RoutedTradeItem[] => {
         if (item.kind === 'faab') return [{ ...item, amount: item.faabAmount }]
         if (item.kind === 'pick') {
-            const pick = participants.flatMap(team => team.picks).find(pick => pick.pickId === item.pickId)
+            const pick = participants.flatMap(team => [...team.picks, ...team.unavailablePicks ?? []]).find(pick => pick.pickId === item.pickId)
             return pick ? [{ ...pick, ...item }] : []
         }
         const row = participants.flatMap(team => team.roster).find(row => row.players.id === item.playerId)

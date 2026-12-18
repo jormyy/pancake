@@ -51,8 +51,9 @@ export function useDynastyTradeAnalysis(input: Input): {
     currentScope.current = scope
     const itemsRef = useRef(input.items)
     itemsRef.current = input.items
-    // A pick still held by a participant carries today's slot; the saved trade's copy only fills in picks that moved since.
-    const picks = new Map([...(input.historicalPicks ?? []), ...input.participants.flatMap(participant => participant.picks)]
+    // A participant's pick carries today's slot, read by ID when it can no longer be sent; the saved trade's copy only
+    // fills in a pick until that read arrives.
+    const picks = new Map([...(input.historicalPicks ?? []), ...input.participants.flatMap(participant => [...participant.picks, ...participant.unavailablePicks ?? []])]
         .map(pick => [pick.pickId, pick]))
     const pickLabels = [...picks.values()].map(pick => `${pick.pickId} ${tradeAnalysisPickLabel(pick)}`).join('\n')
     const debounceMs = input.debounceMs ?? 0

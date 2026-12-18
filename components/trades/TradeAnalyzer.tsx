@@ -22,7 +22,7 @@ import {
     type DynastyAnalyzerCacheScope,
 } from '@/lib/dynasty-decisions'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
-import type { Trade, TradePickItem } from '@/lib/trades'
+import type { Trade } from '@/lib/trades'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 
 type Snapshot = {
@@ -34,7 +34,7 @@ type Snapshot = {
     memberId: string
 }
 
-export default function TradeAnalyzer({ prefillTrade, currentPicks }: { prefillTrade: Trade; currentPicks?: TradePickItem[] }) {
+export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade }) {
     const { user } = useAuth()
     const { padX } = usePageMetrics()
     const { current, currentLeague } = useLeagueContext()
@@ -74,7 +74,7 @@ export default function TradeAnalyzer({ prefillTrade, currentPicks }: { prefillT
         teams: teamCount,
         faabBudget,
         participants: composer.participantViews,
-        historicalPicks: currentPicks ?? prefillTrade.routedItems.filter(item => item.kind === 'pick'),
+        historicalPicks: prefillTrade.routedItems.filter(item => item.kind === 'pick'),
         items,
     })
     const latestScopeKey = user?.id && myMemberId && leagueId

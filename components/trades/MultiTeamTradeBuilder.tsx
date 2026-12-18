@@ -93,7 +93,7 @@ export function MultiTeamTradeBuilder({
             ? participants.flatMap((entry) => entry.roster).find((entry) => entry.players.id === item.playerId)
             : null
         const pick = item.kind === 'pick'
-            ? participants.flatMap((entry) => entry.picks).find((entry) => entry.pickId === item.pickId)
+            ? participants.flatMap((entry) => [...entry.picks, ...entry.unavailablePicks ?? []]).find((entry) => entry.pickId === item.pickId)
             : null
         const assetKey = item.kind === 'player' ? `player:${item.playerId}`
             : item.kind === 'pick' ? `pick:${item.pickId}` : 'faab'

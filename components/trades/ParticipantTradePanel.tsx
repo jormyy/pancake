@@ -182,12 +182,15 @@ export function ParticipantTradePanel({
                 )
             })}
             {missingPickIds.map((id) => {
-                const label = assetLabels?.get(`pick:${id}`) ?? 'Draft pick'
+                const pick = participant.unavailablePicks?.find((entry) => entry.pickId === id)
+                const label = pick ? pickSpokenLabel(pick) : assetLabels?.get(`pick:${id}`) ?? 'Draft pick'
                 return (
                     <View key={`missing-pick:${id}`} style={styles.assetRow}>
                         <View style={styles.assetLine}>
                             <View style={styles.assetCopy}>
-                                <Text style={styles.assetName} numberOfLines={1}>{label}</Text>
+                                {pick ? (
+                                    <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
+                                ) : <Text style={styles.assetName} numberOfLines={1}>{label}</Text>}
                                 <Text style={styles.unavailable} numberOfLines={1}>Unavailable from this team</Text>
                             </View>
                             {removeButton('pick', id, label)}

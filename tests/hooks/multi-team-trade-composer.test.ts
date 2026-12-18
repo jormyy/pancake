@@ -1,11 +1,13 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import type { RosterStatsMaps } from '@/lib/roster-stats'
 import { notifyLeagueChange } from '@/lib/league-changes'
+import { draftStartChange } from '../helpers/league-change-fixtures'
 
-const { getPicksForMembers, getRostersForMembers, getRosterStatsMaps } = vi.hoisted(() => ({
+const { getPicksByIds, getPicksForMembers, getRostersForMembers, getRosterStatsMaps } = vi.hoisted(() => ({
+    getPicksByIds: vi.fn(),
     getPicksForMembers: vi.fn(),
     getRostersForMembers: vi.fn(),
     getRosterStatsMaps: vi.fn(),
@@ -37,7 +39,7 @@ const rosterPlayer = (id: string) => ({
 })
 
 vi.mock('@/lib/trade-player-values', () => ({ withTradeRosterValues: async (rosters: unknown) => rosters }))
-vi.mock('@/lib/trades', () => ({ getPicksForMembers }))
+vi.mock('@/lib/trades', () => ({ getPicksByIds, getPicksForMembers }))
 vi.mock('@/lib/roster', () => ({ getRostersForMembers }))
 vi.mock('@/lib/roster-stats', () => ({
     EMPTY_AVG_MAP: new Map(),
@@ -55,6 +57,7 @@ beforeEach(() => {
     getPicksForMembers.mockImplementation(async (memberIds: string[]) =>
         Object.fromEntries(memberIds.map((memberId) => [memberId, []])))
     getRosterStatsMaps.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
+    getPicksByIds.mockResolvedValue([])
 })
 
 describe('useMultiTeamTradeComposer', () => {
@@ -336,12 +339,84 @@ it('reads loaded picks again when their slots change and keeps the selection', a
     await settle()
     expect(otherPick()).toMatchObject({ projectedSlot: 4, draftSlot: 2 })
 
+    slots = { projectedSlot: 4, draftSlot: 3 }
+    notifyLeagueChange('league', draftStartChange('8'))
+    await settle()
+    expect(otherPick()).toMatchObject({ projectedSlot: 4, draftSlot: 3 })
+
     const picksRead = getPicksForMembers.mock.calls.length
-    notifyLeagueChange('league', { topic: 'version', scopes: null, version: '8', changes: [{ version: '8', topic: 'announcement', scope: {}, created_at: '' }] })
+    notifyLeagueChange('league', { topic: 'version', scopes: null, version: '9', changes: [{ version: '9', topic: 'announcement', scope: {}, created_at: '' }] })
     await settle()
     expect(getPicksForMembers).toHaveBeenCalledTimes(picksRead)
     expect(getPicksForMembers).toHaveBeenLastCalledWith(['member', 'other'], 'league', { tradeableOnly: true })
     expect(getRostersForMembers).toHaveBeenCalledTimes(rosterReads)
     expect([...latest.participantViews[1].selectedPickIds]).toEqual(['pick-other'])
     await act(async () => view.unmount())
+})
+
+type PicksByMember = Record<string, { kind: 'pick'; pickId: string; seasonYear: number; round: number; originalTeamName: string; projectedSlot: number }[]>
+const picksAt = (projectedSlot: number) => async (memberIds: string[]): Promise<PicksByMember> => Object.fromEntries(memberIds.map((memberId) => [memberId,
+    memberId === 'other' ? [{ kind: 'pick', pickId: 'pick-other', seasonYear: 2028, round: 1, originalTeamName: 'Other', projectedSlot }] : []]))
+const picksHint = { topic: 'inventory' as const, scopes: null, details: [{ resource: 'picks' as const, season_id: 'season' }] }
+// An offer left open by a test that fails midway still hears league changes and would take the next test's reads, so
+// every offer closes after its test.
+const openOffers: ReactTestRenderer[] = []
+afterEach(() => act(async () => { for (const view of openOffers.splice(0)) view.unmount() }))
+const openOffer = async () => {
+    let latest!: ReturnType<typeof useMultiTeamTradeComposer>
+    const Probe = () => { latest = useMultiTeamTradeComposer({ enabled: true, leagueId: 'league', myMemberId: 'member',
+        myTeamName: 'Team', members: [{ id: 'other', team_name: 'Other' }], faabEnabled: false }); return null }
+    await act(async () => { openOffers.push(create(React.createElement(Probe))) })
+    return { composer: () => latest, otherSlot: () => latest.participantViews.find((participant) => participant.memberId === 'other')?.picks[0]?.projectedSlot }
+}
+const settleRefresh = () => act(async () => { await new Promise((done) => setTimeout(done, 300)) })
+
+// A slot change can arrive while the offer's first reads are still out, before any team's picks are loaded; those
+// reads began before the change, so the offer must read its picks again rather than keep the older slots.
+it('reads picks again when their slots change during the first load', async () => {
+    const ownRead = deferred<PicksByMember>()
+    const first = deferred<PicksByMember>()
+    let firstRead = true
+    getPicksForMembers.mockImplementation(async (memberIds: string[]) => {
+        if (!memberIds.includes('other')) return ownRead.promise
+        if (!firstRead) return picksAt(4)(memberIds)
+        firstRead = false
+        return first.promise
+    })
+    const offer = await openOffer()
+    await act(async () => { offer.composer().setParticipantIds(['member', 'other']) })
+    expect(getPicksForMembers).toHaveBeenLastCalledWith(['member', 'other'], 'league', { tradeableOnly: true })
+    notifyLeagueChange('league', picksHint)
+    await settleRefresh()
+    await act(async () => {
+        ownRead.resolve(await picksAt(9)(['member']))
+        first.resolve(await picksAt(9)(['member', 'other']))
+    })
+    await settleRefresh()
+    expect(offer.otherSlot()).toBe(4)
+    expect(offer.composer().assetsReady).toBe(true)
+})
+
+// A slot read that is still out when the manager retries, or removes and adds a team again, carries older slots than
+// the read that replaced it.
+it.each(['retry', 're-added team'])('keeps the newer slots when a %s replaces a slot read still out', async (replacement) => {
+    getPicksForMembers.mockImplementation(picksAt(9))
+    const offer = await openOffer()
+    await act(async () => { offer.composer().setParticipantIds(['member', 'other']) })
+    expect(offer.otherSlot()).toBe(9)
+    const outstanding = deferred<PicksByMember>()
+    getPicksForMembers.mockImplementationOnce(() => outstanding.promise)
+    notifyLeagueChange('league', picksHint)
+    await settleRefresh()
+    expect(getPicksForMembers).toHaveBeenLastCalledWith(['member', 'other'], 'league', { tradeableOnly: true })
+    getPicksForMembers.mockImplementation(picksAt(5))
+    if (replacement === 'retry') await act(async () => offer.composer().retry())
+    else {
+        await act(async () => { offer.composer().setParticipantIds(['member']) })
+        await act(async () => { offer.composer().setParticipantIds(['member', 'other']) })
+    }
+    expect(offer.otherSlot()).toBe(5)
+    await act(async () => outstanding.resolve(await picksAt(4)(['member', 'other'])))
+    await settleRefresh()
+    expect(offer.otherSlot()).toBe(5)
 })

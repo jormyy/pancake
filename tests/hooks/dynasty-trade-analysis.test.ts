@@ -6,6 +6,7 @@ import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
 import type { TradeEstimateQuote } from '@/lib/trade-estimates'
 import { storedDraftYear } from '@/lib/picks'
 import { analysedPick } from '@/lib/trade-pick-label'
+import { draftStartChange } from '../helpers/league-change-fixtures'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string; changes?: { topic: string }[] }) => void),
     delay: false, pendingRefresh: null as null | (() => void) }))
@@ -124,9 +125,9 @@ it('refreshes source changes and expiry without changing selected terms', async 
     expect(mocks.view).toHaveBeenLastCalledWith('/trades/estimate', expect.objectContaining({ memberId: 'member-a', items: base.items }))
 })
 
-// Setting the league's draft order gives a traded pick its real slot, which changes the pick's value; that arrives
-// only as a version change for draft rows.
-it('quotes again when the league sets its draft order and not for unrelated versions', async () => {
+// Setting the league's draft order, or starting its rookie draft, gives a traded pick its real slot, which changes the
+// pick's value; that arrives only as a version change for draft rows.
+it('quotes again when the league sets its draft order or starts its draft, and not for unrelated versions', async () => {
     await render()
     mocks.request.mockResolvedValue(quote('ordered'))
     await act(async () => { mocks.change?.({ topic: 'version', changes: [{ topic: 'announcement' }] }) })
@@ -137,6 +138,11 @@ it('quotes again when the league sets its draft order and not for unrelated vers
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(mocks.request).toHaveBeenCalledTimes(2)
     expect(latest.quote?.id).toBe('ordered')
+    mocks.request.mockResolvedValue(quote('started'))
+    await act(async () => { mocks.change?.(draftStartChange('3')) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(mocks.request).toHaveBeenCalledTimes(3)
+    expect(latest.quote?.id).toBe('started')
 })
 
 it('rejects a prior input response during the source refresh delay', async () => {
@@ -195,16 +201,18 @@ it('labels each analysed pick with its slot, and the draft order slot once it is
 })
 
 // The ask: the slot changes as each day's projection refreshes, and the real slot replaces it once the draft order is set.
-it('relabels analysed picks from the newest pick data without a new quote, preferring a held pick over the saved trade copy', async () => {
+// A pick no team can send any more is read by ID, and that read replaces the saved trade copy too.
+it('relabels analysed picks from the newest pick data without a new quote, preferring a participant\'s read over the saved trade copy', async () => {
     const pick = (pickId: string, slots: { projectedSlot: number; draftSlot?: number }) => ({ kind: 'pick' as const, pickId, seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', ...slots })
     const valued = (assetId: string) => ({ kind: 'pick' as const, assetId, label: '2028 Round 1 · A', values: { overall: 619, contend: 619, rebuild: 619 },
         ranges: {}, components: { production: 0, projection: 0, market: 705, age: 0, healthMultiplier: 1, movementMultiplier: 1, replacement: 0, rosterSlot: 0, package: 0, shortTermPoints: 0, longTermValue: 705 }, sources: [], confidence: 0.7, missingInputs: [], assumptions: [] })
     const revalued = { ...quote(), tradeId: 'completed-trade' }
     revalued.analysis.assets = [valued('held'), valued('moved')]
     mocks.revalue.mockResolvedValue(revalued)
-    const input = (held: { projectedSlot: number; draftSlot?: number }) => ({ ...base, tradeId: 'completed-trade',
+    const input = (held: { projectedSlot: number; draftSlot?: number }, moved?: { projectedSlot: number; draftSlot?: number }) => ({ ...base, tradeId: 'completed-trade',
         historicalPicks: [pick('held', { projectedSlot: 9 }), pick('moved', { projectedSlot: 8 })],
         participants: [{ memberId: 'member-a', destinationIds: ['member-b'], defaultDestinationId: 'member-b', roster: [], picks: [pick('held', held)],
+            unavailablePicks: moved ? [pick('moved', moved)] : [],
             selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} }] })
     const labels = () => latest.analysis?.assets.map(asset => asset.label)
     await render(input({ projectedSlot: 4 }))
@@ -216,6 +224,8 @@ it('relabels analysed picks from the newest pick data without a new quote, prefe
     expect(labels()).toEqual(['2028 Round 1 (proj.\u00a01.02) · A', '2028 Round 1 (proj.\u00a01.08) · A'])
     await render(input({ projectedSlot: 2, draftSlot: 6 }))
     expect(labels()).toEqual(['2028 Round 1 (1.06) · A', '2028 Round 1 (proj.\u00a01.08) · A'])
+    await render(input({ projectedSlot: 2, draftSlot: 6 }, { projectedSlot: 3, draftSlot: 1 }))
+    expect(labels()).toEqual(['2028 Round 1 (1.06) · A', '2028 Round 1 (1.01) · A'])
     expect(mocks.revalue).toHaveBeenCalledOnce()
     expect(latest.analysis?.teams).toBe(revalued.analysis.teams)
 })

@@ -177,6 +177,21 @@ describe('slot beside every pick', () => {
         expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
     })
 
+    // The ask puts the slot beside every pick. Trading a pick stays locked once its draft starts, and an offer that
+    // selected it before then still names it with the real slot the draft gave it.
+    it('keeps the real slot on a selected pick its team can no longer trade', async () => {
+        const started = { ...pick, projectedSlot: 2, draftSlot: 3 }
+        await act(async () => { screen = create(React.createElement(ParticipantTradePanel, { participant: { memberId: 'a', destinationIds: ['b'], defaultDestinationId: 'b', roster: [], picks: [],
+            unavailablePicks: [started], selectedPlayerIds: new Set<string>(), selectedPickIds: new Set(['pick']), playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} },
+            myMemberId: 'a', faabEnabled: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: () => 'B',
+            onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), blockedPlayerIds: new Set<string>(), blockedPickIds: new Set<string>(),
+            onPlayerDestinationChange: vi.fn(), onPickDestinationChange: vi.fn(), onFaabChange: vi.fn() })) })
+        const slots = slotNodes()
+        expect(slots.map(node => shownText(node.parent!))).toEqual(['2028 Round 1 (1.03)'])
+        expect(slots[0].parent!.props.accessibilityLabel).toBe('2028 Round 1 (pick 3 of round 1)')
+        expect(text()).toContain('Unavailable from this team')
+    })
+
     // The ask covers every pick: past 440 pixels the league picks table puts the slot beside the round, not on a line of its own.
     it('shows the projected slot beside the round in the wide league picks table', async () => {
         viewport.viewportWidth = 1024

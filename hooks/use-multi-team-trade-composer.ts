@@ -2,7 +2,7 @@ import { useDraftActivity as useModalActivity } from '@/components/league/draft-
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { getRostersForMembers, type RosterPlayer } from '@/lib/roster'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, getRosterStatsMaps } from '@/lib/roster-stats'
-import { getPicksForMembers, type Trade, type TradePickItem } from '@/lib/trades'
+import { getPicksByIds, getPicksForMembers, type Trade, type TradePickItem } from '@/lib/trades'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { deferLeagueRefresh, leaguePickSlotsChanged, listenForLeagueChanges } from '@/lib/league-changes'
 import { useScope } from '@/hooks/use-scope'
@@ -48,9 +48,10 @@ export function useMultiTeamTradeComposer({
     }>({ rosters: {}, picks: {} })
     const participantRosters = participantAssets.rosters
     const participantPicks = participantAssets.picks
-    const loadedPickOwners = useRef<string[]>([])
-    loadedPickOwners.current = Object.keys(participantPicks)
-    const pickRefreshScope = useScope(leagueId, myMemberId)
+    const [pickRevision, setPickRevision] = useState(0)
+    const loadedPickRevision = useRef(0)
+    const [unavailablePicks, setUnavailablePicks] = useState<Record<string, TradePickItem>>({})
+    const unavailablePickScope = useScope(leagueId, myMemberId)
     const [avgMap, setAvgMap] = useState(EMPTY_AVG_MAP)
     const [avgStatsMap, setAvgStatsMap] = useState(EMPTY_STATS_MAP)
     const [rosterLoading, setRosterLoading] = useState(false)
@@ -77,6 +78,8 @@ export function useMultiTeamTradeComposer({
             defaultDestinationId: participant.defaultDestinationId,
             roster: participantRosters[memberId] ?? [],
             picks: participantPicks[memberId] ?? [],
+            unavailablePicks: [...selectedPickIds].flatMap((pickId) =>
+                participantPicks[memberId]?.some((pick) => pick.pickId === pickId) || !unavailablePicks[pickId] ? [] : [unavailablePicks[pickId]]),
             selectedPlayerIds,
             selectedPickIds,
             playerDestinationIds: Object.fromEntries([...selectedPlayerIds].map((playerId) => [
@@ -89,13 +92,14 @@ export function useMultiTeamTradeComposer({
             ])),
             faabInputs: participant.faabInputs,
         }
-    }), [composerState, participantIds, participantPicks, participantRosters])
+    }), [composerState, participantIds, participantPicks, participantRosters, unavailablePicks])
 
     const reset = useCallback(() => {
         rosterLoadSeqRef.current += 1
         statsLoadSeqRef.current += 1
         dispatch({ type: 'reset', actorMemberId: myMemberId })
         setParticipantAssets({ rosters: {}, picks: {} })
+        setUnavailablePicks({})
         setAvgMap(EMPTY_AVG_MAP)
         setAvgStatsMap(EMPTY_STATS_MAP)
         setRosterError(null)
@@ -206,28 +210,35 @@ export function useMultiTeamTradeComposer({
 
         const missingParticipantIds = participantIds.filter((memberId) =>
             assetsEpoch.current !== generation || !(memberId in participantRosters) || !(memberId in participantPicks))
-        if (missingParticipantIds.length === 0) {
+        // A slot change marks every loaded team's picks stale. They are read again in this sequence, so a newer load,
+        // retry or participant change supersedes that read, and a change during the first load is read after it.
+        const pickOwnerIds = loadedPickRevision.current === pickRevision ? missingParticipantIds : participantIds
+        if (pickOwnerIds.length === 0) {
             setLoadedParticipantKey(selectedParticipantKey)
             setRosterLoading(false)
             return
         }
+        const slotsOnly = missingParticipantIds.length === 0
 
-        setRosterLoading(true)
-        setRosterError(null)
+        if (!slotsOnly) {
+            setRosterLoading(true)
+            setRosterError(null)
+        }
 
         async function loadParticipantAssets() {
             try {
                 const [rosters, picks] = await Promise.all([
-                    getRostersForMembers(missingParticipantIds, leagueId).then(withTradeRosterValues),
-                    getPicksForMembers(missingParticipantIds, leagueId, { tradeableOnly: true }),
+                    slotsOnly ? undefined : getRostersForMembers(missingParticipantIds, leagueId).then(withTradeRosterValues),
+                    getPicksForMembers(pickOwnerIds, leagueId, { tradeableOnly: true }),
                 ])
                 if (rosterLoadSeqRef.current !== requestId || !isCurrent(generation)) return
 
                 const nextRosters = Object.fromEntries(missingParticipantIds.map((memberId) => [
                     memberId,
-                    (rosters[memberId] ?? []).filter((player) => isTradeableRosterPlayer(player, allowInactiveTrades)),
+                    (rosters?.[memberId] ?? []).filter((player) => isTradeableRosterPlayer(player, allowInactiveTrades)),
                 ]))
                 assetsEpoch.current = generation
+                loadedPickRevision.current = pickRevision
                 setParticipantAssets((current) => ({
                     rosters: { ...current.rosters, ...nextRosters },
                     picks: { ...current.picks, ...picks },
@@ -236,6 +247,12 @@ export function useMultiTeamTradeComposer({
                 setRosterLoading(false)
             } catch (error) {
                 if (rosterLoadSeqRef.current !== requestId || !isCurrent(generation)) return
+                // A failed slot refresh keeps the picks already shown; their revision stays stale, so the next load or
+                // retry reads them again.
+                if (slotsOnly) {
+                    console.warn('Could not refresh trade pick slots.', error)
+                    return
+                }
                 console.error(error)
                 setRosterError(getErrorMessage(error) ?? 'Unknown error')
             } finally {
@@ -247,26 +264,34 @@ export function useMultiTeamTradeComposer({
         return () => {
             if (rosterLoadSeqRef.current === requestId) rosterLoadSeqRef.current += 1
         }
-    }, [allowInactiveTrades, enabled, leagueId, myMemberId, participantIds, participantPicks, participantRosters, recipientMemberId, retryToken, selectedParticipantKey, canRead, capture, isCurrent, epoch])
+    }, [allowInactiveTrades, enabled, leagueId, myMemberId, participantIds, participantPicks, participantRosters, pickRevision, recipientMemberId, retryToken, selectedParticipantKey, canRead, capture, isCurrent, epoch])
 
-    // The daily refresh moves each pick's projected slot and a set draft order gives it a real one, so loaded picks are
-    // read again on those changes. Selections are held apart in the composer state and stay as they are.
+    // The daily refresh moves each pick's projected slot and a set draft order gives it a real one; either change marks
+    // the loaded picks stale for the load above. Selections are held apart in the composer state and stay as they are.
     useEffect(() => {
         if (!enabled || !leagueId) return
-        const reload = deferLeagueRefresh(async () => {
-            const owners = loadedPickOwners.current
-            if (!owners.length || !canRead()) return
-            const generation = capture()
-            const ticket = pickRefreshScope.latest(() => isCurrent(generation))
-            const picks = await getPicksForMembers(owners, leagueId, { tradeableOnly: true })
-            ticket.commit(() => setParticipantAssets(current => ({ ...current, picks: Object.fromEntries(Object.entries(current.picks)
-                .map(([memberId, held]) => [memberId, picks[memberId] ?? held])) })))
-        })
+        const stale = deferLeagueRefresh(() => setPickRevision((revision) => revision + 1))
         let registering = true
-        const stop = listenForLeagueChanges(leagueId, change => { if (!registering && leaguePickSlotsChanged(change)) reload.trigger() })
+        const stop = listenForLeagueChanges(leagueId, change => { if (!registering && leaguePickSlotsChanged(change)) stale.trigger() })
         registering = false
-        return () => { stop(); reload.cancel() }
-    }, [enabled, leagueId, canRead, capture, isCurrent, pickRefreshScope])
+        return () => { stop(); stale.cancel() }
+    }, [enabled, leagueId])
+
+    const unavailablePickKey = participantIds.flatMap((memberId) => memberId in participantPicks
+        ? Object.keys(composerState.participants[memberId]?.pickDestinations ?? {})
+            .filter((pickId) => !participantPicks[memberId].some((pick) => pick.pickId === pickId))
+        : []).sort().join(',')
+    // A selected pick leaves the tradeable lists when its draft starts, or when it is used or moves to another team. It
+    // is read by ID, and again on each slot change, so the proposal and its analysis keep its current slot.
+    useEffect(() => {
+        if (!enabled || !leagueId || !unavailablePickKey || !canRead()) return
+        const generation = capture()
+        const ticket = unavailablePickScope.latest(() => isCurrent(generation))
+        getPicksByIds(unavailablePickKey.split(','), leagueId)
+            .then((picks) => ticket.commit(() => setUnavailablePicks(Object.fromEntries(picks.map((pick) => [pick.pickId, pick])))))
+            .catch((error) => { if (ticket.live()) console.warn('Could not read the picks this trade can no longer send.', error) })
+        return () => unavailablePickScope.supersede()
+    }, [enabled, leagueId, unavailablePickKey, pickRevision, canRead, capture, isCurrent, epoch, unavailablePickScope])
 
     useEffect(() => {
         const requestId = ++statsLoadSeqRef.current

@@ -165,6 +165,24 @@ type TradePickQueryRow = {
     original_owner: TeamNameRow
 }
 type MemberTradePickQueryRow = TradePickQueryRow & { current_owner_id: string }
+const memberPickColumns = `
+    id,
+    current_owner_id,
+    season_year,
+    round,
+    projected_slot,
+    draft_slot:snake_draft_picks!snake_draft_picks_draft_pick_id_fkey ( pick_in_round, room:drafts!snake_draft_picks_draft_id_fkey ( is_mock ) ),
+    original_owner:league_members!draft_picks_original_owner_id_fkey ( team_name )
+`
+const memberTradePick = (row: MemberTradePickQueryRow): TradePickItem => ({
+    kind: 'pick',
+    pickId: row.id,
+    seasonYear: storedDraftYear(row.season_year),
+    round: row.round,
+    originalTeamName: row.original_owner?.team_name ?? 'Unknown',
+    projectedSlot: row.projected_slot,
+    draftSlot: leagueDraftSlot(row.draft_slot),
+})
 type TradePlayerQueryRow = {
     display_name: string | null
     position: string | null
@@ -315,15 +333,7 @@ export async function getPicksForMembers(
     const season = leagueSeasonYear(currentSeason)
     const { data, error } = await supabase
         .from('draft_picks')
-        .select(`
-            id,
-            current_owner_id,
-            season_year,
-            round,
-            projected_slot,
-            draft_slot:snake_draft_picks!snake_draft_picks_draft_pick_id_fkey ( pick_in_round, room:drafts!snake_draft_picks_draft_id_fkey ( is_mock ) ),
-            original_owner:league_members!draft_picks_original_owner_id_fkey ( team_name )
-        `)
+        .select(memberPickColumns)
         .in('current_owner_id', uniqueMemberIds)
         .eq('league_id', leagueId)
         .eq('is_used', false)
@@ -344,19 +354,20 @@ export async function getPicksForMembers(
         for (const draft of drafts ?? []) unavailableDraftYears.add(draftYearForSeason(leagueSeasonYear(draft.league_seasons.season_year)))
     }
     for (const row of (data ?? []) as MemberTradePickQueryRow[]) {
-        const draftYear = storedDraftYear(row.season_year)
-        if (unavailableDraftYears.has(draftYear)) continue
-        picks[row.current_owner_id]?.push({
-            kind: 'pick',
-            pickId: row.id,
-            seasonYear: draftYear,
-            round: row.round,
-            originalTeamName: row.original_owner?.team_name ?? 'Unknown',
-            projectedSlot: row.projected_slot,
-            draftSlot: leagueDraftSlot(row.draft_slot),
-        })
+        const pick = memberTradePick(row)
+        if (unavailableDraftYears.has(pick.seasonYear)) continue
+        picks[row.current_owner_id]?.push(pick)
     }
     return picks
+}
+
+export async function getPicksByIds(pickIds: string[], leagueId: string): Promise<TradePickItem[]> {
+    const uniquePickIds = [...new Set(pickIds)]
+    if (uniquePickIds.length === 0) return []
+    const { data, error } = await supabase.from('draft_picks').select(memberPickColumns)
+        .eq('league_id', leagueId).in('id', uniquePickIds)
+    if (error) throw error
+    return ((data ?? []) as MemberTradePickQueryRow[]).map(memberTradePick)
 }
 
 export async function proposeTrade(

@@ -116,9 +116,11 @@ export function leagueResourceAffects(change: LeagueChange, resources: ResourceD
 }
 
 // A pick's projected slot changes with an inventory hint for picks; its real slot appears when the league sets or
-// reseeds its draft order, which changes only draft rows and so arrives as a version change.
+// reseeds its draft order, which arrives as a version change for draft rows. Starting a rookie draft writes other
+// tables in the same transaction, so that version's topic is 'batch' and 'draft' is one of its scope topics.
 export function leaguePickSlotsChanged(change: LeagueChange): boolean {
-    return leagueResourceAffects(change, ['picks']) || change.topic === 'version' && Boolean(change.changes?.some(item => item.topic === 'draft'))
+    return leagueResourceAffects(change, ['picks']) || change.topic === 'version' && Boolean(change.changes?.some(item =>
+        item.topic === 'draft' || Array.isArray(item.scope?.topics) && item.scope.topics.includes('draft')))
 }
 
 export function leagueChangeReceiver(leagueId: string, receive: Listener) {
