@@ -92,6 +92,7 @@
     "test:watch": "vitest",
     "e2e:layout-stability": "node tests/e2e/layout-stability.mjs",
     "bench:profile": "deno run --no-lock --node-modules-dir=none -A scripts/bench/profile.ts",
+    "bench:pick-slots": "deno run --no-lock --node-modules-dir=none -A scripts/bench/pick-slot-runs.ts",
     "backtest:pick-slots": "node scripts/backtest/pick-slots/backtest.mjs",
     "backtest:pick-slots:collect": "node scripts/backtest/pick-slots/collect.mjs",
     "bench:profile:compare": "deno run --no-lock --node-modules-dir=none -A scripts/bench/profile-compare.ts",
