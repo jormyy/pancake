@@ -41,7 +41,7 @@ $$;
 REVOKE ALL ON FUNCTION private.pick_refresh_membership(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
--- The nearest year's three bands are assembled once per round and reused by every pick in that round.
+-- Each distinct draft year and round resolves its nearest bands once for that pair.
 CREATE OR REPLACE FUNCTION private.pick_pricing_inputs(p_league_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH league_context AS (
@@ -283,9 +283,9 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'projected',0,'priced',0);
   END IF;
-  -- League-before-picks follows member joins and trades. Their writes wait briefly here, and a membership or pick
-  -- committed before this lock is rejected by the fingerprint instead of escaping the watermark.
-  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR SHARE;
+  -- League-before-picks follows member joins, drafts and trades. FOR KEY SHARE fences joins and season advances
+  -- without rejecting a FAAB-only trade's FOR NO KEY UPDATE; its membership and slots still gate the publication.
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
   PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
   SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
     FROM public.league_members member WHERE member.league_id=p_league_id;
@@ -313,8 +313,6 @@ BEGIN
           OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
           OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
           OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')))
-    OR EXISTS(SELECT id FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row
-      UNION ALL SELECT row->>'id' FROM jsonb_array_elements(p_price_rows) row) ids GROUP BY id HAVING count(*)>2)
     OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row) ids
       GROUP BY id HAVING count(*)>1)
     OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_price_rows) row) ids
@@ -432,6 +430,53 @@ $$;
 REVOKE ALL ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) TO service_role;
 
+CREATE OR REPLACE FUNCTION public.save_pick_predictions(p_league_id uuid,p_rows jsonb,p_source_version text)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE updated integer;
+BEGIN
+  -- Serialize with the optimized publication. The signature and count of saved rows remain unchanged, so a stale
+  -- read is skipped and the existing worker rereads rather than treating it as a completed league.
+  PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
+  PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR SHARE;
+  IF NOT FOUND THEN RETURN 0; END IF;
+  PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
+  IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
+    WHERE jsonb_typeof(row->'value') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(row->'odds'->'early') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(row->'odds'->'mid') IS DISTINCT FROM 'number'
+      OR jsonb_typeof(row->'odds'->'late') IS DISTINCT FROM 'number'
+      OR (row->>'value')::numeric<LEAST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)-0.000001
+      OR (row->>'value')::numeric>GREATEST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)+0.000001
+      OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001
+      OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
+      OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
+      OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')) THEN
+    RAISE EXCEPTION 'Invalid predicted pick values or odds.' USING ERRCODE='22023';
+  END IF;
+  -- Slot and projection checks alone miss a changed band floor when the source hash is unchanged. Compare the
+  -- captured bands with a fresh read under the publication lock; a late older value then returns a skipped-row count.
+  WITH target_bands AS MATERIALIZED (
+    SELECT value.round,value.draft_year,jsonb_object_agg(value.tier,value.trade_value) AS bands
+    FROM public.get_dynasty_pick_values(p_league_id) value GROUP BY value.round,value.draft_year
+  )
+  UPDATE public.draft_picks pick SET predicted_tier_odds=row->'odds',predicted_trade_value=(row->>'value')::numeric,
+    predicted_value_bands=row->'bands',prediction_details=row->'details',prediction_version=row->'details'->>'model',
+    predicted_at=now(),prediction_source_sha256=p_source_version
+    FROM jsonb_array_elements(p_rows) row WHERE pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+      AND pick.slot_projected_at IS NOT DISTINCT FROM (row->>'slotProjectedAt')::timestamptz
+      -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+      AND (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
+        ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) IS NOT DISTINCT FROM (row->>'slot')::integer
+      AND EXISTS(SELECT 1 FROM target_bands band WHERE band.round=pick.round
+        AND band.draft_year=(SELECT nearest.draft_year FROM target_bands nearest WHERE nearest.round=pick.round
+          ORDER BY abs(nearest.draft_year-pick.season_year),nearest.draft_year LIMIT 1)
+        AND band.bands=row->'bands');
+  GET DIAGNOSTICS updated=ROW_COUNT;
+  RETURN updated;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text,p_read_at timestamptz)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE team_count integer; updated integer; current_source text;
@@ -448,7 +493,8 @@ BEGIN
   -- slot_projected_at holds the read time of the projection saved on it, so a slower save of an older reading
   -- leaves the newer projection, its omissions and its prices as they are.
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR SHARE;
+  -- FOR KEY SHARE still conflicts with joins and season advances, but allows FAAB-only league edits.
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
   SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
   -- The shared mark covers omissions removed from per-pick timestamps. It also fences an equal-time legacy replay
   -- after a no-op, without changing the released replay behavior when the latest write really changed picks.

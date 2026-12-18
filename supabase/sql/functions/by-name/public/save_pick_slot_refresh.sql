@@ -33,9 +33,9 @@ BEGIN
     OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'projected',0,'priced',0);
   END IF;
-  -- League-before-picks follows member joins and trades. Their writes wait briefly here, and a membership or pick
-  -- committed before this lock is rejected by the fingerprint instead of escaping the watermark.
-  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR SHARE;
+  -- League-before-picks follows member joins, drafts and trades. FOR KEY SHARE fences joins and season advances
+  -- without rejecting a FAAB-only trade's FOR NO KEY UPDATE; its membership and slots still gate the publication.
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
   PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
   SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
     FROM public.league_members member WHERE member.league_id=p_league_id;
@@ -63,8 +63,6 @@ BEGIN
           OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
           OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
           OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')))
-    OR EXISTS(SELECT id FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row
-      UNION ALL SELECT row->>'id' FROM jsonb_array_elements(p_price_rows) row) ids GROUP BY id HAVING count(*)>2)
     OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row) ids
       GROUP BY id HAVING count(*)>1)
     OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_price_rows) row) ids

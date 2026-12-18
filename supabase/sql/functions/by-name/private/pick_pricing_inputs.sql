@@ -1,5 +1,5 @@
 -- Shared pick-pricing read for the daily and source-publication workers.
--- Each distinct draft year and round resolves its nearest bands once. Source eligibility and the trade-reanalysis
+-- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis
 -- barrier still include soft-deleted leagues, so this read must keep the legacy reader's scope.
 CREATE OR REPLACE FUNCTION private.pick_pricing_inputs(p_league_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$

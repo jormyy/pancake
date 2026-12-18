@@ -202,7 +202,7 @@
     "test:db:season-boundary-et": "node scripts/db-local-guard.mjs && deno run --no-lock --check --allow-env --allow-net=127.0.0.1,localhost --allow-read supabase/tests/db/season-boundary-et.ts",
     "test:db:expired-draft-outcomes": "node scripts/db-local-guard.mjs && node tests/e2e/expired-draft-outcomes-db.mjs",
     "test:db:trade-plan-concurrency": "node scripts/db-local-guard.mjs && node tests/e2e/trade-plan-reservation-concurrency-db.mjs",
-    "test:db:trade-write-contention": "node scripts/db-local-guard.mjs && node tests/db/trade-write-contention.mjs",
+    "test:db:trade-write-contention": "node scripts/db-local-guard.mjs && node tests/db/trade-write-contention.mjs && node tests/db/pick-refresh-contention.mjs",
     "test:db:trade-acceptance-concurrency": "node scripts/db-local-guard.mjs && node tests/e2e/trade-acceptance-concurrency-db.mjs",
     "test:db:trade-roster-holds-concurrency": "node scripts/db-local-guard.mjs && node tests/e2e/trade-roster-holds-concurrency-db.mjs",
     "test:db:correlated-worker": "node scripts/db-local-guard.mjs && deno run --no-lock --check --allow-env --allow-net=127.0.0.1,localhost,0.0.0.0 --allow-read --allow-run=psql supabase/tests/db/correlated-worker.ts",

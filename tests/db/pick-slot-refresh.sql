@@ -339,6 +339,15 @@ BEGIN
   RETURN result;
 END;
 $$;
+-- One late-third slot makes the full legacy payload from the actual price reading, including its band revision.
+CREATE FUNCTION pg_temp.late_legacy_price(input jsonb,pick_id uuid) RETURNS jsonb LANGUAGE sql AS $$
+  SELECT jsonb_build_object('id',pick->>'id','value',(pick->'bands'->>'late')::numeric,'odds','{"early":0,"mid":0,"late":1}'::jsonb,
+    'bands',pick->'bands','slot',pick->'slot','slotProjectedAt',pick->'slotProjectedAt',
+    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',3,
+      'years',(pick->>'draftYear')::integer-(input->>'seasonYear')::integer))
+  FROM jsonb_array_elements(input->'picks') pick WHERE pick->>'id'=pick_id::text
+$$;
+
 DO $$
 DECLARE fixture record; year integer; legacy jsonb; live jsonb; compact jsonb;
 BEGIN
@@ -369,7 +378,55 @@ BEGIN
   live:=private.pick_pricing_inputs(fixture.league_id);
   PERFORM pg_temp.check_rules(live IS NOT NULL AND jsonb_array_length(live->'picks')=8,
     'soft-deleted leagues keep their legacy pricing-read scope until eligibility and completion change together');
+  compact:=public.get_pick_slot_inputs(fixture.league_id);
+  PERFORM pg_temp.check_rules(compact IS NULL
+    AND (SELECT count(*)=1 FROM jsonb_array_elements(live->'picks') pick WHERE pick.value->>'slot'='1')
+    AND EXISTS(SELECT 1 FROM jsonb_array_elements(live->'picks') pick
+      WHERE pick.value->>'slot' IS NULL AND pick.value->>'slotOdds' IS NULL AND pick.value->'bands' IS NOT NULL
+        AND (pick.value->>'draftYear')::integer BETWEEN (live->>'seasonYear')::integer-(live->>'previousStandings')::boolean::integer
+          AND (live->>'seasonYear')::integer+(live->>'futurePickYears')::integer-1),
+    'deleted-league fallback starts from an unavailable projection, a real slot and an eligible missing-odds pick');
   UPDATE public.leagues SET deleted_at=NULL WHERE id=fixture.league_id;
+END;
+$$;
+
+-- A roster move can change the third-round floor without changing the provider hash, real slot or odds timestamp.
+-- Capture the old worker's complete payload, publish a price-only revision, then deliver that delayed legacy save.
+DO $$
+DECLARE fixture record; old_input jsonb; new_input jsonb; old_late numeric; saved integer; target uuid:=gen_random_uuid();
+BEGIN
+  SELECT * INTO fixture FROM refresh_fixture;
+  SELECT season_year INTO old_late FROM public.league_seasons WHERE id=fixture.season_id;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    SELECT target,fixture.league_id,old_late::integer,3,fixture.member_ids[1],fixture.member_ids[1],
+      3,'{0,0,1}','slot-sim-v1',fixture.read_at+interval '14 seconds';
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    SELECT old_late::integer,3,tier,500,false,now() FROM unnest(ARRAY['early','mid','late']) tier
+    ON CONFLICT(draft_year,round,tier) DO UPDATE SET trade_value=excluded.trade_value;
+  old_input:=public.get_pick_prediction_inputs(fixture.league_id);
+  old_late:=(SELECT (pick->'bands'->>'late')::numeric FROM jsonb_array_elements(old_input->'picks') pick
+    WHERE pick->>'id'=target::text);
+  PERFORM pg_temp.check_rules(old_late=500,'the late-writer fixture starts with the real five-hundred third-round floor');
+  UPDATE public.dynasty_pick_values SET trade_value=old_late+100
+    WHERE draft_year=(SELECT pick.season_year FROM public.draft_picks pick WHERE pick.id=target) AND round=3 AND tier='late';
+  new_input:=public.get_pick_prediction_inputs(fixture.league_id);
+  PERFORM pg_temp.check_rules((SELECT (pick->'bands'->>'late')::numeric=old_late+100
+    FROM jsonb_array_elements(new_input->'picks') pick WHERE pick->>'id'=target::text),
+    'the fixture changes the third-round floor without changing source, slot or projection timestamp');
+  PERFORM pg_temp.check_rules(pg_temp.refresh_call(false,'[]',jsonb_build_array(pg_temp.late_legacy_price(new_input,target)||'{"priced":true}'::jsonb),
+      (new_input->>'readAt')::timestamptz,new_input->>'sourceVersion')->>'updated'='1','the optimized price-only publication takes the new third-round floor');
+  saved:=public.save_pick_predictions(fixture.league_id,jsonb_build_array(pg_temp.late_legacy_price(old_input,target)),old_input->>'sourceVersion');
+  PERFORM pg_temp.check_rules(saved=0 AND (SELECT predicted_trade_value=old_late+100 FROM public.draft_picks WHERE id=target),
+    'a late legacy price save is skipped instead of restoring its older third-round floor');
+  PERFORM pg_temp.check_rules((SELECT writes=1 FROM refresh_pick_writes WHERE pick_id=target),
+    'the skipped legacy price save performs no hidden row write');
+  new_input:=public.get_pick_prediction_inputs(fixture.league_id);
+  saved:=public.save_pick_predictions(fixture.league_id,jsonb_build_array(pg_temp.late_legacy_price(new_input,target)),new_input->>'sourceVersion');
+  PERFORM pg_temp.check_rules(saved=1 AND (SELECT predicted_trade_value=old_late+100 AND (predicted_value_bands->>'late')::numeric=old_late+100
+    FROM public.draft_picks WHERE id=target),'a successful legacy price reread publishes the newer bands with the unchanged RPC signature');
+  PERFORM pg_temp.check_rules((SELECT writes=2 FROM refresh_pick_writes WHERE pick_id=target),
+    'the legacy reread writes once after the skipped stale payload');
 END;
 $$;
 

@@ -31,9 +31,9 @@ function fittingOdds(pick: PickInput, teams: number): number[] | null {
 }
 
 // A pick is priced at its set draft slot, else from its saved slot odds. A pick with neither has no price. Each row
-// names the slot and the slot odds revision it was priced from, so the save can skip a pick that has moved on since.
-// Any set slot is priced, even one past a league that has since lost a team, because complete_pick_prediction_refresh
-// waits on every pick with a set slot.
+// names its real-slot and projection basis. The publication rejects the whole league batch if either basis moved,
+// so a retry publishes neither stale prices nor prices mixed with staler odds. Any set slot is priced, even one
+// past a league that has since lost a team, because complete_pick_prediction_refresh waits on every pick with a set slot.
 export function buildPickPredictions(input: PickPredictionInput): PickPredictionRow[] {
   const n = input.teamCount
   return input.picks.flatMap((pick): PickPredictionRow[] => {
@@ -143,7 +143,15 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
         if (!saved.stale) return saved.updated
+        continue
       }
+      // The projection reader excludes deleted leagues, but their retained picks still need pricing before completion.
+      // Reread the source and bands as the legacy worker did, rather than publishing from the older price snapshot.
+      const fallback = await rpc('get_pick_prediction_inputs', { p_league_id: leagueId }) as PickPredictionInput | null
+      if (!currentSource(fallback, sourceVersion)) return 0
+      const saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
+      if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+      if (!saved.stale) return saved.updated
     } else {
       const saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
       if (saved.stale === 'lease') throw new Error('Work lease is no longer current')

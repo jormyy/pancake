@@ -19,6 +19,7 @@ let readings: Reading[] = []
 // Source and slot races reread before retrying; a lost lease cannot be revived by rereading and stops this league.
 let saveAnswers: string[] = []
 let sourceLeagues = [league]
+let deletedPricing: unknown = null
 const nextState = () => {
   const { previousStandings = false, ...state } = readings.length > 1 ? readings.shift()! : readings[0]
   return { previousStandings, ...state }
@@ -36,9 +37,12 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (name === 'get_pick_prediction_leagues') return Response.json(sourceLeagues)
   if (name === 'get_pick_prediction_inputs') {
     const { p_league_id: leagueId } = await request.json()
+    if (leagueId === league && deletedPricing) return Response.json(deletedPricing)
     return Response.json({ ...pricing(nextState()), leagueId })
   }
   if (name === 'get_pick_slot_inputs') {
+    const { p_league_id: leagueId } = await request.json()
+    if (leagueId === league && deletedPricing) return Response.json(null)
     const compact = pricing(nextState())
     return Response.json({ ...reading, pricing: { ...compact, teamCount: reading.teams.length,
       picks: compact.picks.map(pick => ({ ...pick, slotOdds: pick.slotOdds
@@ -70,6 +74,7 @@ const reset = (states: Reading[], answers: string[] = []) => {
   readings = states
   saveAnswers = answers
   sourceLeagues = [league]
+  deletedPricing = null
 }
 
 Deno.test('pick refresh route rejects public requests before reading league data', async () => {
@@ -107,6 +112,29 @@ Deno.test('pick refresh prices a real slot without projecting a one-team league 
   assert.deepEqual(projected, [false, false])
   assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh',
     'get_pick_prediction_inputs', 'save_pick_slot_refresh'])
+})
+
+// Deleting a league excludes it from projection but leaves its historical prices until eligibility changes too.
+// Its missing-odds pick must not stop price-only publication, the next league, or trade re-analysis completion.
+Deno.test('pick refresh route keeps its price-only fallback and completes after a deleted league', async () => {
+  reset([{ slotOdds: null, slotProjectedAt: null },
+    { slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:05:00+00:00' }])
+  const missing = pricing(nextState())
+  const realSlotPick = reading.picks[1].id as string
+  deletedPricing = { ...missing, picks: [
+    { ...missing.picks[0], id: realSlotPick, slot: 1, slotProjectedAt: '2026-12-17T10:00:00+00:00' },
+    missing.picks[0],
+  ] }
+  const laterLeague = reading.teams[0].id
+  sourceLeagues = [league, laterLeague]
+  const response = await handleApiRoute(request(true))
+  assert.equal(response.status, 200)
+  assert.deepEqual(calls, ['get_pick_prediction_leagues', 'get_pick_prediction_inputs', 'get_pick_slot_inputs',
+    'get_pick_prediction_inputs', 'save_pick_slot_refresh', 'get_pick_prediction_inputs', 'save_pick_slot_refresh',
+    'complete_pick_prediction_refresh'])
+  assert.deepEqual(await response.json(), { ok: true, result: { updated: 2 } })
+  assert.deepEqual(saves.map(save => [save.p_league_id, save.p_project]), [[league, false], [laterLeague, false]])
+  assert.deepEqual(saves[0].p_price_rows.filter(row => row.priced).map(row => [row.id, row.value, row.slot]), [[realSlotPick, 700, 1]])
 })
 
 // A pick sure to land second of three sits wholly in the middle third, so it is worth the middle band.

@@ -18,7 +18,8 @@ BEGIN
   -- slot_projected_at holds the read time of the projection saved on it, so a slower save of an older reading
   -- leaves the newer projection, its omissions and its prices as they are.
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR SHARE;
+  -- FOR KEY SHARE still conflicts with joins and season advances, but allows FAAB-only league edits.
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
   SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
   -- The shared mark covers omissions removed from per-pick timestamps. It also fences an equal-time legacy replay
   -- after a no-op, without changing the released replay behavior when the latest write really changed picks.
