@@ -2,18 +2,20 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.chooseBestAssignments = chooseBestAssignments;
 const lineupSlots_1 = require("../positions/lineupSlots");
-const POS_BIT = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16 };
+const POS_BIT = new Map();
 const SLOT_MASK = {};
 for (const [slot, positions] of Object.entries(lineupSlots_1.LINEUP_SLOT_ALLOWED_POSITIONS)) {
-    let mask = 0;
-    for (let i = 0; i < positions.length; i++)
-        mask |= POS_BIT[positions[i]] ?? 0;
-    SLOT_MASK[slot] = mask;
+    // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
+    for (const position of positions) {
+        if (!POS_BIT.has(position))
+            POS_BIT.set(position, 1 << POS_BIT.size);
+    }
+    SLOT_MASK[slot] = positionMask(positions);
 }
 function positionMask(positions) {
     let mask = 0;
     for (let i = 0; i < positions.length; i++)
-        mask |= POS_BIT[positions[i]] ?? 0;
+        mask |= POS_BIT.get(positions[i]) ?? 0;
     return mask;
 }
 let poolCols = 0;
