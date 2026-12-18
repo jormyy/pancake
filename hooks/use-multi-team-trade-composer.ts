@@ -56,7 +56,8 @@ export function useMultiTeamTradeComposer({
     const [avgMap, setAvgMap] = useState(EMPTY_AVG_MAP)
     const [avgStatsMap, setAvgStatsMap] = useState(EMPTY_STATS_MAP)
     const [rosterLoading, setRosterLoading] = useState(false)
-    const [rosterError, setRosterError] = useState<string | null>(null)
+    // A failed slot refresh records the pick revision it read, so its error holds until a later read of the picks succeeds.
+    const [rosterError, setRosterError] = useState<{ message: string; pickRevision?: number } | null>(null)
     const [loadedParticipantKey, setLoadedParticipantKey] = useState('')
     const [statsParticipantKey, setStatsParticipantKey] = useState('')
     const [retryToken, setRetryToken] = useState(0)
@@ -222,8 +223,10 @@ export function useMultiTeamTradeComposer({
         }
         const slotsOnly = missingParticipantIds.length === 0
 
-        if (!slotsOnly) setRosterLoading(true)
-        setRosterError(null)
+        if (!slotsOnly) {
+            setRosterLoading(true)
+            setRosterError(null)
+        }
 
         async function loadParticipantAssets() {
             try {
@@ -250,7 +253,7 @@ export function useMultiTeamTradeComposer({
                 // A failed slot refresh leaves picks whose draft may have started looking tradeable, so it holds the offer
                 // on the same error and retry as a failed first load. Their revision stays stale for that retry.
                 console.error(error)
-                setRosterError(getErrorMessage(error) ?? 'Unknown error')
+                setRosterError({ message: getErrorMessage(error) ?? 'Unknown error', pickRevision: slotsOnly ? pickRevision : undefined })
             } finally {
                 if (rosterLoadSeqRef.current === requestId && isCurrent(generation)) setRosterLoading(false)
             }
@@ -281,12 +284,18 @@ export function useMultiTeamTradeComposer({
     // is read by ID, and again on each slot change or retry, so the proposal and its analysis keep its current slot. A
     // failed read holds the offer on the composer's error until one of those reads succeeds.
     useEffect(() => {
-        setUnavailablePickError(null)
-        if (!enabled || !leagueId || !unavailablePickKey || !canRead()) return
+        if (!enabled || !leagueId || !unavailablePickKey) {
+            setUnavailablePickError(null)
+            return
+        }
+        if (!canRead()) return
         const generation = capture()
         const ticket = unavailablePickScope.latest(() => isCurrent(generation))
         getPicksByIds(unavailablePickKey.split(','), leagueId)
-            .then((picks) => ticket.commit(() => setUnavailablePicks(Object.fromEntries(picks.map((pick) => [pick.pickId, pick])))))
+            .then((picks) => ticket.commit(() => {
+                setUnavailablePicks(Object.fromEntries(picks.map((pick) => [pick.pickId, pick])))
+                setUnavailablePickError(null)
+            }))
             .catch((error) => ticket.commit(() => {
                 console.error(error)
                 setUnavailablePickError(getErrorMessage(error) ?? 'Unknown error')
@@ -332,7 +341,9 @@ export function useMultiTeamTradeComposer({
 
     const assetsLoaded = participantIds[0] === myMemberId && loadedParticipantKey === selectedParticipantKey &&
         participantIds.every((memberId) => memberId in participantRosters && memberId in participantPicks)
-    const assetsError = rosterError ?? unavailablePickError
+    const listError = rosterError && (rosterError.pickRevision === undefined || loadedPickRevision.current < rosterError.pickRevision)
+        ? rosterError.message : null
+    const assetsError = listError ?? unavailablePickError
     const assetsReady = canRead() && assetsEpoch.current === epoch && enabled && !rosterLoading && !assetsError &&
         loadedParticipantKey === selectedParticipantKey &&
         participantIds.every((memberId) => memberId in participantRosters && memberId in participantPicks)

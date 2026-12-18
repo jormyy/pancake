@@ -8,7 +8,8 @@ import { tradeDraft } from '@/lib/trade-draft'
 import { draftStartChange } from '../helpers/league-change-fixtures'
 
 type Row = Record<string, unknown>
-const db = vi.hoisted(() => ({ started: false, failing: null as string | null, reads: [] as { table: string; column: string; values: unknown[] }[] }))
+const db = vi.hoisted(() => ({ started: false, failing: null as string | null, held: null as Promise<void> | null,
+    reads: [] as { table: string; column: string; values: unknown[] }[] }))
 // The league's current season ends in 2027, so its rookie draft is the 2026 draft; the 2027 pick stays tradeable.
 const draftPicks = (): Row[] => [
     { id: 'pick-live', current_owner_id: 'other', league_id: 'league', is_used: false, season_year: 2026, round: 1, projected_slot: 2,
@@ -32,9 +33,12 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: (table: string) => {
         lte: (column: string, value: number) => { kept.push(row => (row[column] as number) <= value); return query },
         order: () => query,
         single: async () => ({ data: { future_pick_years: 3, league_seasons: [{ season_year: 2027 }] }, error: null }),
-        then: (resolve: (value: unknown) => unknown) => fails ? resolve({ error: new Error('Network request failed'), data: null }) : resolve({ error: null, data: table === 'drafts'
-            ? db.started ? [{ league_seasons: { season_year: 2027 } }] : []
-            : draftPicks().filter(row => kept.every(keep => keep(row))) }),
+        then: (resolve: (value: unknown) => unknown) => {
+            const answer = () => resolve(fails ? { error: new Error('Network request failed'), data: null } : { error: null, data: table === 'drafts'
+                ? db.started ? [{ league_seasons: { season_year: 2027 } }] : []
+                : draftPicks().filter(row => kept.every(keep => keep(row))) })
+            return db.held ? db.held.then(answer) : answer()
+        },
     }
     return query
 } } }))
@@ -47,7 +51,7 @@ vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP
     getRosterStatsMaps: async () => ({ avgMap: new Map(), avgStatsMap: new Map() }) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-beforeEach(() => { db.started = false; db.failing = null; db.reads = [] })
+beforeEach(() => { db.started = false; db.failing = null; db.held = null; db.reads = [] })
 
 // An offer left open by a failed test still hears league changes and would take the next test's reads.
 const openOffers: ReactTestRenderer[] = []
@@ -87,7 +91,8 @@ it('keeps the real slot of a selected pick whose draft has started and still blo
 })
 
 // The lock on a started draft's picks holds only while the offer can see that the draft started. When either read of
-// the selected pick fails, the offer stops on the composer's error until a retry or the next slot change reads it again.
+// the selected pick fails, the offer stops on the composer's error until a retry or the next slot change reads it
+// again, and it stays stopped while that read is still out.
 it.each([
     { read: 'tradeable list', column: 'current_owner_id', recovery: 'retry' },
     { read: 'tradeable list', column: 'current_owner_id', recovery: 'next slot change' },
@@ -104,10 +109,17 @@ it.each([
     expect(offer.composer().selectedAssetsAvailable).toBe(false)
 
     db.failing = null
-    if (recovery === 'retry') {
-        await act(async () => offer.composer().retry())
-        await act(async () => { await new Promise(done => setTimeout(done, 0)) })
-    } else await startDraft()
+    let release!: () => void
+    db.held = new Promise(done => { release = done })
+    if (recovery === 'retry') await act(async () => offer.composer().retry())
+    else await startDraft()
+    expect(db.reads.at(-1)?.table).toBe('draft_picks')
+    expect(offer.composer().assetsReady).toBe(false)
+    expect(offer.composer().selectedAssetsAvailable).toBe(false)
+
+    db.held = null
+    release()
+    await act(async () => { await new Promise(done => setTimeout(done, 0)) })
     expect(offer.composer().rosterError).toBeNull()
     expect(offer.composer().assetsReady).toBe(true)
     expect(offer.other().picks.map(pick => pick.pickId)).toEqual(['pick-next'])
