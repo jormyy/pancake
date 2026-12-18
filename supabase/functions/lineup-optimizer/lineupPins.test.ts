@@ -18,6 +18,20 @@ const ids = (rows: ReturnType<typeof solve>) => rows.map(row => row.player_id).s
 Deno.test('Start pin beats higher projection', () => {
   assert.deepEqual(ids(solve([player('pin', 1, { lineupPin: 'start' }), player('auto', 100)])), ['pin'])
 })
+for (const [position, specific] of [['G', 'PG'], ['F', 'SF']]) {
+  Deno.test(`${position}-only Start pin beats higher projections without taking a ${specific} slot`, () => {
+    const players = [
+      player('pin', 1, { lineupPin: 'start', eligiblePositions: [position] }),
+      player('best', 100, { eligiblePositions: [specific] }),
+      player('other', 50, { eligiblePositions: [specific] }),
+    ]
+    for (const flex of [position, 'UTIL']) {
+      const rows = solve(players, [specific, flex])
+      assert.deepEqual(ids(rows), ['best', 'pin'])
+      assert.equal(rows.find(row => row.player_id === 'pin')?.slot_type, flex)
+    }
+  })
+}
 Deno.test('excess Start pins keep the highest projected legal players', () => {
   assert.deepEqual(ids(solve([player('low', 1, { lineupPin: 'start' }), player('high', 20, { lineupPin: 'start' }), player('auto', 100)])), ['high'])
 })
