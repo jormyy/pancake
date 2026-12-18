@@ -1,10 +1,10 @@
 BEGIN;
 DO $$
-DECLARE league uuid; pick uuid; member_user uuid; target_year integer; team_count integer;
-  source text; payload jsonb; changed integer; bounds jsonb; value numeric; slot integer; read_at timestamptz; simulated_odds real[];
+DECLARE league uuid; pick uuid; member_user uuid;
+  source text; payload jsonb; changed integer; bounds jsonb; value numeric; slot integer; read_at timestamptz;
 BEGIN
-  -- A current-season first-round mid slot cannot hit the third-round floor or fall outside the configured band window.
-  SELECT member.league_id,p.id,member.user_id,season.season_year INTO league,pick,member_user,target_year
+  -- Existing current-season early rounds avoid the third-round floor and an out-of-window year.
+  SELECT member.league_id,p.id,member.user_id INTO league,pick,member_user
     FROM public.draft_picks p
     JOIN public.league_members member ON member.id=p.original_owner_id
     JOIN public.league_seasons season ON season.league_id=p.league_id AND season.is_current AND season.season_year=p.season_year
@@ -13,11 +13,6 @@ BEGIN
       WHERE drafted.draft_pick_id=p.id AND NOT room.is_mock)
     ORDER BY p.round,p.id LIMIT 1;
   IF pick IS NULL THEN RAISE EXCEPTION 'A current-season early-round unused pick is required'; END IF;
-  SELECT count(*) INTO team_count FROM public.league_members WHERE league_id=league;
-  simulated_odds:=array_fill(0::real,ARRAY[team_count]);
-  simulated_odds[GREATEST(1,ceil(team_count/2.0)::integer)]:=1;
-  UPDATE public.draft_picks SET projected_slot=GREATEST(1,ceil(team_count/2.0)::integer),
-    projected_slot_odds=simulated_odds,slot_projection_version='slot-sim-v1',slot_projected_at=now() WHERE id=pick;
   SELECT p.slot_projected_at,drafted.pick_in_round INTO read_at,slot FROM public.draft_picks p
     LEFT JOIN LATERAL (
       SELECT real_slot.pick_in_round FROM public.snake_draft_picks real_slot WHERE real_slot.draft_pick_id=p.id
