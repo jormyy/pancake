@@ -4075,6 +4075,13 @@
       "statementCount": 1,
       "statementsSha256": "83247ad69b7bddf48e65fdd510b6316c6897dfb7c25f3a5f7dfd121ef510b63a",
       "sha256": "ee38a410b0fe949afb1540d13537866db47eb7bfabb99dc8d07e68717cad64d6"
+    },
+    {
+      "name": "isolate_mock_draft_picks",
+      "version": "20270113000000",
+      "statementCount": 5,
+      "statementsSha256": "1a56cf331d1a2cd992f64b084e89cc0bbc0f069e384d804a4168fb834b10a3cd",
+      "sha256": "7d6e54ad1e65c8ce0cb8d6bbea34b26b124c59ff51f51a5e869a1b3c2dd32473"
     }
   ]
 }

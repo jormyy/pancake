@@ -136,6 +136,7 @@ CALL pg_temp.version_write('remove member',$cmd$DO $body$BEGIN DELETE FROM publi
 CALL pg_temp.version_write('draft setup',$cmd$UPDATE public.leagues SET status='setup' WHERE id=(SELECT league_id FROM version_fixture)$cmd$);
 CALL pg_temp.version_write('lineup slot settings',$cmd$SELECT public.update_lineup_slots_atomic(league_id,'[{"slot_type":"PG","slot_count":6}]') FROM version_fixture$cmd$);
 CALL pg_temp.version_write('start auction draft',$cmd$UPDATE version_fixture SET draft_id=(public.start_auction_draft_atomic(league_id,'user_nominated',false,30,200)).id$cmd$);
+CALL pg_temp.version_write('reject auction reseed',$cmd$SELECT public.reseed_rookie_draft_picks_atomic(draft_id,3) FROM version_fixture$cmd$,0,'Only real rookie drafts can sync traded picks.');
 CALL pg_temp.version_write('pause draft',$cmd$SELECT public.pause_draft_atomic(draft_id) FROM version_fixture$cmd$);
 CALL pg_temp.version_write('resume draft',$cmd$SELECT public.resume_draft_atomic(draft_id) FROM version_fixture$cmd$);
 CALL pg_temp.version_write('stop draft',$cmd$SELECT public.stop_draft_atomic(draft_id) FROM version_fixture$cmd$);
