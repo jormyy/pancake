@@ -1,0 +1,167 @@
+-- Canonical SQL source for public.save_pick_slot_refresh.
+-- One accepted call atomically publishes changed slot odds and the prices based on them, then records a no-op-safe
+-- league watermark. The legacy two-save RPCs remain for the previous Edge worker during release and rollback.
+CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
+  p_league_id uuid,
+  p_project boolean,
+  p_projection_rows jsonb,
+  p_price_rows jsonb,
+  p_version text,
+  p_read_at timestamptz,
+  p_source_version text,
+  p_membership text,
+  p_work_id bigint
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE team_count integer; updated integer; projected integer; priced integer; current_membership text;
+BEGIN
+  IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
+    RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
+  END IF;
+  IF p_read_at IS NULL OR p_read_at>now() THEN
+    RAISE EXCEPTION 'A pick slot projection needs the time its inputs were read.' USING ERRCODE='22023';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
+  IF p_work_id IS NULL OR NOT EXISTS(
+    SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='running' AND item.lease_until>now()
+      AND ((item.kind='pick-slot-projections' AND item.league_id=p_league_id) OR item.kind='pick-predictions')) THEN
+    RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
+  END IF;
+  PERFORM 1 FROM private.trade_value_sync_state state
+    WHERE state.id AND state.content_sha256 IS NOT DISTINCT FROM p_source_version FOR SHARE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('stale','source','updated',0,'projected',0,'priced',0); END IF;
+  IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
+    OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
+    RETURN jsonb_build_object('stale','newer-read','updated',0,'projected',0,'priced',0);
+  END IF;
+  -- Share-lock in id order so a trade cannot commit an owner change between this fingerprint and the set-based update.
+  PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
+  SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
+    FROM public.league_members member WHERE member.league_id=p_league_id;
+  IF current_membership IS DISTINCT FROM p_membership THEN
+    RETURN jsonb_build_object('stale','membership','updated',0,'projected',0,'priced',0);
+  END IF;
+  IF jsonb_typeof(p_projection_rows) IS DISTINCT FROM 'array' OR jsonb_typeof(p_price_rows) IS DISTINCT FROM 'array'
+    OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_projection_rows) row
+      WHERE jsonb_typeof(row->'slot') IS DISTINCT FROM 'number' OR (row->>'slot')::numeric NOT BETWEEN 1 AND team_count
+        OR (row->>'slot')::numeric<>trunc((row->>'slot')::numeric)
+        OR jsonb_typeof(row->'odds') IS DISTINCT FROM 'array' OR jsonb_array_length(row->'odds')<>team_count
+        OR EXISTS(SELECT 1 FROM jsonb_array_elements(row->'odds') odds WHERE jsonb_typeof(odds) IS DISTINCT FROM 'number'
+          OR (odds#>>'{}')::numeric NOT BETWEEN 0 AND 1)
+        OR abs((SELECT sum((odds#>>'{}')::numeric) FROM jsonb_array_elements(row->'odds') odds)-1)>0.000001)
+    OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_price_rows) row
+      WHERE jsonb_typeof(row->'priced') IS DISTINCT FROM 'boolean'
+        OR (row->>'priced')::boolean AND (
+          jsonb_typeof(row->'value') IS DISTINCT FROM 'number'
+          OR jsonb_typeof(row->'odds'->'early') IS DISTINCT FROM 'number'
+          OR jsonb_typeof(row->'odds'->'mid') IS DISTINCT FROM 'number'
+          OR jsonb_typeof(row->'odds'->'late') IS DISTINCT FROM 'number'
+          OR (row->>'value')::numeric<LEAST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)-0.000001
+          OR (row->>'value')::numeric>GREATEST((row->'bands'->>'early')::numeric,(row->'bands'->>'mid')::numeric,(row->'bands'->>'late')::numeric)+0.000001
+          OR abs((row->'odds'->>'early')::numeric+(row->'odds'->>'mid')::numeric+(row->'odds'->>'late')::numeric-1)>0.000001
+          OR row->'details'->>'model' IS DISTINCT FROM 'slot-sim-v1'
+          OR COALESCE(jsonb_typeof(row->'slot'),'missing') NOT IN ('number','null')
+          OR COALESCE(jsonb_typeof(row->'slotProjectedAt'),'missing') NOT IN ('string','null')))
+    OR EXISTS(SELECT id FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row
+      UNION ALL SELECT row->>'id' FROM jsonb_array_elements(p_price_rows) row) ids GROUP BY id HAVING count(*)>2)
+    OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_projection_rows) row) ids
+      GROUP BY id HAVING count(*)>1)
+    OR EXISTS(SELECT id,count(*) FROM (SELECT row->>'id' AS id FROM jsonb_array_elements(p_price_rows) row) ids
+      GROUP BY id HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'Invalid pick slot refresh rows.' USING ERRCODE='22023';
+  END IF;
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_projection_rows) row
+    LEFT JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id AND NOT pick.is_used
+    WHERE pick.id IS NULL) THEN
+    RAISE EXCEPTION 'Projected slots name a pick this league cannot project.' USING ERRCODE='22023';
+  END IF;
+  IF p_project AND EXISTS(SELECT 1 FROM jsonb_array_elements(p_projection_rows) row
+    JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid
+    GROUP BY pick.season_year,pick.round,(row->>'slot')::integer HAVING count(*)>1) THEN
+    RAISE EXCEPTION 'Two picks of one draft round share a projected slot.' USING ERRCODE='22023';
+  END IF;
+  -- Reject the whole publication if a real draft slot or projection basis moved after the compact read. Used picks
+  -- keep participating because their historical prices must follow real-slot and source changes.
+  IF EXISTS(
+    SELECT 1 FROM jsonb_array_elements(p_price_rows) row
+    LEFT JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+    LEFT JOIN LATERAL (
+      SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
+        AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+      ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
+    ) draft_slot ON true
+    WHERE pick.id IS NULL OR draft_slot.pick_in_round IS DISTINCT FROM (row->>'slot')::integer
+      OR (CASE WHEN p_project THEN CASE WHEN EXISTS(
+        SELECT 1 FROM jsonb_array_elements(p_projection_rows) projection_row WHERE projection_row->>'id'=row->>'id'
+      ) THEN p_read_at END ELSE pick.slot_projected_at END) IS DISTINCT FROM (row->>'slotProjectedAt')::timestamptz) THEN
+    RETURN jsonb_build_object('stale','slot','updated',0,'projected',0,'priced',0);
+  END IF;
+
+  -- Locks can wait behind a user trade, so the lease that admitted this call is checked again before publication.
+  IF NOT EXISTS(
+    SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='running' AND item.lease_until>now()
+      AND ((item.kind='pick-slot-projections' AND item.league_id=p_league_id) OR item.kind='pick-predictions')) THEN
+    RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
+  END IF;
+  PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);
+  WITH projection_input AS MATERIALIZED (
+    SELECT (row->>'id')::uuid AS id,(row->>'slot')::smallint AS slot,
+      ARRAY(SELECT (odds#>>'{}')::real FROM jsonb_array_elements(row->'odds') WITH ORDINALITY entry(odds,ordinal) ORDER BY ordinal) AS odds
+    FROM jsonb_array_elements(p_projection_rows) row WHERE p_project
+  ), price_input AS MATERIALIZED (
+    SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row
+  ), ids AS (
+    SELECT id FROM projection_input UNION SELECT id FROM price_input
+    UNION SELECT pick.id FROM public.draft_picks pick WHERE p_project AND pick.league_id=p_league_id
+      AND NOT pick.is_used AND pick.slot_projection_version IS NOT NULL
+  ), calculated AS MATERIALIZED (
+    SELECT pick.id,
+      CASE WHEN p_project THEN projection.slot ELSE pick.projected_slot END AS next_slot,
+      CASE WHEN p_project THEN projection.odds ELSE pick.projected_slot_odds END AS next_odds,
+      CASE WHEN p_project AND projection.id IS NOT NULL THEN p_version WHEN p_project THEN NULL ELSE pick.slot_projection_version END AS next_version,
+      CASE WHEN p_project AND projection.id IS NOT NULL THEN p_read_at WHEN p_project THEN NULL ELSE pick.slot_projected_at END AS next_projected_at,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' END AS next_tier_odds,
+      CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric END AS next_value,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END AS next_bands,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END AS next_details,
+      CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END AS next_prediction_version,
+      CASE WHEN price.row->>'priced'='true' THEN p_source_version END AS next_source,
+      (p_project AND (pick.projected_slot IS DISTINCT FROM projection.slot
+        OR pick.projected_slot_odds IS DISTINCT FROM projection.odds
+        OR pick.slot_projection_version IS DISTINCT FROM CASE WHEN projection.id IS NOT NULL THEN p_version END)) AS projection_changed,
+      (pick.predicted_tier_odds IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' END
+        OR pick.predicted_trade_value IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric END
+        OR pick.predicted_value_bands IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END
+        OR pick.prediction_details IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END
+        OR pick.prediction_version IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END
+        OR pick.prediction_source_sha256 IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN p_source_version END) AS price_changed
+    FROM ids JOIN public.draft_picks pick ON pick.id=ids.id AND pick.league_id=p_league_id
+    LEFT JOIN projection_input projection ON projection.id=pick.id
+    LEFT JOIN price_input price ON price.id=pick.id
+  ), changed AS MATERIALIZED (
+    SELECT * FROM calculated WHERE projection_changed OR price_changed
+  ), saved AS (
+    UPDATE public.draft_picks pick SET projected_slot=changed.next_slot,projected_slot_odds=changed.next_odds,
+      slot_projection_version=changed.next_version,slot_projected_at=changed.next_projected_at,
+      predicted_tier_odds=changed.next_tier_odds,predicted_trade_value=changed.next_value,
+      predicted_value_bands=changed.next_bands,prediction_details=changed.next_details,
+      prediction_version=changed.next_prediction_version,
+      predicted_at=CASE WHEN changed.next_prediction_version IS NOT NULL THEN now() ELSE NULL END,
+      prediction_source_sha256=changed.next_source
+    FROM changed WHERE pick.id=changed.id
+    RETURNING changed.projection_changed,changed.price_changed
+  )
+  SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed)
+    INTO updated,projected,priced FROM saved;
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
+  INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
+    VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
+    ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
+      revision=mark.revision+1,updated=EXCLUDED.updated,picks_changed=EXCLUDED.picks_changed,refreshed_at=EXCLUDED.refreshed_at;
+  IF updated>0 THEN
+    PERFORM realtime.send(jsonb_build_object('hints',jsonb_build_array(jsonb_build_object('payload',jsonb_build_object(
+      'schema','public','table','draft_picks','eventType','UPDATE','commit_timestamp',clock_timestamp(),
+      'new','{}'::jsonb,'old','{}'::jsonb,'errors','[]'::jsonb)))),'change','l1:league:'||p_league_id::text,true);
+  END IF;
+  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced);
+END;
+$$;

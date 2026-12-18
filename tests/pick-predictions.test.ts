@@ -58,8 +58,9 @@ describe('closed-form pick predictions', () => {
 describe('pick values from projected slot odds', () => {
   const bands = { early: 750.1, mid: 496.7, late: 391.4 }
   const slotProjectedAt = '2026-12-17T10:00:00.123456+00:00'
-  const input = (pick: { slot: number | null; slotOdds: number[] | null }) => ({ leagueId: 'league', seasonYear: 2027, sourceVersion: 'source',
-    teamCount: 10, futurePickYears: 3, previousStandings: false, picks: [{ id: 'pick', draftYear: 2027, round: 1, slotProjectedAt, bands, ...pick }] })
+  const input = (pick: { slot: number | null; slotOdds: number[] | null }) => ({ leagueId: 'league', seasonYear: 2027, readAt: slotProjectedAt,
+    sourceVersion: 'source', teamCount: 10, membership: 'ten-members', futurePickYears: 3, previousStandings: false,
+    picks: [{ id: 'pick', draftYear: 2027, round: 1, slotProjectedAt, bands, ...pick }] })
   const onSlot = (slot: number) => Array.from({ length: 10 }, (_, index) => Number(index === slot - 1))
 
   it('prices a pick sure to land fourth of ten as one third early and two thirds middle', () => {

@@ -156,7 +156,7 @@ $$;
 DO $$
 DECLARE f record; input jsonb; rookie uuid:=gen_random_uuid(); starter uuid:=gen_random_uuid(); healthy uuid:=gen_random_uuid();
   injured uuid:=gen_random_uuid(); new_agent uuid:=gen_random_uuid();
-  agents uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,25));
+  agents uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,25)); source_projection record;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE public.leagues SET roster_size=17,taxi_slots=3,taxi_max_seasons=2 WHERE id=f.league_id;
@@ -173,6 +173,12 @@ BEGIN
   INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status) VALUES
     ('0029100901',2091,1,'2090-10-23','XRA','XRB','Final'),('0029100902',2091,1,'2090-10-25','XRB','XRA','Final'),
     ('0029100903',2091,2,'2090-10-30','XRA','XRC','Scheduled'),('0019100904',2091,1,'2090-10-10','XRA','XRB','Final');
+  INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end)
+    SELECT 2091,7,(now() AT TIME ZONE 'America/New_York')::date-1,(now() AT TIME ZONE 'America/New_York')::date+5
+    WHERE NOT EXISTS (SELECT 1 FROM public.season_weeks WHERE season_year=2091 AND week_number=7
+      AND (now() AT TIME ZONE 'America/New_York')::date BETWEEN week_start AND week_end);
+  INSERT INTO public.player_projections(player_id,season_year,week_number,projected_stat_points,projected_minutes)
+    VALUES (healthy,2091,7,16,30),(starter,2091,7,24,32);
   input:=public.get_pick_slot_inputs(f.league_id);
   PERFORM pg_temp.check_rules(input->>'rosterSize'='17' AND input->>'taxiSlots'='3' AND input->>'taxiMaxSeasons'='2',
     'the reader returns the roster size, taxi seats and taxi seasons');
@@ -183,6 +189,20 @@ BEGIN
     WHERE player->>'memberId'=f.member_ids[2]::text),'an active player has no taxi start');
   PERFORM pg_temp.check_rules(jsonb_array_length(input->'freeAgents')=1 AND (input->'freeAgents'->0->>'perGame')::numeric=30
     AND input->'freeAgents'->0->>'games'='5','free agents leave out rostered, injured and under-three-game players');
+  SELECT row.player_id,row.projection_fantasy_points INTO source_projection FROM public.get_league_projection_rows(
+    f.league_id,2091,(now() AT TIME ZONE 'America/New_York')::date,'week_avg',ARRAY[healthy],1,0) row;
+  -- This comparison must see a real projection, not two equal nulls: the paged compact reader keeps the same value.
+  PERFORM pg_temp.check_rules(source_projection.player_id=healthy AND source_projection.projection_fantasy_points IS NOT NULL,
+    'the fixture provides an actual weekly projection for the healthy free agent');
+  PERFORM pg_temp.check_rules((input->'freeAgents'->0->>'projection')::numeric IS NOT DISTINCT FROM source_projection.projection_fantasy_points,
+    'the compact reader preserves the weekly free-agent projection');
+  SELECT row.player_id,row.projection_fantasy_points INTO source_projection FROM public.get_league_projection_rows(
+    f.league_id,2091,(now() AT TIME ZONE 'America/New_York')::date,'week_avg',ARRAY[starter],1,0) row;
+  PERFORM pg_temp.check_rules(source_projection.player_id=starter AND source_projection.projection_fantasy_points IS NOT NULL,
+    'the fixture provides an actual weekly projection for the rostered starter');
+  PERFORM pg_temp.check_rules((SELECT (player->>'projection')::numeric FROM jsonb_array_elements(input->'players') player
+    WHERE (player->>'perGame')::numeric=60) IS NOT DISTINCT FROM source_projection.projection_fantasy_points,
+    'the compact reader preserves the weekly roster projection');
   -- The tenth best by blended value sets the floor, so a free agent with a lower season average must still be read.
   INSERT INTO public.players(id,first_name,last_name,nba_team) SELECT id,'Synthetic','Agent'||n,'XRC'
     FROM unnest(agents) WITH ORDINALITY agent(id,n);
@@ -197,6 +217,8 @@ BEGIN
     AND input->'nbaTeamGames'->'XRC'='{"played":0,"left":1}'::jsonb,'team games count regular-season games only, played and left');
   DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100901','0029100902','0029100903','0019100904');
   DELETE FROM public.player_season_averages WHERE league_id=f.league_id;
+  DELETE FROM public.player_projections WHERE player_id IN (healthy,starter);
+  DELETE FROM public.season_weeks WHERE season_year=2091 AND week_number=7;
   DELETE FROM public.roster_players WHERE league_id=f.league_id;
   DELETE FROM public.players WHERE id IN (rookie,starter,healthy,injured,new_agent) OR id=ANY(agents);
 END;

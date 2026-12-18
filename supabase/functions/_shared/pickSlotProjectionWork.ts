@@ -1,4 +1,5 @@
 import { lastTaxiYear, projectPickSlots, type SlotPlayerInjury, type SlotProjectionSnapshot, type SlotSnapshotPlayer, type SlotSnapshotWeek } from './projectedSlots.ts'
+import type { PickPredictionInput } from './pickPredictionWork.ts'
 
 type TeamRecord = { id: string; wins: number; losses: number; ties: number; pointsFor: number }
 type MatchupInput = {
@@ -32,6 +33,7 @@ type SwapInput = { year: number; round: number; holderId: string; counterpartyId
 
 export type PickSlotInput = {
   leagueId: string
+  pricing: PickPredictionInput
   seasonYear: number
   today: string
   readAt: string

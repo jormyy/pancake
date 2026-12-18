@@ -5,6 +5,16 @@ DECLARE current_row jsonb:='{}'; previous_row jsonb:='{}'; payload jsonb; target
 BEGIN
   IF TG_OP<>'DELETE' THEN current_row:=to_jsonb(NEW); END IF;
   IF TG_OP<>'INSERT' THEN previous_row:=to_jsonb(OLD); END IF;
+  -- The combined slot refresh publishes one compatible league hint after its set-based update. Restrict suppression
+  -- to that league's projection/price-only writes; ownership, use and draft changes keep their ordinary events.
+  IF TG_TABLE_NAME='draft_picks' AND TG_OP='UPDATE'
+    AND current_setting('pancake.pick_slot_refresh',true)=current_row->>'league_id'
+    AND current_row-ARRAY['projected_slot','projected_slot_odds','slot_projection_version','slot_projected_at',
+      'predicted_tier_odds','predicted_trade_value','predicted_value_bands','prediction_details','prediction_version',
+      'predicted_at','prediction_source_sha256','updated_at']
+    =previous_row-ARRAY['projected_slot','projected_slot_odds','slot_projection_version','slot_projected_at',
+      'predicted_tier_odds','predicted_trade_value','predicted_value_bands','prediction_details','prediction_version',
+      'predicted_at','prediction_source_sha256','updated_at'] THEN RETURN NULL; END IF;
   IF TG_TABLE_NAME='matchup_forecasts' AND TG_OP='UPDATE'
     AND current_row->'forecast' IS NOT DISTINCT FROM previous_row->'forecast'
     AND current_row->'matchup_id' IS NOT DISTINCT FROM previous_row->'matchup_id'
