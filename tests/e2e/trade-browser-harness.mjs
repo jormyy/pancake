@@ -334,8 +334,9 @@ export const openOffersTab = async (session, env) => {
   await installBrowserHooks(session, env)
   await waitForEval(session, `(() => {
     const tab = document.getElementById('trade-section-offers');
-    const ok = tab?.getBoundingClientRect().width > 0 && getComputedStyle(tab).visibility === 'visible';
-    if (ok) tab.click();
+    const ok = !document.getElementById('pancake-boot-shell') && tab?.getBoundingClientRect().width > 0
+      && getComputedStyle(tab).visibility === 'visible';
+    if (ok && tab.getAttribute('aria-selected') !== 'true') tab.click();
     return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
   })()`, 'Offers tab not visible')
   await waitForEval(session, `(() => {
