@@ -80,7 +80,7 @@ ${rpc}`, {
       }
       const activityState = sql(`SELECT state,wait_event_type,wait_event,left(query,500) FROM pg_stat_activity
         WHERE datname=current_database() AND query LIKE '%${rpcName}%' ORDER BY query_start;`)
-      throw new Error(`The real publication did not reach its watermark barrier: ${activityState.out || activityState.err}; observations:${observations}`)
+      throw new Error(`The real publication did not reach its watermark barrier: ${activityState.out || activityState.err}`)
     }
   })
 }
