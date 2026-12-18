@@ -29,7 +29,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
     assert.equal(saved[name].p_work_id, 41)
     const projected = saved[name].p_projection_rows.length
     if (saveStale) return Response.json({ updated: 0, projected: 0, priced: 0, stale: saveStale })
-    return Response.json({ updated: projected, projected, priced: sourceVersion ? saved[name].p_price_rows.filter(row => row.priced).length : 0 })
+    return Response.json({ updated: projected, projected, priced: saved[name].p_price_rows.filter(row => row.priced).length })
   }
   throw new Error(`Unexpected request: ${path}`)
 })
@@ -90,4 +90,6 @@ Deno.test('a league item without published trade values still publishes slots un
   assert.deepEqual(await response.json(), { ok: true, result: { projected: source.picks.length, valued: 0, updated: source.picks.length } })
   assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh'])
   assert.equal(saved.save_pick_slot_refresh.p_source_version, null)
+  assert.equal(saved.save_pick_slot_refresh.p_price_rows.length, 2)
+  assert.ok(saved.save_pick_slot_refresh.p_price_rows.every(row => !row.priced))
 })

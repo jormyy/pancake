@@ -197,6 +197,16 @@ Deno.test('pick refresh route rereads and republishes after a stale slot guard',
     [[[500, '2026-12-17T10:00:00+00:00']], [[700, '2026-12-17T10:05:00+00:00']]])
 })
 
+Deno.test('projected source retries stop after three stale publications without completing re-analysis', async () => {
+  reset([{ slotOdds: null, slotProjectedAt: null }], ['slot', 'slot', 'slot'])
+  await assert.rejects(() => handleApiRoute(request(true)), /Pick prices kept meeting newer slot odds/)
+  assert.equal(saves.length, 3)
+  assert.ok(saves.every(save => save.p_project))
+  assert.equal(calls.filter(name => name === 'get_pick_slot_inputs').length, 3)
+  assert.deepEqual(calls, ['get_pick_prediction_leagues', ...Array.from({ length: 3 }, () =>
+    ['get_pick_prediction_inputs', 'get_pick_slot_inputs', 'save_pick_slot_refresh']).flat()])
+})
+
 Deno.test('pick refresh route stops after losing its publication lease', async () => {
   for (const slotOdds of [middleOfThree, null]) {
     reset([{ slotOdds, slotProjectedAt: '2026-12-17T10:00:00+00:00' }], ['lease'])

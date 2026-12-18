@@ -394,6 +394,7 @@ $$;
 -- Capture the old worker's complete payload, publish a price-only revision, then deliver that delayed legacy save.
 DO $$
 DECLARE fixture record; old_input jsonb; new_input jsonb; old_late numeric; saved integer; target uuid:=gen_random_uuid();
+  result jsonb; fractional jsonb;
 BEGIN
   SELECT * INTO fixture FROM refresh_fixture;
   SELECT season_year INTO old_late FROM public.league_seasons WHERE id=fixture.season_id;
@@ -427,6 +428,33 @@ BEGIN
     FROM public.draft_picks WHERE id=target),'a successful legacy price reread publishes the newer bands with the unchanged RPC signature');
   PERFORM pg_temp.check_rules((SELECT writes=2 FROM refresh_pick_writes WHERE pick_id=target),
     'the legacy reread writes once after the skipped stale payload');
+
+  -- The optimized reader captured old_input before that successful legacy write, with the same projection timestamp.
+  result:=pg_temp.refresh_call(false,'[]',jsonb_build_array(pg_temp.late_legacy_price(old_input,target)||'{"priced":true}'::jsonb),
+    (old_input->>'readAt')::timestamptz,old_input->>'sourceVersion');
+  PERFORM pg_temp.check_rules(result->>'stale'='bands' AND (SELECT predicted_trade_value=old_late+100 FROM public.draft_picks WHERE id=target)
+    AND (SELECT writes=2 FROM refresh_pick_writes WHERE pick_id=target),
+    'an earlier optimized read cannot undo a newer legacy price after a roster-driven band change');
+
+  -- 36,000/(12*17) retains more SQL numeric precision than the old JavaScript worker sends back. The larger roster
+  -- keeps the synthetic third-round replacement floor below that value, isolating wire precision from floor behavior.
+  UPDATE public.leagues SET roster_size=200 WHERE id=fixture.league_id;
+  UPDATE public.dynasty_pick_values SET trade_value=36000.0/(12*17)
+    WHERE draft_year=(SELECT pick.season_year FROM public.draft_picks pick WHERE pick.id=target) AND round=3;
+  new_input:=public.get_pick_prediction_inputs(fixture.league_id);
+  PERFORM pg_temp.check_rules((SELECT (pick->'bands'->>'late')::numeric=36000.0/(12*17)
+    FROM jsonb_array_elements(new_input->'picks') pick WHERE pick->>'id'=target::text),
+    'the precision fixture reads the exact fractional third-round floor');
+  fractional:=pg_temp.late_legacy_price(new_input,target) || jsonb_build_object('value',176.47058823529412,
+    'bands','{"early":176.47058823529412,"mid":176.47058823529412,"late":176.47058823529412}'::jsonb);
+  saved:=public.save_pick_predictions(fixture.league_id,jsonb_build_array(fractional),new_input->>'sourceVersion');
+  PERFORM pg_temp.check_rules(saved=1 AND (SELECT predicted_trade_value=176.47058823529412::numeric
+    AND predicted_value_bands='{"early":176.47058823529412,"mid":176.47058823529412,"late":176.47058823529412}'::jsonb
+    FROM public.draft_picks WHERE id=target),'the old worker saves its fractional wire value without rounding stored bands');
+  saved:=public.save_pick_predictions(fixture.league_id,jsonb_build_array(pg_temp.late_legacy_price(old_input,target)),old_input->>'sourceVersion');
+  PERFORM pg_temp.check_rules(saved=0 AND (SELECT predicted_trade_value=176.47058823529412::numeric AND writes=3
+    FROM public.draft_picks JOIN refresh_pick_writes ON id=pick_id WHERE id=target),
+    'a genuinely changed band still rejects the old payload after the fractional save');
 END;
 $$;
 

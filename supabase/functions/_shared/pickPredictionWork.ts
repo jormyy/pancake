@@ -143,6 +143,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
         if (!saved.stale) return saved.updated
+        if (attempt === 3) throw new Error('Pick prices kept meeting newer slot odds.')
         continue
       }
       // The projection reader excludes deleted leagues, but their retained picks still need pricing before completion.

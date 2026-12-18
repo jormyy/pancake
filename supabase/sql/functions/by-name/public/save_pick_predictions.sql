@@ -28,6 +28,8 @@ BEGIN
   END IF;
   -- Slot and projection checks alone miss a changed band floor when the source hash is unchanged. Compare the
   -- captured bands with a fresh read under the publication lock; a late older value then returns a skipped-row count.
+  -- Both workers parse PostgREST numbers as JavaScript numbers, so float8 compares their wire values without
+  -- rounding the higher-precision bands that remain stored in the database.
   WITH target_bands AS MATERIALIZED (
     SELECT value.round,value.draft_year,jsonb_object_agg(value.tier,value.trade_value) AS bands
     FROM public.get_dynasty_pick_values(p_league_id) value GROUP BY value.round,value.draft_year
@@ -43,7 +45,9 @@ BEGIN
       AND EXISTS(SELECT 1 FROM target_bands band WHERE band.round=pick.round
         AND band.draft_year=(SELECT nearest.draft_year FROM target_bands nearest WHERE nearest.round=pick.round
           ORDER BY abs(nearest.draft_year-pick.season_year),nearest.draft_year LIMIT 1)
-        AND band.bands=row->'bands');
+        AND (band.bands->>'early')::float8=(row->'bands'->>'early')::float8
+        AND (band.bands->>'mid')::float8=(row->'bands'->>'mid')::float8
+        AND (band.bands->>'late')::float8=(row->'bands'->>'late')::float8);
   GET DIAGNOSTICS updated=ROW_COUNT;
   RETURN updated;
 END;

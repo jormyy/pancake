@@ -63,6 +63,6 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270113010000_atomic_pick_slot_refresh.sql",
-    "sha256": "f0f76a88cf4437c3e4f75f64417d51831736a72ce56d6a1b3e5de8b938cc06ab"
+    "sha256": "d87179607cf2e0194684f17df0c648b867d9163b884f8056fc3aca733dde5735"
   }
 }

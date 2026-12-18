@@ -2986,7 +2986,7 @@
     },
     {
       "filename": "20270113010000_atomic_pick_slot_refresh.sql",
-      "sha256": "69186a0c861c36375d5812aa764b6c37e3a56bb2ee52639f5ea041dd9092d247"
+      "sha256": "368573f991cf333d41b47556cfe988f20bed1c3c8ff28eebdcad0e6e7ca6ef7b"
     }
   ],
   "preMigration": {

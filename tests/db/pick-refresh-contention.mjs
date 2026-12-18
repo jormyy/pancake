@@ -58,7 +58,6 @@ DELETE FROM auth.users WHERE id IN (${state.userIds.map(quote).join(',')});`)
 async function holdPublication(kind, state) {
   const source = state.source === null ? 'NULL' : quote(state.source)
   const membership = state.membership
-  if (kind === 'atomic') assert.equal(membership, state.membership, 'fixture membership stays unchanged before publication')
   const rpc = kind === 'atomic'
     ? `SELECT public.save_pick_slot_refresh(${quote(state.leagueId)},false,'[]','[]','slot-sim-v1',now(),${source},${quote(membership)},${state.workId})`
     : `SELECT public.save_pick_slot_projections(${quote(state.leagueId)},'[]','slot-sim-v1',now())`

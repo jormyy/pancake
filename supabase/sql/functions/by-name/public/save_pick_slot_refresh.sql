@@ -101,6 +101,25 @@ BEGIN
     RETURN jsonb_build_object('stale','slot','updated',0,'projected',0,'priced',0);
   END IF;
 
+  -- A successful legacy price save has no compact-read timestamp to advance this watermark. Revalidate bands under
+  -- the same lock so an earlier optimized read cannot restore them; float8 matches the workers' JavaScript wire values.
+  IF EXISTS(
+    WITH target_bands AS MATERIALIZED (
+      SELECT value.round,value.draft_year,jsonb_object_agg(value.tier,value.trade_value) AS bands
+      FROM public.get_dynasty_pick_values(p_league_id) value GROUP BY value.round,value.draft_year
+    ), price_input AS (
+      SELECT row FROM jsonb_array_elements(p_price_rows) row WHERE (row->>'priced')::boolean
+    )
+    SELECT 1 FROM price_input input JOIN public.draft_picks pick ON pick.id=(input.row->>'id')::uuid AND pick.league_id=p_league_id
+    WHERE NOT EXISTS(SELECT 1 FROM target_bands band WHERE band.round=pick.round
+      AND band.draft_year=(SELECT nearest.draft_year FROM target_bands nearest WHERE nearest.round=pick.round
+        ORDER BY abs(nearest.draft_year-pick.season_year),nearest.draft_year LIMIT 1)
+      AND (band.bands->>'early')::float8=(input.row->'bands'->>'early')::float8
+      AND (band.bands->>'mid')::float8=(input.row->'bands'->>'mid')::float8
+      AND (band.bands->>'late')::float8=(input.row->'bands'->>'late')::float8)) THEN
+    RETURN jsonb_build_object('stale','bands','updated',0,'projected',0,'priced',0);
+  END IF;
+
   -- Locks can wait behind a user trade, so the lease that admitted this call is checked again before publication.
   IF NOT EXISTS(
     SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='running' AND item.lease_until>now()

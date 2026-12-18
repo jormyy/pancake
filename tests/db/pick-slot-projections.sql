@@ -321,7 +321,11 @@ DECLARE f record; input jsonb; source text:='slot-fixture-source'; bands jsonb:=
   read_at timestamptz; priced jsonb; saved integer;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    SELECT 2092,1,tier,(bands->>tier)::numeric,false,now() FROM unnest(ARRAY['early','mid','late']) tier
+    ON CONFLICT(draft_year,round,tier) DO UPDATE SET trade_value=EXCLUDED.trade_value;
   input:=public.get_pick_prediction_inputs(f.league_id);
   PERFORM pg_temp.check_rules(input->>'teamCount'='3','pick values read the league''s team count');
   PERFORM pg_temp.check_rules((SELECT pick->'slotOdds'=to_jsonb(ARRAY[0.1,0.3,0.6]::real[]) AND pick->>'slot'='2'
@@ -352,6 +356,7 @@ BEGIN
     'Invalid predicted pick values or odds.','a value without its model fails');
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 
 -- Trade re-analysis waits for every pick the pricing can value and no other: a set draft slot or an unused pick's
 -- slot odds for its league's team count.
@@ -400,6 +405,7 @@ DECLARE f record; source text:='slot-fixture-source'; bands jsonb:='{"early":700
   priced jsonb; saved integer; a uuid; c uuid; practice uuid:=gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   a:=f.pick_ids[5]; c:=f.pick_ids[6];
   -- A practice (mock) room has linked the second team's 2092 first at the top of its order. That is not the league's
   -- draft order, so every reader below still treats the pick as having no set slot.
@@ -436,6 +442,7 @@ BEGIN
   INSERT INTO price_fixture VALUES(trade);
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 -- Trade cards, details and the public page price a pick here. A quote and a re-analysis price it in the trade
 -- service's scorer, so each named state keeps their real inputs; pick-slot-quote-scoring.mts scores them and checks
 -- the prices this recipe names for that state.
@@ -543,6 +550,7 @@ DO $$
 DECLARE f record; source text:='slot-fixture-source'; read_at timestamptz; saved integer;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   SELECT slot_projected_at INTO read_at FROM public.draft_picks WHERE id=f.pick_ids[5];
   saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[5],'slot',NULL,
     'slotProjectedAt',read_at,'odds',jsonb_build_object('early',0.3,'mid',0.4,'late',0.3),'bands','{"early":700,"mid":500,"late":300}'::jsonb,
@@ -564,6 +572,7 @@ BEGIN
   PERFORM pg_temp.check_rules(saved=1,'a pick is priced under the slot model before the release clears old prices');
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 \ir ../../supabase/migrations/20270112000300_retire_season_finish_pick_prices.sql
 SELECT pg_temp.check_rules((SELECT num_nonnulls(predicted_tier_odds,predicted_trade_value,predicted_value_bands,prediction_details,
   prediction_version,predicted_at,prediction_source_sha256)=0 FROM public.draft_picks WHERE id=f.used_pick),

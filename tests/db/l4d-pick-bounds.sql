@@ -1,15 +1,20 @@
 BEGIN;
 DO $$
-DECLARE league uuid; pick uuid; source text; payload jsonb; changed integer; bounds jsonb; value numeric; slot integer; read_at timestamptz;
+DECLARE league uuid; pick uuid; member_user uuid; source text; payload jsonb; changed integer; bounds jsonb; value numeric; slot integer; read_at timestamptz;
 BEGIN
-  SELECT member.league_id,p.id INTO league,pick FROM public.draft_picks p
+  SELECT member.league_id,p.id,member.user_id INTO league,pick,member_user FROM public.draft_picks p
     JOIN public.league_members member ON member.id=p.original_owner_id LIMIT 1;
   IF pick IS NULL THEN RAISE EXCEPTION 'A production-shaped pick is required'; END IF;
   SELECT p.slot_projected_at,(SELECT drafted.pick_in_round FROM public.snake_draft_picks drafted WHERE drafted.draft_pick_id=p.id
     ORDER BY drafted.picked_at DESC NULLS LAST,drafted.id LIMIT 1) INTO read_at,slot FROM public.draft_picks p WHERE p.id=pick;
   SELECT content_sha256 INTO source FROM private.trade_value_sync_state WHERE id;
   IF source IS NULL THEN RAISE EXCEPTION 'A retained source is required'; END IF;
+  PERFORM set_config('request.jwt.claim.sub',member_user::text,true);
   FOR bounds IN SELECT jsonb_array_elements('[{"early":465.55,"mid":320.35,"late":323.72},{"early":700,"mid":900,"late":300}]') LOOP
+    INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+      SELECT p.season_year,p.round,tier,(bounds->>tier)::numeric,false,now()
+        FROM public.draft_picks p CROSS JOIN unnest(ARRAY['early','mid','late']) tier WHERE p.id=pick
+      ON CONFLICT(draft_year,round,tier) DO UPDATE SET trade_value=EXCLUDED.trade_value;
     payload:=jsonb_build_array(jsonb_build_object('id',pick,'odds',jsonb_build_object('early',0,'mid',1,'late',0),
       'bands',bounds,'value',bounds->'mid','slot',slot,'slotProjectedAt',read_at,'details',jsonb_build_object('model','slot-sim-v1')));
     changed:=public.save_pick_predictions(league,payload,source);
