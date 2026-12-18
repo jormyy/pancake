@@ -28,6 +28,10 @@ BEGIN
     RAISE EXCEPTION 'Draft not found';
   END IF;
 
+  IF v_draft.is_mock OR v_draft.draft_type <> 'snake' THEN
+    RAISE EXCEPTION 'Only real rookie drafts can sync traded picks.';
+  END IF;
+
   IF v_draft.status <> 'in_progress' THEN
     RAISE EXCEPTION 'Draft is not in progress';
   END IF;
