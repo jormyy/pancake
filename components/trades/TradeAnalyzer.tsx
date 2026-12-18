@@ -1,6 +1,7 @@
 import { TRADE_FORMULA_VERSION } from '@pancake/core'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
+import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { DynastyTradeAnalysis } from '@pancake/core'
@@ -150,15 +151,22 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
         const liveName = participantName(memberId)
         return liveName === 'Unnamed' ? cachedSnapshot?.participantNames?.[memberId] ?? liveName : liveName
     }, [cachedSnapshot?.participantNames, participantName])
-    const failure = error || composer.rosterError || (networkUnavailable ? 'Could not load league teams.' : null)
+    const failure = composer.rosterError || (networkUnavailable ? 'Could not load league teams.' : null)
     const retry = () => { setMembersRetryToken((value) => value + 1); composer.retry(); retryAnalysis() }
+    const contentStyle = [styles.content, { paddingHorizontal: padX }]
+
+    if (error != null) return (
+        <ScrollView contentContainerStyle={contentStyle}>
+            <ErrorBanner message={error || undefined} onRetry={retryAnalysis} />
+        </ScrollView>
+    )
 
     return (
         <DeferredContent ready={!online || Boolean(failure) || (membersLoaded && composer.assetsReady)}>
-            <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
+            <ScrollView contentContainerStyle={contentStyle}>
                 <View style={styles.actions}>
                     <Text style={styles.caption} numberOfLines={1}>
-                        {online ? 'Valued with current inputs' : 'Offline. Showing the last saved value.'}
+                        {online ? analysis && 'Valued with current inputs' : 'Offline. Showing the last saved value.'}
                     </Text>
                     <Pressable
                         style={[styles.revalue, (!networkAvailable || loading) && styles.disabled]}

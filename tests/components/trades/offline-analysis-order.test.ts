@@ -49,6 +49,42 @@ let renderer: ReturnType<typeof create> | undefined
 beforeEach(() => { saved.clear(); state.online = true; composer.assetsReady = true; vi.useFakeTimers(); request.mockReset() })
 afterEach(async () => { await act(async () => renderer?.unmount()); renderer = undefined; vi.useRealTimers() })
 
+// History can return null for a completed trade with neither a published value nor a recorded quote.
+it.each(['missing', 'rejected'])('offers a retry instead of live values after a %s revaluation', async outcome => {
+    const pick = {
+        kind: 'pick', pickId: 'r2-2030', round: 2, seasonYear: storedDraftYear(2030),
+        originalTeamName: 'My team', fromMemberId: 'me', toMemberId: 'them',
+    } as const
+    const prefillTrade = trade({ id: 'history', routedItems: [pick] })
+    const analysis = analyzeDynastyTrade({ leagueId: 'league', seasonYear: 2027, scoringSettings: {} }, 'overall', [{
+        fromMemberId: pick.fromMemberId, toMemberId: pick.toMemberId,
+        asset: {
+            kind: 'pick', id: pick.pickId, label: '2030 Round 2 · My team', round: pick.round, seasonYear: 2030,
+            teams: 10, slot: null, valueBands: { early: 500, mid: 400, late: 300 },
+        },
+    }])
+    if (outcome === 'missing') request.mockResolvedValueOnce({ revaluation: null })
+    else request.mockRejectedValueOnce(new Error('Trade inputs changed. Retry.'))
+    request.mockResolvedValueOnce({ revaluation: {
+        tradeId: prefillTrade.id, analysis, seasonYear: 2027, expiresAt: new Date(Date.now() + 600000).toISOString(),
+    } })
+
+    await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
+    const text = () => renderer!.root.findAllByType('Text' as React.ElementType).map(node => node.children.join('')).join(' ')
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(text()).toContain(outcome === 'missing' ? 'Trade estimate unavailable' : 'Trade inputs changed')
+    expect(text()).not.toMatch(/Valued with current inputs|Updating values/)
+    expect(text()).toContain('Retry')
+    const retry = renderer!.root.findByProps({ accessibilityRole: 'button' })
+    await act(async () => retry.props.onPress())
+    expect(text()).toContain('Updating values')
+    expect(text()).not.toContain('Valued with current inputs')
+    await act(async () => { await vi.advanceTimersByTimeAsync(300) })
+    expect(text()).toContain('Valued with current inputs')
+    expect(text()).toContain('2030 Round 2 · My team')
+    expect(text()).not.toMatch(/retry|unavailable|Updating values/i)
+})
+
 it('orders metadata-free server assets from historical picks and saves the result', async () => {
     const picks = [
         { kind: 'pick', id: 'r2-2030', label: '2030 Round 2 · My team', round: 2, seasonYear: 2030, teams: 10 },
