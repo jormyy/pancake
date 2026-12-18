@@ -105,6 +105,8 @@ BEGIN
     VALUES(v_old_session,f.user_ids[1]::text,false,v_now-interval '91 days',v_now-interval '91 days'),
       (v_live_session,f.user_ids[1]::text,false,v_now,v_now);
 
+  -- Partition writes require READ COMMITTED. Keep pg_cron from adding runs between the counts used to verify both prunes.
+  LOCK TABLE cron.job_run_details IN SHARE ROW EXCLUSIVE MODE;
   FOR v_entry IN SELECT relation_name FROM private.retention_rules WHERE worker IS NOT NULL
     OR relation_name='public.fantasypros_projection_rows' LOOP
     EXECUTE format('SELECT count(*) FROM %s',v_entry.relation_name::regclass) INTO v_count;
