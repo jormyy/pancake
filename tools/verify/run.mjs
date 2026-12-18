@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID, webcrypto } from 'node:crypto'
 import { createServer } from 'node:net'
-import { mkdir, readFile, writeFile, cp, symlink, chmod, access, readdir, rm } from 'node:fs/promises'
-import { openSync, closeSync } from 'node:fs'
+import { mkdir, readFile, writeFile, cp, chmod, access, readdir, rm } from 'node:fs/promises'
+import { constants, cpSync, existsSync, openSync, closeSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -117,6 +117,29 @@ async function readRun(dir) {
   return run
 }
 
+async function dependencyDirectories(source) {
+  const { workspaces } = await json(path.join(source, 'package.json'))
+  return ['', ...workspaces].map(workspace => {
+    const dir = path.join(workspace, 'node_modules')
+    assert.ok(!path.isAbsolute(dir) && !dir.startsWith('..' + path.sep), `Workspace outside checkout: ${workspace}`)
+    return dir
+  })
+}
+
+export async function copyDependencies(source, work) {
+  // Metro resolves from the importer's real path. Linking query-string back to the checkout
+  // bypasses the copied decoder, even when its workspace link in the copy is correct.
+  for (const dir of await dependencyDirectories(source)) {
+    const installed = path.join(source, dir)
+    if (dir !== 'node_modules' && !existsSync(installed)) continue
+    const target = path.join(work, dir)
+    assertCanonicalPath(target)
+    cpSync(installed, target, {
+      recursive: true, verbatimSymlinks: true, mode: constants.COPYFILE_FICLONE,
+    })
+  }
+}
+
 async function cleanup(run) {
   const recorded = await json(path.join(run.dir, 'run.json'))
   run.browserStarted ||= recorded.browserStarted || await access(path.join(run.dir, 'browser-config.json')).then(() => true, () => false)
@@ -157,6 +180,15 @@ async function cleanup(run) {
   }
   for (const file of missingReceiptFiles(run.dir, receipts)) errors.push(new Error(`MISSING ${file}`))
   assert.equal(errors.length, 0, errors.map(error => error.message).join('\n'))
+  if (run.copiedDependencies && !run.cleanedAt) {
+    assert.equal(run.work, path.join(run.dir, 'work'))
+    assert.ok(!run.work.startsWith(repo + path.sep) && run.work !== repo)
+    for (const dir of await dependencyDirectories(run.work)) {
+      const target = path.join(run.work, dir)
+      assertCanonicalPath(target)
+      await rm(target, { recursive: true, force: true })
+    }
+  }
   run.cleanedAt = new Date().toISOString()
   await save(path.join(run.dir, 'run.json'), run)
   console.log(`CLEANED evidence preserved: ${run.dir}`)
@@ -208,12 +240,9 @@ async function launch() {
       await cp(path.join(repo, file), path.join(run.work, file))
     }
     await cp(path.join(repo, 'tools/verify'), path.join(run.work, 'tools/verify'), { recursive: true })
-    await mkdir(path.join(run.work, 'node_modules/@pancake'), { recursive: true })
-    for (const name of await readdir(path.join(repo, 'node_modules'))) {
-      if (name === '@pancake') continue
-      await symlink(path.join(repo, 'node_modules', name), path.join(run.work, 'node_modules', name))
-    }
-    await symlink(path.join(run.work, 'core'), path.join(run.work, 'node_modules/@pancake/core'))
+    run.copiedDependencies = true
+    await save(path.join(dir, 'run.json'), run)
+    await copyDependencies(repo, run.work)
     await command('node', [path.join(repo, 'node_modules/typescript/bin/tsc'), '-p', path.join(run.work, 'core/tsconfig.cjs.json')], run.work, cleanEnv, path.join(dir, 'core-build.log'))
     await writeFile(path.join(run.work, 'supabase/config.toml'), stackConfig(await readFile(path.join(repo, 'supabase/config.toml'), 'utf8'), id, base))
     run.stackStarted = true

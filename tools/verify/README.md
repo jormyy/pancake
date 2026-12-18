@@ -63,6 +63,8 @@ The seeding and trigger helpers (`tools/verify/seed-auto-ir.mjs`, `tools/verify/
 
 Launch creates `~/Documents/pancake-verify-evidence/<run-id>/` by default.
 All compilation, generated seed files, database configuration, and logs stay there.
+Launch copies the installed root and workspace dependencies, preserving npm’s relative links so Metro resolves the local adapters inside the copy.
+It does not install packages again. Allow space for a second dependency tree on filesystems without copy-on-write support.
 The copy gets a unique project ID and unused ports; the original config stays unchanged, including on failure.
 Cron is disabled in the copy before fixtures so scheduled ingestion cannot call external providers.
 
@@ -70,7 +72,7 @@ The generated local-env.json, functions.env, stack.log, and copied tests state f
 The parent directory is private: share screenshots, snapshots, and filtered database observations instead.
 
 Cleanup checks process start times before stopping recorded process groups and only the unique copied project.
-It preserves the evidence directory, including setup failures, and can be rerun; doctor rejects an already cleaned run.
+It removes the copied dependency trees, preserves the evidence directory including setup failures, and can be rerun; doctor rejects an already cleaned run.
 
 ## Fixture coverage
 
@@ -91,7 +93,7 @@ No hosted credentials or production services are required.
 ## Focused checks
 
 ```sh
-node --test tools/verify/run.test.mjs
+node --test tools/verify/*.test.mjs
 npx eslint tools/verify/*.mjs
 sh -n tools/verify/launch.sh tools/verify/doctor.sh tools/verify/cleanup.sh tools/verify/browser.sh
 ```
