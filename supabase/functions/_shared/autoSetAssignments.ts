@@ -2,17 +2,17 @@ import { LINEUP_SLOT_ALLOWED_POSITIONS } from './lineupSlots.ts'
 import type { AssignablePlayer } from './lineupAssignments.ts'
 
 const SLOT_ORDER: Record<string, number> = { PG: 0, SG: 1, SF: 2, PF: 3, C: 4, G: 5, F: 6, UTIL: 7 }
-const POS_BIT: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16 }
-const SLOT_MASK: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16, G: 3, F: 12, UTIL: 31 }
-const SLOT_FLEX: Record<string, number> = {
-    PG: LINEUP_SLOT_ALLOWED_POSITIONS.PG.length,
-    SG: LINEUP_SLOT_ALLOWED_POSITIONS.SG.length,
-    SF: LINEUP_SLOT_ALLOWED_POSITIONS.SF.length,
-    PF: LINEUP_SLOT_ALLOWED_POSITIONS.PF.length,
-    C: LINEUP_SLOT_ALLOWED_POSITIONS.C.length,
-    G: LINEUP_SLOT_ALLOWED_POSITIONS.G.length,
-    F: LINEUP_SLOT_ALLOWED_POSITIONS.F.length,
-    UTIL: LINEUP_SLOT_ALLOWED_POSITIONS.UTIL.length,
+const POS_BIT = new Map<string, number>()
+const SLOT_MASK: Record<string, number> = {}
+const SLOT_FLEX: Record<string, number> = {}
+for (const [slot, positions] of Object.entries(LINEUP_SLOT_ALLOWED_POSITIONS)) {
+    if (!Object.hasOwn(SLOT_ORDER, slot)) continue
+    // G and F need their own bits: a G-only player cannot fill PG or SG, and likewise for F.
+    for (const position of positions) {
+        if (!POS_BIT.has(position)) POS_BIT.set(position, 1 << POS_BIT.size)
+    }
+    SLOT_MASK[slot] = posMask(positions)
+    SLOT_FLEX[slot] = positions.length
 }
 
 let poolRP = new Float64Array(0)
@@ -29,7 +29,7 @@ let poolDelta = new Float64Array(0)
 
 function posMask(positions: readonly string[]): number {
     let mask = 0
-    for (let i = 0; i < positions.length; i++) mask |= POS_BIT[positions[i]] ?? 0
+    for (let i = 0; i < positions.length; i++) mask |= POS_BIT.get(positions[i]) ?? 0
     return mask
 }
 

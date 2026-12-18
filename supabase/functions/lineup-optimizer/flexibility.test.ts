@@ -11,6 +11,17 @@ const assignment = (playerId: string, slotType: string) => ({ playerId, slotType
 const solve = (slots: string[], players: ReturnType<typeof player>[], stored: ReturnType<typeof assignment>[] = []) =>
   chooseAutoSetAssignments(slots, players, p => p.hasGame, stored)
 
+for (const position of ['G', 'F']) {
+  Deno.test(`${position}-only players can fill exactly their shared starting slots`, () => {
+    const roster = [player('only', [position], 30)]
+    for (const [slot, allowed] of Object.entries(LINEUP_SLOT_ALLOWED_POSITIONS)) {
+      if (slot === 'BE') continue
+      const eligible = allowed.some(value => value === position)
+      assert.deepEqual(solve([slot], roster), eligible ? [assignment('only', slot)] : [], slot)
+    }
+  })
+}
+
 Deno.test('early tipoffs leave UTIL available even when stored slots favor the reverse', () => {
   const players = [player('a-late', ['PG'], 30, late), player('z-early', ['PG'], 40)]
   const stored = [assignment('a-late', 'PG'), assignment('z-early', 'UTIL')]
@@ -63,7 +74,7 @@ Deno.test('playing projections outrank flexibility, names, inactive status and n
 Deno.test('the solver matches exhaustive primary and future-option objectives across 200 conflicting rosters', () => {
   let seed = 291
   const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
-  const positions = ['PG', 'SG', 'SF', 'PF', 'C']
+  const positions = LINEUP_SLOT_ALLOWED_POSITIONS.UTIL
   const times = [early, '2026-11-04T01:00:00Z', late, null]
   const slots = ['PG', 'G', 'F', 'UTIL']
   const allowed = (slot: string, p: ReturnType<typeof player>) =>
