@@ -185,9 +185,15 @@ const closeTradeSheet = async (session, label) => {
 
 /** @param {string} session @param {string} memberId @param {string[]} testIDs @param {string} label */
 export const addTradeAssets = async (session, memberId, testIDs, label) => {
-  const openClick = await clickTestId(session, `trade-add-assets-${memberId}`, `${label} open asset sheet`)
+  const openSheet = () => clickTestId(session, `trade-add-assets-${memberId}`, `${label} open asset sheet`)
+  const openClick = await openSheet()
   const clicks = []
+  let sheetOpen = true
   for (const testID of testIDs) {
+    if (!sheetOpen) {
+      await openSheet()
+      sheetOpen = true
+    }
     const selector = JSON.stringify(`[data-testid="${testID}"]`)
     await waitForEval(session, `(() => {
       const target = document.querySelector(${selector});
@@ -195,13 +201,27 @@ export const addTradeAssets = async (session, memberId, testIDs, label) => {
       return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
     })()`, `${label}: asset ${testID} not ready`)
     clicks.push(await clickTestId(session, testID, `${label} ${testID}`))
+    if (testID.startsWith(`trade-${memberId}-player-`)) {
+      const removeID = testID.replace(/^trade-/, 'trade-remove-')
+      // ParticipantTradePanel closes on player Add and blocks taps for 350 ms to prevent a second tap reaching the builder.
+      const nextTapAt = Date.now() + 350
+      await waitForEval(session, `(() => {
+        const remove = document.querySelector(${JSON.stringify(`[data-testid="${removeID}"]`)});
+        const rect = remove?.getBoundingClientRect();
+        const ok = ${visibleDialogScript}.length === 0 && rect?.width > 0 && rect.height > 0
+          && getComputedStyle(remove).visibility === 'visible' && Date.now() >= ${nextTapAt};
+        return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
+      })()`, `${label}: expected ${removeID} in the builder after the picker closed`)
+      sheetOpen = false
+      continue
+    }
     await waitForEval(session, `(() => {
       const target = document.querySelector(${selector});
       const ok = target?.getAttribute('aria-pressed') === 'true' || target?.getAttribute('aria-selected') === 'true' || Boolean(target?.getAttribute('aria-label')?.startsWith('Remove '));
       return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
     })()`, `${label}: asset ${testID} was not selected`)
   }
-  await closeTradeSheet(session, label)
+  if (sheetOpen) await closeTradeSheet(session, label)
   return { openClick, clicks }
 }
 
@@ -308,29 +328,20 @@ export const readBrowserAlerts = async (session) => {
   return result.map(String)
 }
 
-/** @param {string} session @param {string} name */
-const clickTab = async (session, name) => {
-  const parsed = parseEvalJson(await browser(session, ['eval', `(() => {
-    const norm = (value) => (value || '').trim();
-    const target = [...document.querySelectorAll('[role="tab"], [role="button"], button, [tabindex]')]
-      .find((element) => {
-        const accessibleName = norm(element.getAttribute('aria-label')) || norm(element.textContent);
-        return accessibleName === ${JSON.stringify(name)} || accessibleName.startsWith(${JSON.stringify(`${name},`)}) || accessibleName.startsWith(${JSON.stringify(name)});
-      });
-    if (!target) return JSON.stringify({ ok: false, body: (document.body?.innerText || '').slice(0, 1400) });
-    target.click();
-    return JSON.stringify({ ok: true });
-  })()`]))
-  if (!parsed || typeof parsed !== 'object' || Reflect.get(parsed, 'ok') !== true) {
-    throw new Error(`tab not found: ${name}. Body: ${String(parsed && typeof parsed === 'object' ? Reflect.get(parsed, 'body') : '')}`)
-  }
-}
-
 /** @param {string} session @param {BrowserEnv} env */
 export const openOffersTab = async (session, env) => {
   await browser(session, ['open', joinUrl(env.frontendUrl, '/trades')])
   await installBrowserHooks(session, env)
-  await browser(session, ['wait', '2500'])
-  await clickTab(session, 'Offers')
-  await browser(session, ['wait', '2500'])
+  await waitForEval(session, `(() => {
+    const tab = document.getElementById('trade-section-offers');
+    const ok = tab?.getBoundingClientRect().width > 0 && getComputedStyle(tab).visibility === 'visible';
+    if (ok) tab.click();
+    return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
+  })()`, 'Offers tab not visible')
+  await waitForEval(session, `(() => {
+    const tab = document.getElementById('trade-section-offers');
+    const offer = document.querySelector('[data-testid^="trade-details-"]');
+    const ok = tab?.getAttribute('aria-selected') === 'true' && offer?.getBoundingClientRect().width > 0;
+    return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
+  })()`, 'Offers tab did not show a trade')
 }
