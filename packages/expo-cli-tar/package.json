@@ -1,0 +1,8 @@
+{
+  "name": "@pancake/expo-cli-tar",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "tar": "8.1.9"
+  }
+}

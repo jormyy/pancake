@@ -2,26 +2,8 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import process from 'node:process'
 
-const ACCEPTED = [
-  {
-    id: 'GHSA-w3rx-r6r6-pgpr',
-    package: 'image-size',
-    reason: 'Denial of service in the ICNS parser. Reached only through metro/expo at '
-      + 'build time, never at runtime, and only for images we author ourselves. '
-      + 'No fixed version is published — the advisory covers every release up to '
-      + 'and including the latest (2.0.2).',
-    dropWhen: 'image-size publishes a release above 2.0.2 that clears the advisory.',
-    reviewed: '2026-08-14',
-  },
-  {
-    id: 'GHSA-5p2g-fcmc-qvqq',
-    package: 'image-size',
-    reason: 'Denial of service in the JXL/HEIF parsers. Same build-time-only exposure '
-      + 'and same lack of a published fix as GHSA-w3rx-r6r6-pgpr.',
-    dropWhen: 'image-size publishes a release above 2.0.2 that clears the advisory.',
-    reviewed: '2026-08-14',
-  },
-]
+// Exceptions require an advisory id, package, reason, dropWhen condition and review date.
+const ACCEPTED = []
 
 const GATED_SEVERITIES = new Set(['high', 'critical'])
 
@@ -39,11 +21,11 @@ const runAudit = async () => {
 
 const collectAdvisories = (report) => {
   const found = new Map()
-  for (const vulnerability of Object.values(report.vulnerabilities ?? {})) {
+  for (const vulnerability of Object.values(report.vulnerabilities)) {
     for (const via of vulnerability.via ?? []) {
       if (typeof via === 'string' || !GATED_SEVERITIES.has(via.severity)) continue
       const id = via.url?.split('/').pop()
-      if (!id) continue
+      if (!id) throw new Error(`Missing advisory ID for ${via.name} (${via.severity})`)
       if (!found.has(id)) found.set(id, { id, package: via.name, title: via.title, severity: via.severity })
     }
   }
@@ -51,6 +33,9 @@ const collectAdvisories = (report) => {
 }
 
 const report = await runAudit()
+if (report.error || !report.vulnerabilities || !report.metadata?.vulnerabilities) {
+  throw new Error('npm audit did not return a vulnerability report')
+}
 const found = collectAdvisories(report)
 const acceptedById = new Map(ACCEPTED.map((entry) => [entry.id, entry]))
 
@@ -69,9 +54,8 @@ if (unaccepted.length > 0 || stale.length > 0) {
   process.exit(1)
 }
 
-const counts = report.metadata?.vulnerabilities ?? {}
+const counts = report.metadata.vulnerabilities
 console.log(
-  `Dependency audit clean: ${found.size} high/critical advisor${found.size === 1 ? 'y' : 'ies'}, all accepted `
-  + `(${ACCEPTED.map((entry) => entry.package).join(', ')}). `
-  + `Full tree: ${counts.critical ?? 0} critical, ${counts.high ?? 0} high, ${counts.moderate ?? 0} moderate.`,
+  `Dependency audit passed: ${found.size} accepted high/critical advisories. `
+  + `Full tree: ${counts.critical} critical, ${counts.high} high, ${counts.moderate} moderate.`,
 )
