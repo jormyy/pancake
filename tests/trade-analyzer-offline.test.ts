@@ -1,15 +1,15 @@
+import { analyzeDynastyTrade, TRADE_FORMULA_VERSION } from '@pancake/core'
 import React from 'react'
 import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { trade } from './helpers/fixtures'
 
-const saved = vi.hoisted(() => ({ assets: [{ kind: 'player', assetId: 'player', label: 'Saved player' }], teams: [{ memberId: 'me' }] }))
-const state = vi.hoisted(() => ({ online: false, modelVersion: 'onenumber-trade-curve-v6', loading: false, analysis: null as unknown, retry: vi.fn() }))
+const state = vi.hoisted(() => ({ online: false, loading: false, analysis: null as ReturnType<typeof analyzeDynastyTrade> | null, retry: vi.fn() }))
 const composer = vi.hoisted(() => ({
-    participantIds: ['me'], participantRosters: {}, participantViews: [] as { memberId: string }[], assetsReady: false, selectedAssetsAvailable: false,
-    selectedParticipantIds: new Set(), buildMultiTeamItems: () => [], reset: () => {}, retry: () => {}, rosterError: null,
-    setParticipantIds: () => {}, prefillFromTrade: vi.fn(), participantName: () => 'My team',
+    participantIds: ['me', 'them'], participantRosters: {}, participantViews: [], assetsReady: false,
+    buildMultiTeamItems: () => items, reset: () => {}, retry: () => {}, rosterError: null,
+    prefillFromTrade: vi.fn(), participantName: (id: string) => id === 'me' ? 'My team' : 'E2E Team 2',
 }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value },
     Pressable: 'Pressable', Text: 'Text', View: 'View', ScrollView: 'ScrollView' }))
@@ -30,13 +30,24 @@ vi.mock('@/lib/dynasty-decisions', () => ({
 }))
 vi.mock('@/lib/persistent-cache', () => ({
     readPersistentCache: (key: string) => key === 'scope' ? { seasonYear: 2027 }
-        : key === 'snapshot' ? { modelVersion: state.modelVersion, analysis: saved, leagueId: 'league', memberId: 'me', participantNames: { me: 'My team' } } : null,
+        : key === 'snapshot' && modelVersion ? { modelVersion, analysis: saved, leagueId: 'league', memberId: 'me', participantNames: { me: 'My team' } } : null,
     writePersistentCache: vi.fn(),
 }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-const history = trade({ id: 'history' })
+const items = [
+    { kind: 'player' as const, fromMemberId: 'me', toMemberId: 'them', playerId: 'p2', playerName: 'E2E Player002', position: 'SG', nbaTeam: 'BOS', tradeValue: 500 },
+    { kind: 'player' as const, fromMemberId: 'them', toMemberId: 'me', playerId: 'p22', playerName: 'E2E Player022', position: 'PG', nbaTeam: 'GSW', tradeValue: 0 },
+]
+const history = trade({ proposerMemberId: 'them', recipientMemberId: 'me', routedItems: items })
+const saved = analyzeDynastyTrade({ leagueId: 'league', seasonYear: 2027, scoringSettings: {} }, 'overall', items.map(item => ({
+    fromMemberId: item.fromMemberId, toMemberId: item.toMemberId,
+    asset: { kind: item.kind, id: item.playerId, label: item.playerName, tradeValue: item.tradeValue, age: null, dynastyRank: null, rankMovement: null, healthStatus: null },
+})))
+let modelVersion: string | null = TRADE_FORMULA_VERSION
+const text = (renderer: ReturnType<typeof create>) => renderer.root.findAllByType('Text' as React.ElementType)
+    .map(node => node.props.children).join(' ')
 
 it('shows the saved revaluation offline and keeps Revalue off', async () => {
     let renderer!: ReturnType<typeof create>
@@ -45,6 +56,8 @@ it('shows the saved revaluation offline and keeps Revalue off', async () => {
     const summary = renderer.root.findByType('TradeAnalysisSummary' as React.ElementType)
     expect(summary.props.analysis).toBe(saved)
     expect(summary.props.cached).toBe(true)
+    expect(text(renderer)).toContain('Showing the last saved value')
+    expect(text(renderer)).toContain('E2E Team 2 wins by 31')
     expect(renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' }).props.disabled).toBe(true)
     await act(async () => renderer.unmount())
 })
@@ -68,14 +81,20 @@ it('wires revalue with a visible loading state', async () => {
     state.analysis = null
 })
 
-it('does not show an offline analysis computed by the previous model', async () => {
-    state.modelVersion = 'onenumber-trade-curve-v4'
+it.each([
+    { reason: 'missing', version: null },
+    { reason: 'from a previous model', version: 'onenumber-trade-curve-v4' },
+])('shows an unavailable value, not a saved or updating one, when the offline analysis is $reason', async ({ version }) => {
+    modelVersion = version
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: history })) })
     try {
         expect(renderer.root.findByType('TradeAnalysisSummary' as React.ElementType).props.analysis).toBeNull()
+        expect(text(renderer)).toMatch(/unavailable offline/i)
+        expect(text(renderer)).not.toMatch(/showing the last saved value|updating values/i)
+        expect(renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' }).props.disabled).toBe(true)
     } finally {
-        state.modelVersion = 'onenumber-trade-curve-v6'
+        modelVersion = TRADE_FORMULA_VERSION
         await act(async () => renderer.unmount())
     }
 })

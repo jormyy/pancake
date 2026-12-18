@@ -147,6 +147,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
     }, [analysis, latestScopeKey, leagueId, liveCacheScope, myMemberId, participantName, snapshotKey, loading, error])
 
     const shownAnalysis = analysis ?? (!networkAvailable ? cachedSnapshot?.analysis ?? null : null)
+    const offlineWithoutValue = !online && !shownAnalysis
     const analysisParticipantName = useCallback((memberId: string) => {
         const liveName = participantName(memberId)
         return liveName === 'Unnamed' ? cachedSnapshot?.participantNames?.[memberId] ?? liveName : liveName
@@ -166,7 +167,8 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
             <ScrollView contentContainerStyle={contentStyle}>
                 <View style={styles.actions}>
                     <Text style={styles.caption} numberOfLines={1}>
-                        {online ? analysis && 'Valued with current inputs' : 'Offline. Showing the last saved value.'}
+                        {online ? analysis && 'Valued with current inputs'
+                            : offlineWithoutValue ? 'No matching saved value.' : 'Offline. Showing the last saved value.'}
                     </Text>
                     <Pressable
                         style={[styles.revalue, (!networkAvailable || loading) && styles.disabled]}
@@ -186,6 +188,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
                 ) : null}
                 <TradeValueCard
                     analysis={shownAnalysis}
+                    offline={offlineWithoutValue}
                     loading={loading}
                     empty={false}
                     myMemberId={myMemberId}
