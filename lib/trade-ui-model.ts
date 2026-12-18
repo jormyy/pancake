@@ -27,6 +27,9 @@ export type TradeParticipantView = {
     defaultDestinationId: string
     roster: RosterPlayer[]
     picks: TradePickItem[]
+    // Selected picks this team cannot trade now (their draft started, or they were used or moved), read by ID only so
+    // they keep their current label; they never count as available to send.
+    unavailablePicks?: TradePickItem[]
     selectedPlayerIds: Set<string>
     selectedPickIds: Set<string>
     playerDestinationIds: Record<string, string>

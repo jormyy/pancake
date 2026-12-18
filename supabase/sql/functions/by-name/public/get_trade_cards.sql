@@ -40,7 +40,8 @@ BEGIN
   ), pick_values AS MATERIALIZED (
     SELECT value.* FROM public.get_dynasty_pick_values(p_league_id) value
     WHERE EXISTS(SELECT 1 FROM chosen trade JOIN public.trade_items item ON item.trade_id=trade.id
-      JOIN public.draft_picks pick ON pick.id=item.pick_id WHERE pick.predicted_trade_value IS NULL)
+      JOIN public.draft_picks pick ON pick.id=item.pick_id WHERE pick.predicted_trade_value IS NULL
+        OR EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)))
   ), player_data AS MATERIALIZED (
     SELECT player.id,player.display_name,player.position,player.eligible_positions,player.nba_team,player.nba_id,
       player.injury_status,player.years_exp,player.nba_draft_number,player.career_regular_season_games,
@@ -73,18 +74,23 @@ BEGIN
       'avgFantasyPoints', player.avg_fantasy_points,
       'avgMinutesPlayed', player.avg_minutes_played)
     WHEN item.pick_id IS NOT NULL THEN jsonb_build_object('kind', 'pick', 'pickId', pick.id, 'seasonYear', pick.season_year,
-      'tradeValue', COALESCE(pick.predicted_trade_value,(SELECT value.trade_value FROM pick_values value
-        WHERE value.draft_year=pick.season_year AND value.round=pick.round AND value.tier=CASE
+      -- A set draft slot outranks a price made from slot odds before the order was set. Its tier and the bands' year
+      -- follow the pricing job (get_pick_prediction_inputs): thirds of the league's teams, the nearest year with bands.
+      'tradeValue', COALESCE(CASE WHEN slot.pick_in_round IS NULL THEN pick.predicted_trade_value END,(SELECT value.trade_value FROM pick_values value
+        WHERE value.round=pick.round AND value.draft_year=(SELECT band.draft_year FROM pick_values band WHERE band.round=pick.round
+          ORDER BY abs(band.draft_year-(pick.season_year)),band.draft_year LIMIT 1) AND value.tier=CASE
           WHEN slot.pick_in_round IS NULL THEN 'mid'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)/3.0) THEN 'early'
-          WHEN slot.pick_in_round<=ceil(GREATEST(4,teams)*2/3.0) THEN 'mid'
+          WHEN slot.pick_in_round<=ceil(teams/3.0) THEN 'early'
+          WHEN slot.pick_in_round<=ceil(teams*2/3.0) THEN 'mid'
           ELSE 'late' END)),
-      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'))
+      'round', pick.round, 'originalTeamName', COALESCE(original.team_name, 'Unknown'),
+      'projectedSlot', pick.projected_slot, 'draftSlot', slot.pick_in_round)
     ELSE jsonb_build_object('kind', 'faab', 'amount', item.faab_amount) END
     || jsonb_build_object('fromMemberId', item.from_member_id, 'toMemberId', item.to_member_id) ORDER BY item.id), '[]')
     AS value FROM public.trade_items item JOIN chosen trade ON trade.id=item.trade_id LEFT JOIN player_data player ON player.id = item.player_id
     LEFT JOIN public.draft_picks pick ON pick.id = item.pick_id AND pick.league_id=p_league_id LEFT JOIN public.league_members original ON original.id = pick.original_owner_id AND original.league_id=p_league_id
-    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
 
     GROUP BY item.trade_id
 

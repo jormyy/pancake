@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { Fragment, useMemo, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { Card } from '@/components/ui/Card'
@@ -6,7 +6,9 @@ import { ListHeader } from '@/components/ui/ListHeader'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { colors, spacing, textStyles } from '@/constants/tokens'
 import { formatLeagueDate } from '@/lib/timezone'
-import type { CompletedTradeHistory, ManagerTradeCount, TradeSeason } from '@/lib/league-history'
+import { historyAssetPick, type CompletedTradeHistory, type HistoryTradeAsset, type ManagerTradeCount, type TradeSeason } from '@/lib/league-history'
+import { tradePickLabelParts, tradePickSpokenLabel } from '@/lib/trade-pick-label'
+import { pickSlotText } from '@/components/PickSlotText'
 
 function seasonLabel(year: number) {
     return `${year - 1}–${String(year).slice(-2)}`
@@ -125,7 +127,7 @@ export function LeagueTradeHistory({ trades, tradeCounts, tradeSeasons }: {
                                         {trade.participants.map(participant => (
                                             <View key={participant.memberId} style={styles.participant}>
                                                 <Text style={textStyles.rowTitle} numberOfLines={1}>{participant.teamName}</Text>
-                                                <Text style={textStyles.meta}>{`Received ${participant.received.length ? participant.received.map(asset => asset.label).join(' · ') : 'no assets'}`}</Text>
+                                                <ReceivedAssets assets={participant.received} />
                                             </View>
                                         ))}
                                     </View>
@@ -138,6 +140,24 @@ export function LeagueTradeHistory({ trades, tradeCounts, tradeSeasons }: {
                 <EmptyState fullScreen={false} message={season ? `No completed trades in ${seasonLabel(season.year)}.` : 'No completed trades yet.'} description={season ? 'Completed trades from this season appear here.' : 'Completed trades appear here after they are accepted.'} />
             )}
         </>
+    )
+}
+
+function receivedAsset(asset: HistoryTradeAsset) {
+    const pick = historyAssetPick(asset)
+    if (!pick) return asset.label
+    const { name, rest } = tradePickLabelParts(pick, undefined, false)
+    return <>{name}{pickSlotText(pick)}{rest}</>
+}
+
+// A screen reader would read the muted slot as "proj. 1.04", so the line's label speaks each slot in full.
+function ReceivedAssets({ assets }: { assets: HistoryTradeAsset[] }) {
+    const spoken = assets.map(asset => { const pick = historyAssetPick(asset); return pick ? tradePickSpokenLabel(pick, undefined, false) : asset.label })
+    return (
+        <Text style={textStyles.meta} accessibilityLabel={`Received ${assets.length ? spoken.join(' · ') : 'no assets'}`}>
+            {'Received '}
+            {assets.length ? assets.map((asset, index) => <Fragment key={index}>{index ? ' · ' : ''}{receivedAsset(asset)}</Fragment>) : 'no assets'}
+        </Text>
     )
 }
 

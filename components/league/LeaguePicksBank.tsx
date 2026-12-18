@@ -2,7 +2,8 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { Card } from '@/components/ui/Card'
-import { pickLabel } from '@/lib/picks'
+import { pickSlot, pickSpokenLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { View, Text, StyleSheet } from 'react-native'
 import { Fragment, useEffect, useMemo, useState } from 'react'
@@ -63,7 +64,7 @@ function PicksBankYearHeader({ year }: { year: number }) {
 function pickRowLabel(pick: LeaguePickItem, isMine: boolean) {
     const owner = isMine ? 'You' : pick.currentTeamName
     const tradeState = pick.originalOwnerMemberId !== pick.currentOwnerMemberId ? 'traded pick' : 'original pick'
-    return `${pickLabel(pick.seasonYear, pick.round)}, from ${pick.originalTeamName}, owner ${owner}, ${tradeState}`
+    return `${pickSpokenLabel(pick)}, from ${pick.originalTeamName}, owner ${owner}, ${tradeState}`
 }
 
 function PicksBankRow({
@@ -98,15 +99,28 @@ function PicksBankRow({
             accessibilityRole="text"
             accessibilityLabel={label}
         >
-            <View style={[styles.pickLabel, compact && styles.picksBankRoundCompact]}>
-            <Text
-                style={[styles.picksBankRound, mine && tableStyles.textMe]}
-                numberOfLines={1}
-            >
-                {compact ? `${pick.seasonYear} R${pick.round}` : `R${pick.round}`}
-            </Text>
-            <LockedAssetNotice locks={locks} />
-            </View>
+            {compact ? (
+                // The narrow cell gives the slot a line of its own, so a lock icon beside the year cannot squeeze it out.
+                <View style={[styles.picksBankRoundCompact, styles.pickLabelStacked]}>
+                    <View style={styles.pickLabel}>
+                        <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>
+                            {`${pick.seasonYear} R${pick.round}`}
+                        </Text>
+                        <LockedAssetNotice locks={locks} />
+                    </View>
+                    {pickSlot(pick) ? (
+                        <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>{pickSlotText(pick, '')}</Text>
+                    ) : null}
+                </View>
+            ) : (
+                <View style={[styles.pickLabel, styles.pickLabelWide]}>
+                    <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>
+                        {`R${pick.round}`}
+                        {pickSlotText(pick)}
+                    </Text>
+                    <LockedAssetNotice locks={locks} />
+                </View>
+            )}
             <View style={styles.picksBankFromWrap}>
                 <Text style={[styles.picksBankFrom, mine && tableStyles.textMe]} numberOfLines={1}>
                     {pick.originalTeamName}
@@ -449,7 +463,7 @@ export function PicksBankList({
 const styles = StyleSheet.create({
     tableCard: { overflow: 'hidden' },
     column: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
-    picksBankHeaderRound: { width: 56 },
+    picksBankHeaderRound: { width: 120 },
     picksBankHeaderFrom: { flex: 1, marginLeft: spacing.lg },
 
     picksBankHeaderOwner: { flexShrink: 0, marginLeft: spacing.md, textAlign: 'right' },
@@ -463,7 +477,9 @@ const styles = StyleSheet.create({
         minHeight: 28,
         paddingVertical: spacing.xs,
     },
-    pickLabel: { width: 56, flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+    pickLabel: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
+    pickLabelWide: { width: 120 },
+    pickLabelStacked: { flexShrink: 0 },
     picksBankRound: { ...typeScale.row, flexShrink: 1, fontWeight: fontWeight.bold, color: colors.textSecondary },
     picksBankRoundCompact: { width: 88 },
     picksBankFromWrap: {

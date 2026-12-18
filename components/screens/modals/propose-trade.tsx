@@ -469,6 +469,9 @@ export default function ProposeTradeScreen() {
             : Boolean(selectedRecipientId && twoTeamDraft?.hasOffer && twoTeamDraft.hasRequest && !twoTeamDraft.faabError)
     )
     const canSubmit = canAct() && online && !submitting && Boolean(retainedAttempt || canSubmitNew)
+    // A draft that starts, or a pick that moves to another team, can take a selected asset off its team while Review is
+    // open. That holds Send for a reason the manager must act on, not for a roster check still running.
+    const selectionUnavailable = !retainedAttempt && composer.assetsReady && !composer.selectedAssetsAvailable
 
     const handleSubmit = useCallback(async () => {
         if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || !canSubmit) return
@@ -661,8 +664,9 @@ export default function ProposeTradeScreen() {
     if (reviewing) {
         return <PageFrame style={styles.container}>
             <TradeLegalityScreen trade={draft} memberId={myMemberId} teams={rosterPreviews}
-                loading={!canSubmit || rosterPreviews.length === 0} saving={submitting} error={legalityError}
-                onRetry={() => setLegalityAttempt(value => value + 1)} onClose={() => setReviewing(false)} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
+                loading={!selectionUnavailable && (!canSubmit || rosterPreviews.length === 0)} unavailable={selectionUnavailable}
+                saving={submitting} error={composer.rosterError ?? legalityError}
+                onRetry={composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)} onClose={() => setReviewing(false)} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
                 editor={{ incoming: draft.routedItems.filter(item => item.toMemberId === myMemberId),
                     roster: ownPlanRoster.filter(row => !items.some(item => item.kind === 'player' && item.playerId === row.players.id)),

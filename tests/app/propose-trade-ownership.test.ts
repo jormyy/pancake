@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
     userId: 'user-a',
     selectedAssetsAvailable: true,
     assetsLoaded: true,
+    assetsReady: true,
+    rosterError: null as string | null,
+    retryComposer: vi.fn(),
     tradingClosed: false,
     getCurrentSeasonId: vi.fn(),
     invalidateSeasonCache: vi.fn(),
@@ -71,7 +74,7 @@ vi.mock('@/contexts/league-context', () => ({
 }))
 vi.mock('@/hooks/use-multi-team-trade-composer', () => ({
     useMultiTeamTradeComposer: () => ({
-        assetsReady: true,
+        assetsReady: mocks.assetsReady,
         assetsLoaded: mocks.assetsLoaded,
         selectedAssetsAvailable: mocks.selectedAssetsAvailable,
         avgMap: new Map(),
@@ -88,8 +91,8 @@ vi.mock('@/hooks/use-multi-team-trade-composer', () => ({
         prefillFromTrade: mocks.prefillFromTrade,
         prefillFromItems: mocks.prefillFromItems,
         reset: vi.fn(),
-        retry: vi.fn(),
-        rosterError: null,
+        retry: mocks.retryComposer,
+        rosterError: mocks.rosterError,
         rosterLoading: false,
         selectParticipantAsset: vi.fn(),
         removeParticipantAsset: vi.fn(),
@@ -189,6 +192,8 @@ beforeEach(() => {
     mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: true, reasons: [], error: null }])
     mocks.roster = []
     mocks.assetsLoaded = true
+    mocks.assetsReady = true
+    mocks.rosterError = null
     vi.clearAllMocks()
     mocks.userId = 'user-a'
     mocks.selectedAssetsAvailable = true
@@ -774,6 +779,49 @@ it('clears the former actor notes when the mounted composer changes owners', asy
     await act(async () => view.update(React.createElement(ProposeTradeScreen)))
     expect(builder().props.notes).toBe('')
     await act(async () => view.unmount())
+})
+
+const openReview = async () => {
+    let screen!: ReactTestRenderer
+    await act(async () => { screen = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
+    await act(async () => { screen.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
+    await act(async () => { await new Promise(done => setTimeout(done, 250)) })
+    return {
+        screen,
+        status: () => screen.root.findByProps({ testID: 'trade-roster-status' }).findAllByType('Text' as React.ElementType)
+            .map(node => React.Children.toArray(node.props.children).join('')),
+        send: () => screen.root.findByProps({ testID: 'trade-confirm-submit' }),
+    }
+}
+
+// A draft that starts while Review is open takes the selected pick off its team. Send stays locked, and the status says
+// why and how to go on instead of waiting on a roster check that already finished.
+it('names an unavailable selection on the open Review instead of checking the roster', async () => {
+    const review = await openReview()
+    expect(review.status()).toEqual(['Valid roster'])
+    expect(review.send().props.disabled).toBe(false)
+
+    mocks.selectedAssetsAvailable = false
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    expect(review.status()).toEqual(['Unavailable players or picks', '• Close this review and remove them before you send.'])
+    expect(review.send().props.disabled).toBe(true)
+    await act(async () => { await review.send().props.onPress() })
+    expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+    await act(async () => review.screen.unmount())
+})
+
+// A failed read of the selected picks holds the offer until it is read again; Review offers that read.
+it('offers the trade assets retry on the open Review when a pick read fails', async () => {
+    const review = await openReview()
+    mocks.rosterError = 'Network request failed'
+    mocks.assetsReady = false
+    mocks.selectedAssetsAvailable = false
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    const banner = review.screen.root.findByProps({ message: 'Network request failed' })
+    expect(review.send().props.disabled).toBe(true)
+    await act(async () => banner.props.onRetry())
+    expect(mocks.retryComposer).toHaveBeenCalledTimes(1)
+    await act(async () => review.screen.unmount())
 })
 
 it('reveals the editor only after selected participant assets settle', async () => {

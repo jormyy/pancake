@@ -112,6 +112,8 @@ export type LeaguePickItem = {
     originalTeamName: string
     currentOwnerMemberId: string
     currentTeamName: string
+    projectedSlot?: number | null
+    draftSlot?: number | null
 }
 
 export type RookieDraftStartOptions = {

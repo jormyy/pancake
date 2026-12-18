@@ -100,6 +100,7 @@ curl 'https://ceeytbfmwsnzalxlkalc.supabase.co/functions/v1/api/public/v2/teams?
 ```
 
 Successful JSON responses contain `$schema`, `version`, `resource`, `items`, and `nextCursor`.
+A field marked `x-extension` in the schemas arrives only when the request names that extension in a `Pancake-Extensions` header. For example, `Pancake-Extensions: pick-slots` adds each pick's projected slot and slot odds to `pick-values`. The CLI sends this header, and `/public/web` pages always show these fields.
 The CLI uses this API by default. `--api-url` overrides `PANCAKE_API_URL`, which overrides the default.
 JSON is the default for redirected stdout. `--json` and `--text` select the output format.
 Only data goes to stdout. Errors go to stderr.

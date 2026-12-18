@@ -1,5 +1,5 @@
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, create, type ReactTestInstance } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Trade, TradePickItem } from '@/lib/trades'
 import { trade } from '../../helpers/fixtures'
@@ -51,9 +51,9 @@ afterEach(async () => { await act(async () => renderer?.unmount()); renderer = u
 
 it('orders metadata-free server assets from historical picks and saves the result', async () => {
     const picks = [
-        { kind: 'pick', id: 'r2-2030', label: '2030 Round 2', round: 2, seasonYear: 2030, teams: 10 },
-        { kind: 'pick', id: 'r1-2031', label: '2031 Round 1', round: 1, seasonYear: 2031, teams: 10 },
-        { kind: 'pick', id: 'r1-2029', label: '2029 Round 1', round: 1, seasonYear: 2029, teams: 10 },
+        { kind: 'pick', id: 'r2-2030', label: '2030 Round 2 · My team', round: 2, seasonYear: 2030, teams: 10 },
+        { kind: 'pick', id: 'r1-2031', label: '2031 Round 1 · My team', round: 1, seasonYear: 2031, teams: 10 },
+        { kind: 'pick', id: 'r1-2029', label: '2029 Round 1 · My team', round: 1, seasonYear: 2029, teams: 10 },
     ] as const
     const analysis = analyzeDynastyTrade({ leagueId: 'league', seasonYear: 2027, scoringSettings: {} }, 'overall', picks.map(asset => ({
         fromMemberId: 'me', toMemberId: 'them', asset: { ...asset, slot: null, valueBands: { early: 500, mid: 400, late: 300 } },
@@ -66,11 +66,11 @@ it('orders metadata-free server assets from historical picks and saves the resul
     request.mockResolvedValue({ revaluation: { ...value, tradeId: 'history' } })
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
-    const labels = () => renderer!.root.findAllByType('Text' as React.ElementType).flatMap(node =>
-        typeof node.props.children === 'string' && /Round/.test(node.props.children) ? [node.props.children] : [])
-    expect(labels()).toEqual(['2029 Round 1', '2031 Round 1', '2030 Round 2'])
+    const shown = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shown(child)).join('')
+    const labels = () => renderer!.root.findAllByType('Text' as React.ElementType).flatMap(node => /Round/.test(shown(node)) ? [shown(node)] : [])
+    expect(labels()).toEqual(['2029 Round 1 · My team', '2031 Round 1 · My team', '2030 Round 2 · My team'])
     const snapshot = saved.get('snapshot') as { analysis: typeof analysis }
-    expect(snapshot.analysis.assets).toEqual(analysis.assets.map((asset, index) => ({ ...asset, round: picks[index].round, seasonYear: picks[index].seasonYear })))
+    expect(snapshot.analysis.assets).toEqual(analysis.assets.map((asset, index) => ({ ...asset, round: picks[index].round, seasonYear: picks[index].seasonYear, originalTeamName: 'My team' })))
     expect(snapshot.analysis.teams).toEqual(analysis.teams)
     expect(analysis.assets.every(asset => !('round' in asset) && !('seasonYear' in asset))).toBe(true)
     expect(request.mock.calls[0][0]).toBe('/trades/history/revalue')
@@ -80,7 +80,7 @@ it('orders metadata-free server assets from historical picks and saves the resul
     composer.assetsReady = false
     request.mockClear()
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
-    expect(labels()).toEqual(['2029 Round 1', '2031 Round 1', '2030 Round 2'])
+    expect(labels()).toEqual(['2029 Round 1 · My team', '2031 Round 1 · My team', '2030 Round 2 · My team'])
     expect(saved.get('snapshot')).toEqual(snapshot)
     expect(request).not.toHaveBeenCalled()
 })

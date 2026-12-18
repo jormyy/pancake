@@ -1,4 +1,3 @@
-export const PICK_PREDICTION_VERSION = 'pick-finish-v1'
 const PICK_PREDICTION_RULES = {
   fullRosterPlaces: 10,
   halfRosterPlaces: 15,

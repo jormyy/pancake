@@ -90,21 +90,27 @@ BEGIN
     JOIN public.league_members member ON member.id = participant.member_id AND member.league_id = p_league_id
     GROUP BY participant.trade_id, participant.member_id
   ), assets AS (
-    SELECT item.trade_id, item.to_member_id, 'player'::text AS kind, COALESCE(min(player.display_name), 'Player') AS label
+    SELECT item.trade_id, item.to_member_id, 'player'::text AS kind, COALESCE(min(player.display_name), 'Player') AS label,
+      '{}'::jsonb AS pick
     FROM public.trade_items item
     JOIN public.players player ON player.id = item.player_id
     WHERE item.league_id = p_league_id AND item.player_id IS NOT NULL
     GROUP BY item.trade_id, item.to_member_id, item.player_id
     UNION ALL
     SELECT item.trade_id, item.to_member_id, 'pick',
-      min(pick.season_year || ' Round ' || pick.round || ' (orig. ' || COALESCE(owner.team_name, 'Team') || ')')
+      min(pick.season_year || ' Round ' || pick.round || ' (orig. ' || COALESCE(owner.team_name, 'Team') || ')'),
+      jsonb_build_object('seasonYear', min(pick.season_year), 'round', min(pick.round),
+        'originalTeamName', min(COALESCE(owner.team_name, 'Team')), 'projectedSlot', min(pick.projected_slot),
+        'draftSlot', min(slot.pick_in_round))
     FROM public.trade_items item
     JOIN public.draft_picks pick ON pick.id = item.pick_id AND pick.league_id = p_league_id
     LEFT JOIN public.league_members owner ON owner.id = pick.original_owner_id AND owner.league_id = p_league_id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id = pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
     WHERE item.league_id = p_league_id AND item.pick_id IS NOT NULL
     GROUP BY item.trade_id, item.to_member_id, item.pick_id
     UNION ALL
-    SELECT item.trade_id, item.to_member_id, 'faab', '$' || item.faab_amount || ' FAAB'
+    SELECT item.trade_id, item.to_member_id, 'faab', '$' || item.faab_amount || ' FAAB', '{}'::jsonb
     FROM public.trade_items item
     WHERE item.league_id = p_league_id AND item.faab_amount > 0
     GROUP BY item.trade_id, item.to_member_id, item.faab_amount
@@ -113,7 +119,7 @@ BEGIN
     'id', trade.id, 'seasonId', trade.league_season_id, 'completedAt', trade.completed_at,
     'participants', COALESCE((SELECT jsonb_agg(jsonb_build_object(
       'memberId', roster.member_id, 'teamName', COALESCE(member.team_name, 'Team'),
-      'received', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', asset.kind, 'label', asset.label) ORDER BY asset.label)
+      'received', COALESCE((SELECT jsonb_agg(jsonb_build_object('kind', asset.kind, 'label', asset.label) || asset.pick ORDER BY asset.label)
         FROM assets asset WHERE asset.trade_id = trade.id AND asset.to_member_id = roster.member_id), '[]'::jsonb))
       ORDER BY roster.sort_order, COALESCE(member.team_name, 'Team') COLLATE "en-US-x-icu", roster.member_id)
       FROM participants roster

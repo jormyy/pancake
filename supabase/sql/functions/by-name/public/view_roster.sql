@@ -40,7 +40,8 @@ BEGIN
     ) source_fantasy ON true
   WHERE r.member_id = target AND r.league_id = p_league_id AND r.league_season_id = (context->>'seasonId')::uuid;
   picks := COALESCE((SELECT jsonb_agg(jsonb_build_object('assetLocks', COALESCE((SELECT jsonb_agg(lock) FROM jsonb_array_elements(asset_locks) lock WHERE lock->>'assetKind'='pick' AND lock->>'assetId'=pick->>'id'),'[]'), 'kind', 'pick', 'pickId', pick->'id', 'seasonYear', pick->'seasonYear',
-      'round', pick->'round', 'originalTeamName', pick->'originalTeamName')) FROM jsonb_array_elements(
+      'round', pick->'round', 'originalTeamName', pick->'originalTeamName', 'projectedSlot', pick->'projectedSlot',
+      'draftSlot', pick->'draftSlot')) FROM jsonb_array_elements(
       public.view_picks(p_league_id, p_member_id, p_params || jsonb_build_object('targetMemberId', target))->'picks') pick), '[]');
   IF COALESCE((p_params->>'inventoryOnly')::boolean, false) THEN
     RETURN jsonb_build_object('roster', roster, 'picks', picks, 'avgMap', averages, 'avgStatsMap', stats);

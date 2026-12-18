@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270111000000",
+  "candidateVersion": "20270112000300",
   "common": {
     "functions": [
       {
@@ -2963,6 +2963,22 @@
     {
       "filename": "20270111000000_taxi_pick_drops_first.sql",
       "sha256": "6524c0b0326a59c2bdd26ecee724044b886c5ac8e18124c3be8d1bae67f75108"
+    },
+    {
+      "filename": "20270112000000_pick_slot_projections.sql",
+      "sha256": "d89f2d2ef385483d879c8f79696d3a4ccb1d06044e063c13bffa536132a3bbeb"
+    },
+    {
+      "filename": "20270112000100_public_pick_slot_fields.sql",
+      "sha256": "b78d06c249809249887349af9a438a98745a3c53651d0582e2f8a4f9e15a2e6e"
+    },
+    {
+      "filename": "20270112000200_pick_slot_activity_history.sql",
+      "sha256": "426a311627466ccdf0064598cee6bdd86a9f577001b407d947e7cd1d1f6aaed2"
+    },
+    {
+      "filename": "20270112000300_retire_season_finish_pick_prices.sql",
+      "sha256": "ee38a410b0fe949afb1540d13537866db47eb7bfabb99dc8d07e68717cad64d6"
     }
   ],
   "preMigration": {

@@ -1,7 +1,7 @@
 import { supabase } from '../_shared/supabase.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { recordSyncRun, runEdgeInvocation } from '../_shared/syncRuns.ts'
-import { buildPickPredictions, type PickPredictionInput } from '../_shared/pickPredictionWork.ts'
+import { priceLeaguePicks } from '../_shared/pickPredictionWork.ts'
 
 type Result = { data: unknown; error: unknown }
 const rpc = async (name: string, args: Record<string, unknown> = {}) => {
@@ -19,11 +19,7 @@ export async function handlePickPredictionWork(request: Request): Promise<Respon
       const sourceVersion = typeof body.sourceVersion === 'string' ? body.sourceVersion : ''
       const leagues = await rpc('get_pick_prediction_leagues') as string[]
       let updated = 0
-      for (const league of leagues) {
-        const input = await rpc('get_pick_prediction_inputs', { p_league_id: league }) as PickPredictionInput | null
-        if (!input || input.sourceVersion !== sourceVersion) continue
-        updated += Number(await rpc('save_pick_predictions', { p_league_id: league, p_rows: buildPickPredictions(input), p_source_version: sourceVersion }))
-      }
+      for (const league of leagues) updated += await priceLeaguePicks(rpc, league, sourceVersion, true)
       await rpc('complete_pick_prediction_refresh', { p_source_version: sourceVersion })
       return { result: { updated }, rowsAffected: updated }
     }, request)

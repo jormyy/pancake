@@ -8,11 +8,12 @@ import type { Trade, TradeRosterPreview } from '@/lib/trades'
 import { TradeCard } from './TradeCard'
 import { TradeRosterPlanEditor } from './TradeRosterPlanEditor'
 
-export function TradeLegalityScreen({ trade, memberId, teams, loading, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value }: {
+export function TradeLegalityScreen({ trade, memberId, teams, loading, unavailable = false, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value }: {
     trade: Trade
     memberId: string
     teams: TradeRosterPreview[]
     loading: boolean
+    unavailable?: boolean
     saving: boolean
     error: string | null
     onRetry: () => void
@@ -27,7 +28,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, saving, e
     const scrollRef = useRef<ScrollView>(null)
     const own = teams.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
-    const ready = !loading && !saving && (retrying || !error && legal)
+    const ready = !loading && !unavailable && !saving && (retrying || !error && legal)
     const action = mode === 'propose' ? 'Send' : 'Accept'
     return <View style={styles.root} testID="trade-legality-screen">
         <PageHeader title="Review trade" onBack={onClose} backLabel="Close trade review"
@@ -43,10 +44,11 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, saving, e
                 onAccept={onSubmit} onReject={onClose} onVeto={onClose} onWithdraw={onClose} onUndoAcceptance={onClose} onAnalyze={onClose} />
             {value}
             <View style={styles.status} accessibilityLiveRegion="polite" testID="trade-roster-status">
-                <Text style={[textStyles.rowTitle, { color: loading ? colors.textSecondary : legal ? colors.successDark : colors.dangerDark }]}>
-                    {loading ? 'Checking roster…' : legal ? 'Valid roster' : 'Invalid roster'}
+                <Text style={[textStyles.rowTitle, { color: unavailable ? colors.dangerDark : loading ? colors.textSecondary : legal ? colors.successDark : colors.dangerDark }]}>
+                    {unavailable ? 'Unavailable players or picks' : loading ? 'Checking roster…' : legal ? 'Valid roster' : 'Invalid roster'}
                 </Text>
-                {!loading && !legal && own ? tradeRosterReasons(own).map(reason => <Text key={reason} numberOfLines={1} style={textStyles.meta}>• {reason}</Text>) : null}
+                {unavailable ? <Text style={textStyles.meta}>• Close this review and remove them before you send.</Text>
+                    : !loading && !legal && own ? tradeRosterReasons(own).map(reason => <Text key={reason} numberOfLines={1} style={textStyles.meta}>• {reason}</Text>) : null}
             </View>
             {error ? <ErrorBanner message={error} onRetry={onRetry} /> : null}
             <TradeRosterPlanEditor {...editor} preview={own} disabled={saving || !own} />

@@ -2,7 +2,7 @@ import definitions from './policy.json' with { type: 'json' }
 import contract from './schema-v2.json' with { type: 'json' }
 
 export type Resource = keyof typeof definitions.resources
-export type Shape = { type?: string | string[]; const?: unknown; enum?: unknown[]; properties?: Record<string, Shape>; items?: Shape; maxLength?: number; maxItems?: number; 'x-overflow'?: string }
+export type Shape = { type?: string | string[]; const?: unknown; enum?: unknown[]; properties?: Record<string, Shape>; items?: Shape; maxLength?: number; maxItems?: number; 'x-overflow'?: string; 'x-extension'?: string }
 type Rule = { field: string; op: string; value?: unknown }
 export type Definition = { fields: Record<string, { schema: Shape }>; filters: Record<string, string[]>; order: string[]; direction?: string; visibility: Rule[] }
 export const publicContract = contract
@@ -10,6 +10,16 @@ export const policy = definitions
 export const READS_PER_MINUTE = 240
 export const resourceNames = Object.keys(definitions.resources) as Resource[]
 export const definition = (resource: Resource) => definitions.resources[resource] as Definition
+const listOf = (resource: Resource) => publicContract.resources[resource].properties.items as Shape
+export const extensionNames: ReadonlySet<string> = new Set(resourceNames.flatMap(resource =>
+  Object.values(listOf(resource).items!.properties!).flatMap(shape => shape['x-extension'] ? [shape['x-extension']] : [])))
+
+// The list shape one response serializes: it leaves out each field whose extension the client did not ask for.
+export function listShape(resource: Resource, extensions: ReadonlySet<string>): Shape {
+  const list = listOf(resource), fields = list.items!.properties!
+  const kept = Object.entries(fields).filter(([, shape]) => !shape['x-extension'] || extensions.has(shape['x-extension']))
+  return kept.length === Object.keys(fields).length ? list : { ...list, items: { ...list.items, properties: Object.fromEntries(kept) } }
+}
 
 export function publicValue(value: unknown, schema: Shape): unknown {
   if (schema.const !== undefined) {

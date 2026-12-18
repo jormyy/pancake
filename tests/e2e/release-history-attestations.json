@@ -4047,6 +4047,34 @@
       "statementCount": 6,
       "statementsSha256": "a025f6ad762810caf34f26af791e61738d55f294afa5a757a328f0894f638118",
       "sha256": "6524c0b0326a59c2bdd26ecee724044b886c5ac8e18124c3be8d1bae67f75108"
+    },
+    {
+      "name": "pick_slot_projections",
+      "version": "20270112000000",
+      "statementCount": 20,
+      "statementsSha256": "19ea68b6f133965226f70550d534d8211c47456f67689d2abac63bc9fda6a02a",
+      "sha256": "d89f2d2ef385483d879c8f79696d3a4ccb1d06044e063c13bffa536132a3bbeb"
+    },
+    {
+      "name": "public_pick_slot_fields",
+      "version": "20270112000100",
+      "statementCount": 11,
+      "statementsSha256": "9d763b267609fbc05989ea3aaed3ef2178937a041ef9f29c0cabad97bbddccc3",
+      "sha256": "b78d06c249809249887349af9a438a98745a3c53651d0582e2f8a4f9e15a2e6e"
+    },
+    {
+      "name": "pick_slot_activity_history",
+      "version": "20270112000200",
+      "statementCount": 5,
+      "statementsSha256": "b166d25f02e929865815ef8dc9570028578e742000b7a4af3b115ba952bd7f33",
+      "sha256": "426a311627466ccdf0064598cee6bdd86a9f577001b407d947e7cd1d1f6aaed2"
+    },
+    {
+      "name": "retire_season_finish_pick_prices",
+      "version": "20270112000300",
+      "statementCount": 1,
+      "statementsSha256": "83247ad69b7bddf48e65fdd510b6316c6897dfb7c25f3a5f7dfd121ef510b63a",
+      "sha256": "ee38a410b0fe949afb1540d13537866db47eb7bfabb99dc8d07e68717cad64d6"
     }
   ]
 }

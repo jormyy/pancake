@@ -86,6 +86,22 @@ it('uses the same component for submitted summaries, multi-team review, and acti
     expect(labels[0]).toBe("2029 Round 1 (orig. Mike's Minions) — from Mike's Minions → to You")
 })
 
+// Trading a pick stays locked once its draft starts; the review of an offer that selected it before then still names
+// it with the real slot its draft gave it.
+it('names a pick its team can no longer trade with its real slot in the review', async () => {
+    const started = { ...picks[0], projectedSlot: 2, draftSlot: 3 }
+    const context = { viewerMemberId: 'matthew', memberNames: { mike: "Mike's Minions", matthew: 'Matthew' } }
+    const participants = ['matthew', 'mike'].map(memberId => ({ memberId, destinationIds: [memberId === 'mike' ? 'matthew' : 'mike'], defaultDestinationId: memberId === 'mike' ? 'matthew' : 'mike',
+        roster: [], picks: [], unavailablePicks: memberId === 'mike' ? [started] : [], selectedPlayerIds: new Set<string>(), selectedPickIds: new Set(memberId === 'mike' ? [started.pickId] : []),
+        playerDestinationIds: {}, pickDestinationIds: {}, faabInputs: {} }))
+    const callback = vi.fn()
+    await act(async () => { screen = create(React.createElement(MultiTeamTradeBuilder, { participants, items: [started], myMemberId: 'matthew', faabEnabled: false, notesError: null, expirationError: null,
+        rosterError: null, rosterLoading: false, avgMap: new Map(), avgStatsMap: new Map(), participantName: id => context.memberNames[id as 'mike' | 'matthew'], reviewOnly: true, showTerms: false,
+        onRetry: callback, onTogglePlayer: callback, onTogglePick: callback, onRemoveAsset: callback, onPlayerDestinationChange: callback, onPickDestinationChange: callback, onFaabChange: callback })) })
+    const labels = screen.root.findAllByType(TradePickLabel).map(node => tradePickLabel(node.props.pick, node.props.context, node.props.showDirection))
+    expect(labels).toEqual(["2029 Round 1 (1.03) (orig. Mike's Minions) — from Mike's Minions → to You"])
+})
+
 it('keeps the full pick label in the acceptance confirmation', () => {
     const offer = trade({ proposerMemberId: 'matthew', proposerTeamName: 'Matthew', recipientMemberId: 'mike', recipientTeamName: "Mike's Minions", routedItems: picks })
     expect(tradeAcceptanceSummary(offer, [], 'matthew')).toContain("2029 Round 1 (orig. Mike's Minions) — from Mike's Minions → to You")

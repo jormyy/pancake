@@ -6,7 +6,8 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
-import { pickLabel } from '@/lib/picks'
+import { pickLabel, pickSpokenLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import MaterialIcons from '@expo/vector-icons/MaterialIcons'
 import { View, Text, StyleSheet } from 'react-native'
@@ -91,7 +92,7 @@ function PickRow({
             disabled={checking || locks.length > 0 || blocked && !selected}
             accessibilityRole="button"
             accessibilityState={{ disabled: checking || locks.length > 0 || blocked && !selected }}
-            label={`${action} ${pickLabel(pick.seasonYear, pick.round)} pick via ${pick.originalTeamName} for trade`}
+            label={`${action} ${pickSpokenLabel(pick)} pick via ${pick.originalTeamName} for trade`}
             testID={testID}
             id={testID}
         >
@@ -100,7 +101,7 @@ function PickRow({
             </View>
             <View style={styles.playerInfo}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 }}>
-                    <Text style={[styles.playerName, selected && styles.playerNameSelected]} numberOfLines={1}>{pickLabel(pick.seasonYear, pick.round)}</Text>
+                    <Text style={[styles.playerName, selected && styles.playerNameSelected]} numberOfLines={2}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
                     <LockedAssetNotice locks={locks} />
                 </View>
                 <Text style={styles.playerMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>

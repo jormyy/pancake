@@ -806,7 +806,13 @@
             "late": 1
           },
           "predictedAt": "sample",
-          "predictionVersion": "sample"
+          "predictionVersion": "sample",
+          "projectedSlot": 1,
+          "projectedSlotOdds": [
+            1
+          ],
+          "slotProjectionVersion": "sample",
+          "slotProjectedAt": "sample"
         }
       ],
       "nextCursor": null

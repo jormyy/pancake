@@ -123,10 +123,14 @@ See [scheduler operations](../../docs/operations.md#dispatcher-and-work-queue) f
 
 ```sh
 npm run test:bench:profile
+npm run bench:pick-slots
 SUPABASE_DB_URL=postgresql://postgres:postgres@127.0.0.1:56322/postgres npm run test:db:skipped-week-certificates
 deno test --no-lock --node-modules-dir=none -A scripts/bench/profile-span-certificates.ts -- --before ../before --out ../evidence/span-certificates.json
 ```
 
+`npm run bench:pick-slots` runs the pick slot speed test ten times in fresh processes and fails unless 95% of all their timed calls take under 10 ms.
+Each of those runs, like the one in the quality gate, fails alone when its median reaches 10 ms or its 95th percentile reaches 15 ms.
+Run it after changing `core/src/picks/projectedSlots.ts` and before a release, with no competing workload.
 The database command requires the isolated migrated stack.
 The span profile reuses that stack and writes external evidence.
 Its baseline must contain the unchanged scorer pinned in `scripts/bench/profile-span-certificates.ts`.

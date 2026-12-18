@@ -8,9 +8,14 @@ DECLARE v_scope record; v_scan bigint;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- The picks get_pick_prediction_inputs can price: a set draft slot, or an unused pick's slot odds for its team count.
   IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.round BETWEEN 1 AND 3
     AND EXISTS(SELECT 1 FROM public.league_seasons WHERE league_id=pick.league_id)
-    AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version) THEN
+    AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
+      OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
+        AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=pick.league_id)))) THEN
     RAISE EXCEPTION 'Every league pick must refresh before trade re-analysis.' USING ERRCODE='40001';
   END IF;
   PERFORM public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');

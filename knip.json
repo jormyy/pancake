@@ -72,6 +72,7 @@
     "scripts/bench/profile.ts",
     "scripts/bench/profile-compare.ts",
     "scripts/bench/profile-report.ts",
+    "scripts/bench/pick-slot-runs.ts",
     "scripts/bench/profile.test.ts",
     "supabase/tests/db/*.{ts,mjs}",
     "scripts/bench/oracle.test.ts",

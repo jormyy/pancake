@@ -6,6 +6,9 @@ import type { RosterPlayer } from '@/lib/roster'
 import { curveTradeValue, type DynastyTradeAnalysis } from '@pancake/core'
 import { curvedAssetValue, tradeComparison, formatTradeValue } from '@/lib/trade-estimates'
 import { borderWidth, colors, componentTokens, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { analysedPick, tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
+import { pickLabel } from '@/lib/picks'
+import { pickSlotText } from '@/components/PickSlotText'
 
 export function TradeAnalysisSummary({
     analysis,
@@ -58,6 +61,7 @@ export function TradeAnalysisSummary({
                 <View>
                     {orderTradeAssets(analysis.assets, tradeAnalysisAssetOrder).map((asset) => {
                         const player = players.find(item => item.players.id === asset.assetId)?.players
+                        const pick = analysedPick(asset)
                         return (
                             <View key={`${asset.kind}:${asset.assetId}`} style={styles.assetRow}>
                                 <View style={styles.assetHeading}>
@@ -65,7 +69,9 @@ export function TradeAnalysisSummary({
                                         positions={player?.eligible_positions ?? (player?.position ? [player.position] : [])}
                                         injuryStatus={player?.injury_status} yearsExp={player?.years_exp} careerGames={player?.career_regular_season_games}
                                         stats={<Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>} /> : <View style={styles.assetCopy}>
-                                        <Text style={styles.assetName} numberOfLines={1}>{asset.label}</Text>
+                                        <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={pick ? tradeAnalysisPickLabel(pick, true) : undefined}>
+                                            {pick ? <>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}{` · ${pick.originalTeamName}`}</> : asset.label}
+                                        </Text>
                                         <Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>
                                     </View>}
                                 </View>

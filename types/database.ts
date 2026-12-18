@@ -379,9 +379,13 @@ export type Database = {
           prediction_details: Json | null
           prediction_source_sha256: string | null
           prediction_version: string | null
+          projected_slot: number | null
+          projected_slot_odds: number[] | null
           rookie_draft_id: string | null
           round: number
           season_year: number
+          slot_projected_at: string | null
+          slot_projection_version: string | null
           used_at: string | null
         }
         ComputedFields: never
@@ -399,9 +403,13 @@ export type Database = {
           prediction_details?: Json | null
           prediction_source_sha256?: string | null
           prediction_version?: string | null
+          projected_slot?: number | null
+          projected_slot_odds?: number[] | null
           rookie_draft_id?: string | null
           round: number
           season_year: number
+          slot_projected_at?: string | null
+          slot_projection_version?: string | null
           used_at?: string | null
         }
         Update: {
@@ -418,9 +426,13 @@ export type Database = {
           prediction_details?: Json | null
           prediction_source_sha256?: string | null
           prediction_version?: string | null
+          projected_slot?: number | null
+          projected_slot_odds?: number[] | null
           rookie_draft_id?: string | null
           round?: number
           season_year?: number
+          slot_projected_at?: string | null
+          slot_projection_version?: string | null
           used_at?: string | null
         }
         Relationships: [
@@ -6372,6 +6384,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      enqueue_pick_slot_projections: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
       enqueue_rookie_pick_notification: {
         Args: {
           p_draft_id: string
@@ -6748,6 +6764,7 @@ export type Database = {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
+      get_pick_slot_inputs: { Args: { p_league_id: string }; Returns: Json }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -7419,6 +7436,15 @@ export type Database = {
       }
       save_pick_predictions: {
         Args: { p_league_id: string; p_rows: Json; p_source_version: string }
+        Returns: number
+      }
+      save_pick_slot_projections: {
+        Args: {
+          p_league_id: string
+          p_read_at: string
+          p_rows: Json
+          p_version: string
+        }
         Returns: number
       }
       save_trade_estimate_quote: {

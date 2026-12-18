@@ -44,6 +44,7 @@ async function routeApiRequest(req: Request): Promise<Response> {
   }
   if (req.method === 'POST') {
     if (path === '/trades/pick-values-work') return (await import('./pickPredictionWork.ts')).handlePickPredictionWork(req)
+    if (path === '/picks/slot-projections-work') return (await import('./pickSlotProjectionWork.ts')).handlePickSlotProjectionWork(req)
     if (path === '/trades/estimate-work') return (await import('./tradeEstimateWork.ts')).handleTradeEstimateWork(req)
     if (path === '/trades/activation-work') return (await import('./tradeEstimateWork.ts')).handleTradeActivationWork(req)
   }

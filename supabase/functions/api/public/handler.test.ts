@@ -1,5 +1,5 @@
 import { createLimiter, createPublicHandler, publicContract, resourceNames, type PublicRead } from './handler.ts'
-import type { Shape } from './policy.ts'
+import { extensionNames, type Shape } from './policy.ts'
 import { cell, columns } from './web.ts'
 
 const league = '11111111-1111-4111-8111-111111111111'
@@ -124,7 +124,7 @@ function table(text: string) {
 for (const resource of resourceNames) Deno.test(`public web ${resource} shows the JSON records without private fields`,async () => {
   const item={...sample(publicContract.resources[resource].properties.items.items) as Record<string,unknown>,leagueId:league,name:'Pipe | Name'}
   const handler=createPublicHandler(webSource(()=>[{...item,notes:'SECRET',email:'SECRET'},{...item,id:'second',notes:'SECRET'}]))
-  const json=await (await handler(request(resource,'&limit=1'),`/public/v2/${resource}`))!.json()
+  const json=await (await handler(request(resource,'&limit=1',{'pancake-extensions':[...extensionNames].join(', ')}),`/public/v2/${resource}`))!.json()
   const response=(await handler(new Request(request(resource,'&limit=1').url.replace('/v2/','/web/')),`/public/web/${resource}`))!
   assert(response.status===200&&response.headers.get('content-type')==='text/markdown; charset=utf-8')
   const text=await response.text()

@@ -4,7 +4,7 @@ import { formatLeagueDateTime } from '@/lib/timezone'
 import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { Badge } from '@/components/ui/Badge'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
-import { tradePickContext, tradePickLabel, type TradePickContext } from '@/lib/trade-pick-label'
+import { tradePickContext, tradePickSpokenLabel, type TradePickContext } from '@/lib/trade-pick-label'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { View, Text, StyleSheet } from 'react-native'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
@@ -129,7 +129,7 @@ function TradeItemLine({ item, showContext = true, pickContext, onOpen }: { item
         )
     }
     const Row = onOpen ? MotionPressable : View
-    const details = onOpen ? { onPress: onOpen, accessibilityRole: 'button' as const, accessibilityLabel: `Show trade details for ${item.kind === 'pick' ? tradePickLabel(item, pickContext) : `$${item.amount} FAAB`}` } : {}
+    const details = onOpen ? { onPress: onOpen, accessibilityRole: 'button' as const, accessibilityLabel: `Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}` } : {}
     if (item.kind === 'faab') {
         return (
             <Row {...details} style={[styles.assetRow, onOpen && styles.assetLink]}>
