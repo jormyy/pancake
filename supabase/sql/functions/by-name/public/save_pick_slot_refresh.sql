@@ -104,19 +104,30 @@ BEGIN
   -- A successful legacy price save has no compact-read timestamp to advance this watermark. Revalidate bands under
   -- the same lock so an earlier optimized read cannot restore them; float8 matches the workers' JavaScript wire values.
   IF EXISTS(
-    WITH target_bands AS MATERIALIZED (
-      SELECT value.round,value.draft_year,jsonb_object_agg(value.tier,value.trade_value) AS bands
-      FROM public.get_dynasty_pick_values(p_league_id) value GROUP BY value.round,value.draft_year
-    ), price_input AS (
-      SELECT row FROM jsonb_array_elements(p_price_rows) row WHERE (row->>'priced')::boolean
+    WITH bands AS MATERIALIZED (
+      SELECT value.round,value.draft_year,value.tier,value.trade_value
+      FROM public.get_dynasty_pick_values(p_league_id) value
+    ), price_input AS MATERIALIZED (
+      SELECT pick.id,pick.season_year AS draft_year,pick.round,row
+      FROM jsonb_array_elements(p_price_rows) row
+        JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+      WHERE (row->>'priced')::boolean
+    ), targets AS MATERIALIZED (
+      SELECT DISTINCT draft_year,round FROM price_input
+    ), resolved_bands AS MATERIALIZED (
+      SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
+      FROM targets target JOIN LATERAL (
+        SELECT band.draft_year FROM bands band WHERE band.round=target.round
+        ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
+      ) nearest ON true
+      JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
+      GROUP BY target.draft_year,target.round
     )
-    SELECT 1 FROM price_input input JOIN public.draft_picks pick ON pick.id=(input.row->>'id')::uuid AND pick.league_id=p_league_id
-    WHERE NOT EXISTS(SELECT 1 FROM target_bands band WHERE band.round=pick.round
-      AND band.draft_year=(SELECT nearest.draft_year FROM target_bands nearest WHERE nearest.round=pick.round
-        ORDER BY abs(nearest.draft_year-pick.season_year),nearest.draft_year LIMIT 1)
-      AND (band.bands->>'early')::float8=(input.row->'bands'->>'early')::float8
-      AND (band.bands->>'mid')::float8=(input.row->'bands'->>'mid')::float8
-      AND (band.bands->>'late')::float8=(input.row->'bands'->>'late')::float8)) THEN
+    SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
+      AND (band.values->>'early')::float8=(input.row->'bands'->>'early')::float8
+      AND (band.values->>'mid')::float8=(input.row->'bands'->>'mid')::float8
+      AND (band.values->>'late')::float8=(input.row->'bands'->>'late')::float8
+    WHERE band.draft_year IS NULL) THEN
     RETURN jsonb_build_object('stale','bands','updated',0,'projected',0,'priced',0);
   END IF;
 
