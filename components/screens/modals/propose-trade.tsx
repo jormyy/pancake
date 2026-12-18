@@ -25,6 +25,7 @@ import { colors, controlSize, fontWeight, layout, radii, spacing, typeScale } fr
 import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
+import { useLeagueDay } from '@/hooks/use-league-day'
 import { useMultiTeamTradeComposer } from '@/hooks/use-multi-team-trade-composer'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDynastyTradeAnalysis } from '@/hooks/use-dynasty-trade-analysis'
@@ -34,6 +35,7 @@ import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import { confirmAction, showAlert, showSuccess } from '@/lib/alert'
 import { getErrorMessage, RequestError } from '@/lib/shared/errors'
 import { getLeagueMembers, isTradingClosed } from '@/lib/league'
+import { leagueTimezone } from '@/lib/league-timezones'
 import { rosterLimits } from '@/lib/roster-capacity'
 import {
     buildTradeComposerPayload,
@@ -431,6 +433,8 @@ export default function ProposeTradeScreen() {
             tradeDeadline: currentLeague?.trade_deadline,
         })
         : null
+    // The deadline can pass while Review is open without a league update or a focus change.
+    useLeagueDay(currentLeague?.timezone ?? leagueTimezone(leagueId))
     const tradingClosed = isTradingClosed(currentLeague)
     const withinItemLimit = items.length <= MAX_TRADE_ITEMS
     const itemLimitMessage = items.length > MAX_TRADE_ITEMS
@@ -469,9 +473,12 @@ export default function ProposeTradeScreen() {
             : Boolean(selectedRecipientId && twoTeamDraft?.hasOffer && twoTeamDraft.hasRequest && !twoTeamDraft.faabError)
     )
     const canSubmit = canAct() && online && !submitting && Boolean(retainedAttempt || canSubmitNew)
-    // A draft that starts, or a pick that moves to another team, can take a selected asset off its team while Review is
-    // open. That holds Send for a reason the manager must act on, not for a roster check still running.
-    const selectionUnavailable = !retainedAttempt && composer.assetsReady && !composer.selectedAssetsAvailable
+    // A lost reply can be retried with the original request even after the window or selection changes, but not offline.
+    const sendBlock = !online ? 'offline'
+        : retainedAttempt ? undefined
+        : tradingClosed ? 'closed'
+        : composer.assetsReady && !composer.selectedAssetsAvailable ? 'unavailable'
+        : undefined
 
     const handleSubmit = useCallback(async () => {
         if (!canAct() || !ownerIdentity || !ownsOwner(ownerIdentity) || submissionRef.current || !canSubmit) return
@@ -664,7 +671,7 @@ export default function ProposeTradeScreen() {
     if (reviewing) {
         return <PageFrame style={styles.container}>
             <TradeLegalityScreen trade={draft} memberId={myMemberId} teams={rosterPreviews}
-                loading={!selectionUnavailable && (!canSubmit || rosterPreviews.length === 0)} unavailable={selectionUnavailable}
+                loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
                 saving={submitting} error={composer.rosterError ?? legalityError}
                 onRetry={composer.rosterError ? composer.retry : () => setLegalityAttempt(value => value + 1)} onClose={() => setReviewing(false)} onSubmit={handleSubmit} mode="propose" retrying={Boolean(retainedAttempt)}
                 value={valueCard(false)}
