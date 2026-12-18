@@ -4052,8 +4052,8 @@
       "name": "pick_slot_projections",
       "version": "20270112000000",
       "statementCount": 20,
-      "statementsSha256": "9535bf88335f15cdc52f7aeda76dfa3d0117f433919f5fff77f972e023430c1a",
-      "sha256": "b4fb7ec81c2072dc10bce5e9d6128967c77cdea31c0b345af81e584072899580"
+      "statementsSha256": "19ea68b6f133965226f70550d534d8211c47456f67689d2abac63bc9fda6a02a",
+      "sha256": "d89f2d2ef385483d879c8f79696d3a4ccb1d06044e063c13bffa536132a3bbeb"
     },
     {
       "name": "public_pick_slot_fields",

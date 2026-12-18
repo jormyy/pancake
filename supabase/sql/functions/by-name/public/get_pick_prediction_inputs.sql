@@ -18,8 +18,9 @@ BEGIN
   -- complete_pick_prediction_refresh waits only on picks that have one or the other.
   SELECT jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,
     'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'teamCount',team_count,
-    -- The daily projection gives odds to picks of the league's future pick years, and to last season's once every
-    -- team has a standing from it, as get_pick_slot_inputs reads them; no other pick can get slot odds.
+    -- Without a set draft slot, a pick gets slot odds from the daily projection only in the league's future pick
+    -- years, or in last season's once every team has a standing from it, as get_pick_slot_inputs reads them. A pick
+    -- with a set slot is priced from that slot.
     'futurePickYears',(SELECT future_pick_years FROM public.leagues WHERE id=p_league_id),
     'previousStandings',previous_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM public.league_members member
       WHERE member.league_id=p_league_id AND NOT EXISTS(SELECT 1 FROM public.standings standing
