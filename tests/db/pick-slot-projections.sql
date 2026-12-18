@@ -414,13 +414,11 @@ BEGIN
   INSERT INTO price_fixture VALUES(trade);
 END;
 $$;
--- The trade scorer values a pick at its set slot's tier band, thirds of the league's three teams, and at the middle
--- band before a slot is set; estimate and reanalysis give the band their inputs hand it that way.
-CREATE FUNCTION pg_temp.scored_band(p_pick jsonb) RETURNS jsonb LANGUAGE sql AS $$
-  SELECT p_pick->'valueBands'->(CASE WHEN p_pick->'slot'='null'::jsonb THEN 'mid' WHEN (p_pick->>'slot')::int=1 THEN 'early'
-    WHEN (p_pick->>'slot')::int=2 THEN 'mid' ELSE 'late' END)
-$$;
-CREATE FUNCTION pg_temp.pick_prices(p_pick uuid) RETURNS jsonb LANGUAGE plpgsql AS $$
+-- Trade cards, details and the public page price a pick here. A quote and a re-analysis price it in the trade
+-- service's scorer, so each named state keeps their real inputs; pick-slot-quote-scoring.mts scores them and checks
+-- the prices this recipe names for that state.
+CREATE TEMP TABLE scored_inputs(ord bigserial, state text, pick uuid, kind text, input jsonb);
+CREATE FUNCTION pg_temp.pick_prices(p_pick uuid, p_state text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql AS $$
 DECLARE f record; trade uuid:=(SELECT trade_id FROM price_fixture); key text:=repeat('c',64); estimate jsonb; reanalysis jsonb;
   public_row jsonb;
 BEGIN
@@ -434,13 +432,14 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',f.user_ids[2]::text,true);
   SELECT item INTO public_row FROM jsonb_array_elements(public.public_read_v2(f.league_id,'pick-values','{}',key)->'items') item
     WHERE item->>'id'=p_pick::text;
+  IF p_state IS NOT NULL THEN
+    INSERT INTO scored_inputs(state,pick,kind,input) VALUES(p_state,p_pick,'estimate',estimate),(p_state,p_pick,'reanalysis',reanalysis);
+  END IF;
   RETURN jsonb_build_object(
     'card',(SELECT item->'tradeValue' FROM jsonb_array_elements(public.get_trade_cards(f.league_id,f.member_ids[2],ARRAY[trade])->0->'routedItems') item
       WHERE item->>'pickId'=p_pick::text),
     'detail',(SELECT item->'tradeValue' FROM jsonb_array_elements(public.view_trade_details(f.league_id,f.member_ids[2],
       jsonb_build_object('tradeId',trade,'includeRosterPreview',false))->'trade'->'routedItems') item WHERE item->>'pickId'=p_pick::text),
-    'estimate',(SELECT pg_temp.scored_band(pick) FROM jsonb_array_elements(estimate->'picks') pick WHERE pick->>'id'=p_pick::text),
-    'reanalysis',(SELECT pg_temp.scored_band(pick) FROM jsonb_array_elements(reanalysis->'picks') pick WHERE pick->>'id'=p_pick::text),
     'public',public_row->'predictedTradeValue');
 END;
 $$;
@@ -472,8 +471,8 @@ DO $$
 DECLARE f record; draft uuid; odds jsonb[]:=ARRAY['[0.6,0.3,0.1]','[0.3,0.4,0.3]','[0.1,0.3,0.6]']::jsonb[];
 BEGIN
   SELECT * INTO f FROM slot_fixture;
-  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5])='{"card":600,"detail":600,"estimate":600,"reanalysis":600,"public":600}'::jsonb,
-    'every trade reader shows a price made from the current slot odds');
+  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5],'priced from slot odds')='{"card":600,"detail":600,"public":600}'::jsonb,
+    'trade cards, details and the public page show a price made from the current slot odds');
   PERFORM pg_temp.check_rules((pg_temp.pick_prices(f.pick_ids[6])->>'card')::numeric=400,'trade cards show the other pick''s price');
   -- The draft order now sets the third team's pick first, after it was priced as likely third.
   SELECT draft_id INTO draft FROM public.snake_draft_picks WHERE draft_pick_id=f.pick_ids[4];
@@ -488,8 +487,8 @@ BEGIN
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM public.draft_picks WHERE id=ANY(f.pick_ids) AND num_nonnulls(predicted_tier_odds,
     predicted_trade_value,predicted_value_bands,prediction_details,prediction_version,predicted_at,prediction_source_sha256)>0),
     'new slot odds drop every price and its details made from the earlier odds');
-  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5])='{"card":500,"detail":500,"estimate":500,"reanalysis":500,"public":null}'::jsonb,
-    'after new odds and a failed pricing, every trade reader falls back to the round''s middle value');
+  PERFORM pg_temp.check_rules(pg_temp.pick_prices(f.pick_ids[5],'new odds, pricing failed')='{"card":500,"detail":500,"public":null}'::jsonb,
+    'after new odds and a failed pricing, trade cards and details fall back to the round''s middle value');
 END;
 $$;
 
@@ -501,18 +500,18 @@ DECLARE f record; prices jsonb;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE public.snake_draft_picks SET pick_in_round=2 WHERE draft_pick_id=f.pick_ids[6];
-  prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices-'public'='{"card":500,"detail":500,"estimate":500,"reanalysis":500}'::jsonb,
-    'every trade reader values the second slot of three at the middle tier');
+  prices:=pg_temp.pick_prices(f.pick_ids[6],'second slot of three');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":500,"detail":500}'::jsonb,
+    'trade cards and details value the second slot of three at the middle tier');
   UPDATE public.snake_draft_picks SET pick_in_round=3 WHERE draft_pick_id=f.pick_ids[6];
-  prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices-'public'='{"card":300,"detail":300,"estimate":300,"reanalysis":300}'::jsonb,
-    'every trade reader values the third slot of three at the late tier');
+  prices:=pg_temp.pick_prices(f.pick_ids[6],'third slot of three');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":300,"detail":300}'::jsonb,
+    'trade cards and details value the third slot of three at the late tier');
   -- The pick's stored price and bands were dropped with the earlier odds, so only the nearest year's bands remain.
   UPDATE public.dynasty_pick_values SET draft_year=2093,trade_value=trade_value+10 WHERE draft_year=2092 AND round=1;
-  prices:=pg_temp.pick_prices(f.pick_ids[6]);
-  PERFORM pg_temp.check_rules(prices-'public'='{"card":310,"detail":310,"estimate":310,"reanalysis":310}'::jsonb,
-    'with no bands for the pick''s own year, quotes, reanalysis, trade cards and details use the nearest year''s');
+  prices:=pg_temp.pick_prices(f.pick_ids[6],'nearest year bands');
+  PERFORM pg_temp.check_rules(prices-'public'='{"card":310,"detail":310}'::jsonb,
+    'with no bands for the pick''s own year, trade cards and details use the nearest year''s');
   UPDATE public.dynasty_pick_values SET draft_year=2092,trade_value=trade_value-10 WHERE draft_year=2093 AND round=1;
   UPDATE public.snake_draft_picks SET pick_in_round=1 WHERE draft_pick_id=f.pick_ids[6];
 END;
@@ -609,5 +608,12 @@ BEGIN
 END;
 $$;
 
+\if :{?emit_scored_inputs}
+\pset tuples_only on
+\pset format unaligned
+SELECT concat_ws(chr(9),'scored-input',state,pick,kind,input::text) FROM scored_inputs ORDER BY ord;
+\pset tuples_only off
+\pset format aligned
+\endif
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;
