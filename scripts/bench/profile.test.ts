@@ -29,9 +29,9 @@ Deno.test('only the published rankings selector permits an external POST', async
 // The feature's speed target: a league's pick projection under 10 ms. The fixture is a real league in week 9 with
 // 150 picks. The 200 calls after the first all count, with no warm-up left out. One run fails when their median
 // reaches 10 ms or their 95th percentile reaches 15 ms; the 10 ms bound on 95% of calls holds across ten runs pooled,
-// which `npm run bench:pick-slots` checks. A single run's slowest 5% follow its host: on a shared Linux machine,
-// stretches of 5 to 9 calls ran 1.6 to 2.3 times slower with no compile or garbage collection during them, so a
-// 10 ms bound on one run's 95th percentile failed about 1 run in 20 with no code change.
+// which `npm run bench:pick-slots` checks. Slow calls come in stretches, 5 to 9 consecutive calls at 1.6 to 2.3 times
+// the median, so one or two stretches decide a single run's 95th percentile; pooling the calls of ten fresh processes
+// measures the share of calls under 10 ms across runs instead.
 // The Edge job projects league after league in one process, so each timed call follows an untimed one on a league
 // of another shape, with one draft year fewer, whose leftovers in the engine's shared buffers must not slow it.
 // The first call in a fresh process runs the engine before V8 has compiled it: V8's optimizing compile of the two
