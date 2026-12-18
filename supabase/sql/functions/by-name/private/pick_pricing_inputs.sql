@@ -1,11 +1,12 @@
 -- Shared pick-pricing read for the daily and source-publication workers.
--- Each distinct draft year and round resolves its nearest bands once and reuses them for that year's picks.
+-- Each distinct draft year and round resolves its nearest bands once. Source eligibility and the trade-reanalysis
+-- barrier still include soft-deleted leagues, so this read must keep the legacy reader's scope.
 CREATE OR REPLACE FUNCTION private.pick_pricing_inputs(p_league_id uuid)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH league_context AS (
     SELECT league.future_pick_years,season.season_year
     FROM public.leagues league JOIN public.league_seasons season ON season.league_id=league.id
-    WHERE league.id=p_league_id AND league.deleted_at IS NULL
+    WHERE league.id=p_league_id
     ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1
   ), season_context AS (
     SELECT context.*,(SELECT previous.id FROM public.league_seasons previous

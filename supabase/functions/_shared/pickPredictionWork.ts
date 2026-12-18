@@ -57,6 +57,7 @@ export function buildPickPredictions(input: PickPredictionInput): PickPrediction
 // has its standing. A retained pick outside them never gets odds, so projecting for it would rewrite every pick's odds
 // on each publication and still leave it unpriced.
 function needsSlotOdds(input: PickPredictionInput): boolean {
+  if (input.teamCount < 2) return false
   const seasonYear = Number(input.seasonYear)
   const first = seasonYear - (input.previousStandings ? 1 : 0), last = seasonYear + Math.max(1, input.futurePickYears) - 1
   return input.picks.some(pick => pick.bands != null && pick.slot == null && pick.draftYear >= first && pick.draftYear <= last
@@ -78,17 +79,18 @@ function buildPriceRows(input: PickPredictionInput): PriceRefreshRow[] {
 export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: PickSlotRow[]; priceRows: PriceRefreshRow[]; pricing: PickPredictionInput } {
   const projectionRows = buildPickSlotRows(input)
   const projected = new Map(projectionRows.map(row => [row.id, row]))
+  const modeled = new Set(input.picks.map(pick => pick.id))
   // Pricing reads the same compact snapshot as the simulation, replacing stored odds with the just-computed revision.
   // Used historical picks are absent from the model but retain their real slots and bands in this read.
   const pricing = {
     ...input.pricing,
     picks: input.pricing.picks.map(pick => {
       const projection = projected.get(pick.id)
-      const modeled = input.picks.some(candidate => candidate.id === pick.id)
+      const isModeled = modeled.has(pick.id)
       return {
         ...pick,
-        slotOdds: modeled ? projection?.odds ?? null : pick.slotOdds,
-        slotProjectedAt: modeled ? projection ? input.readAt : null : pick.slotProjectedAt,
+        slotOdds: isModeled ? projection?.odds ?? null : pick.slotOdds,
+        slotProjectedAt: isModeled ? projection ? input.readAt : null : pick.slotProjectedAt,
       }
     }),
   }
@@ -139,11 +141,13 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
       if (projected && currentSource(projected.pricing, sourceVersion) && projected.teams.length >= 2) {
         const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
         const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
-        if (!saved.stale || saved.stale === 'lease') return saved.updated
+        if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+        if (!saved.stale) return saved.updated
       }
     } else {
       const saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
-      if (!saved.stale || saved.stale === 'lease') return saved.updated
+      if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+      if (!saved.stale) return saved.updated
     }
     if (attempt === 3) throw new Error('Pick prices kept meeting newer slot odds.')
   }

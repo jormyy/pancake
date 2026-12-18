@@ -4,7 +4,8 @@ SELECT set_config('request.jwt.claim.role','service_role',true);
 -- The approved efficient refresh publishes odds and matching prices once, leaves identical rows untouched, and fences
 -- stale source, membership, slot, read and lease revisions while retaining its one-row league watermark.
 CREATE TEMP TABLE refresh_fixture AS SELECT f.*,ARRAY[]::uuid[] AS pick_ids,NULL::uuid AS used_pick,
-  NULL::bigint AS work_id,now()-interval '1 minute' AS read_at,'slot-refresh-source'::text AS source
+  NULL::bigint AS work_id,now()-interval '1 minute' AS read_at,'slot-refresh-source'::text AS source,
+  0::bigint AS hint_count,0::bigint AS broadcast_count
 FROM pg_temp.rules_fixture(3,2093) f;
 CREATE FUNCTION pg_temp.refresh_projection_rows(p_picks uuid[],p_slots int[]) RETURNS jsonb LANGUAGE sql AS $$
   SELECT jsonb_agg(jsonb_build_object('id',p_picks[i],'slot',p_slots[i],
@@ -44,6 +45,8 @@ BEGIN
       SELECT gen_random_uuid(),refresh_fixture.league_id,refresh_fixture.season_id,'snake','completed',false,2 FROM refresh_fixture RETURNING id
   ) INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
     SELECT historical_draft.id,4,2,1,refresh_fixture.member_ids[1],refresh_fixture.used_pick FROM historical_draft,refresh_fixture;
+  UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds='{1,0,0}',slot_projection_version='slot-sim-v1',
+    slot_projected_at=f.read_at-interval '1 hour' WHERE id=pick;
   INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
     VALUES(2093,1,'early',700,false,now()),(2093,1,'mid',500,false,now()),(2093,1,'late',300,false,now()),
       (2094,1,'early',700,false,now()),(2094,1,'mid',500,false,now()),(2094,1,'late',300,false,now()),
@@ -56,6 +59,9 @@ BEGIN
 END;
 $$;
 
+-- Measure this fixture's own delivery traffic, not deferred records from its setup.
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
 SELECT pg_temp.check_rules(input->'readAt'=input->'pricing'->'readAt'
   AND input->'pricing'->>'teamCount'='3' AND jsonb_array_length(input->'pricing'->'picks')=7
   AND (SELECT count(*)=1 FROM jsonb_array_elements(input->'pricing'->'picks') price WHERE price.value->>'slot'='1'),
@@ -74,16 +80,18 @@ $$;
 CREATE TRIGGER count_refresh_pick_write AFTER UPDATE ON public.draft_picks FOR EACH ROW EXECUTE FUNCTION pg_temp.count_refresh_pick_write();
 DO $$
 DECLARE f record; projection jsonb; prices jsonb; result jsonb; first_projection timestamptz; first_price timestamptz; revision bigint;
-  hint_count bigint; broadcast_count bigint;
+  hint_count bigint; broadcast_count bigint; baseline_hint_count bigint; baseline_broadcast_count bigint;
 BEGIN
   SELECT * INTO f FROM refresh_fixture;
   SELECT count(*) INTO hint_count FROM private.live_hint_broadcasts pending
     CROSS JOIN LATERAL jsonb_array_elements(pending.changes) event
     WHERE pending.topic='l1:league:'||f.league_id::text AND event->'payload'->>'table'='draft_picks';
   SELECT count(*) INTO broadcast_count FROM realtime.messages WHERE topic='l1:league:'||f.league_id::text;
+  baseline_hint_count:=hint_count; baseline_broadcast_count:=broadcast_count;
+  UPDATE refresh_fixture SET hint_count=baseline_hint_count,broadcast_count=baseline_broadcast_count;
   projection:=pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[1,2,3,3,2,1]);
   prices:=pg_temp.refresh_price_rows(f.pick_ids,f.read_at) || jsonb_build_array(jsonb_build_object(
-    'id',f.used_pick,'slot',1,'slotProjectedAt',NULL,'priced',true,'value',700,
+    'id',f.used_pick,'slot',1,'slotProjectedAt',f.read_at-interval '1 hour','priced',true,'value',700,
     'odds','{"early":1,"mid":0,"late":0}'::jsonb,'bands','{"early":700,"mid":500,"late":300}'::jsonb,
     'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1,'years',1)));
   result:=pg_temp.refresh_call(true,projection,prices,f.read_at,f.source);
@@ -91,8 +99,33 @@ BEGIN
     'one statement writes each of six projections and six matching prices plus one real-slot historical price');
   PERFORM pg_temp.check_rules((SELECT count(*)=7 AND max(writes)=1 FROM refresh_pick_writes),
     'the full refresh updates each changed pick once, not once for odds and once for prices');
-  PERFORM pg_temp.check_rules((SELECT predicted_trade_value=700 AND prediction_version='slot-sim-v1' FROM public.draft_picks WHERE id=f.used_pick),
-    'a used historical pick is priced from its real slot');
+  PERFORM pg_temp.check_rules((SELECT predicted_trade_value=700 AND prediction_version='slot-sim-v1'
+    AND projected_slot=1 AND projected_slot_odds='{1,0,0}' AND slot_projected_at=f.read_at-interval '1 hour'
+    FROM public.draft_picks WHERE id=f.used_pick),
+    'a used historical pick is priced from its real slot without clearing its stored projection basis');
+  PERFORM pg_temp.check_rules((SELECT count(*)=hint_count+1 FROM private.live_hint_broadcasts pending
+    CROSS JOIN LATERAL jsonb_array_elements(pending.changes) event
+    WHERE pending.topic='l1:league:'||f.league_id::text AND event->'payload'->>'table'='draft_picks'),
+    'the initial full refresh queues exactly one compatible draft-pick payload, not one per pick');
+END;
+$$;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT pg_temp.check_rules((SELECT count(*)=f.broadcast_count+1 FROM realtime.messages message
+  CROSS JOIN refresh_fixture f WHERE message.topic='l1:league:'||f.league_id::text GROUP BY f.broadcast_count),
+  'the initial full refresh delivers exactly one league batch');
+SET CONSTRAINTS ALL DEFERRED;
+DO $$
+DECLARE f record; projection jsonb; prices jsonb; result jsonb; first_projection timestamptz; first_price timestamptz; revision bigint;
+  hint_count bigint; broadcast_count bigint;
+BEGIN
+  SELECT * INTO f FROM refresh_fixture;
+  SELECT 0 INTO hint_count;
+  SELECT count(*) INTO broadcast_count FROM realtime.messages WHERE topic='l1:league:'||f.league_id::text;
+  projection:=pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[1,2,3,3,2,1]);
+  prices:=pg_temp.refresh_price_rows(f.pick_ids,f.read_at) || jsonb_build_array(jsonb_build_object(
+    'id',f.used_pick,'slot',1,'slotProjectedAt',f.read_at-interval '1 hour','priced',true,'value',700,
+    'odds','{"early":1,"mid":0,"late":0}'::jsonb,'bands','{"early":700,"mid":500,"late":300}'::jsonb,
+    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1,'years',1)));
   SELECT slot_projected_at,predicted_at INTO first_projection,first_price FROM public.draft_picks WHERE id=f.pick_ids[1];
   SELECT mark.revision INTO revision FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=f.league_id;
   result:=pg_temp.refresh_call(true,projection,prices,f.read_at,f.source);
@@ -103,8 +136,10 @@ BEGIN
     'identical replay preserves public freshness timestamps');
   PERFORM pg_temp.check_rules((SELECT mark.revision=2 AND mark.read_at=f.read_at AND NOT mark.updated FROM private.pick_slot_refresh_marks mark
     WHERE mark.league_id=f.league_id),'identical replay advances only the bounded no-op watermark');
-  PERFORM pg_temp.check_rules((SELECT count(*)=broadcast_count+1 FROM realtime.messages WHERE topic='l1:league:'||f.league_id::text),
-    'the changed refresh emits one league broadcast and its identical replay adds none');
+  PERFORM pg_temp.check_rules((SELECT count(*)=hint_count FROM private.live_hint_broadcasts pending
+    CROSS JOIN LATERAL jsonb_array_elements(pending.changes) event
+    WHERE pending.topic='l1:league:'||f.league_id::text AND event->'payload'->>'table'='draft_picks'),
+    'the identical replay queues no additional pick payload');
   result:=pg_temp.refresh_call(true,projection,prices,f.read_at-interval '1 minute',f.source);
   PERFORM pg_temp.check_rules(result->>'stale'='newer-read' AND (SELECT count(*)=7 AND max(writes)=1 FROM refresh_pick_writes),
     'an older reading cannot overwrite the watermark or its picks');
@@ -127,17 +162,22 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT count(*)=3 FROM public.draft_picks WHERE id=ANY(f.pick_ids[4:6])
     AND num_nonnulls(projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at,predicted_trade_value)=0),
     'removed odds and their prices clear together');
-  PERFORM pg_temp.check_rules((SELECT count(*)=hint_count FROM private.live_hint_broadcasts pending
+  PERFORM pg_temp.check_rules((SELECT count(*)=hint_count+1 FROM private.live_hint_broadcasts pending
     CROSS JOIN LATERAL jsonb_array_elements(pending.changes) event
     WHERE pending.topic='l1:league:'||f.league_id::text AND event->'payload'->>'table'='draft_picks'),
-    format('the scoped refresh adds no queued per-pick payloads; count=%s expected=%s',
-      (SELECT count(*) FROM private.live_hint_broadcasts pending CROSS JOIN LATERAL jsonb_array_elements(pending.changes) event
-      WHERE pending.topic='l1:league:'||f.league_id::text AND event->'payload'->>'table'='draft_picks'),hint_count));
+    'the following changed refresh queues one more pick payload, never one per pick');
   PERFORM pg_temp.check_rules((SELECT count(*)=1 FROM private.league_version_pending pending
     WHERE pending.league_id=f.league_id AND pending.topics@>ARRAY['inventory'] AND pending.sources@>ARRAY['draft_picks']),
     'the set-based publication preserves its single deferred league inventory version');
 END;
 $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+SELECT pg_temp.check_rules((SELECT count(*)=f.broadcast_count+2 FROM realtime.messages message
+  CROSS JOIN refresh_fixture f WHERE message.topic='l1:league:'||f.league_id::text GROUP BY f.broadcast_count),
+  'the initial full refresh and following omission cleanup each deliver one compatible league batch');
+SELECT pg_temp.check_rules((SELECT count(*)=0 FROM private.league_version_pending pending
+  CROSS JOIN refresh_fixture f WHERE pending.league_id=f.league_id),'the deferred league inventory and version queue flushes cleanly');
+SET CONSTRAINTS ALL DEFERRED;
 
 -- A real draft slot assigned after the compact read rejects the whole save instead of mixing old and new prices.
 DO $$
@@ -223,6 +263,49 @@ BEGIN
 END;
 $$;
 
+-- The previous two-save worker shares the optimized no-op watermark behind the same advisory lock.
+DO $$
+DECLARE f record; projection jsonb; prices jsonb; result jsonb; before jsonb; legacy_read timestamptz; saved_count integer;
+BEGIN
+  SELECT * INTO f FROM refresh_fixture;
+  UPDATE private.trade_value_sync_state SET content_sha256=f.source WHERE id;
+  projection:=pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[1,2,3,3,2,1]);
+  prices:=pg_temp.refresh_price_rows(f.pick_ids,f.read_at+interval '10 seconds') || jsonb_build_array(jsonb_build_object(
+    'id',f.used_pick,'slot',1,'slotProjectedAt',f.read_at-interval '1 hour','priced',true,'value',700,
+    'odds','{"early":1,"mid":0,"late":0}'::jsonb,'bands','{"early":700,"mid":500,"late":300}'::jsonb,
+    'details',jsonb_build_object('model','slot-sim-v1','expectedSlot',1,'years',1)));
+  result:=pg_temp.refresh_call(true,projection,prices,f.read_at+interval '10 seconds',f.source);
+  PERFORM pg_temp.check_rules(result->>'stale' IS NULL,'the mixed-version fixture restores a current atomic projection');
+  legacy_read:=f.read_at+interval '11 seconds';
+  saved_count:=public.save_pick_slot_projections(f.league_id,
+    pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[3,2,1,1,2,3]),'slot-sim-v1',legacy_read);
+  PERFORM pg_temp.check_rules(saved_count=6,'the legacy projection writer remains available with the optimized database');
+  result:=pg_temp.refresh_call(true,projection,pg_temp.refresh_price_rows(f.pick_ids,f.read_at+interval '12 seconds'),f.read_at+interval '12 seconds',f.source);
+  PERFORM pg_temp.check_rules(result->>'stale' IS NULL AND result->>'updated'>'0',
+    'the optimized writer advances the same watermark through legacy-published rows');
+  SELECT jsonb_agg(to_jsonb(pick) ORDER BY pick.id) INTO before FROM public.draft_picks pick WHERE pick.league_id=f.league_id;
+  result:=pg_temp.refresh_call(false,'[]','[]',f.read_at+interval '13 seconds',f.source);
+  PERFORM pg_temp.check_rules(result->>'updated'='0' AND result->>'projected'='0' AND result->>'priced'='0'
+    AND EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=f.league_id
+      AND mark.read_at=f.read_at+interval '13 seconds' AND NOT mark.updated AND mark.picks_changed=0),
+    'a real zero-change publication records only the no-op watermark');
+  saved_count:=public.save_pick_slot_projections(f.league_id,
+    pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[3,2,1,1,2,3]),'slot-sim-v1',f.read_at+interval '13 seconds');
+  PERFORM pg_temp.check_rules(saved_count IS NULL AND before=(SELECT jsonb_agg(to_jsonb(pick) ORDER BY pick.id)
+    FROM public.draft_picks pick WHERE pick.league_id=f.league_id),
+    'a legacy reading through an optimized no-op cannot restore old odds or clear newer prices');
+  result:=pg_temp.refresh_call(true,'[]','[]',f.read_at+interval '14 seconds',f.source);
+  PERFORM pg_temp.check_rules(result->>'updated'='6' AND result->>'priced'='6',
+    'a newer omission removes the legacy projections and their prices together');
+  SELECT jsonb_agg(to_jsonb(pick) ORDER BY pick.id) INTO before FROM public.draft_picks pick WHERE pick.league_id=f.league_id;
+  saved_count:=public.save_pick_slot_projections(f.league_id,
+    pg_temp.refresh_projection_rows(f.pick_ids,ARRAY[3,2,1,1,2,3]),'slot-sim-v1',legacy_read);
+  PERFORM pg_temp.check_rules(saved_count IS NULL AND before=(SELECT jsonb_agg(to_jsonb(pick) ORDER BY pick.id)
+    FROM public.draft_picks pick WHERE pick.league_id=f.league_id),
+    'a legacy reading older than an optimized omission cannot restore odds or replace cleared prices');
+END;
+$$;
+
 -- The compact pricing reader must agree with the pre-change read across distinct pick years, not only the
 -- common single-year case. The temporary function is the original contract, including nearest-year tie-breaking.
 CREATE FUNCTION pg_temp.legacy_pick_prediction_inputs(p_league_id uuid)
@@ -257,7 +340,7 @@ BEGIN
 END;
 $$;
 DO $$
-DECLARE fixture record; year integer; legacy jsonb; live jsonb;
+DECLARE fixture record; year integer; legacy jsonb; live jsonb; compact jsonb;
 BEGIN
   SELECT * INTO fixture FROM refresh_fixture;
   SELECT season_year INTO year FROM public.league_seasons WHERE id=fixture.season_id;
@@ -272,6 +355,21 @@ BEGIN
     FROM jsonb_array_elements(live->'picks') item),'the legacy-read parity fixture covers two current band years and a historical real-slot pick');
   PERFORM pg_temp.check_rules(live-'readAt'-'membership'=legacy,
     'the compact pricing read exactly preserves the legacy read across multiple pick years');
+  SELECT season.season_year+league.future_pick_years+1 INTO year
+    FROM public.league_seasons season JOIN public.leagues league ON league.id=fixture.league_id WHERE season.id=fixture.season_id;
+  INSERT INTO public.draft_picks(league_id,season_year,round,original_owner_id,current_owner_id)
+    VALUES(fixture.league_id,year,1,fixture.member_ids[1],fixture.member_ids[1]);
+  INSERT INTO public.draft_pick_swaps(league_id,season_year,round,holder_member_id,counterparty_member_id)
+    VALUES(fixture.league_id,year,1,fixture.member_ids[1],fixture.member_ids[2]);
+  compact:=public.get_pick_slot_inputs(fixture.league_id);
+  PERFORM pg_temp.check_rules(jsonb_array_length(compact->'picks')=6 AND compact->'swaps'='[]'::jsonb
+    AND (SELECT count(*)=8 FROM jsonb_array_elements(compact->'pricing'->'picks')),
+    'the model receives only its configured year window while historical pricing still includes older and farther picks');
+  UPDATE public.leagues SET deleted_at=now() WHERE id=fixture.league_id;
+  live:=private.pick_pricing_inputs(fixture.league_id);
+  PERFORM pg_temp.check_rules(live IS NOT NULL AND jsonb_array_length(live->'picks')=8,
+    'soft-deleted leagues keep their legacy pricing-read scope until eligibility and completion change together');
+  UPDATE public.leagues SET deleted_at=NULL WHERE id=fixture.league_id;
 END;
 $$;
 
@@ -281,5 +379,9 @@ SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slo
 FROM unnest(ARRAY['anon','authenticated']) role;
 SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint)','EXECUTE'),
   'the service role can run the atomic pick refresh');
+SELECT pg_temp.check_rules((SELECT retention_rule='One cascading watermark per league; no retention worker' AND worker IS NULL
+    AND EXISTS(SELECT 1 FROM private.retention_status status WHERE status.relation_name=rule.relation_name)
+  FROM private.retention_rules rule WHERE relation_name='private.pick_slot_refresh_marks'),
+  'the bounded watermark has its retention rule and status registration without a retention worker');
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

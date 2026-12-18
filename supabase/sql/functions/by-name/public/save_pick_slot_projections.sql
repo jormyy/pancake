@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION public.save_pick_slot_projections(p_league_id uuid,p_rows jsonb,p_version text,p_read_at timestamptz)
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE team_count integer; updated integer;
+DECLARE team_count integer; updated integer; current_source text;
 BEGIN
   -- p_read_at is the readAt of the get_pick_slot_inputs reading the rows were projected from. Returns how many picks
   -- were saved, or NULL with nothing changed when a projection read after it is already saved.
@@ -18,9 +18,16 @@ BEGIN
   -- slot_projected_at holds the read time of the projection saved on it, so a slower save of an older reading
   -- leaves the newer projection, its omissions and its prices as they are.
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
+  PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR SHARE;
+  SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+  -- The shared mark covers omissions removed from per-pick timestamps. It also fences an equal-time legacy replay
+  -- after a no-op, without changing the released replay behavior when the latest write really changed picks.
+  IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
+      AND (mark.read_at>p_read_at OR (mark.read_at=p_read_at AND NOT mark.updated)))
+    OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN NULL;
   END IF;
+  PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
   SELECT count(*) INTO team_count FROM public.league_members WHERE league_id=p_league_id;
   IF jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row
     WHERE jsonb_typeof(row->'slot') IS DISTINCT FROM 'number' OR (row->>'slot')::numeric NOT BETWEEN 1 AND team_count
@@ -55,6 +62,10 @@ BEGIN
     predicted_at=NULL,prediction_source_sha256=NULL
     WHERE pick.league_id=p_league_id AND NOT pick.is_used AND pick.slot_projection_version IS NOT NULL
       AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(p_rows) row WHERE (row->>'id')::uuid=pick.id);
+  INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
+    VALUES(p_league_id,p_read_at,current_source,1,updated>0,updated,now())
+    ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
+      revision=mark.revision+1,updated=EXCLUDED.updated,picks_changed=EXCLUDED.picks_changed,refreshed_at=EXCLUDED.refreshed_at;
   RETURN updated;
 END;
 $$;

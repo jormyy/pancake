@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { priceLeaguePicks } from '../_shared/pickPredictionWork.ts'
 
 // A real league's get_pick_slot_inputs reading with ids replaced; tests/pick-slot-projection-work.test.ts owns its mapping.
 const reading = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
@@ -17,6 +18,7 @@ type Reading = { slotOdds: number[] | null; slotProjectedAt: string | null; draf
 let readings: Reading[] = []
 // Source and slot races reread before retrying; a lost lease cannot be revived by rereading and stops this league.
 let saveAnswers: string[] = []
+let sourceLeagues = [league]
 const nextState = () => {
   const { previousStandings = false, ...state } = readings.length > 1 ? readings.shift()! : readings[0]
   return { previousStandings, ...state }
@@ -31,8 +33,11 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (path === '/rest/v1/sync_runs') return Response.json({ id: league })
   const name = path.split('/').at(-1)!
   calls.push(name)
-  if (name === 'get_pick_prediction_leagues') return Response.json([league])
-  if (name === 'get_pick_prediction_inputs') return Response.json(pricing(nextState()))
+  if (name === 'get_pick_prediction_leagues') return Response.json(sourceLeagues)
+  if (name === 'get_pick_prediction_inputs') {
+    const { p_league_id: leagueId } = await request.json()
+    return Response.json({ ...pricing(nextState()), leagueId })
+  }
   if (name === 'get_pick_slot_inputs') {
     const compact = pricing(nextState())
     return Response.json({ ...reading, pricing: { ...compact, teamCount: reading.teams.length,
@@ -64,11 +69,44 @@ const reset = (states: Reading[], answers: string[] = []) => {
   saves.length = 0
   readings = states
   saveAnswers = answers
+  sourceLeagues = [league]
 }
 
 Deno.test('pick refresh route rejects public requests before reading league data', async () => {
   assert.equal((await handleApiRoute(request(false))).status, 401)
   assert.deepEqual(calls, [])
+})
+
+// A sole member cannot be ordered against another team. Its actual slot uses the standard bands even when another
+// future pick has no odds, and this deterministic non-simulation case cannot hold back the next league.
+Deno.test('pick refresh prices a real slot without projecting a one-team league or stopping later leagues', async () => {
+  reset([{ slotOdds: null, slotProjectedAt: null }])
+  const missing = pricing(nextState())
+  const soleMember = { ...missing, teamCount: 1, picks: [
+    { ...missing.picks[0], slot: 1 },
+    { ...missing.picks[0], id: reading.picks[1].id },
+  ] }
+  const laterLeague = reading.teams[0].id
+  const later = pricing({ previousStandings: false, slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:05:00+00:00' })
+  const projected: boolean[] = []
+  const rpc = async (name: string, args: Record<string, unknown> = {}) => {
+    calls.push(name)
+    if (name === 'get_pick_prediction_inputs') return args.p_league_id === league ? soleMember : later
+    if (name === 'get_pick_slot_inputs') return { ...reading, teams: reading.teams.slice(0, 1), pricing: soleMember }
+    if (name === 'save_pick_slot_refresh') {
+      assert.equal(args.p_league_id, projected.length === 0 ? league : laterLeague)
+      projected.push(args.p_project as boolean)
+      const updated = (args.p_price_rows as Saved['p_price_rows']).filter(row => row.priced).length
+      return { updated, projected: 0, priced: updated }
+    }
+    throw new Error(`Unexpected request: ${name}`)
+  }
+  const updated = await priceLeaguePicks(rpc, league, 'fixture', true, 42)
+    + await priceLeaguePicks(rpc, laterLeague, 'fixture', true, 42)
+  assert.equal(updated, 2)
+  assert.deepEqual(projected, [false, false])
+  assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh',
+    'get_pick_prediction_inputs', 'save_pick_slot_refresh'])
 })
 
 // A pick sure to land second of three sits wholly in the middle third, so it is worth the middle band.
@@ -132,10 +170,15 @@ Deno.test('pick refresh route rereads and republishes after a stale slot guard',
 })
 
 Deno.test('pick refresh route stops after losing its publication lease', async () => {
-  reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }], ['lease'])
-  const response = await handleApiRoute(request(true))
-  assert.deepEqual(await response.json(), { ok: true, result: { updated: 0 } })
-  assert.deepEqual(calls, ['get_pick_prediction_leagues', 'get_pick_prediction_inputs', 'save_pick_slot_refresh', 'complete_pick_prediction_refresh'])
+  for (const slotOdds of [middleOfThree, null]) {
+    reset([{ slotOdds, slotProjectedAt: '2026-12-17T10:00:00+00:00' }], ['lease'])
+    sourceLeagues = [league, reading.teams[0].id]
+    // This helper propagates worker failures to the HTTP boundary; terminal lease loss must not return success.
+    await assert.rejects(() => handleApiRoute(request(true)), /Work lease is no longer current/)
+    assert.deepEqual(calls, ['get_pick_prediction_leagues', 'get_pick_prediction_inputs',
+      ...(slotOdds ? [] : ['get_pick_slot_inputs']), 'save_pick_slot_refresh'])
+    assert.equal(saves[0].p_project, slotOdds == null)
+  }
 })
 
 Deno.test('pick refresh route does not overwrite a newer source snapshot', async () => {

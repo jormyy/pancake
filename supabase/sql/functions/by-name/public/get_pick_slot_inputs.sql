@@ -31,7 +31,8 @@ BEGIN
   IF projection_ids IS NOT NULL THEN
     FOR page_offset IN 0..array_length(projection_ids,1)-1 BY 1000 LOOP
       SELECT COALESCE(jsonb_object_agg(player_id,projection_fantasy_points),'{}') INTO projection_page
-        FROM public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',projection_ids,1000,page_offset);
+        FROM public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',
+          projection_ids[page_offset+1:LEAST(page_offset+1000,array_length(projection_ids,1))],1000,0);
       projections:=projections||projection_page;
     END LOOP;
   END IF;
@@ -126,10 +127,14 @@ BEGIN
       -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
       LEFT JOIN LATERAL (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
         ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) slot ON true
-      WHERE pick.league_id=p_league_id AND NOT pick.is_used),
+      WHERE pick.league_id=p_league_id AND NOT pick.is_used
+        AND pick.season_year>=private.draft_year_for_season(season.season_year)
+        AND pick.season_year<=season.season_year+GREATEST(1,league.future_pick_years)-1),
     -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
       'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
-      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=private.draft_year_for_season(season.season_year)));
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open'
+        AND swap.season_year>=private.draft_year_for_season(season.season_year)
+        AND swap.season_year<=season.season_year+GREATEST(1,league.future_pick_years)-1));
 END;
 $$;
