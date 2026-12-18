@@ -19,6 +19,7 @@ function tradeVerdict(analysis: DynastyTradeAnalysis, myMemberId: string, partic
 
 export function TradeValueCard({
     analysis,
+    offline = false,
     loading,
     updating = false,
     error,
@@ -31,6 +32,7 @@ export function TradeValueCard({
     onRetry,
 }: {
     analysis: DynastyTradeAnalysis | null
+    offline?: boolean
     loading: boolean
     updating?: boolean
     error?: string | null
@@ -42,7 +44,7 @@ export function TradeValueCard({
     onToggleDetails?: () => void
     onRetry?: () => void
 }) {
-    const shown = !empty && !loading && analysis && analysis.teams.length > 0 ? analysis : null
+    const shown = !empty && !offline && !loading && analysis && analysis.teams.length > 0 ? analysis : null
     const name = (memberId: string) => memberId === myMemberId ? 'You' : participantName(memberId)
     const teams: TeamValue[] = shown ? tradeComparison(shown.teams).totals : []
     const ordered = [
@@ -80,6 +82,10 @@ export function TradeValueCard({
                             </View>
                         )}
                     </>
+                ) : offline && !empty ? (
+                    <View style={styles.placeholderRow}>
+                        <Text style={styles.placeholder}>Estimate unavailable offline. Reconnect to refresh.</Text>
+                    </View>
                 ) : error && !empty ? (
                     <Pressable style={styles.placeholderRow} onPress={onRetry} disabled={!onRetry} accessibilityRole="button"
                         accessibilityLabel="Could not value this trade. Tap to retry.">

@@ -1009,6 +1009,28 @@ it('shows only the viewer roster and permits sending when the other team needs r
     await act(async () => screen.unmount())
 })
 
+// The estimate request pauses offline even when the proposal still has both players selected.
+it.each(['builder', 'review'])('shows the estimate as unavailable rather than updating while the %s is offline', async step => {
+    let screen!: ReactTestRenderer
+    await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
+    const value = () => screen.root.findByProps({ testID: 'trade-value' })
+        .findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
+    const setOnline = async (online: boolean) => {
+        mocks.context.online = online
+        activity.active = online
+        activity.epoch += 1
+        await act(async () => screen.update(React.createElement(ProposeTradeScreen)))
+    }
+    try {
+        if (step === 'review') await act(async () => screen.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+        await setOnline(false)
+        expect(value()).toMatch(/unavailable offline/i)
+        expect(value()).not.toMatch(/updating|retry/i)
+        await setOnline(true)
+        expect(value()).not.toMatch(/offline/i)
+    } finally { await act(async () => screen.unmount()) }
+})
+
 it('reopens the saved trade editor offline without fetching members or enabling Send', async () => {
     mocks.params = {}
     let screen!: ReactTestRenderer

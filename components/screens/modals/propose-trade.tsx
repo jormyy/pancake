@@ -656,6 +656,7 @@ export default function ProposeTradeScreen() {
     const valueCard = (details: boolean) => (
         <TradeValueCard
             analysis={valueAnalysis}
+            offline={!online}
             loading={tradeAnalysis.loading && !valueUpdating}
             updating={valueUpdating}
             error={tradeAnalysis.error}
