@@ -1,6 +1,6 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { RosterPlayer } from '@/lib/roster'
 import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
 import { RequestError } from '@/lib/shared/errors'
@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
     assetsReady: true,
     rosterError: null as string | null,
     retryComposer: vi.fn(),
-    tradingClosed: false,
     getCurrentSeasonId: vi.fn(),
     invalidateSeasonCache: vi.fn(),
     back: vi.fn(),
@@ -30,7 +29,7 @@ const mocks = vi.hoisted(() => ({
         currentLeague: {
             id: 'league-a',
             status: 'active',
-            trade_deadline: null,
+            trade_deadline: null as string | null,
             waiver_mode: 'faab',
             allow_inactive_trades: false,
             roster_size: 20,
@@ -167,9 +166,9 @@ vi.mock('@/lib/alert', () => ({
     showAlert: mocks.showAlert,
     showSuccess: mocks.showSuccess,
 }))
-vi.mock('@/lib/league', () => ({
+vi.mock('@/lib/league', async importOriginal => ({
+    ...await importOriginal<typeof import('@/lib/league')>(),
     getLeagueMembers: mocks.getLeagueMembers,
-    isTradingClosed: () => mocks.tradingClosed,
 }))
 vi.mock('@/components/trades/TradeRosterPlanEditor', () => ({ TradeRosterPlanEditor: 'TradeRosterPlanEditor' }))
 vi.mock('@/components/trades/MultiTeamTradeBuilder', () => ({ MultiTeamTradeBuilder: 'MultiTeamTradeBuilder' }))
@@ -197,7 +196,6 @@ beforeEach(() => {
     vi.clearAllMocks()
     mocks.userId = 'user-a'
     mocks.selectedAssetsAvailable = true
-    mocks.tradingClosed = false
     mocks.getCurrentSeasonId.mockResolvedValue('season-a')
     mocks.params = { recipientMemberId: 'member-b' }
     mocks.context = {
@@ -327,7 +325,7 @@ describe('propose trade async ownership', () => {
             expect(first.requestId).toMatch(/^[0-9a-f-]{36}$/)
             clock.mockReturnValue(1_800_001_000_000)
             mocks.selectedAssetsAvailable = false
-            mocks.tradingClosed = true
+            mocks.context.currentLeague.trade_deadline = '2000-01-01'
             mocks.getCurrentSeasonId.mockResolvedValue('season-b')
             await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
             expect(renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.disabled).toBe(false)
@@ -782,10 +780,13 @@ it('clears the former actor notes when the mounted composer changes owners', asy
 })
 
 const openReview = async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-17T23:59:58-05:00') })
+    onTestFinished(() => { vi.useRealTimers() })
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
+    onTestFinished(async () => { await act(async () => screen.unmount()) })
     await act(async () => { screen.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-    await act(async () => { await new Promise(done => setTimeout(done, 250)) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     return {
         screen,
         status: () => screen.root.findByProps({ testID: 'trade-roster-status' }).findAllByType('Text' as React.ElementType)
@@ -794,8 +795,61 @@ const openReview = async () => {
     }
 }
 
-// A draft that starts while Review is open takes the selected pick off its team. Send stays locked, and the status says
-// why and how to go on instead of waiting on a roster check that already finished.
+it('explains why Send is disabled offline and restores the same proposal on reconnect', async () => {
+    const review = await openReview()
+    const items = () => review.screen.root.findByType('TradeCard' as React.ElementType).props.trade.routedItems
+    const original = items()
+    expect(original).toHaveLength(2)
+    expect(review.status()).toEqual(['Valid roster'])
+    mocks.context.online = false
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    expect(review.status()).toEqual(['You’re offline. Reconnect to send.'])
+    expect(review.send().props.disabled).toBe(true)
+    await act(async () => { await review.send().props.onPress() })
+    expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+    expect(items()).toEqual(original)
+
+    mocks.context.online = true
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    expect(review.status()).toEqual(['Valid roster'])
+    expect(review.send().props.disabled).toBe(false)
+    expect(items()).toEqual(original)
+    expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+})
+
+it('locks Send and explains the trade deadline at league midnight without leaving Review', async () => {
+    Object.assign(mocks.context.currentLeague, { trade_deadline: '2026-12-17', timezone: 'America/New_York' })
+    const review = await openReview()
+    expect(review.status()).toEqual(['Valid roster'])
+    expect(review.send().props.disabled).toBe(false)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(review.status()).toEqual(['Trading is closed in this league.'])
+    expect(review.send().props.disabled).toBe(true)
+    await act(async () => { await review.send().props.onPress() })
+    expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
+})
+
+it('holds a lost-reply retry offline but lets it reuse the request after trading closes', async () => {
+    const review = await openReview()
+    mocks.submitTradeComposer.mockRejectedValueOnce(new Error('Lost reply'))
+    await act(async () => { await review.send().props.onPress() })
+    const first = mocks.submitTradeComposer.mock.calls[0][0]
+    mocks.context.online = false
+    mocks.context.currentLeague.trade_deadline = '2026-12-16'
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    expect(review.status()).toEqual(['You’re offline. Reconnect to send.'])
+    expect(review.send().props.disabled).toBe(true)
+    await act(async () => { await review.send().props.onPress() })
+    expect(mocks.submitTradeComposer).toHaveBeenCalledTimes(1)
+
+    mocks.context.online = true
+    await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
+    expect(review.status()).toEqual(['Valid roster'])
+    expect(review.send().props.disabled).toBe(false)
+    await act(async () => { await review.send().props.onPress() })
+    expect(mocks.submitTradeComposer.mock.calls[1][0]).toEqual(first)
+})
+
 it('names an unavailable selection on the open Review instead of checking the roster', async () => {
     const review = await openReview()
     expect(review.status()).toEqual(['Valid roster'])
@@ -807,10 +861,8 @@ it('names an unavailable selection on the open Review instead of checking the ro
     expect(review.send().props.disabled).toBe(true)
     await act(async () => { await review.send().props.onPress() })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
-    await act(async () => review.screen.unmount())
 })
 
-// A failed read of the selected picks holds the offer until it is read again; Review offers that read.
 it('offers the trade assets retry on the open Review when a pick read fails', async () => {
     const review = await openReview()
     mocks.rosterError = 'Network request failed'
@@ -821,7 +873,6 @@ it('offers the trade assets retry on the open Review when a pick read fails', as
     expect(review.send().props.disabled).toBe(true)
     await act(async () => banner.props.onRetry())
     expect(mocks.retryComposer).toHaveBeenCalledTimes(1)
-    await act(async () => review.screen.unmount())
 })
 
 it('reveals the editor only after selected participant assets settle', async () => {

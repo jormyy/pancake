@@ -8,12 +8,18 @@ import type { Trade, TradeRosterPreview } from '@/lib/trades'
 import { TradeCard } from './TradeCard'
 import { TradeRosterPlanEditor } from './TradeRosterPlanEditor'
 
-export function TradeLegalityScreen({ trade, memberId, teams, loading, unavailable = false, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value }: {
+const sendBlockMessages = {
+    offline: 'You’re offline. Reconnect to send.',
+    closed: 'Trading is closed in this league.',
+    unavailable: 'Unavailable players or picks',
+}
+
+export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock, saving, error, onRetry, onClose, onSubmit, mode, editor, retrying = false, scrollPosition, value }: {
     trade: Trade
     memberId: string
     teams: TradeRosterPreview[]
     loading: boolean
-    unavailable?: boolean
+    sendBlock?: keyof typeof sendBlockMessages
     saving: boolean
     error: string | null
     onRetry: () => void
@@ -28,7 +34,7 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, unavailab
     const scrollRef = useRef<ScrollView>(null)
     const own = teams.find(team => team.memberId === memberId)
     const legal = isTradeRosterLegal(own)
-    const ready = !loading && !unavailable && !saving && (retrying || !error && legal)
+    const ready = !loading && !sendBlock && !saving && (retrying || !error && legal)
     const action = mode === 'propose' ? 'Send' : 'Accept'
     return <View style={styles.root} testID="trade-legality-screen">
         <PageHeader title="Review trade" onBack={onClose} backLabel="Close trade review"
@@ -44,11 +50,11 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, unavailab
                 onAccept={onSubmit} onReject={onClose} onVeto={onClose} onWithdraw={onClose} onUndoAcceptance={onClose} onAnalyze={onClose} />
             {value}
             <View style={styles.status} accessibilityLiveRegion="polite" testID="trade-roster-status">
-                <Text style={[textStyles.rowTitle, { color: unavailable ? colors.dangerDark : loading ? colors.textSecondary : legal ? colors.successDark : colors.dangerDark }]}>
-                    {unavailable ? 'Unavailable players or picks' : loading ? 'Checking roster…' : legal ? 'Valid roster' : 'Invalid roster'}
+                <Text style={[textStyles.rowTitle, { color: sendBlock ? colors.dangerDark : loading ? colors.textSecondary : legal ? colors.successDark : colors.dangerDark }]}>
+                    {sendBlock ? sendBlockMessages[sendBlock] : loading ? 'Checking roster…' : legal ? 'Valid roster' : 'Invalid roster'}
                 </Text>
-                {unavailable ? <Text style={textStyles.meta}>• Close this review and remove them before you send.</Text>
-                    : !loading && !legal && own ? tradeRosterReasons(own).map(reason => <Text key={reason} numberOfLines={1} style={textStyles.meta}>• {reason}</Text>) : null}
+                {sendBlock === 'unavailable' ? <Text style={textStyles.meta}>• Close this review and remove them before you send.</Text>
+                    : !sendBlock && !loading && !legal && own ? tradeRosterReasons(own).map(reason => <Text key={reason} numberOfLines={1} style={textStyles.meta}>• {reason}</Text>) : null}
             </View>
             {error ? <ErrorBanner message={error} onRetry={onRetry} /> : null}
             <TradeRosterPlanEditor {...editor} preview={own} disabled={saving || !own} />
