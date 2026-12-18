@@ -2,14 +2,14 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { Card } from '@/components/ui/Card'
-import { pickSlot, pickSpokenLabel } from '@/lib/picks'
+import { pickSlot, pickSlotNumber, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { View, Text, StyleSheet } from 'react-native'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { LeaguePickItem } from '@/lib/rookieDraft'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { colors, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
+import { borderWidth, colors, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
 import { countLabel } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { EmptyState } from '@/components/EmptyState'
@@ -53,12 +53,28 @@ function pickFilterGroupAccessibilityLabel(
     return `Draft asset filters, showing ${active}`
 }
 
+// What sits above an item: the plain line between rows, a heavier rule where the round changes, or a gap where the year does.
+type PickDivider = 'row' | 'round' | 'year'
+
 type PicksBankItem =
-    | { type: 'yearHeader'; year: number; id: string }
-    | { type: 'pick'; pick: LeaguePickItem; id: string }
+    | { type: 'yearHeader'; year: number; id: string; divider: PickDivider | null }
+    | { type: 'pick'; pick: LeaguePickItem; id: string; divider: PickDivider | null }
 
 function PicksBankYearHeader({ year }: { year: number }) {
     return <SectionBand label={String(year)} decorative />
+}
+
+function PicksBankDivider({ kind }: { kind: PickDivider }) {
+    if (kind === 'row') return <ItemSeparator />
+    return (
+        <View
+            testID={`pick-${kind}-divider`}
+            style={kind === 'year' ? styles.yearDivider : styles.roundDivider}
+            aria-hidden
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+        />
+    )
 }
 
 function pickRowLabel(pick: LeaguePickItem, isMine: boolean) {
@@ -143,10 +159,16 @@ function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean })
     )
 }
 
+// A pick with no slot yet follows the slotted picks of its round.
+function slotOrder(pick: LeaguePickItem): number {
+    return pickSlotNumber(pick) ?? Number.MAX_SAFE_INTEGER
+}
+
 function comparePicks(a: LeaguePickItem, b: LeaguePickItem): number {
     return (
         a.seasonYear - b.seasonYear ||
         a.round - b.round ||
+        slotOrder(a) - slotOrder(b) ||
         a.currentTeamName.localeCompare(b.currentTeamName) ||
         a.originalTeamName.localeCompare(b.originalTeamName) ||
         a.id.localeCompare(b.id)
@@ -337,17 +359,18 @@ export function PicksBankList({
     }, [activeFilter, myMemberId, picks])
 
     const flatData = useMemo<PicksBankItem[]>(() => {
-        const byYear = new Map<number, LeaguePickItem[]>()
-        for (const p of [...visiblePicks].sort(comparePicks)) {
-            if (!byYear.has(p.seasonYear)) byYear.set(p.seasonYear, [])
-            byYear.get(p.seasonYear)!.push(p)
-        }
         const result: PicksBankItem[] = []
-        for (const [year, yearPicks] of Array.from(byYear.entries()).sort((a, b) => a[0] - b[0])) {
-            if (!compactRows) result.push({ type: 'yearHeader', year, id: `year-${year}` })
-            for (const p of yearPicks) {
-                result.push({ type: 'pick', pick: p, id: p.id })
+        let previous: LeaguePickItem | null = null
+        for (const pick of [...visiblePicks].sort(comparePicks)) {
+            const startsYear = previous?.seasonYear !== pick.seasonYear
+            // The wide table names each year on a band, which is its year break; a phone row carries its year, so a gap marks the break.
+            if (startsYear && !compactRows) {
+                result.push({ type: 'yearHeader', year: pick.seasonYear, id: `year-${pick.seasonYear}`, divider: previous ? 'row' : null })
             }
+            const yearDivider: PickDivider | null = compactRows ? (previous ? 'year' : null) : 'row'
+            const divider = startsYear ? yearDivider : previous && previous.round !== pick.round ? 'round' : 'row'
+            result.push({ type: 'pick', pick, id: pick.id, divider })
+            previous = pick
         }
         return result
     }, [compactRows, visiblePicks])
@@ -421,9 +444,9 @@ export function PicksBankList({
                         accessibilityRole="list"
                         accessibilityLabel={listAccessibilityLabel}
                     >
-                        {flatData.map((item, index) => (
+                        {flatData.map((item) => (
                             <Fragment key={item.id}>
-                                {index > 0 ? <ItemSeparator /> : null}
+                                {item.divider ? <PicksBankDivider kind={item.divider} /> : null}
                                 {item.type === 'yearHeader' ? (
                                     <PicksBankYearHeader year={item.year} />
                                 ) : (
@@ -472,6 +495,14 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingVertical: spacing.sm,
+    },
+    roundDivider: { height: borderWidth.strong, backgroundColor: colors.border },
+    yearDivider: {
+        height: spacing.lg,
+        backgroundColor: colors.bgSubtle,
+        borderTopWidth: borderWidth.thin,
+        borderBottomWidth: borderWidth.thin,
+        borderColor: colors.border,
     },
     picksBankRowLandscapeDense: {
         minHeight: 28,
