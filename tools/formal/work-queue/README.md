@@ -23,4 +23,6 @@ The model keeps the adversary to what the queue promises to survive. Up to `MaxH
 
 ## When the check fails
 
-If the current run fails, the claim rules break a property; the message names the rule to restore. If the covered files changed, confirm that `extract.mjs` still reads every rule that `work_claim` and `dispatch_work` apply, update the model when a new rule appears, then set `syncCommit` in `coverage.json` to the new commit.
+If the current run fails, the claim rules break a property; the message names the rule to restore. If the covered files changed, confirm that `extract.mjs` still reads every rule that `work_claim` and `dispatch_work` apply and update the model when a new rule appears.
+
+Set `syncCommit` in `coverage.json` to a commit on `main` with the reviewed versions of all covered files. After a squash merge, use the squash commit because a clone of `main` alone does not include the original branch commit.
