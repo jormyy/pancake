@@ -7,17 +7,19 @@ export type AssignablePlayer = {
     avoidInLineup: boolean
 }
 
-const POS_BIT: Record<string, number> = { PG: 1, SG: 2, SF: 4, PF: 8, C: 16 }
+const POS_BIT = new Map<string, number>()
 const SLOT_MASK: Record<string, number> = {}
 for (const [slot, positions] of Object.entries(LINEUP_SLOT_ALLOWED_POSITIONS)) {
-    let mask = 0
-    for (let i = 0; i < positions.length; i++) mask |= POS_BIT[positions[i]] ?? 0
-    SLOT_MASK[slot] = mask
+    // G and F need distinct bits: eligibility for a flexible slot does not imply a specific position.
+    for (const position of positions) {
+        if (!POS_BIT.has(position)) POS_BIT.set(position, 1 << POS_BIT.size)
+    }
+    SLOT_MASK[slot] = positionMask(positions)
 }
 
-function positionMask(positions: string[]): number {
+function positionMask(positions: readonly string[]): number {
     let mask = 0
-    for (let i = 0; i < positions.length; i++) mask |= POS_BIT[positions[i]] ?? 0
+    for (let i = 0; i < positions.length; i++) mask |= POS_BIT.get(positions[i]) ?? 0
     return mask
 }
 

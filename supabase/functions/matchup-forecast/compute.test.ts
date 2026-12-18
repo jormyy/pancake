@@ -38,6 +38,23 @@ Deno.test('manual starters control the forecast; bench, taxi and IR cannot leak 
   assert.deepEqual(computeForecast(context).teams.map(team => team.projectedFinal), [130, 130])
 })
 
+for (const position of ['G', 'F']) {
+  Deno.test(`automatic forecasts count a scheduled ${position}-only player only in ${position} or UTIL`, () => {
+    const context = fixture()
+    context.automaticMembers = ['home']
+    context.lineups = []
+    context.roster = [{ ...context.roster[0], eligible_positions: [position] }]
+    for (const slot of ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL']) {
+      context.templates = [{ slot_type: slot, slot_count: 1 }]
+      const forecast = computeForecast(context)
+      const eligible = slot === position || slot === 'UTIL'
+      assert.deepEqual(forecast.games.map(game => game.playerId), eligible ? [context.roster[0].player_id] : [], slot)
+      assert.equal(forecast.teams[0].remainingGames, eligible ? 1 : 0, slot)
+      assert.equal(forecast.teams[0].projectedFinal, eligible ? 130 : 100, slot)
+    }
+  })
+}
+
 Deno.test('automatic lineups preserve locked players and live points use only remaining game time', () => {
   const context = fixture()
   context.previous = computeForecast(context)

@@ -100,7 +100,7 @@ Deno.test('projection objective solves broad 80-player eligibility without repea
 Deno.test('projection objective matches exhaustive weighted assignment across injuries and flexible slots', () => {
   let seed = 42
   const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
-  const positions = ['PG', 'SG', 'SF', 'PF', 'C']
+  const positions = ['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F']
   for (let trial = 0; trial < 300; trial++) {
     const slots = ['PG', 'G', 'F', 'UTIL'].filter(() => random() < 0.8)
     const players = Array.from({ length: 6 }, (_, i) => ({
