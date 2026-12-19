@@ -10,7 +10,7 @@ const unit = (id: number, kind: PickWorkUnit['kind'] = 'pick-slot-projections'):
 const empty: RefreshSummary = { updated: 0, projected: 0, priced: 0, bytes: 0 }
 // Node reports CPU microseconds. These explicit values isolate admission from variable processor load.
 const measuredRuntime: PickWorkerRuntime = {
-  cpuUsage: previous => ({ user: (previous?.user ?? 0) + 500, system: 0 }),
+  cpuUsage: previous => previous ? { user: 500, system: 0 } : { user: 1_000, system: 500 },
   now: () => 0,
 }
 // The real API probe returned this same zero/zero object during 75 ms of actual CPU work.
@@ -49,6 +49,34 @@ Deno.test('bounded batches stop after six units and finish every attached item',
   assert.equal(calls.filter(name => name === 'claim_pick_work_batch').length, 5)
   // Half a millisecond is a positive measurement; rounding must not turn it into a false zero.
   assert.ok(outcomes.every(args => args.p_cpu_ms === 1))
+})
+
+// PANC-67: native delta readings keep their nonzero process baseline and stop above 400 ms.
+Deno.test('a reused CPU baseline uses the native delta and the 400 ms cutoff', async () => {
+  let microseconds = 300_000
+  const runtime: PickWorkerRuntime = {
+    cpuUsage: previous => previous
+      ? { user: microseconds - previous.user, system: -previous.system }
+      : { user: microseconds, system: 0 },
+    now: () => 0,
+  }
+  const outcomes: Record<string, unknown>[] = []
+  let claims = 0
+  const result = await runBoundedPickBatch(async (name, args = {}) => {
+    if (name === 'record_pick_work_outcome' || name === 'finish_pick_batch_item') {
+      outcomes.push(args)
+      return name === 'finish_pick_batch_item' ? true : null
+    }
+    if (name === 'claim_pick_work_batch') { claims++; return unit(43) }
+    throw new Error(`Unexpected RPC: ${name}`)
+  }, 42, unit(42), async current => {
+    microseconds += current.id === 42 ? 399_999 : 2
+    return { ...empty, updated: 1 }
+  }, runtime)
+  assert.equal(result.processed, 2)
+  assert.equal(claims, 1)
+  assert.equal(outcomes[0].p_cpu_ms, 400)
+  assert.equal(outcomes[1].p_cpu_ms, 1)
 })
 
 // PANC-67's approved fallback: the known zero-returning clock cannot budget another league or measure CPU.

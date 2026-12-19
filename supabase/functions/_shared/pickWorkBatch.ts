@@ -14,8 +14,9 @@ const nativeRuntime: PickWorkerRuntime = {
 }
 const emptySummary = (): RefreshSummary => ({ updated: 0, projected: 0, priced: 0, bytes: 0 })
 const cpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime) => {
+  // process.cpuUsage(previous) already returns elapsed CPU; subtracting the baseline again undercounts reused workers.
   const used = runtime.cpuUsage(start)
-  const micros = used.user + used.system - start.user - start.system
+  const micros = used.user + used.system
   return Number.isFinite(micros) && micros > 0 ? micros / 1000 : null
 }
 
