@@ -248,7 +248,7 @@ DROP FUNCTION private.pick_source_coverage(uuid,text);
 DROP FUNCTION private.release_pick_prediction_refresh(text,boolean);
 DROP FUNCTION private.invalidate_pick_refresh_coverage();
 DROP FUNCTION private.pick_refresh_next_page(text,text,text,integer);
-DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer);
+DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer,integer);
 DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);

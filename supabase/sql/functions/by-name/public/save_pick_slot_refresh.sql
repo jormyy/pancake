@@ -13,7 +13,8 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint;
+DECLARE validated integer;
+ team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
@@ -182,7 +183,8 @@ BEGIN
         OR pick.predicted_value_bands IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_value_bands END)
         OR pick.prediction_details IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_details END)
         OR pick.prediction_version IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_version END)
-        OR pick.prediction_source_sha256 IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_source_sha256 END)) AS price_changed
+        OR pick.prediction_source_sha256 IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_source_sha256 END)) AS price_changed,
+      price.row->>'priced'='true' AS price_priced
     FROM ids JOIN public.draft_picks pick ON pick.id=ids.id AND pick.league_id=p_league_id
     LEFT JOIN projection_input projection ON projection.id=pick.id
     LEFT JOIN price_input price ON price.id=pick.id
@@ -199,10 +201,11 @@ BEGIN
     FROM changed WHERE pick.id=changed.id
     RETURNING changed.projection_changed,changed.price_changed
   )
-  SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed)
-    INTO updated,projected,priced FROM saved;
+  SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed),
+    (SELECT count(*) FROM calculated WHERE price_priced)
+    INTO updated,projected,priced,validated FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced,validated);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,

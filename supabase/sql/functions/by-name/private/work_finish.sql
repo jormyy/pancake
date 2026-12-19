@@ -51,7 +51,7 @@ BEGIN
         v_priced:=EXISTS(SELECT 1 FROM private.pick_refresh_league_work work
             WHERE work.path='source' AND work.revision=v_source AND work.generation=COALESCE(v_item.payload->>'generation','')
               AND work.league_id=v_item.league_id AND work.priced_revision_min=v_revision
-              AND work.priced_revision_max=v_revision AND work.priced>0);
+              AND work.priced_revision_max=v_revision AND work.validated>0);
         INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,
@@ -71,17 +71,21 @@ BEGIN
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
     AND v_item.payload->>'sourcePublication'='true'
-    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
-    AND EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+    IF EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
       AND state.content_sha256=v_item.payload->>'sourceVersion'
       AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
-    UPDATE private.pick_refresh_runs run SET
-      downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
-      updated_at=now(),last_progress_at=now()
-      WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
-        AND run.generation=COALESCE(v_item.payload->>'generation','')
-        AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
-    PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+      UPDATE private.pick_refresh_runs run SET
+        downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
+        updated_at=now(),last_progress_at=now()
+        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
+      PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+    ELSE
+      UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+        last_error='Superseded source publication scan' WHERE id=v_item.id;
+    END IF;
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)

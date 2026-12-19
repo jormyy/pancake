@@ -1,10 +1,10 @@
 -- Record a committed save's league-stage accounting before any later error can roll the caller's counters back.
 CREATE OR REPLACE FUNCTION private.note_pick_save(
-  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer
+  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean;
   stored private.pick_refresh_league_work%ROWTYPE; v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
-  v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_was_saved boolean:=false;
+  v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0); v_was_saved boolean:=false;
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -23,16 +23,16 @@ BEGIN
   IF FOUND THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     UPDATE private.pick_refresh_league_work SET changed=stored.changed+v_changed_count,
-      priced=stored.priced+v_priced_count,
+      priced=stored.priced+v_priced_count,validated=stored.validated+v_validated_count,
       priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max
         WHEN v_reset THEN p_input_revision ELSE GREATEST(COALESCE(stored.priced_revision_max,p_input_revision),p_input_revision) END
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
-    INSERT INTO private.pick_refresh_league_work(path,revision,league_id,generation,changed,priced,terminal_state,
+    INSERT INTO private.pick_refresh_league_work(path,revision,league_id,generation,changed,priced,validated,terminal_state,
       priced_revision_min,priced_revision_max,updated_at)
-    VALUES(v_path,v_revision,p_league_id,v_generation,v_changed_count,v_priced_count,NULL,
+    VALUES(v_path,v_revision,p_league_id,v_generation,v_changed_count,v_priced_count,v_validated_count,NULL,
       p_input_revision,p_input_revision,now());
   END IF;
   UPDATE private.pick_refresh_runs SET
