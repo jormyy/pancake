@@ -253,8 +253,6 @@ DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);
 DROP FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text);
-DROP FUNCTION private.trade_revaluation_input_versions(uuid,uuid,integer,uuid,uuid[]);
-DROP FUNCTION private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,text,text,uuid[],boolean,text);
 DROP INDEX public.leagues_pick_refresh_scan;
 DROP INDEX public.draft_picks_pick_refresh_eligible;
 DROP INDEX public.draft_picks_pick_refresh_history;
@@ -272,12 +270,6 @@ ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_scan_key;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_model;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_source_version;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_generation;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_fingerprints;
-ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_trades;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
 -- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis

@@ -72,17 +72,17 @@ BEGIN
     AND v_item.payload->>'sourcePublication'='true' THEN
     UPDATE private.pick_refresh_runs run SET
       downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
-      downstream_trade_cursor=NULLIF(v_item.payload->>'nextTrade','')::uuid,
+      downstream_trade_cursor=NULL,
       updated_at=now(),last_progress_at=now()
       WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
         AND run.generation=COALESCE(v_item.payload->>'generation','');
     PERFORM private.work_enqueue('pick-source-completion',
-      v_item.payload->>'sourceVersion'||':'||COALESCE(v_item.payload->>'generation','')||':after:'||
-        COALESCE(v_item.payload->>'nextSeason','00000000-0000-0000-0000-000000000000')||':'||
-        COALESCE(v_item.payload->>'nextTrade','00000000-0000-0000-0000-000000000000'),
+      v_item.payload->>'sourceVersion'||':'||COALESCE(v_item.payload->>'generation','')||':wait:'||
+        (COALESCE((SELECT run.continuation_seq FROM private.pick_refresh_runs run WHERE run.path='source'
+          AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')),0)+1)::text,
       now(),jsonb_build_object('sourceVersion',v_item.payload->>'sourceVersion',
-        'generation',v_item.payload->>'generation','afterSeason',v_item.payload->>'nextSeason',
-        'afterTrade',v_item.payload->>'nextTrade'));
+        'generation',v_item.payload->>'generation'));
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
