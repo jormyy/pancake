@@ -57,7 +57,7 @@ BEGIN
       WHERE trade.id=(lock->>'sourceId')::uuid AND trade.status='accepted')),'[]'::jsonb), 'lockedAssets', asset_locks, 'context', context, 'roster', roster,
     'picks', picks,
     'claims', public.view_claims(p_league_id, p_member_id, p_params)->'claims', 'avgMap', averages, 'avgStatsMap', stats,
-    'waiverPriority', (SELECT priority FROM public.waiver_priorities WHERE member_id = p_member_id AND league_season_id = (context->>'seasonId')::uuid),
+    'waiverPriority', (SELECT count(*)::integer FROM public.waiver_priorities own JOIN public.waiver_priorities ahead ON ahead.league_id = own.league_id AND ahead.league_season_id = own.league_season_id AND ahead.priority <= own.priority WHERE own.league_id = p_league_id AND own.member_id = p_member_id AND own.league_season_id = (context->>'seasonId')::uuid GROUP BY own.priority),
     'faabBalance', CASE WHEN context->'league'->>'waiver_mode' = 'faab' THEN transaction_state->'faabBalance' END, 'transactionState', transaction_state,
     'slotPlan', jsonb_build_object('slots', slots, 'assignments', assignments),
     'taxiExitPlayerIds', COALESCE((SELECT jsonb_agg(player_id ORDER BY player_id) FROM public.league_member_taxi_exits
