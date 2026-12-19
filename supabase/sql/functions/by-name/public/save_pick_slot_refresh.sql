@@ -34,7 +34,15 @@ BEGIN
   -- League-before-picks follows member joins, drafts and trades. FOR KEY SHARE fences joins and season advances
   -- without rejecting a FAAB-only trade's FOR NO KEY UPDATE; its membership and slots still gate the publication.
   PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
-  PERFORM pick.id FROM public.draft_picks pick WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE;
+  -- Lock only the picks this publication can touch: current projected picks and every named projection or price row.
+  -- A legacy full read names every pick it writes, so its protection is unchanged while a paged row set stays small.
+  PERFORM pick.id FROM public.draft_picks pick
+    WHERE pick.league_id=p_league_id AND (
+      (NOT pick.is_used AND pick.slot_projection_version IS NOT NULL)
+      OR pick.id IN (
+        SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_projection_rows) row
+        UNION SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row))
+    ORDER BY pick.id FOR SHARE;
   SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
     FROM public.league_members member WHERE member.league_id=p_league_id;
   IF current_membership IS DISTINCT FROM p_membership THEN

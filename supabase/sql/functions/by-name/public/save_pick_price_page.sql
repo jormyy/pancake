@@ -28,7 +28,8 @@ BEGIN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'priced',0);
   END IF;
   PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
-  SELECT private.pick_refresh_membership(p_league_id) INTO current_membership;
+  SELECT private.pick_pricing_page_membership(p_league_id,
+    ARRAY(SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row)) INTO current_membership;
   IF current_membership IS DISTINCT FROM p_membership THEN
     RETURN jsonb_build_object('stale','membership','updated',0,'priced',0);
   END IF;

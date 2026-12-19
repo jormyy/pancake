@@ -107,5 +107,5 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
   }
   const queued = await supabase.rpc('queue_trade_estimate_reanalysis', { p_run: runVersion })
   if (queued.error) throwDb(queued.error)
-  return { updated, remaining: Number(queued.data) }
+  return { updated, queued: Number(queued.data) > 0 }
 }

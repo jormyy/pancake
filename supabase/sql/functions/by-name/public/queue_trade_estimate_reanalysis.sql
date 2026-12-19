@@ -1,4 +1,5 @@
--- Queue the first missing trade instead of counting the whole history. The 25-trade reader continues as history commits.
+-- Queue the first missing trade with its own target payload, so a successor queued while the previous work item is
+-- still running is a distinct active unit rather than a duplicate of the same payload.
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6')
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE target uuid;
@@ -8,7 +9,7 @@ BEGIN
     ORDER BY t.id LIMIT 1;
   IF target IS NULL THEN RETURN 0; END IF;
   PERFORM private.work_enqueue('trade-estimate','reanalysis:'||p_run||':'||target::text,now(),
-    jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run));
+    jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,'targetTradeId',target));
   RETURN 1;
 END;
 $$;

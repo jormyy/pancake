@@ -16,7 +16,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (path === '/rest/v1/trades') return Response.json({ proposer_member_id: member })
   if (path === '/rest/v1/league_members') return Response.json({ user_id: member })
   if (path.endsWith('/get_trade_estimate_reanalysis_batch')) return Response.json(reanalysisIds.filter(id => !reanalyzed.has(id)).slice(0, 25))
-  if (path.endsWith('/queue_trade_estimate_reanalysis')) return Response.json(reanalysisIds.length - reanalyzed.size)
+  if (path.endsWith('/queue_trade_estimate_reanalysis')) return Response.json(reanalyzed.size < reanalysisIds.length ? 1 : 0)
   if (path.endsWith('/save_trade_estimate_reanalysis')) {
     const body = await req.json()
     assert.equal(body.p_inputs.revaluationTradeId, body.p_trade_id)
@@ -73,9 +73,9 @@ Deno.test('reanalysis finishes bounded batches and repeats without new snapshots
   const request = () => new Request('http://localhost/trades/estimate-work', { method: 'POST',
     headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json' },
     body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6' }) })
-  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 25, remaining: 2 })
-  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 2, remaining: 0 })
-  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 0, remaining: 0 })
+  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 25, queued: true })
+  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 2, queued: false })
+  assert.deepEqual(await (await handleTradeEstimateWork(request())).json(), { ok: true, updated: 0, queued: false })
   assert.equal(reanalyzed.size, 27)
 })
 

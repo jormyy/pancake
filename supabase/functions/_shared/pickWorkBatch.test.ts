@@ -26,7 +26,7 @@ Deno.test('history publishes a continuation before reading when its invocation h
     throw new Error(`No history read is affordable: ${name}`)
   }, league, 'source-a', 42, null, { ...cpuUnavailableBudget, cpuAvailable: () => true })
   assert.equal(result.continued, true)
-  assert.deepEqual(calls, [{ name: 'continue_pick_history', args: { p_work_id: 42, p_after: PICK_HISTORY_START } }])
+  assert.deepEqual(calls, [{ name: 'continue_pick_history', args: { p_work_id: 42, p_after: PICK_HISTORY_START, p_source_version: 'source-a' } }])
 })
 
 // PANC-61 part 2: six small units are a ceiling, and every child finishes under the parent's queue lease.
@@ -145,7 +145,7 @@ Deno.test('unavailable CPU allows one 128-pick history stage before continuation
       return { updated: 1 }
     }
     if (name === 'continue_pick_history') {
-      assert.deepEqual(args, { p_work_id: 42, p_after: pick.id })
+      assert.deepEqual(args, { p_work_id: 42, p_after: pick.id, p_source_version: 'fixture' })
       return 99
     }
     throw new Error(`A second history page is not permitted: ${name}`)
@@ -160,7 +160,7 @@ Deno.test('unavailable CPU cannot read history after the wall headroom is spent'
   const result = await repriceLeagueHistory(async (name, args = {}) => {
     calls.push(name)
     if (name === 'continue_pick_history') {
-      assert.deepEqual(args, { p_work_id: 42, p_after: PICK_HISTORY_START })
+      assert.deepEqual(args, { p_work_id: 42, p_after: PICK_HISTORY_START, p_source_version: 'fixture' })
       return 99
     }
     throw new Error(`Spent wall time must not read another page: ${name}`)

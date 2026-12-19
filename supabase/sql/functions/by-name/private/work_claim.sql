@@ -13,7 +13,7 @@ BEGIN
     UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_item.id;
     PERFORM private.work_finish(v_item.id,v_item.lease_token,'Worker lease expired');
   END LOOP;
-  v_budget:=greatest(0,least(p_limit,4-(SELECT count(*)::integer FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())));
+  v_budget:=greatest(0,least(p_limit,4-(SELECT count(DISTINCT lease_token)::integer FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())));
   IF v_budget=0 THEN RETURN; END IF;
   WHILE v_count<v_budget LOOP
     SELECT item.* INTO v_item FROM private.work_items item
@@ -33,7 +33,7 @@ BEGIN
         SELECT 1 FROM private.work_items running_pick WHERE running_pick.kind IN('pick-slot-projections','pick-predictions','pick-source-completion')
           AND running_pick.status='running' AND running_pick.lease_until>clock_timestamp()))
       AND (item.kind NOT IN('forecast-inputs','notification-scan') OR
-        (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<3)
+        (SELECT count(DISTINCT lease_token) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<3)
       AND (item.kind<>'trade-revaluation' OR
         (NOT EXISTS(SELECT 1 FROM private.work_items running WHERE running.kind='trade-revaluation'
           AND running.status='running' AND running.lease_until>clock_timestamp() AND running.league_id IS NOT DISTINCT FROM item.league_id)

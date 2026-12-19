@@ -22,6 +22,7 @@ BEGIN
       AND (p_league_id IS NULL OR item.kind='pick-predictions'
         OR item.league_id=p_league_id)
       AND (NOT p_require_matching_league OR item.league_id=p_league_id)
+      AND (item.kind<>'pick-predictions' OR COALESCE(item.payload->>'generation','')=private.pick_source_generation())
       AND (invocation IS NULL OR item.lease_token=owner_token)
     FOR SHARE
   );

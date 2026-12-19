@@ -54,6 +54,7 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
       p_duration_ms: duration_ms, p_cpu_ms: measuredCpu === null ? null : Math.ceil(measuredCpu),
       p_stale: summary.stale ?? null, p_unsupported: unsupported,
       p_error: error instanceof Error ? error.message : error ? String(error) : null,
+      p_priced: summary.priced, p_continued: summary.continued === true,
     }
     if (current.id === parentWorkId) {
       await rpc('record_pick_work_outcome', args)

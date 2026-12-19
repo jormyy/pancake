@@ -64,7 +64,9 @@ BEGIN
       'readAt',now(),
       'sourceVersion',(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id),
       'teamCount',(SELECT count(*) FROM members),
-      'membership',private.pick_refresh_membership(p_league_id),
+      'membership',CASE WHEN p_scope='history'
+        THEN private.pick_pricing_page_membership(p_league_id,(SELECT COALESCE(array_agg(pick.id),'{}') FROM picks pick))
+        ELSE private.pick_refresh_membership(p_league_id) END,
       'futurePickYears',context.future_pick_years,
       'previousStandings',context.previous_id IS NOT NULL AND NOT EXISTS(
         SELECT 1 FROM members member WHERE NOT EXISTS(

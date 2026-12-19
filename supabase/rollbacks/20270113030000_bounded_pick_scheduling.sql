@@ -2,32 +2,63 @@ BEGIN;
 SET LOCAL lock_timeout='1s';
 SET LOCAL statement_timeout='10s';
 
+-- Consolidate only unfinished current-source work into one legacy root; retire new-path units and reuse an
+-- already active legacy payload instead of inserting a conflicting duplicate.
+CREATE TEMP TABLE pick_rollback_sources ON COMMIT DROP AS
+SELECT DISTINCT source_version FROM (
+  SELECT payload->>'sourceVersion' AS source_version FROM private.work_items
+    WHERE kind='pick-predictions' AND status<>'succeeded' AND payload->>'sourceVersion' IS NOT NULL
+  UNION
+  SELECT revision FROM private.pick_refresh_runs WHERE path='source' AND completed_at IS NULL
+) unfinished
+WHERE source_version=(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id);
 DELETE FROM private.work_items WHERE kind='pick-source-completion';
 DELETE FROM private.work_kinds WHERE kind='pick-source-completion';
 UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
   invocation_key=NULL,last_error='Optimized source unit consolidated during scheduler rollback'
  WHERE kind='pick-predictions' AND league_id IS NOT NULL AND status<>'succeeded';
-INSERT INTO private.work_items(kind,key,payload)
-SELECT 'pick-predictions','rollback-source:'||source_version,jsonb_build_object('sourceVersion',source_version)
-FROM (SELECT DISTINCT payload->>'sourceVersion' AS source_version FROM private.work_items
-  WHERE kind='pick-predictions' AND payload->>'sourceVersion' IS NOT NULL) sources
-ON CONFLICT(kind,key) DO NOTHING;
+INSERT INTO private.work_items(kind,key,payload,league_id)
+SELECT 'pick-predictions','rollback-source:'||sources.source_version,jsonb_build_object('sourceVersion',sources.source_version),NULL
+FROM pick_rollback_sources sources
+WHERE NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='pick-predictions' AND existing.league_id IS NULL
+    AND existing.status IN ('pending','running','failed')
+    AND md5(existing.payload::text)=md5(jsonb_build_object('sourceVersion',sources.source_version)::text))
+  AND NOT EXISTS(SELECT 1 FROM private.work_items same WHERE same.kind='pick-predictions'
+    AND same.key='rollback-source:'||sources.source_version);
 DELETE FROM private.retention_status WHERE relation_name='private.pick_refresh_runs';
 DELETE FROM private.retention_rules WHERE relation_name='private.pick_refresh_runs';
+DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
+DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
+DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;
+DROP TRIGGER pick_coverage_invalidate_members_insert ON public.league_members;
+DROP TRIGGER pick_coverage_invalidate_members_update ON public.league_members;
+DROP TRIGGER pick_coverage_invalidate_members_delete ON public.league_members;
+DROP TRIGGER pick_coverage_invalidate_seasons_insert ON public.league_seasons;
+DROP TRIGGER pick_coverage_invalidate_seasons_update ON public.league_seasons;
+DROP TRIGGER pick_coverage_invalidate_seasons_delete ON public.league_seasons;
+DROP TRIGGER pick_coverage_invalidate_slots_insert ON public.snake_draft_picks;
+DROP TRIGGER pick_coverage_invalidate_slots_update ON public.snake_draft_picks;
+DROP TRIGGER pick_coverage_invalidate_slots_delete ON public.snake_draft_picks;
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
 DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
-DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text);
+DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION public.claim_pick_work_batch(bigint);
-DROP FUNCTION public.continue_pick_history(bigint,uuid);
-DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text);
+DROP FUNCTION public.continue_pick_history(bigint,uuid,text);
+DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION public.pick_refresh_dashboard();
-DROP FUNCTION public.record_pick_coverage_alerts();
+DROP FUNCTION public.record_pick_coverage_alerts(timestamptz);
 DROP FUNCTION private.pick_work_lease_current(bigint,uuid,boolean);
 DROP FUNCTION private.ensure_pick_refresh_run(text,text);
-DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text);
+DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION private.continue_pick_source_completion(text,bigint);
 DROP FUNCTION private.retain_pick_refresh_runs(timestamptz);
+DROP FUNCTION private.pick_source_generation();
+DROP FUNCTION private.pick_pricing_page_membership(uuid,uuid[]);
+DROP FUNCTION private.start_pick_source_run(text);
+DROP FUNCTION private.pick_source_coverage(uuid,text);
+DROP FUNCTION private.release_pick_prediction_refresh(text,boolean);
+DROP FUNCTION private.invalidate_pick_refresh_coverage();
 DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);
@@ -38,7 +69,9 @@ DROP INDEX public.draft_picks_pick_refresh_history;
 DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
+DROP TABLE private.pick_refresh_coverage;
 DROP TABLE private.pick_refresh_runs;
+ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
 -- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis
@@ -725,4 +758,9 @@ END;
 $$;
 
 
+REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_slot_inputs(uuid),
+  public.complete_pick_prediction_refresh(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_slot_inputs(uuid),
+  public.complete_pick_prediction_refresh(text) TO service_role;
+REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid) FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
