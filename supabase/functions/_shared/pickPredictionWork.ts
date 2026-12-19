@@ -40,7 +40,7 @@ export type PickWorkUnit = {
     historyStage?: 'current' | 'history' | string; historyRetries?: number }
 }
 const legacyBudget: PickWorkBudget = { canContinue: () => true, cpuAvailable: () => true, hasWallHeadroom: () => true }
-export const PICK_HISTORY_START = '00000000-0000-0000-0000-000000000000'
+const PICK_HISTORY_START = '00000000-0000-0000-0000-000000000000'
 
 // A saved odds vector is usable only as probabilities: same width, finite unit range and total mass one.
 function fittingOdds(pick: PickInput, teams: number): number[] | null {
