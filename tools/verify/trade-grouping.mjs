@@ -159,23 +159,31 @@ const compareRoutes = async (screen, scope) => {
 }
 
 const addFromSheet = async (openLabel, count, kind) => {
-  await tap(openLabel)
-  const sheet = dialog()
   const pattern = kind === 'pick' ? /^Select .+ pick via .+ for trade$/ : /^Add .+ to trade$/
-  const candidates = sheet.getByRole('button', { name: pattern })
-  let added = 0
-  for (let index = 0; added < count && index < await candidates.count(); index++) {
-    const candidate = candidates.nth(index)
-    if (await candidate.getAttribute('aria-disabled') === 'true') continue
+  const added = new Set()
+  for (let index = 0; index < count; index++) {
+    if (index === 0 || kind === 'player') await tap(openLabel)
+    const sheet = dialog()
+    const candidate = sheet.getByRole('button', { name: pattern, disabled: false }).first()
+    const id = await candidate.getAttribute('data-testid')
     const name = (await candidate.getAttribute('aria-label')).replace(/^(Add|Select) /, '').replace(/ (to|for) trade$/, '')
     await candidate.scrollIntoViewIfNeeded()
     await candidate.tap()
-    await page.waitForTimeout(300)
+    if (kind === 'player') {
+      // ParticipantTradePanel dismisses the picker and blocks tap-through for 350 ms after Add.
+      await Promise.all([
+        sheet.waitFor({ state: 'hidden' }),
+        page.getByTestId(id.replace(/^trade-/, 'trade-remove-')).waitFor({ state: 'visible' }),
+        page.waitForTimeout(350),
+      ])
+    } else {
+      await sheet.getByRole('button', { name: `Remove ${name} for trade`, exact: true }).waitFor()
+    }
     receipt.added = [...receipt.added ?? [], name]
-    added++
+    added.add(id)
   }
-  await closeSheet()
-  assert.equal(added, count, `Could not add ${count} ${kind}s from ${openLabel}`)
+  if (kind === 'pick') await closeSheet()
+  assert.equal(added.size, count, `Could not add ${count} ${kind}s from ${openLabel}`)
 }
 const route = async (sender, asset, id, toName) => {
   await page.locator(`[data-testid="trade-route-${sender}-${asset}-${id}"]:visible`).tap()
