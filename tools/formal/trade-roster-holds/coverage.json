@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270113010000_atomic_pick_slot_refresh.sql",
-    "sha256": "800059ce8375bac25a849b372760cb7d987228e2722cdc26f0c7aedbb0e4c619"
+    "through": "20270113020000_waiver_priority_rank.sql",
+    "sha256": "a0bcafe3d4ebc2c6a47cd2b3823ef9c681ba0555c4744095de53942fefeb5266"
   }
 }
