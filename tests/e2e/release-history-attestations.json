@@ -4096,6 +4096,13 @@
       "statementCount": 4,
       "statementsSha256": "cba6a6aa99278a352b7e2e2504a8c0ad2ab7d1f4bd08957bf7f42e81bc0ce964",
       "sha256": "1bdc00be42cda46e9b39b5d2b301d6c9c71505bbcaf71fbb62bde2945bbab47a"
+    },
+    {
+      "name": "bounded_pick_scheduling",
+      "version": "20270113030000",
+      "statementCount": 74,
+      "statementsSha256": "1f62fd7b9c5fafda25ad7f3a7da235947f8fd7425543cd4ba2430e5326a86c35",
+      "sha256": "a39c4c9be4d599f13a93c81c88c438489e3a4796956dafc143188292c69abb4f"
     }
   ]
 }

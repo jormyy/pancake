@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270113020000",
+  "candidateVersion": "20270113030000",
   "common": {
     "functions": [
       {
@@ -778,7 +778,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_limit integer DEFAULT 64",
-          "bodySha256": "0448470830c66ba84176d9e49e6b3d550850fa6a18dcca36f4857c0e056faddc",
+          "bodySha256": "a28c3de4734e9b4f40b7eddb1036cc34f81d1307db4522dd1c288cd1e37e42d4",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -838,7 +838,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid",
-          "bodySha256": "5017b7298d438ee002e69bb3c703ffcc6002c9dddfd504403c9c361fcbf2fab9",
+          "bodySha256": "4ccd5b85eed616f59544f2868993f5e11860b09b6cd6336a92b35d759428ce4d",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -858,7 +858,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid, p_error text DEFAULT NULL::text",
-          "bodySha256": "b2613d30a48de200d5aacee98f2fbfb4e9154e0b74373ca331a3dff7d908c3c6",
+          "bodySha256": "2e867760d51983681f9e877ff83515963ec62e472953f052e800f62273c0b0e8",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -878,7 +878,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "d02cde2e55c4a1aa860331aea8613515a29332d9517502bf1607e21dfae268e9",
+          "bodySha256": "5535bedfd7a2c584664d8e3b3dc06909ac29f5f23ab2df53884848b2e10fe9aa",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -2991,6 +2991,10 @@
     {
       "filename": "20270113020000_waiver_priority_rank.sql",
       "sha256": "1bdc00be42cda46e9b39b5d2b301d6c9c71505bbcaf71fbb62bde2945bbab47a"
+    },
+    {
+      "filename": "20270113030000_bounded_pick_scheduling.sql",
+      "sha256": "a39c4c9be4d599f13a93c81c88c438489e3a4796956dafc143188292c69abb4f"
     }
   ],
   "preMigration": {

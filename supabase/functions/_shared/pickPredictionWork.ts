@@ -222,7 +222,7 @@ async function refreshHistory(rpc: Rpc, leagueId: string, sourceVersion: string 
   return history
 }
 
-export async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: number | null,
+async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: number | null,
   paged = false, historyAfter: string | null = null, budget: PickWorkBudget = legacyBudget,
   sourceVersion: string | null = null): Promise<RefreshSummary> {
   if (paged && historyAfter && historyAfter !== PICK_HISTORY_START) {

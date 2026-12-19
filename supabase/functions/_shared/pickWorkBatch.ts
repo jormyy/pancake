@@ -3,7 +3,7 @@ import { UnsupportedPickLeagueError, type PickWorkBudget, type PickWorkUnit, typ
 
 export type { PickWorkUnit } from './pickPredictionWork.ts'
 type Totals = { updated: number; projected: number; priced: number; processed: number; continued: number; unsupported: number; stale: number }
-export type PickCpuSample = { user: number; system: number }
+type PickCpuSample = { user: number; system: number }
 export type PickWorkerRuntime = {
   cpuUsage: (previous?: PickCpuSample) => PickCpuSample
   now: () => number
