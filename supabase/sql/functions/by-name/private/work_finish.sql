@@ -8,7 +8,7 @@ DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_r
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
-    AND item.kind IN ('pick-predictions','pick-source-completion')) THEN
+    AND item.kind IN ('pick-predictions','pick-source-completion') OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true')) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   UPDATE private.work_items SET
@@ -73,10 +73,10 @@ BEGIN
     AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
     UPDATE private.pick_refresh_runs run SET
       downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
-      downstream_trade_cursor=NULL,
       updated_at=now(),last_progress_at=now()
       WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
-        AND run.generation=COALESCE(v_item.payload->>'generation','');
+        AND run.generation=COALESCE(v_item.payload->>'generation','')
+        AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN

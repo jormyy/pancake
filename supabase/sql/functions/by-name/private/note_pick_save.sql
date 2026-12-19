@@ -7,7 +7,7 @@ DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generat
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_was_saved boolean:=false;
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
-  IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-prediction-refresh') THEN RETURN; END IF;
+  IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
   v_was_saved:=item.pick_saved;
   v_path:=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END;
   v_revision:=CASE WHEN v_path='daily' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END;

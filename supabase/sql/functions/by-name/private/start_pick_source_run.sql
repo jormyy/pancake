@@ -13,7 +13,7 @@ BEGIN
   INSERT INTO private.pick_refresh_runs(path,revision,generation) VALUES('source',p_source_version,v_generation)
     ON CONFLICT(path,revision) DO NOTHING;
   UPDATE private.pick_refresh_runs SET generation=v_generation,cursor=NULL,scan_after=NULL,scan_started=false,
-    scan_wrapped=false,downstream_cursor=NULL,downstream_trade_cursor=NULL,scan_complete=false,continuation_seq=0,coverage_seq=0,
+    scan_wrapped=false,downstream_cursor=NULL,scan_complete=false,continuation_seq=0,coverage_seq=0,
     queued=0,processed=0,unchanged=0,stale=0,failed=0,unsupported=0,
     picks_changed=0,priced=0,stages=0,bytes=0,duration_ms=0,cpu_ms=NULL,cpu_unavailable=0,retries=0,
     last_progress_at=now(),created_at=now(),updated_at=now(),completed_at=NULL,rearmed_at=NULL,
