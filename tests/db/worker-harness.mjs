@@ -17,17 +17,35 @@ export function must(query) {
   return result.out
 }
 
-export async function hold(statement) {
+export async function hold(statement, { ready, readyTimeout = 15000 } = {}) {
   const child = spawn('psql', [database, '-XqAt', '-v', 'ON_ERROR_STOP=1'], { stdio: ['pipe', 'pipe', 'pipe'] })
   let errors = ''
-  child.stderr.on('data', (bytes) => { errors += bytes })
   const done = new Promise((resolve) => child.on('exit', resolve))
   await new Promise((resolve, reject) => {
     let output = ''
-    child.stdout.on('data', (bytes) => { output += bytes; if (output.includes('HOLD_READY')) resolve() })
-    child.on('error', reject)
-    done.then(() => reject(new Error(`The held transaction failed: ${errors.trim()}`)))
+    let conditionReady = false
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) child.stdin.end('ROLLBACK;\n')
+      reject(new Error(`The held transaction did not ready within ${readyTimeout / 1000} seconds: ${errors.trim()}`))
+    }, readyTimeout)
+    child.stdout.on('data', (bytes) => {
+      output += bytes
+      if (!ready && output.includes('HOLD_READY')) { clearTimeout(timer); resolve() }
+      if (ready && !conditionReady && output.includes('HOLD_READY')) {
+        clearTimeout(timer)
+        child.stdin.end('ROLLBACK;\n')
+        reject(new Error(`The held statement completed before its database barrier: ${output.trim()} ${errors.trim()}`))
+      }
+    })
+    child.stderr.on('data', (bytes) => { errors += bytes })
+    child.on('error', error => { clearTimeout(timer); reject(error) })
+    done.then(() => { clearTimeout(timer); reject(new Error(`The held transaction failed: ${errors.trim()}`)) })
     child.stdin.write(`BEGIN;\n${statement};\n\\echo HOLD_READY\n`)
+    if (ready) Promise.resolve(ready()).then(() => { conditionReady = true; clearTimeout(timer); resolve() }, error => {
+      clearTimeout(timer)
+      if (child.exitCode === null) child.stdin.end('ROLLBACK;\n')
+      reject(error)
+    })
   })
   return async () => {
     if (child.exitCode === null) child.stdin.end('ROLLBACK;\n')

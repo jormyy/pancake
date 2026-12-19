@@ -5,7 +5,8 @@
 CREATE OR REPLACE FUNCTION public.get_pick_slot_inputs(p_league_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE league public.leagues%ROWTYPE; season public.league_seasons%ROWTYPE; previous_id uuid; player_ids uuid[];
-  free_agent_ids uuid[]; today date := (now() AT TIME ZONE 'America/New_York')::date;
+  free_agent_ids uuid[]; projection_ids uuid[]; projections jsonb:='{}'; projection_page jsonb; page_offset integer; pricing jsonb;
+  today date := (now() AT TIME ZONE 'America/New_York')::date;
 BEGIN
   SELECT * INTO league FROM public.leagues WHERE id=p_league_id AND deleted_at IS NULL;
   IF NOT FOUND THEN RETURN NULL; END IF;
@@ -24,8 +25,21 @@ BEGIN
       WHERE average.league_id=p_league_id AND average.season_year=season.season_year
         AND average.avg_fantasy_points IS NOT NULL AND COALESCE((average.averages->>'games_played')::integer,0)>=3
         AND player.nba_team IS NOT NULL AND player.injury_status IS NULL AND NOT average.player_id=ANY(player_ids)) candidate;
+  SELECT array_agg(DISTINCT player_id) INTO projection_ids FROM unnest(player_ids||free_agent_ids) player_id;
+  -- One weekly-projection lookup per distinct rostered or free player. Pages stay bounded without dropping players
+  -- beyond the public reader's 1,000-row page size.
+  IF projection_ids IS NOT NULL THEN
+    FOR page_offset IN 0..array_length(projection_ids,1)-1 BY 1000 LOOP
+      SELECT COALESCE(jsonb_object_agg(player_id,projection_fantasy_points),'{}') INTO projection_page
+        FROM public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',
+          projection_ids[page_offset+1:LEAST(page_offset+1000,array_length(projection_ids,1))],1000,0);
+      projections:=projections||projection_page;
+    END LOOP;
+  END IF;
+  pricing:=private.pick_pricing_inputs(p_league_id);
   -- readAt orders projections: save_pick_slot_projections keeps one only while no projection read later is saved.
   RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,'readAt',now(),
+    'pricing',pricing,
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
     'rosterSize',league.roster_size,'taxiSlots',league.taxi_slots,'taxiMaxSeasons',league.taxi_max_seasons,
     'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
@@ -75,7 +89,7 @@ BEGIN
           WHERE matchup.league_season_id=season.id AND matchup.matchup_type='regular_season' AND NOT matchup.is_voided)),
     'players',(SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId',roster.member_id,
       'location',CASE WHEN roster.is_on_taxi THEN 'taxi' WHEN roster.is_on_ir THEN 'ir' ELSE 'active' END,
-      'projection',projection.projection_fantasy_points,
+      'projection',(projections->>player.id::text)::numeric,
       'perGame',COALESCE(average.avg_fantasy_points,source_fantasy.avg_fantasy_points),
       'games',COALESCE((average.averages->>'games_played')::integer,source_average.games_played,0),
       'birthdate',player.birthdate,'nbaTeam',player.nba_team,'injuryStatus',player.injury_status,
@@ -84,8 +98,6 @@ BEGIN
       'taxiStart',CASE WHEN roster.is_on_taxi THEN COALESCE(roster.taxi_start_season_year,season.season_year) END)
       ORDER BY roster.member_id,player.id),'[]'::jsonb)
       FROM public.roster_players roster JOIN public.players player ON player.id=roster.player_id
-      LEFT JOIN public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',player_ids,1000,0) projection
-        ON projection.player_id=player.id
       LEFT JOIN public.player_season_averages average ON average.league_id=p_league_id AND average.player_id=player.id
         AND average.season_year=season.season_year
       LEFT JOIN public.mv_player_season_averages source_average ON source_average.player_id=player.id
@@ -94,14 +106,13 @@ BEGIN
         WHERE average.player_id IS NULL AND fantasy.league_id=p_league_id AND fantasy.player_id=player.id
           AND fantasy.season_year=season.season_year OFFSET 0) source_fantasy ON true
       WHERE roster.league_id=p_league_id AND roster.league_season_id=season.id),
-    'freeAgents',(SELECT COALESCE(jsonb_agg(jsonb_build_object('projection',projection.projection_fantasy_points,
+    'freeAgents',(SELECT COALESCE(jsonb_agg(jsonb_build_object('projection',(projections->>candidate.player_id::text)::numeric,
       'perGame',average.avg_fantasy_points,'games',COALESCE((average.averages->>'games_played')::integer,0))
       ORDER BY candidate.position),'[]'::jsonb)
       FROM unnest(free_agent_ids) WITH ORDINALITY candidate(player_id,position)
       JOIN public.player_season_averages average ON average.league_id=p_league_id
         AND average.season_year=season.season_year AND average.player_id=candidate.player_id
-      LEFT JOIN public.get_league_projection_rows(p_league_id,season.season_year,today,'week_avg',free_agent_ids,1000,0) projection
-        ON projection.player_id=candidate.player_id),
+      ),
     -- Every NBA team's regular-season games played and left, over the whole NBA season, for the taxi games rule.
     'nbaTeamGames',(SELECT COALESCE(jsonb_object_agg(counts.team,jsonb_build_object('played',counts.played,'left',counts.remaining)),'{}'::jsonb)
       FROM (SELECT side.team,count(*) FILTER (WHERE game.status='Final') AS played,count(*) FILTER (WHERE game.status<>'Final') AS remaining
@@ -116,10 +127,14 @@ BEGIN
       -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
       LEFT JOIN LATERAL (SELECT slot.pick_in_round FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
         ORDER BY slot.picked_at DESC NULLS LAST,slot.id LIMIT 1) slot ON true
-      WHERE pick.league_id=p_league_id AND NOT pick.is_used),
+      WHERE pick.league_id=p_league_id AND NOT pick.is_used
+        AND pick.season_year>=private.draft_year_for_season(season.season_year)
+        AND pick.season_year<=season.season_year+GREATEST(1,league.future_pick_years)-1),
     -- Open swaps for last season's unused picks, this season's and later ones, which the projection runs as the draft would.
     'swaps',(SELECT COALESCE(jsonb_agg(jsonb_build_object('year',swap.season_year,'round',swap.round,
       'holderId',swap.holder_member_id,'counterpartyId',swap.counterparty_member_id) ORDER BY swap.season_year,swap.round,swap.created_at,swap.id),'[]'::jsonb)
-      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open' AND swap.season_year>=private.draft_year_for_season(season.season_year)));
+      FROM public.draft_pick_swaps swap WHERE swap.league_id=p_league_id AND swap.status='open'
+        AND swap.season_year>=private.draft_year_for_season(season.season_year)
+        AND swap.season_year<=season.season_year+GREATEST(1,league.future_pick_years)-1));
 END;
 $$;

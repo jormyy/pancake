@@ -4082,6 +4082,13 @@
       "statementCount": 5,
       "statementsSha256": "1a56cf331d1a2cd992f64b084e89cc0bbc0f069e384d804a4168fb834b10a3cd",
       "sha256": "7d6e54ad1e65c8ce0cb8d6bbea34b26b124c59ff51f51a5e869a1b3c2dd32473"
+    },
+    {
+      "name": "atomic_pick_slot_refresh",
+      "version": "20270113010000",
+      "statementCount": 20,
+      "statementsSha256": "3b9a977ed2e2d981459ff192a64e1481f3efd9ce28fd0c675e843e0964f7f806",
+      "sha256": "8c2785d11518286caa4ceef40b52ea0f52da781fff2e2b6010e3c8881eb5c3bf"
     }
   ]
 }

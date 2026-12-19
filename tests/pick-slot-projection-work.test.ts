@@ -3,6 +3,7 @@ import readingJson from './fixtures/pick-slot-input.json'
 import snapshotJson from '../core/tests/fixtures/pick-slot-snapshot.json'
 import { buildPickSlotRows, buildSlotSnapshot, type PickSlotInput } from '../supabase/functions/_shared/pickSlotProjectionWork'
 import type { SlotProjectionSnapshot } from '../supabase/functions/_shared/projectedSlots'
+import { buildDailyPickRefresh } from '../supabase/functions/_shared/pickPredictionWork'
 
 // The same real 10-team league and day as the engine fixture, shaped as get_pick_slot_inputs returns it, with
 // team, pick and league ids replaced. The engine fixture was converted from those pulls by a separate script,
@@ -74,6 +75,34 @@ describe('daily pick slot job input', () => {
     it('leaves picks past the league\'s future pick years without a row', () => {
         const rows = buildPickSlotRows({ ...reading, futurePickYears: 2 })
         expect(new Set(rows.map(row => reading.picks.find(pick => pick.id === row.id)!.year))).toEqual(new Set([2027, 2028]))
+    })
+
+    // The approved refresh prices from the odds it just simulated, preserves real-slot history, and explicitly clears
+    // a projected pick omitted by the current input rather than publishing a stale intermediate price.
+    it('pairs new slot odds with matching prices and preserves real-slot historical pricing', () => {
+        const removed = reading.picks.find(pick => pick.year === 2031)!
+        const modeled = reading.picks[0]
+        const pricing = {
+            leagueId: reading.leagueId, seasonYear: reading.seasonYear, readAt: reading.readAt, sourceVersion: 'source',
+            teamCount: 10, membership: 'ten-members', futurePickYears: 1, previousStandings: false,
+            picks: [
+                { id: modeled.id, draftYear: modeled.year, round: modeled.round, slot: null, slotOdds: null,
+                    slotProjectedAt: null, bands: { early: 750.1, mid: 496.7, late: 391.4 } },
+                { id: 'used-real-slot', draftYear: 2026, round: 1, slot: 9, slotOdds: null,
+                    slotProjectedAt: null, bands: { early: 750.1, mid: 496.7, late: 391.4 } },
+                { id: removed.id, draftYear: removed.year, round: removed.round, slot: null,
+                    slotOdds: [0.5, 0.5, 0, 0, 0, 0, 0, 0, 0, 0], slotProjectedAt: '2026-12-16T10:00:00+00:00',
+                    bands: { early: 750.1, mid: 496.7, late: 391.4 } },
+            ],
+        }
+        const refreshed = { ...reading, futurePickYears: 1, pricing }
+        const { projectionRows, priceRows } = buildDailyPickRefresh(refreshed)
+        expect(priceRows.find(row => row.id === modeled.id)).toMatchObject({ priced: true, slotProjectedAt: reading.readAt,
+            odds: expect.objectContaining({ early: expect.any(Number), mid: expect.any(Number), late: expect.any(Number) }) })
+        expect(priceRows.find(row => row.id === 'used-real-slot')).toMatchObject({ priced: true, slot: 9,
+            odds: { early: 0, mid: 0, late: 1 }, value: 391.4, slotProjectedAt: null })
+        expect(priceRows.some(row => row.id === removed.id)).toBe(false)
+        expect(projectionRows.some(row => row.id === removed.id)).toBe(false)
     })
 
     // The ask: the projection refreshes every day, from current injuries and the schedule. The next day's reading of

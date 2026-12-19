@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270113000000",
+  "candidateVersion": "20270113010000",
   "common": {
     "functions": [
       {
@@ -2983,6 +2983,10 @@
     {
       "filename": "20270113000000_isolate_mock_draft_picks.sql",
       "sha256": "7d6e54ad1e65c8ce0cb8d6bbea34b26b124c59ff51f51a5e869a1b3c2dd32473"
+    },
+    {
+      "filename": "20270113010000_atomic_pick_slot_refresh.sql",
+      "sha256": "8c2785d11518286caa4ceef40b52ea0f52da781fff2e2b6010e3c8881eb5c3bf"
     }
   ],
   "preMigration": {

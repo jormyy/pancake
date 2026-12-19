@@ -1,18 +1,23 @@
 import { supabase } from '../_shared/supabase.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { recordSyncRun, runEdgeInvocation } from '../_shared/syncRuns.ts'
-import { priceLeaguePicks, projectLeagueSlots } from '../_shared/pickPredictionWork.ts'
+import { refreshLeagueSlotProjection } from '../_shared/pickPredictionWork.ts'
 
 type Result = { data: unknown; error: unknown }
-type SlotWorkResult = { queued?: number; projected?: number; valued?: number }
+type SlotWorkResult = { queued?: number; projected?: number; valued?: number; updated?: number; stale?: string }
 const rpc = async (name: string, args: Record<string, unknown> = {}) => {
   const result: Result = await (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<Result>)(name, args)
   if (result.error) throw result.error
   return result.data
 }
 
-// The daily scheduled item carries no league and queues one item per league; each league item projects that
-// league's pick slots, then reprices its picks from the new slot odds under the current trade value source.
+function workId(request: Request): number | null {
+  const value = request.headers.get('x-pancake-work-id')
+  return value && /^[1-9]\d*$/.test(value) ? Number(value) : null
+}
+
+// The daily coordinator still fans out as before. A league item now reads once and atomically saves only changed
+// projections together with their matching prices, rather than writing odds and prices in separate RPCs.
 export async function handlePickSlotProjectionWork(request: Request): Promise<Response> {
   const authError = requireInternalFunctionAuth(request)
   if (authError) return authError
@@ -24,9 +29,9 @@ export async function handlePickSlotProjectionWork(request: Request): Promise<Re
         const queued = Number(await rpc('enqueue_pick_slot_projections'))
         return { result: { queued }, rowsAffected: queued }
       }
-      const projected = await projectLeagueSlots(rpc, leagueId)
-      const valued = await priceLeaguePicks(rpc, leagueId, null, false)
-      return { result: { projected, valued }, rowsAffected: projected }
+      const saved = await refreshLeagueSlotProjection(rpc, leagueId, workId(request))
+      return { result: { projected: saved.projected, valued: saved.priced, updated: saved.updated,
+        ...(saved.stale ? { stale: saved.stale } : {}) }, rowsAffected: saved.updated }
     }, request)
     return Response.json({ ok: true, result })
   })

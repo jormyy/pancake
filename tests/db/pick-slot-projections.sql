@@ -156,7 +156,7 @@ $$;
 DO $$
 DECLARE f record; input jsonb; rookie uuid:=gen_random_uuid(); starter uuid:=gen_random_uuid(); healthy uuid:=gen_random_uuid();
   injured uuid:=gen_random_uuid(); new_agent uuid:=gen_random_uuid();
-  agents uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,25));
+  agents uuid[]:=ARRAY(SELECT gen_random_uuid() FROM generate_series(1,25)); source_projection record;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
   UPDATE public.leagues SET roster_size=17,taxi_slots=3,taxi_max_seasons=2 WHERE id=f.league_id;
@@ -173,6 +173,12 @@ BEGIN
   INSERT INTO public.nba_games(nba_game_id,season_year,week_number,game_date,home_team,away_team,status) VALUES
     ('0029100901',2091,1,'2090-10-23','XRA','XRB','Final'),('0029100902',2091,1,'2090-10-25','XRB','XRA','Final'),
     ('0029100903',2091,2,'2090-10-30','XRA','XRC','Scheduled'),('0019100904',2091,1,'2090-10-10','XRA','XRB','Final');
+  INSERT INTO public.season_weeks(season_year,week_number,week_start,week_end)
+    SELECT 2091,7,(now() AT TIME ZONE 'America/New_York')::date-1,(now() AT TIME ZONE 'America/New_York')::date+5
+    WHERE NOT EXISTS (SELECT 1 FROM public.season_weeks WHERE season_year=2091 AND week_number=7
+      AND (now() AT TIME ZONE 'America/New_York')::date BETWEEN week_start AND week_end);
+  INSERT INTO public.player_projections(player_id,season_year,week_number,projected_stat_points,projected_minutes)
+    VALUES (healthy,2091,7,16,30),(starter,2091,7,24,32);
   input:=public.get_pick_slot_inputs(f.league_id);
   PERFORM pg_temp.check_rules(input->>'rosterSize'='17' AND input->>'taxiSlots'='3' AND input->>'taxiMaxSeasons'='2',
     'the reader returns the roster size, taxi seats and taxi seasons');
@@ -183,6 +189,20 @@ BEGIN
     WHERE player->>'memberId'=f.member_ids[2]::text),'an active player has no taxi start');
   PERFORM pg_temp.check_rules(jsonb_array_length(input->'freeAgents')=1 AND (input->'freeAgents'->0->>'perGame')::numeric=30
     AND input->'freeAgents'->0->>'games'='5','free agents leave out rostered, injured and under-three-game players');
+  SELECT row.player_id,row.projection_fantasy_points INTO source_projection FROM public.get_league_projection_rows(
+    f.league_id,2091,(now() AT TIME ZONE 'America/New_York')::date,'week_avg',ARRAY[healthy],1,0) row;
+  -- This comparison must see a real projection, not two equal nulls: the paged compact reader keeps the same value.
+  PERFORM pg_temp.check_rules(source_projection.player_id=healthy AND source_projection.projection_fantasy_points IS NOT NULL,
+    'the fixture provides an actual weekly projection for the healthy free agent');
+  PERFORM pg_temp.check_rules((input->'freeAgents'->0->>'projection')::numeric IS NOT DISTINCT FROM source_projection.projection_fantasy_points,
+    'the compact reader preserves the weekly free-agent projection');
+  SELECT row.player_id,row.projection_fantasy_points INTO source_projection FROM public.get_league_projection_rows(
+    f.league_id,2091,(now() AT TIME ZONE 'America/New_York')::date,'week_avg',ARRAY[starter],1,0) row;
+  PERFORM pg_temp.check_rules(source_projection.player_id=starter AND source_projection.projection_fantasy_points IS NOT NULL,
+    'the fixture provides an actual weekly projection for the rostered starter');
+  PERFORM pg_temp.check_rules((SELECT (player->>'projection')::numeric FROM jsonb_array_elements(input->'players') player
+    WHERE (player->>'perGame')::numeric=60) IS NOT DISTINCT FROM source_projection.projection_fantasy_points,
+    'the compact reader preserves the weekly roster projection');
   -- The tenth best by blended value sets the floor, so a free agent with a lower season average must still be read.
   INSERT INTO public.players(id,first_name,last_name,nba_team) SELECT id,'Synthetic','Agent'||n,'XRC'
     FROM unnest(agents) WITH ORDINALITY agent(id,n);
@@ -197,6 +217,8 @@ BEGIN
     AND input->'nbaTeamGames'->'XRC'='{"played":0,"left":1}'::jsonb,'team games count regular-season games only, played and left');
   DELETE FROM public.nba_games WHERE nba_game_id IN ('0029100901','0029100902','0029100903','0019100904');
   DELETE FROM public.player_season_averages WHERE league_id=f.league_id;
+  DELETE FROM public.player_projections WHERE player_id IN (healthy,starter);
+  DELETE FROM public.season_weeks WHERE season_year=2091 AND week_number=7;
   DELETE FROM public.roster_players WHERE league_id=f.league_id;
   DELETE FROM public.players WHERE id IN (rookie,starter,healthy,injured,new_agent) OR id=ANY(agents);
 END;
@@ -299,7 +321,11 @@ DECLARE f record; input jsonb; source text:='slot-fixture-source'; bands jsonb:=
   read_at timestamptz; priced jsonb; saved integer;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   UPDATE private.trade_value_sync_state SET content_sha256=source WHERE id;
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    SELECT 2092,1,tier,(bands->>tier)::numeric,false,now() FROM unnest(ARRAY['early','mid','late']) tier
+    ON CONFLICT(draft_year,round,tier) DO UPDATE SET trade_value=EXCLUDED.trade_value;
   input:=public.get_pick_prediction_inputs(f.league_id);
   PERFORM pg_temp.check_rules(input->>'teamCount'='3','pick values read the league''s team count');
   PERFORM pg_temp.check_rules((SELECT pick->'slotOdds'=to_jsonb(ARRAY[0.1,0.3,0.6]::real[]) AND pick->>'slot'='2'
@@ -330,6 +356,7 @@ BEGIN
     'Invalid predicted pick values or odds.','a value without its model fails');
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 
 -- Trade re-analysis waits for every pick the pricing can value and no other: a set draft slot or an unused pick's
 -- slot odds for its league's team count.
@@ -378,6 +405,7 @@ DECLARE f record; source text:='slot-fixture-source'; bands jsonb:='{"early":700
   priced jsonb; saved integer; a uuid; c uuid; practice uuid:=gen_random_uuid();
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   a:=f.pick_ids[5]; c:=f.pick_ids[6];
   -- A practice (mock) room has linked the second team's 2092 first at the top of its order. That is not the league's
   -- draft order, so every reader below still treats the pick as having no set slot.
@@ -414,6 +442,7 @@ BEGIN
   INSERT INTO price_fixture VALUES(trade);
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 -- Trade cards, details and the public page price a pick here. A quote and a re-analysis price it in the trade
 -- service's scorer, so each named state keeps their real inputs; pick-slot-quote-scoring.mts scores them and checks
 -- the prices this recipe names for that state.
@@ -521,6 +550,7 @@ DO $$
 DECLARE f record; source text:='slot-fixture-source'; read_at timestamptz; saved integer;
 BEGIN
   SELECT * INTO f FROM slot_fixture;
+  PERFORM set_config('request.jwt.claim.sub',f.user_ids[1]::text,true);
   SELECT slot_projected_at INTO read_at FROM public.draft_picks WHERE id=f.pick_ids[5];
   saved:=public.save_pick_predictions(f.league_id,jsonb_build_array(jsonb_build_object('id',f.pick_ids[5],'slot',NULL,
     'slotProjectedAt',read_at,'odds',jsonb_build_object('early',0.3,'mid',0.4,'late',0.3),'bands','{"early":700,"mid":500,"late":300}'::jsonb,
@@ -542,6 +572,7 @@ BEGIN
   PERFORM pg_temp.check_rules(saved=1,'a pick is priced under the slot model before the release clears old prices');
 END;
 $$;
+SELECT set_config('request.jwt.claim.sub','',true);
 \ir ../../supabase/migrations/20270112000300_retire_season_finish_pick_prices.sql
 SELECT pg_temp.check_rules((SELECT num_nonnulls(predicted_tier_odds,predicted_trade_value,predicted_value_bands,prediction_details,
   prediction_version,predicted_at,prediction_source_sha256)=0 FROM public.draft_picks WHERE id=f.used_pick),
