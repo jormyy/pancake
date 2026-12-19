@@ -2,29 +2,77 @@ BEGIN;
 SET LOCAL lock_timeout='1s';
 SET LOCAL statement_timeout='10s';
 
--- Consolidate only unfinished current-source work into one legacy root; retire new-path units and reuse an
--- already active legacy payload instead of inserting a conflicting duplicate.
-CREATE TEMP TABLE pick_rollback_sources ON COMMIT DROP AS
-SELECT DISTINCT source_version FROM (
-  SELECT payload->>'sourceVersion' AS source_version FROM private.work_items
-    WHERE kind='pick-predictions' AND status<>'succeeded' AND payload->>'sourceVersion' IS NOT NULL
-  UNION
-  SELECT revision FROM private.pick_refresh_runs WHERE path='source' AND completed_at IS NULL
-) unfinished
-WHERE source_version=(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id);
-DELETE FROM private.work_items WHERE kind='pick-source-completion';
+-- Consolidate only unfinished current-publication work into one resumable legacy publication. Completed, dead
+-- and superseded records and unrelated historical rows are left untouched.
+CREATE TEMP TABLE pick_rollback_state ON COMMIT DROP AS
+SELECT state.content_sha256 AS source_version,
+  COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS generation,
+  (EXISTS(SELECT 1 FROM private.work_items item
+      WHERE item.kind IN ('pick-predictions','pick-source-completion')
+        AND item.status IN ('pending','running','failed')
+        AND item.payload->>'sourceVersion'=state.content_sha256
+        AND COALESCE(item.payload->>'generation','')=
+          COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'')
+        AND (item.kind='pick-source-completion' OR COALESCE(item.payload->>'generation','')<>''))
+    OR EXISTS(SELECT 1 FROM private.pick_refresh_runs run
+      WHERE run.path='source' AND run.revision=state.content_sha256
+        AND run.generation=COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'')
+        AND run.completed_at IS NULL AND run.rearmed_at IS NULL)) AS needs_root
+FROM private.trade_value_sync_state state WHERE state.id AND state.content_sha256 IS NOT NULL;
+-- Retire only active current-generation new-path units; historical/superseded rows stay as records.
+UPDATE private.work_items item SET status='dead',completed_at=COALESCE(item.completed_at,now()),
+  lease_token=NULL,lease_until=NULL,invocation_key=NULL,
+  last_error='Current-generation source unit consolidated during scheduler rollback'
+FROM pick_rollback_state state
+WHERE item.status IN ('pending','running','failed')
+  AND ((item.kind IN ('pick-predictions','pick-source-completion')
+      AND item.payload->>'sourceVersion'=state.source_version
+      AND COALESCE(item.payload->>'generation','')=state.generation
+      AND (item.kind='pick-source-completion' OR COALESCE(item.payload->>'generation','')<>''))
+    OR (state.needs_root AND item.kind='trade-revaluation-scan'
+      AND item.payload->>'sourcePublication'='true'
+      AND item.payload->>'sourceVersion'=state.source_version
+      AND COALESCE(item.payload->>'generation','')=state.generation));
 DELETE FROM private.work_kinds WHERE kind='pick-source-completion';
-UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
-  invocation_key=NULL,last_error='Optimized source unit consolidated during scheduler rollback'
- WHERE kind='pick-predictions' AND league_id IS NOT NULL AND status<>'succeeded';
-INSERT INTO private.work_items(kind,key,payload,league_id)
-SELECT 'pick-predictions','rollback-source:'||sources.source_version,jsonb_build_object('sourceVersion',sources.source_version),NULL
-FROM pick_rollback_sources sources
-WHERE NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='pick-predictions' AND existing.league_id IS NULL
+-- Reuse any active legacy root or revive the rollback root instead of inserting a conflicting duplicate.
+UPDATE private.work_items existing SET status='pending',completed_at=NULL,due_at=now(),lease_token=NULL,lease_until=NULL,
+  invocation_key=NULL,attempts=0,last_error=NULL,payload=jsonb_build_object('sourceVersion',state.source_version)
+FROM pick_rollback_state state
+WHERE state.needs_root AND existing.kind='pick-predictions' AND existing.league_id IS NULL
+  AND existing.key='rollback-source:'||state.source_version||':'||state.generation
+  AND existing.status='dead'
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='pick-predictions' AND active.league_id IS NULL
+    AND active.status IN ('pending','running','failed') AND active.payload->>'sourceVersion'=state.source_version
+    AND COALESCE(active.payload->>'generation','')='');
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT 'pick-predictions','rollback-source:'||state.source_version||':'||state.generation,
+  jsonb_build_object('sourceVersion',state.source_version),NULL,now()
+FROM pick_rollback_state state
+WHERE state.needs_root
+  AND NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='pick-predictions' AND existing.league_id IS NULL
     AND existing.status IN ('pending','running','failed')
-    AND md5(existing.payload::text)=md5(jsonb_build_object('sourceVersion',sources.source_version)::text))
+    AND existing.payload->>'sourceVersion'=state.source_version
+    AND COALESCE(existing.payload->>'generation','')='')
   AND NOT EXISTS(SELECT 1 FROM private.work_items same WHERE same.kind='pick-predictions'
-    AND same.key='rollback-source:'||sources.source_version);
+    AND same.key='rollback-source:'||state.source_version||':'||state.generation)
+ON CONFLICT DO NOTHING;
+-- When picks already released (rearmed) but downstream scan pages remain, consolidate each season into one legacy scan.
+CREATE TEMP TABLE pick_rollback_scans ON COMMIT DROP AS
+SELECT item.id,item.payload->>'seasonId' AS season_id,
+  row_number() OVER (PARTITION BY item.payload->>'seasonId' ORDER BY item.id) AS rn
+FROM private.work_items item CROSS JOIN pick_rollback_state state
+WHERE NOT state.needs_root AND item.kind='trade-revaluation-scan'
+  AND item.status IN ('pending','running','failed')
+  AND item.payload->>'sourcePublication'='true'
+  AND item.payload->>'sourceVersion'=state.source_version
+  AND COALESCE(item.payload->>'generation','')=state.generation;
+UPDATE private.work_items item SET
+  payload=item.payload-'sourcePublication'-'sourceVersion'-'generation'-'after',
+  status='pending',due_at=now(),lease_token=NULL,lease_until=NULL,invocation_key=NULL,completed_at=NULL,last_error=NULL
+FROM pick_rollback_scans scans WHERE item.id=scans.id AND scans.rn=1;
+UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
+  invocation_key=NULL,last_error='Consolidated into legacy trade scan during scheduler rollback'
+WHERE id IN (SELECT id FROM pick_rollback_scans WHERE rn>1);
 DELETE FROM private.retention_status WHERE relation_name='private.pick_refresh_runs';
 DELETE FROM private.retention_rules WHERE relation_name='private.pick_refresh_runs';
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
@@ -39,12 +87,149 @@ DROP TRIGGER pick_coverage_invalidate_seasons_delete ON public.league_seasons;
 DROP TRIGGER pick_coverage_invalidate_slots_insert ON public.snake_draft_picks;
 DROP TRIGGER pick_coverage_invalidate_slots_update ON public.snake_draft_picks;
 DROP TRIGGER pick_coverage_invalidate_slots_delete ON public.snake_draft_picks;
+DROP TRIGGER pick_coverage_invalidate_drafts_insert ON public.drafts;
+DROP TRIGGER pick_coverage_invalidate_drafts_update ON public.drafts;
+DROP TRIGGER pick_coverage_invalidate_drafts_delete ON public.drafts;
+-- Restore the original dispatcher before dropping the monitoring function it used in the new version.
+-- Canonical SQL source for public.dispatch_work.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.dispatch_work()
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_item private.work_items%ROWTYPE; v_count integer:=0;
+  v_started timestamptz:=clock_timestamp(); v_level text; v_kinds text[]; v_waiver record; v_floor record; v_day date;
+BEGIN
+  IF (SELECT paused FROM private.worker_controls WHERE id) THEN RETURN 0; END IF;
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('public.dispatch_work',0)) THEN RETURN 0; END IF;
+  BEGIN
+    PERFORM private.flush_player_stats_hints();
+    PERFORM private.flush_league_inventory_hints(1000);
+  EXCEPTION WHEN OTHERS THEN
+    RAISE WARNING 'Hint publication will retry: %',SQLERRM;
+  END;
+  PERFORM private.release_stalled_live_poll();
+  v_count:=private.dispatch_live_matchup_refresh();
+  v_level:=private.apply_scheduler_health(private.scheduler_health());
+  IF clock_timestamp()-v_started>=interval '2 seconds' THEN RETURN v_count; END IF;
+  IF v_level='normal' THEN
+    PERFORM private.enqueue_scheduled_work(now());
+  ELSE
+    IF v_level='paused' THEN
+      UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
+      WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
+      IF NOT FOUND THEN RETURN v_count; END IF;
+    ELSE
+      PERFORM private.enqueue_stats_sync_dispatch(now());
+      PERFORM private.enqueue_edge_invocation_reconcile(now());
+    END IF;
+    v_kinds:=ARRAY(SELECT kind FROM private.work_kinds WHERE essential_level='paused' OR v_level='shed' AND essential_level='shed');
+    PERFORM private.enqueue_process_trades(now());
+    IF v_level='paused' OR private.claim_cron_dispatch('live-poll',interval '2 minutes',now()) THEN PERFORM private.enqueue_live_poll(now()); END IF;
+    IF v_level='paused' OR private.claim_cron_dispatch('degraded-waivers',interval '15 minutes',now()) THEN
+      FOR v_waiver IN SELECT DISTINCT coalesce(timezone,'America/Los_Angeles') AS timezone
+        FROM public.leagues WHERE status IN ('active','playoffs','offseason') LOOP
+        v_day:=(now() AT TIME ZONE v_waiver.timezone)::date;
+        PERFORM private.work_enqueue('process-waivers',v_waiver.timezone||':'||v_day::text,
+          v_day::timestamp AT TIME ZONE v_waiver.timezone,jsonb_build_object('timezone',v_waiver.timezone,'date',v_day));
+      END LOOP;
+    END IF;
+    FOR v_floor IN
+      SELECT policy.league_id, season.id AS season_id, weeks.week_end
+        FROM private.league_roster_policies policy
+        JOIN public.leagues league ON league.id = policy.league_id
+          AND league.status IN ('active', 'playoffs')
+        JOIN public.league_seasons season ON season.league_id = league.id AND season.is_current
+        JOIN public.season_weeks weeks ON weeks.season_year = season.season_year
+          AND weeks.week_end <= (now() AT TIME ZONE COALESCE(league.timezone, 'America/Los_Angeles'))::date
+       WHERE policy.weekly_roster_floor IS NOT NULL
+         AND policy.floor_activated_at IS NOT NULL
+         AND EXISTS (
+           SELECT 1 FROM public.matchups matchup
+            WHERE matchup.league_id = league.id
+              AND matchup.league_season_id = season.id
+              AND matchup.week_number = weeks.week_number
+         )
+         AND (weeks.week_end + time '00:00') AT TIME ZONE COALESCE(league.timezone, 'America/Los_Angeles') <= now()
+         AND NOT EXISTS (
+           SELECT 1 FROM private.roster_floor_weeks week_row
+            WHERE week_row.league_id = policy.league_id
+              AND week_row.league_season_id = season.id
+              AND week_row.week_number = weeks.week_number
+              AND week_row.status IN ('completed', 'expired')
+         )
+         AND (
+           weeks.week_end = (
+             SELECT max(latest.week_end)
+               FROM public.season_weeks latest
+              WHERE latest.season_year = season.season_year
+                AND latest.week_end <= (now() AT TIME ZONE COALESCE(league.timezone, 'America/Los_Angeles'))::date
+                AND EXISTS (
+                  SELECT 1 FROM public.matchups matchup
+                   WHERE matchup.league_id = league.id
+                     AND matchup.league_season_id = season.id
+                     AND matchup.week_number = latest.week_number
+                )
+           )
+           OR EXISTS (
+             SELECT 1 FROM private.roster_floor_weeks pending
+              WHERE pending.league_id = policy.league_id
+                AND pending.league_season_id = season.id
+                AND pending.week_number = weeks.week_number
+                AND pending.status = 'pending'
+           )
+         )
+    LOOP
+      PERFORM private.work_enqueue(
+        'roster-floor',
+        v_floor.league_id::text || ':' || v_floor.week_end::text || ':' || (extract(epoch FROM now()) / 900)::bigint::text,
+        now(),
+        jsonb_build_object('leagueId', v_floor.league_id, 'leagueSeasonId', v_floor.season_id,
+          'weekEnd', v_floor.week_end, 'bucket', (extract(epoch FROM now()) / 900)::bigint),
+        v_floor.league_id
+      );
+    END LOOP;
+  END IF;
+  IF NOT EXISTS(SELECT 1 FROM private.work_items
+    WHERE status IN ('pending','failed') AND due_at<=now()
+      OR status='running' AND lease_until<=now()) THEN RETURN v_count; END IF;
+  LOOP
+    -- Once a person's write waits on this turn's locks, the turn starts no more items.
+    -- Its first item always runs, so every turn makes progress.
+    EXIT WHEN v_count>=32 OR clock_timestamp()-v_started>=interval '2 seconds'
+      OR v_item.id IS NOT NULL AND private.turn_blocks_a_request();
+    IF v_level='normal' THEN
+      SELECT * INTO v_item FROM private.work_claim(1);
+    ELSE
+      PERFORM private.work_claim(0);
+      WITH due AS (
+        SELECT id FROM private.work_items WHERE status IN ('pending','failed') AND due_at<=now()
+          AND kind=ANY(v_kinds)
+          AND (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
+        ORDER BY CASE WHEN kind='live-poll' THEN 0 ELSE 1 END,due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+      )
+      UPDATE private.work_items item SET status='running',attempts=attempts+1,
+        lease_token=gen_random_uuid(),lease_until=clock_timestamp()+interval '5 minutes',invocation_key=NULL
+      FROM due WHERE item.id=due.id RETURNING item.* INTO v_item;
+    END IF;
+    EXIT WHEN NOT FOUND;
+    BEGIN
+      PERFORM private.work_execute(v_item.id,v_item.lease_token);
+    EXCEPTION WHEN OTHERS THEN
+      PERFORM private.work_finish(v_item.id,v_item.lease_token,SQLERRM);
+    END;
+    v_count:=v_count+1;
+  END LOOP;
+  RETURN v_count;
+END;
+$$;
+
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
 DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
 DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION public.claim_pick_work_batch(bigint);
-DROP FUNCTION public.continue_pick_history(bigint,uuid,text);
+DROP FUNCTION public.continue_pick_history(bigint,uuid,text,text,integer);
 DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION public.pick_refresh_dashboard();
 DROP FUNCTION public.record_pick_coverage_alerts(timestamptz);
@@ -63,15 +248,21 @@ DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);
 DROP FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text);
+DROP FUNCTION private.trade_revaluation_input_versions(uuid,uuid,integer,uuid);
+DROP FUNCTION private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,text,text);
 DROP INDEX public.leagues_pick_refresh_scan;
 DROP INDEX public.draft_picks_pick_refresh_eligible;
 DROP INDEX public.draft_picks_pick_refresh_history;
 DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
+DROP TABLE private.pick_refresh_league_work;
+DROP TABLE private.pick_refresh_league_revisions;
 DROP TABLE private.pick_refresh_coverage;
 DROP TABLE private.pick_refresh_runs;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
+ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;
+ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
 -- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis
@@ -758,9 +949,312 @@ END;
 $$;
 
 
+-- Canonical SQL source for public.publish_trade_values.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.publish_trade_values(p_rows jsonb,p_picks jsonb,p_source_body text,p_fetched_at timestamptz,p_mode text,p_request_id uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_state private.trade_value_sync_state%ROWTYPE; v_matched integer; v_duplicates integer;
+BEGIN
+  SELECT * INTO v_state FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+  IF p_mode IS NULL OR p_mode NOT IN ('live','json','csv')
+    OR p_source_body IS NULL OR length(p_source_body) NOT BETWEEN 1 AND 2000000 OR p_fetched_at IS NULL OR p_fetched_at>clock_timestamp()+interval '5 minutes'
+    OR jsonb_typeof(p_rows) IS DISTINCT FROM 'array' OR jsonb_typeof(p_picks) IS DISTINCT FROM 'array'
+    OR jsonb_array_length(p_rows)<>450 OR jsonb_array_length(p_picks)<>18 THEN
+    RAISE EXCEPTION 'Trade value snapshot must contain 450 players and 18 picks.' USING ERRCODE='22023';
+  END IF;
+  IF p_mode='live' AND (p_request_id IS NULL OR p_request_id IS DISTINCT FROM v_state.request_id) THEN
+    RAISE EXCEPTION 'Trade value fetch claim has expired.' USING ERRCODE='40001';
+  END IF;
+  IF v_state.fetched_at>=p_fetched_at THEN RETURN jsonb_build_object('stale',true); END IF;
+  DROP TABLE IF EXISTS pg_temp.trade_value_players;
+  CREATE TEMP TABLE trade_value_players ON COMMIT DROP AS
+    SELECT * FROM jsonb_to_recordset(p_rows) AS row(source_id text,name text,team text,positions text[],rank integer,
+      value numeric,age numeric,player_id uuid,reason text,candidate_ids uuid[]);
+  DROP TABLE IF EXISTS pg_temp.trade_value_picks;
+  CREATE TEMP TABLE trade_value_picks ON COMMIT DROP AS
+    SELECT * FROM jsonb_to_recordset(p_picks) AS row(year integer,round integer,tier text,value numeric);
+  IF EXISTS(SELECT 1 FROM pg_temp.trade_value_players WHERE source_id IS NULL OR btrim(name)='' OR name IS NULL
+      OR rank IS NULL OR rank NOT BETWEEN 1 AND 468 OR value IS NULL OR value NOT BETWEEN 0 AND 1000
+      OR cardinality(positions)=0 OR positions IS NULL OR team IS NULL)
+    OR EXISTS(SELECT 1 FROM pg_temp.trade_value_picks WHERE year IS NULL OR round IS NULL OR round NOT IN(1,2)
+      OR tier IS NULL OR tier NOT IN('early','mid','late') OR value IS NULL OR value NOT BETWEEN 0 AND 1000)
+    OR (SELECT count(DISTINCT (year,round,tier)) FROM pg_temp.trade_value_picks)<>18
+    OR (SELECT count(DISTINCT year) FROM pg_temp.trade_value_picks)<>3
+    OR (SELECT max(year)-min(year) FROM pg_temp.trade_value_picks)<>2
+    OR (SELECT count(DISTINCT source_id) FROM pg_temp.trade_value_players)<>450
+    OR (SELECT count(DISTINCT rank) FROM pg_temp.trade_value_players)<>450 THEN
+    RAISE EXCEPTION 'Trade value snapshot violates the source contract.' USING ERRCODE='22023';
+  END IF;
+  UPDATE pg_temp.trade_value_players stage SET player_id=review.resolved_player_id
+    FROM public.trade_value_reviews review WHERE review.source_id=stage.source_id AND review.resolved_player_id IS NOT NULL;
+  SELECT count(player_id)-count(DISTINCT player_id) INTO v_duplicates FROM pg_temp.trade_value_players;
+  IF v_duplicates<>0 THEN RAISE EXCEPTION 'A player cannot receive two source values.' USING ERRCODE='22023'; END IF;
+  IF EXISTS(SELECT 1 FROM pg_temp.trade_value_players row LEFT JOIN public.players player ON player.id=row.player_id
+    WHERE row.player_id IS NOT NULL AND player.id IS NULL) THEN
+    RAISE EXCEPTION 'A matched player no longer exists.' USING ERRCODE='22023';
+  END IF;
+  INSERT INTO public.dynasty_rankings(source,source_rank,source_player_id,source_player_name,source_team,source_positions,
+    player_id,age,scoring_format,source_url,source_metadata,trade_value,fetched_at)
+  SELECT 'onenumberhoops.com',rank,source_id,name,team,positions,player_id,age,'overall',
+    'https://www.onenumberhoops.com/rankings',jsonb_build_object('importMode',p_mode,'scaleDivisor',10),value,p_fetched_at
+  FROM pg_temp.trade_value_players
+  ON CONFLICT(source,source_rank) DO UPDATE SET source_player_id=EXCLUDED.source_player_id,
+    source_player_name=EXCLUDED.source_player_name,source_team=EXCLUDED.source_team,source_positions=EXCLUDED.source_positions,
+    player_id=EXCLUDED.player_id,age=EXCLUDED.age,source_metadata=EXCLUDED.source_metadata,
+    trade_value=EXCLUDED.trade_value,fetched_at=EXCLUDED.fetched_at,updated_at=clock_timestamp();
+  DELETE FROM public.dynasty_rankings WHERE source='onenumberhoops.com'
+    AND source_rank NOT IN(SELECT rank FROM pg_temp.trade_value_players);
+  DELETE FROM public.trade_value_reviews WHERE resolved_player_id IS NULL
+    AND source_id NOT IN(SELECT source_id FROM pg_temp.trade_value_players WHERE player_id IS NULL);
+  INSERT INTO public.trade_value_reviews(source_id,source_name,source_team,source_positions,trade_value,reason,candidate_ids,fetched_at)
+  SELECT source_id,name,team,positions,value,reason,COALESCE(candidate_ids,'{}'),p_fetched_at
+    FROM pg_temp.trade_value_players WHERE player_id IS NULL
+  ON CONFLICT(source_id) DO UPDATE SET source_name=EXCLUDED.source_name,source_team=EXCLUDED.source_team,
+    source_positions=EXCLUDED.source_positions,trade_value=EXCLUDED.trade_value,reason=EXCLUDED.reason,
+    candidate_ids=EXCLUDED.candidate_ids,fetched_at=EXCLUDED.fetched_at;
+  DELETE FROM public.dynasty_pick_values WHERE source='onenumberhoops.com';
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    SELECT year,round,tier,value,false,p_fetched_at FROM pg_temp.trade_value_picks
+    UNION ALL SELECT year,3,tier,round(value*0.4,2),true,p_fetched_at FROM pg_temp.trade_value_picks WHERE round=2;
+  SELECT count(*) INTO v_matched FROM pg_temp.trade_value_players WHERE player_id IS NOT NULL;
+  UPDATE private.trade_value_sync_state SET fetched_at=p_fetched_at,source_body=p_source_body,mode=p_mode,
+    matched=v_matched,content_sha256=encode(extensions.digest(p_source_body,'sha256'),'hex') WHERE id;
+  INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details)
+    SELECT id,'resources',1,NULL,NULL FROM public.leagues WHERE deleted_at IS NULL
+    ON CONFLICT(league_id,topic) DO UPDATE SET revision=stored.revision+1,scopes=NULL,details=NULL,updated_at=clock_timestamp();
+  PERFORM private.work_enqueue('pick-predictions',to_char(p_fetched_at AT TIME ZONE 'America/New_York','YYYY-MM-DD')||':'||encode(extensions.digest(p_source_body,'sha256'),'hex'),now(),
+    jsonb_build_object('sourceVersion',encode(extensions.digest(p_source_body,'sha256'),'hex')));
+  RETURN jsonb_build_object('players',450,'matched',v_matched,'unmatched',450-v_matched,'picks',18,'derivedPicks',9);
+END;
+$$;
+
+
+-- Canonical SQL source for private.enqueue_cadenced_work.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION private.enqueue_cadenced_work(p_now timestamptz DEFAULT now())
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_kind record; v_local timestamp; v_period timestamp;
+BEGIN
+  FOR v_kind IN SELECT kind,cadence,due_offset,cadence_zone,schedule_payload FROM private.work_kinds
+    WHERE cadence IS NOT NULL AND retired_at IS NULL ORDER BY kind LOOP
+    v_local:=p_now AT TIME ZONE v_kind.cadence_zone;
+    v_period:=date_bin(v_kind.cadence,v_local,timestamp '2000-01-03 00:00');
+    IF v_local>=v_period+v_kind.due_offset THEN
+      PERFORM private.work_enqueue(v_kind.kind,
+        CASE WHEN v_kind.cadence>=interval '1 day' THEN v_period::date::text ELSE v_period::text END,
+        p_now,v_kind.schedule_payload);
+    END IF;
+  END LOOP;
+END;
+$$;
+
+
+-- Canonical SQL source for private.dispatch_notification_delivery.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION private.dispatch_notification_delivery(p_now timestamptz,p_cycle bigint)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' AS $$
+DECLARE item private.work_items%ROWTYPE;
+BEGIN
+  IF (SELECT paused FROM private.worker_controls WHERE id) THEN RETURN; END IF;
+  IF NOT EXISTS(SELECT 1 FROM public.notification_outbox WHERE suppressed_at IS NULL AND delivered_at IS NULL
+    AND dead_lettered_at IS NULL AND available_at<=p_now) THEN RETURN; END IF;
+  PERFORM private.work_enqueue('process-trades','notification-scan:'||p_cycle,p_now,
+    jsonb_build_object('notificationCycle',p_cycle));
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
+  WITH due AS (
+    SELECT id FROM private.work_items WHERE kind='process-trades' AND status IN('pending','failed') AND due_at<=p_now
+      AND (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
+    ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
+  ) UPDATE private.work_items stored SET status='running',attempts=attempts+1,lease_token=gen_random_uuid(),
+      lease_until=clock_timestamp()+interval '5 minutes',invocation_key=NULL
+    FROM due WHERE stored.id=due.id RETURNING stored.* INTO item;
+  IF FOUND THEN PERFORM private.work_execute(item.id,item.lease_token); END IF;
+END;
+$$;
+
+
+CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(p_league_id uuid)
+RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  WITH context AS MATERIALIZED (
+    SELECT league.id AS league_id,season.id AS season_id,season.season_year,league.roster_size,league.scoring_settings,
+      league.faab_starting_budget,league.future_pick_years,(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id) AS teams,
+      queued.averages_initialized
+    FROM public.leagues league JOIN public.league_seasons season ON season.league_id=league.id AND season.is_current
+    LEFT JOIN private.screen_refresh_queue queued ON queued.league_season_id=season.id
+    WHERE league.id=p_league_id AND league.deleted_at IS NULL
+  ), versions AS MATERIALIZED (
+    SELECT jsonb_agg(jsonb_build_array(source,scope,revision) ORDER BY source,scope) AS value FROM (
+      SELECT source,scope,sum(revision)+CASE WHEN source='public.players' AND scope=''
+        THEN GREATEST(COALESCE(NULLIF(current_setting('pancake.trade_player_revision',true),'')::bigint,0)-1,0) ELSE 0 END AS revision
+      FROM private.trade_input_revisions,context
+      WHERE scope IN ('',context.league_id::text,context.season_id::text) GROUP BY source,scope) source
+  ), temporal AS MATERIALIZED (
+    SELECT jsonb_build_array((now() AT TIME ZONE 'America/New_York')::date,
+      (SELECT max(fetched_at) FROM public.dynasty_rankings WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.dynasty_rankings WHERE fetched_at<now()-interval '90 days'),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<now()-interval '36 hours'),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<now()-interval '8 days'),
+      (SELECT max(fetched_at) FROM public.sleeper_projection_rows WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.sleeper_projection_rows WHERE fetched_at<now()-interval '36 hours'),
+      (SELECT max(fetched_at) FROM public.player_projections WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.player_projections WHERE fetched_at<now()-interval '8 days'),
+      (SELECT max(game_time) FROM public.nba_games WHERE game_time<=now()),
+      (SELECT max(started_at) FROM public.nba_games WHERE started_at<=now())) AS value
+  ), open_trades AS MATERIALIZED (
+    SELECT trade.id FROM public.trades trade WHERE trade.league_id=p_league_id AND trade.status IN ('pending','accepted')
+  ), assets AS MATERIALIZED (
+    SELECT item.* FROM public.trade_items item JOIN open_trades trade ON trade.id=item.trade_id
+  ), asset_values AS (
+    SELECT trade_id,jsonb_agg(jsonb_build_array(from_member_id,to_member_id,player_id,pick_id,faab_amount) ORDER BY id) AS value
+    FROM assets GROUP BY trade_id
+  ), pick_values AS (
+    SELECT asset.trade_id,jsonb_agg(jsonb_build_array(pick.id,pick.season_year,pick.round,pick.current_owner_id,pick.original_owner_id,
+      member.team_name,slot.pick_in_round,pick.predicted_trade_value,pick.predicted_value_bands,
+      pick.prediction_version,pick.prediction_source_sha256) ORDER BY pick.id) AS value
+    FROM (SELECT DISTINCT trade_id,pick_id FROM assets WHERE pick_id IS NOT NULL) asset
+    JOIN public.draft_picks pick ON pick.id=asset.pick_id JOIN public.league_members member ON member.id=pick.original_owner_id
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id GROUP BY asset.trade_id
+  ), balance_values AS (
+    SELECT asset.trade_id,jsonb_agg(jsonb_build_array(member.id,COALESCE(balance.balance,context.faab_starting_budget)) ORDER BY member.id) AS value
+    FROM (SELECT DISTINCT trade_id,from_member_id FROM assets) asset CROSS JOIN context
+    JOIN public.league_members member ON member.id=asset.from_member_id AND member.league_id=context.league_id
+    LEFT JOIN public.faab_balances balance ON balance.member_id=member.id AND balance.league_season_id=context.season_id
+    GROUP BY asset.trade_id
+  )
+  SELECT trade.id,md5((jsonb_build_array('trade-inputs-v2',to_jsonb(context)||jsonb_build_object('id',trade.id),
+    versions.value,asset.value,pick.value,balance.value)||temporal.value)::text)
+  FROM open_trades trade CROSS JOIN context CROSS JOIN versions CROSS JOIN temporal
+  LEFT JOIN asset_values asset ON asset.trade_id=trade.id LEFT JOIN pick_values pick ON pick.trade_id=trade.id
+  LEFT JOIN balance_values balance ON balance.trade_id=trade.id;
+$$;
+
+
+-- Canonical SQL source for private.refresh_queue_trade_revaluations.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,p_after uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE queued integer:=0; selected_league uuid; source_version text; fingerprints jsonb;
+BEGIN
+  PERFORM private.compact_trade_input_revisions();
+  SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
+  WITH inputs AS MATERIALIZED (
+    SELECT input.* FROM private.trade_revaluation_input_versions(selected_league) input JOIN public.trades trade ON trade.id=input.trade_id
+    WHERE trade.league_season_id=p_season_id
+  )
+  SELECT count(*) FILTER (WHERE (p_after IS NULL OR input.trade_id>p_after)
+      AND private.refresh_queue_trade_revaluation(input.trade_id,input.input_version,p_model)),
+    COALESCE(jsonb_object_agg(input.trade_id,input.input_version),'{}'),private.trade_revaluation_source_version(p_season_id)
+    INTO queued,fingerprints,source_version FROM inputs input;
+  IF source_version IS NOT NULL AND p_model IS NOT NULL THEN
+    INSERT INTO private.trade_revaluation_scans AS stored(league_season_id,source_version,model_version,next_change_at,fingerprints)
+      VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),fingerprints)
+    ON CONFLICT(league_season_id) DO UPDATE SET source_version=EXCLUDED.source_version,model_version=EXCLUDED.model_version,
+      next_change_at=EXCLUDED.next_change_at,fingerprints=EXCLUDED.fingerprints;
+  ELSE
+    DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
+  END IF;
+  RETURN jsonb_build_object('queued',queued);
+END;
+$$;
+
+
+-- Canonical SQL source for public.view_refresh_work.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.view_refresh_work(p_league_id uuid DEFAULT NULL, p_member_id uuid DEFAULT NULL, p_params jsonb DEFAULT '{}')
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE queued private.screen_refresh_queue%ROWTYPE; result jsonb; completed boolean;
+BEGIN
+  IF p_params->>'operation'='begin-trade' THEN
+    RETURN to_jsonb(private.begin_trade_revaluation((p_params->>'tradeId')::uuid,p_params->>'modelVersion'));
+  END IF;
+  IF p_params->>'operation'='check-trade' THEN
+    RETURN to_jsonb(private.refresh_queue_trade_revaluation((p_params->>'tradeId')::uuid,
+      private.trade_revaluation_input_version((p_params->>'tradeId')::uuid),p_params->>'modelVersion'));
+  END IF;
+  IF p_params->>'operation'='trade-ready' THEN
+    RETURN to_jsonb(EXISTS(SELECT 1 FROM public.trades trade WHERE trade.id=(p_params->>'tradeId')::uuid
+      AND trade.status IN ('pending','accepted') AND NOT EXISTS(SELECT 1 FROM private.trade_value_publications published
+        WHERE published.trade_id=trade.id AND published.input_fingerprint=p_params->>'inputFingerprint'
+          AND published.model_version=p_params->>'modelVersion')));
+  END IF;
+  IF p_params->>'operation'='queue-trade' THEN
+    RETURN to_jsonb(private.refresh_queue_trade_revaluation((p_params->>'tradeId')::uuid,
+      p_params->>'inputFingerprint',p_params->>'modelVersion',p_params->'inputs'));
+  END IF;
+  IF p_params->>'operation'='queue-trades' THEN
+    RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,
+      (p_params->>'version')::bigint,p_params->>'modelVersion',(p_params->>'after')::uuid);
+  END IF;
+  IF p_params->>'operation'='publish-trade' THEN
+    RETURN to_jsonb(private.refresh_trade_values(p_league_id,(p_params->>'seasonId')::uuid,
+      (SELECT version FROM private.screen_refresh_queue WHERE league_season_id=(p_params->>'seasonId')::uuid),
+      jsonb_build_array(jsonb_build_object('tradeId',p_params->>'tradeId','revaluation',p_params->'revaluation'))));
+  END IF;
+  IF COALESCE(p_params->>'operation', 'claim') = 'claim' THEN
+    -- A roster write locks the league, its season, then this queue row. The refresh inserts rows whose foreign keys
+    -- lock the same league and season, so it takes all three in that order or leaves the league for a later run.
+    WITH candidates AS (
+      SELECT due.league_season_id FROM private.screen_refresh_queue due
+      JOIN public.leagues league ON league.id = due.league_id
+      JOIN public.league_seasons season ON season.id = due.league_season_id
+      WHERE due.dirty AND due.available_at <= now()
+        AND (due.claimed_at IS NULL OR due.claimed_at < now() - interval '3 minutes')
+      ORDER BY due.changed_at, due.league_season_id LIMIT LEAST(GREATEST(COALESCE((p_params->>'limit')::integer, 1), 1), 1)
+      FOR KEY SHARE OF league SKIP LOCKED FOR KEY SHARE OF season SKIP LOCKED FOR UPDATE OF due SKIP LOCKED
+    ), claimed AS (
+      UPDATE private.screen_refresh_queue q SET claimed_at = now(), claim_token = gen_random_uuid(), claimed_version = q.version
+      FROM candidates c WHERE q.league_season_id = c.league_season_id RETURNING q.*
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object('leagueId', c.league_id, 'seasonId', c.league_season_id,
+      'version', c.version, 'claimToken', c.claim_token)), '[]'::jsonb) INTO result FROM claimed c;
+    RETURN result;
+  END IF;
+  PERFORM 1 FROM public.leagues WHERE id = p_league_id FOR KEY SHARE;
+  PERFORM 1 FROM public.league_seasons WHERE id = (p_params->>'seasonId')::uuid FOR KEY SHARE;
+  SELECT * INTO queued FROM private.screen_refresh_queue WHERE league_id = p_league_id
+    AND league_season_id = (p_params->>'seasonId')::uuid FOR UPDATE;
+  IF NOT FOUND OR queued.claim_token IS NULL OR queued.claim_token IS DISTINCT FROM (p_params->>'claimToken')::uuid
+    OR queued.claimed_version IS DISTINCT FROM (p_params->>'version')::bigint THEN RETURN 'false'; END IF;
+  IF p_params->>'operation' = 'fail' THEN
+    UPDATE private.screen_refresh_queue SET claim_token = NULL, claimed_at = NULL, claimed_version = NULL,
+      available_at = now() + interval '1 minute', last_error = left(p_params->>'error', 1000) WHERE league_season_id = queued.league_season_id;
+    RETURN 'true';
+  END IF;
+  IF p_params->>'operation' IS DISTINCT FROM 'complete' THEN RAISE EXCEPTION 'Unknown refresh operation.' USING ERRCODE = '22023'; END IF;
+  completed := queued.version = queued.claimed_version;
+  IF completed THEN
+    IF queued.standings_dirty THEN
+      PERFORM private.refresh_standings(queued.league_id, queued.league_season_id, queued.version);
+    END IF;
+    PERFORM private.refresh_matchup_totals(queued.league_id, queued.league_season_id, queued.version);
+    PERFORM private.refresh_player_averages(queued.league_id, queued.league_season_id, queued.version);
+  END IF;
+  UPDATE private.screen_refresh_queue SET dirty = NOT completed, claim_token = NULL, claimed_at = NULL,
+    claimed_version = NULL, last_error = NULL,
+    standings_dirty=CASE WHEN completed THEN false ELSE standings_dirty END,
+    last_refreshed_at=CASE WHEN completed THEN now() ELSE last_refreshed_at END,
+    available_at=now()+interval '2 minutes' WHERE league_season_id = queued.league_season_id;
+  RETURN to_jsonb(completed);
+END;
+$$;
+
+
 REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_slot_inputs(uuid),
   public.complete_pick_prediction_refresh(text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_slot_inputs(uuid),
   public.complete_pick_prediction_refresh(text) TO service_role;
-REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid),
+  private.trade_revaluation_input_versions(uuid),private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid)
+FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;

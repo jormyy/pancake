@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { PICK_HISTORY_START, repriceLeagueHistory, UnsupportedPickLeagueError,
+import { repriceLeagueHistory, UnsupportedPickLeagueError,
   type PickWorkBudget, type RefreshSummary } from './pickPredictionWork.ts'
 import { runBoundedPickBatch, type PickWorkerRuntime, type PickWorkUnit } from './pickWorkBatch.ts'
 
@@ -26,7 +26,7 @@ Deno.test('history publishes a continuation before reading when its invocation h
     throw new Error(`No history read is affordable: ${name}`)
   }, league, 'source-a', 42, null, { ...cpuUnavailableBudget, cpuAvailable: () => true })
   assert.equal(result.continued, true)
-  assert.deepEqual(calls, [{ name: 'continue_pick_history', args: { p_work_id: 42, p_after: PICK_HISTORY_START, p_source_version: 'source-a' } }])
+  assert.deepEqual(calls, [{ name: 'continue_pick_history', args: { p_work_id: 42, p_after: null, p_source_version: 'source-a', p_stage: 'history', p_retries: 0 } }])
 })
 
 // PANC-61 part 2: six small units are a ceiling, and every child finishes under the parent's queue lease.
@@ -145,7 +145,7 @@ Deno.test('unavailable CPU allows one 128-pick history stage before continuation
       return { updated: 1 }
     }
     if (name === 'continue_pick_history') {
-      assert.deepEqual(args, { p_work_id: 42, p_after: pick.id, p_source_version: 'fixture' })
+      assert.deepEqual(args, { p_work_id: 42, p_after: pick.id, p_source_version: 'fixture', p_stage: 'history', p_retries: 0 })
       return 99
     }
     throw new Error(`A second history page is not permitted: ${name}`)
@@ -160,11 +160,35 @@ Deno.test('unavailable CPU cannot read history after the wall headroom is spent'
   const result = await repriceLeagueHistory(async (name, args = {}) => {
     calls.push(name)
     if (name === 'continue_pick_history') {
-      assert.deepEqual(args, { p_work_id: 42, p_after: PICK_HISTORY_START, p_source_version: 'fixture' })
+      assert.deepEqual(args, { p_work_id: 42, p_after: null, p_source_version: 'fixture', p_stage: 'history', p_retries: 0 })
       return 99
     }
     throw new Error(`Spent wall time must not read another page: ${name}`)
   }, league, 'fixture', 42, null, { ...cpuUnavailableBudget, hasWallHeadroom: () => false })
   assert.equal(result.continued, true)
   assert.deepEqual(calls, ['continue_pick_history'])
+})
+
+// PANC-67: a stale history page under an unavailable reading yields with its retry count carried, and the
+// three-attempt bound holds across the new queue unit instead of resetting.
+Deno.test('unavailable history retries carry their spent count across yields', async () => {
+  const page = { sourceVersion: 'fixture', nextCursor: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', hasMore: true,
+    readAt: '2026-12-17T10:00:00+00:00', membership: 'm', picks: [] }
+  const calls: { name: string; args: Record<string, unknown> }[] = []
+  const result = await repriceLeagueHistory(async (name, args = {}) => {
+    calls.push({ name, args })
+    if (name === 'get_pick_prediction_page') return page
+    if (name === 'save_pick_price_page') return { updated: 0, priced: 0, stale: 'membership' }
+    if (name === 'continue_pick_history') return 99
+    throw new Error(`Unexpected RPC: ${name}`)
+  }, league, 'fixture', 42, null, cpuUnavailableBudget, 1)
+  assert.equal(result.continued, true)
+  assert.deepEqual(calls.map(call => call.name), ['get_pick_prediction_page', 'save_pick_price_page', 'continue_pick_history'])
+  assert.deepEqual(calls[2].args, { p_work_id: 42, p_after: null, p_source_version: 'fixture',
+    p_stage: 'history', p_retries: 2 })
+  await assert.rejects(() => repriceLeagueHistory(async (name) => {
+    if (name === 'get_pick_prediction_page') return page
+    if (name === 'save_pick_price_page') return { updated: 0, priced: 0, stale: 'membership' }
+    throw new Error(`Unexpected RPC: ${name}`)
+  }, league, 'fixture', 42, null, cpuUnavailableBudget, 2), /Historical pick prices stayed stale/)
 })

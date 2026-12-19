@@ -1,6 +1,6 @@
 -- Bounded per-league coverage evidence: qualifying picks are round 1-3 picks with a real slot or an unused simulated
--- slot matching the team count, exactly as the released barrier defines them. The eligibility digest changes
--- whenever membership, seasons or the qualifying set changes, invalidating stale evidence.
+-- slot matching the team count, exactly as the released barrier defines them. Eligibility revisions are advanced by
+-- write triggers rather than hashing membership here, so this terminal check reads only picks and slots.
 CREATE OR REPLACE FUNCTION private.pick_source_coverage(p_league_id uuid,p_source text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH eligible AS (
@@ -16,9 +16,6 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   )
   SELECT jsonb_build_object(
     'total',(SELECT count(*) FROM eligible),
-    'missing',(SELECT count(*) FROM eligible WHERE prediction_source_sha256 IS DISTINCT FROM p_source),
-    'eligibility',md5(private.pick_refresh_membership(p_league_id)
-      ||'|'||(SELECT count(*) FROM public.league_seasons season WHERE season.league_id=p_league_id)::text
-      ||'|'||(SELECT count(*) FROM eligible)::text))
+    'missing',(SELECT count(*) FROM eligible WHERE prediction_source_sha256 IS DISTINCT FROM p_source))
   FROM (SELECT 1) one;
 $$;

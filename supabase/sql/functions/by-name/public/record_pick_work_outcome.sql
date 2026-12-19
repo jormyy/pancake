@@ -5,6 +5,9 @@ CREATE OR REPLACE FUNCTION public.record_pick_work_outcome(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN
+    -- An abandoned superseded source unit returns quietly instead of turning into a failure alarm.
+    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='dead'
+      AND item.last_error LIKE 'Superseded source publication%') THEN RETURN; END IF;
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
   PERFORM private.record_pick_work_outcome(p_work_id,p_updated,p_bytes,p_duration_ms,p_cpu_ms,p_stale,p_unsupported,

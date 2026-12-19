@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION public.publish_trade_values(p_rows jsonb,p_picks jsonb,p_source_body text,p_fetched_at timestamptz,p_mode text,p_request_id uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_state private.trade_value_sync_state%ROWTYPE; v_matched integer; v_duplicates integer;
+  v_source text; v_generation text;
 BEGIN
   SELECT * INTO v_state FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   IF p_mode IS NULL OR p_mode NOT IN ('live','json','csv')
@@ -68,13 +69,16 @@ BEGIN
     SELECT year,round,tier,value,false,p_fetched_at FROM pg_temp.trade_value_picks
     UNION ALL SELECT year,3,tier,round(value*0.4,2),true,p_fetched_at FROM pg_temp.trade_value_picks WHERE round=2;
   SELECT count(*) INTO v_matched FROM pg_temp.trade_value_players WHERE player_id IS NOT NULL;
+  v_source:=encode(extensions.digest(p_source_body,'sha256'),'hex');
+  v_generation:=to_char(p_fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS');
   UPDATE private.trade_value_sync_state SET fetched_at=p_fetched_at,source_body=p_source_body,mode=p_mode,
-    matched=v_matched,content_sha256=encode(extensions.digest(p_source_body,'sha256'),'hex') WHERE id;
+    matched=v_matched,content_sha256=v_source WHERE id;
+  PERFORM private.start_pick_source_run(v_source);
   INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details)
     SELECT id,'resources',1,NULL,NULL FROM public.leagues WHERE deleted_at IS NULL
     ON CONFLICT(league_id,topic) DO UPDATE SET revision=stored.revision+1,scopes=NULL,details=NULL,updated_at=clock_timestamp();
-  PERFORM private.work_enqueue('pick-predictions',to_char(p_fetched_at AT TIME ZONE 'America/New_York','YYYY-MM-DD')||':'||encode(extensions.digest(p_source_body,'sha256'),'hex'),now(),
-    jsonb_build_object('sourceVersion',encode(extensions.digest(p_source_body,'sha256'),'hex')));
+  PERFORM private.work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
+    jsonb_build_object('sourceVersion',v_source,'generation',v_generation));
   RETURN jsonb_build_object('players',450,'matched',v_matched,'unmatched',450-v_matched,'picks',18,'derivedPicks',9);
 END;
 $$;

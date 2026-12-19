@@ -36,7 +36,8 @@ export type PickWorkUnit = {
   id: number
   kind: 'pick-slot-projections' | 'pick-predictions'
   league_id: string
-  payload: { leagueId?: string; day?: string; sourceVersion?: string; historyAfter?: string }
+  payload: { leagueId?: string; day?: string; sourceVersion?: string; generation?: string; historyAfter?: string
+    historyStage?: 'current' | 'history' | string; historyRetries?: number }
 }
 const legacyBudget: PickWorkBudget = { canContinue: () => true, cpuAvailable: () => true, hasWallHeadroom: () => true }
 export const PICK_HISTORY_START = '00000000-0000-0000-0000-000000000000'
@@ -145,10 +146,19 @@ export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: P
 function currentSource(input: PickPredictionInput | null, sourceVersion: string | null): input is PickPredictionInput & { sourceVersion: string } {
   return !!input?.sourceVersion && (sourceVersion == null || input.sourceVersion === sourceVersion)
 }
-const yieldCurrentStage = async (rpc: Rpc, workId: number | null, sourceVersion: string | null): Promise<boolean> => {
-  if (workId == null) return false
-  await rpc('continue_pick_history', { p_work_id: workId, p_after: PICK_HISTORY_START, p_source_version: sourceVersion })
-  return true
+async function continueStage(rpc: Rpc, workId: number | null, sourceVersion: string | null,
+  stage: 'current' | 'history', after: string | null, retries: number): Promise<void> {
+  if (workId == null) throw new Error('Pick work cannot continue without its work lease')
+  const id = await rpc('continue_pick_history', {
+    p_work_id: workId, p_after: after && after !== PICK_HISTORY_START ? after : null,
+    p_source_version: sourceVersion, p_stage: stage, p_retries: Math.max(0, Math.trunc(retries)),
+  })
+  if (id == null) throw new Error('Pick continuation did not persist a durable successor')
+}
+const yieldCurrentStage = async (rpc: Rpc, workId: number | null, sourceVersion: string | null,
+  retries: number): Promise<RefreshSummary> => {
+  await continueStage(rpc, workId, sourceVersion, 'current', null, retries)
+  return { updated: 0, projected: 0, priced: 0, bytes: 0, continued: true }
 }
 
 async function saveRefresh(rpc: Rpc, leagueId: string, project: boolean, projectionRows: PickSlotRow[], pricing: PickPredictionInput,
@@ -162,25 +172,25 @@ async function saveRefresh(rpc: Rpc, leagueId: string, project: boolean, project
     bytes: JSON.stringify({ projectionRows, priceRows }).length, ...(result.stale ? { stale: result.stale } : {}) }
 }
 
-// A history continuation starts at its saved cursor and does not repeat the current-pick projection unless it
-// carries the start cursor, which restarts an unaffordable current stage. Every accepted page is durable; a
-// budget stop or spent retry creates the next queue unit before this one succeeds.
+// History starts at its persisted cursor, or from the first page when its stage was persisted after the
+// current stage committed. Each accepted page is durable; budget stops and spent retries are carried in the
+// successor payload so a new queue item never resets the three-attempt bound.
 export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null,
-  workId: number | null, historyAfter: string | null, budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  workId: number | null, historyAfter: string | null, budget: PickWorkBudget = legacyBudget,
+  initialRetries = 0): Promise<RefreshSummary> {
   let after = historyAfter && historyAfter !== PICK_HISTORY_START ? historyAfter : PICK_HISTORY_START
-  let updated = 0, priced = 0, bytes = 0, pages = 0, retries = 0
-  const stop = async () => {
-    await rpc('continue_pick_history', { p_work_id: workId, p_after: after, p_source_version: sourceVersion })
+  let updated = 0, priced = 0, bytes = 0, attempts = 0
+  let retries = Math.max(0, Math.trunc(initialRetries))
+  const stop = async (carriedRetries: number) => {
+    await continueStage(rpc, workId, sourceVersion, 'history', after, carriedRetries)
     return { updated, projected: 0, priced, bytes, continued: true }
   }
+  const canAttempt = () => budget.hasWallHeadroom() && (budget.cpuAvailable() ? budget.canContinue() : attempts === 0)
   for (;;) {
-    // Unavailable CPU permits at most one 128-pick page; it never replaces the wall-time guard. A supported
-    // reading that has spent the invocation budget stops before any page or retry.
-    if (!budget.hasWallHeadroom()
-      || (budget.cpuAvailable() ? !budget.canContinue() : pages > 0)) {
-      if (workId == null) throw new Error('Pick history cannot continue without its work lease')
-      return await stop()
-    }
+    // Unavailable CPU permits at most one attempted page; wall headroom and supported CPU limits are
+    // checked separately. A spent retry still yields with its count carried.
+    if (!canAttempt()) return await stop(retries)
+    attempts += 1
     const input = await rpc('get_pick_prediction_page', {
       p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,
     }) as PickPredictionInput
@@ -196,39 +206,49 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     if (saved.stale) {
       retries += 1
       if (retries >= 3) throw new Error(`Historical pick prices stayed stale: ${saved.stale}`)
-      if (workId != null && !budget.canContinue()) {
-        if (budget.cpuAvailable() || pages > 0) return await stop()
-      }
+      if (!budget.hasWallHeadroom() || !budget.canContinue()) return await stop(retries)
       continue
     }
     retries = 0
-    pages += 1
     updated += Number(saved.updated)
     priced += Number(saved.priced ?? 0)
     after = input.nextCursor
     if (!input.hasMore) return { updated, projected: 0, priced, bytes }
-    if (!budget.canContinue()) {
-      if (workId == null) throw new Error('Pick history cannot continue without its work lease')
-      return await stop()
-    }
+    if (!budget.hasWallHeadroom() || !budget.canContinue()) return await stop(0)
   }
 }
 
 async function refreshHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null, workId: number | null,
-  historyAfter: string | null, budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  historyAfter: string | null, budget: PickWorkBudget = legacyBudget, initialRetries = 0): Promise<RefreshSummary> {
   if (!sourceVersion) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
-  const history = await repriceLeagueHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget)
+  const history = await repriceLeagueHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   if (history.stale === 'lease') throw new Error('Work lease is no longer current')
   return history
 }
 
+async function finishCurrentIntoHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null, workId: number | null,
+  saved: RefreshSummary, prefixBytes: number, budget: PickWorkBudget): Promise<RefreshSummary> {
+  const currentUpdated = Number(saved.updated), currentProjected = Number(saved.projected ?? 0)
+  const currentPriced = Number(saved.priced ?? 0), currentBytes = prefixBytes + Number(saved.bytes ?? 0)
+  // A supported reading that spent its CPU budget, or spent wall headroom, yields directly to the first
+  // history page. An unavailable reading may still attempt one 128-pick page inside its one-unit fallback.
+  if (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue())) {
+    await continueStage(rpc, workId, sourceVersion, 'history', null, 0)
+    return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes, continued: true }
+  }
+  const history = await refreshHistory(rpc, leagueId, sourceVersion, workId, null, budget, 0)
+  return { updated: currentUpdated + history.updated, projected: currentProjected,
+    priced: currentPriced + history.priced, bytes: currentBytes + history.bytes,
+    ...(history.stale ? { stale: history.stale } : {}), ...(history.continued ? { continued: true } : {}) }
+}
+
 async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: number | null,
   paged = false, historyAfter: string | null = null, budget: PickWorkBudget = legacyBudget,
-  sourceVersion: string | null = null): Promise<RefreshSummary> {
+  sourceVersion: string | null = null, initialRetries = 0): Promise<RefreshSummary> {
   if (paged && historyAfter && historyAfter !== PICK_HISTORY_START) {
-    return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget)
+    return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   }
-  let retries = 0
+  let retries = Math.max(0, Math.trunc(initialRetries))
   for (;;) {
     const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}) }) as PickSlotInput | null
     if (!input || input.teams.length < 2) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
@@ -238,29 +258,24 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (!saved.stale) {
       if (!paged) return saved
-      const history = await refreshHistory(rpc, leagueId, pricing.sourceVersion, workId, null, budget)
-      return { updated: saved.updated + history.updated, projected: saved.projected, priced: saved.priced + history.priced,
-        bytes: JSON.stringify(input).length + saved.bytes + history.bytes, ...(history.stale ? { stale: history.stale } : {}),
-        ...(history.continued ? { continued: true } : {}) }
+      return await finishCurrentIntoHistory(rpc, leagueId, pricing.sourceVersion ?? sourceVersion, workId,
+        saved, JSON.stringify(input).length, budget)
     }
     retries += 1
     if (retries >= 3) throw new Error(`Pick slot refresh stayed stale: ${saved.stale}.`)
-    // With a supported reading, recheck the invocation budget before every retry. An unavailable reading may
-    // retry inside its one-unit fallback while wall headroom remains, never measuring retries as CPU.
-    if (workId != null && !budget.canContinue() && (budget.cpuAvailable() || !budget.hasWallHeadroom())
-      && await yieldCurrentStage(rpc, workId, input.pricing?.sourceVersion ?? null)) {
-      return { updated: 0, projected: 0, priced: 0, bytes: 0, continued: true }
+    if (paged && workId != null && (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue()))) {
+      return await yieldCurrentStage(rpc, workId, pricing.sourceVersion ?? sourceVersion, retries)
     }
   }
 }
 
 export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion: string | null, refreshMissingOdds: boolean,
   workId: number | null = null, paged = false, historyAfter: string | null = null,
-  budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  budget: PickWorkBudget = legacyBudget, initialRetries = 0): Promise<RefreshSummary> {
   if (paged && historyAfter && historyAfter !== PICK_HISTORY_START) {
-    return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget)
+    return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   }
-  let retries = 0
+  let retries = Math.max(0, Math.trunc(initialRetries))
   for (;;) {
     const input = await rpc('get_pick_prediction_inputs', {
       p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
@@ -268,7 +283,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     if (!currentSource(input, sourceVersion)) {
       return { updated: 0, projected: 0, priced: 0, bytes: input ? JSON.stringify(input).length : 0, stale: 'source' }
     }
-    let saved: RefreshSummary
+    let saved: RefreshSummary, prefixBytes = JSON.stringify(input).length
     if (refreshMissingOdds && needsSlotOdds(input)) {
       const projected = await rpc('get_pick_slot_inputs', {
         p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}),
@@ -277,6 +292,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         validateProjectionDimensions(projected)
         const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
         saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
+        prefixBytes = JSON.stringify(projected).length
       } else {
         const fallback = await rpc('get_pick_prediction_inputs', {
           p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
@@ -285,6 +301,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
           return { updated: 0, projected: 0, priced: 0, bytes: fallback ? JSON.stringify(fallback).length : 0, stale: 'source' }
         }
         saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
+        prefixBytes = JSON.stringify(fallback).length
       }
     } else {
       saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
@@ -292,16 +309,12 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (!saved.stale) {
       if (!paged) return saved
-      const history = await refreshHistory(rpc, leagueId, sourceVersion, workId, null, budget)
-      return { updated: saved.updated + history.updated, projected: saved.projected, priced: saved.priced + history.priced,
-        bytes: JSON.stringify(input).length + saved.bytes + history.bytes, ...(history.stale ? { stale: history.stale } : {}),
-        ...(history.continued ? { continued: true } : {}) }
+      return await finishCurrentIntoHistory(rpc, leagueId, sourceVersion, workId, saved, prefixBytes, budget)
     }
     retries += 1
     if (retries >= 3) throw new Error('Pick prices kept meeting newer slot odds.')
-    if (workId != null && !budget.canContinue() && (budget.cpuAvailable() || !budget.hasWallHeadroom())
-      && await yieldCurrentStage(rpc, workId, sourceVersion)) {
-      return { updated: 0, projected: 0, priced: 0, bytes: 0, continued: true }
+    if (paged && workId != null && (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue()))) {
+      return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     }
   }
 }
@@ -309,13 +322,21 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
 // The shared lease may attach either path. Each unit keeps its own operation and source-completion boundary.
 export async function refreshPickWorkUnit(rpc: Rpc, current: PickWorkUnit, fallbackSourceVersion: string | null,
   budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  const stage = current.payload.historyStage
+  const retries = Number.isFinite(Number(current.payload.historyRetries))
+    ? Math.max(0, Math.trunc(Number(current.payload.historyRetries))) : 0
+  const historyUnit = stage === 'history' || (!stage && current.payload.historyAfter && current.payload.historyAfter !== PICK_HISTORY_START)
   if (current.kind === 'pick-slot-projections') {
+    if (historyUnit) return await refreshHistory(rpc, current.league_id, current.payload.sourceVersion ?? null,
+      current.id, current.payload.historyAfter ?? null, budget, stage === 'history' ? retries : 0)
     return await refreshLeagueSlotProjection(rpc, current.league_id, current.id, true,
-      current.payload.historyAfter ?? null, budget, current.payload.sourceVersion ?? null)
+      current.payload.historyAfter ?? null, budget, current.payload.sourceVersion ?? null, stage === 'current' ? retries : 0)
   }
   const sourceVersion = current.payload.sourceVersion ?? fallbackSourceVersion
+  if (historyUnit) return await refreshHistory(rpc, current.league_id, sourceVersion,
+    current.id, current.payload.historyAfter ?? null, budget, stage === 'history' ? retries : 0)
   // Source coverage and the once-only release are recorded by the queue's terminal work_finish under the
   // same lease, so a parent finishing after a child always checks the barrier after every unit is terminal.
   return await priceLeaguePicks(rpc, current.league_id, sourceVersion, true, current.id, true,
-    current.payload.historyAfter ?? null, budget)
+    current.payload.historyAfter ?? null, budget, stage === 'current' ? retries : 0)
 }

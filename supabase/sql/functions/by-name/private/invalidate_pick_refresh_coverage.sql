@@ -1,14 +1,55 @@
--- Any membership, season, pick or real-slot change retires that league's coverage evidence until it is re-verified.
+-- Any membership, season, draft, pick or real-slot change advances that league's durable revision and retires its
+-- coverage evidence until it is re-verified. Slot rows resolve their league through the affected draft or pick,
+-- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_leagues uuid[];
 BEGIN
-  IF TG_OP='INSERT' THEN
-    DELETE FROM private.pick_refresh_coverage WHERE league_id IN (SELECT DISTINCT league_id FROM new_rows);
-  ELSIF TG_OP='DELETE' THEN
-    DELETE FROM private.pick_refresh_coverage WHERE league_id IN (SELECT DISTINCT league_id FROM old_rows);
-  ELSE
-    DELETE FROM private.pick_refresh_coverage WHERE league_id IN (
-      SELECT league_id FROM new_rows UNION SELECT league_id FROM old_rows);
+  IF TG_TABLE_NAME='snake_draft_picks' THEN
+    IF TG_OP='INSERT' THEN
+      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+        SELECT pick.league_id FROM public.draft_picks pick
+          WHERE pick.id IN (SELECT nr.draft_pick_id FROM new_rows nr WHERE nr.draft_pick_id IS NOT NULL)
+        UNION
+        SELECT draft.league_id FROM public.drafts draft
+          WHERE draft.id IN (SELECT nr.draft_id FROM new_rows nr)
+      ) affected;
+    ELSIF TG_OP='DELETE' THEN
+      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+        SELECT pick.league_id FROM public.draft_picks pick
+          WHERE pick.id IN (SELECT old_row.draft_pick_id FROM old_rows old_row WHERE old_row.draft_pick_id IS NOT NULL)
+        UNION
+        SELECT draft.league_id FROM public.drafts draft
+          WHERE draft.id IN (SELECT old_row.draft_id FROM old_rows old_row)
+      ) affected;
+    ELSE
+      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+        SELECT pick.league_id FROM public.draft_picks pick
+          WHERE pick.id IN (
+            SELECT nr.draft_pick_id FROM new_rows nr WHERE nr.draft_pick_id IS NOT NULL
+            UNION SELECT old_row.draft_pick_id FROM old_rows old_row WHERE old_row.draft_pick_id IS NOT NULL)
+        UNION
+        SELECT draft.league_id FROM public.drafts draft
+          WHERE draft.id IN (
+            SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
+      ) affected;
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons') THEN
+    IF TG_OP='INSERT' THEN
+      SELECT array_agg(DISTINCT nr.league_id) INTO v_leagues FROM new_rows nr WHERE nr.league_id IS NOT NULL;
+    ELSIF TG_OP='DELETE' THEN
+      SELECT array_agg(DISTINCT old_row.league_id) INTO v_leagues FROM old_rows old_row WHERE old_row.league_id IS NOT NULL;
+    ELSE
+      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+        SELECT nr.league_id FROM new_rows nr WHERE nr.league_id IS NOT NULL
+        UNION SELECT old_row.league_id FROM old_rows old_row WHERE old_row.league_id IS NOT NULL) affected;
+    END IF;
+  END IF;
+  IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
+    INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
+      SELECT affected.league_id,1 FROM unnest(v_leagues) affected(league_id)
+      ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
+    DELETE FROM private.pick_refresh_coverage coverage WHERE coverage.league_id=ANY(v_leagues);
   END IF;
   RETURN NULL;
 END;

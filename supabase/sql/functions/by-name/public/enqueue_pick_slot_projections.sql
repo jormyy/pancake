@@ -5,8 +5,10 @@ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE run_day date; target uuid; new_units integer := 0;
   active integer; path_active integer; available integer; last_id uuid; scanned integer := 0; parent bigint; work bigint; has_more boolean;
 BEGIN
-  SELECT (item.payload->>'day')::date INTO run_day FROM private.work_items item
-    WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL AND item.payload->>'day' IS NOT NULL
+  SELECT COALESCE(item.payload->>'day',CASE WHEN item.key~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN item.key END)::date INTO run_day
+    FROM private.work_items item
+    WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
+      AND (item.payload->>'day' IS NOT NULL OR item.key~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
       AND item.status='running' AND item.lease_until>clock_timestamp()
     ORDER BY item.id DESC LIMIT 1;
   run_day:=COALESCE(run_day,(now() AT TIME ZONE 'America/New_York')::date);

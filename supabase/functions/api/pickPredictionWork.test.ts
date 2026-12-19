@@ -13,6 +13,7 @@ type Saved = { p_league_id: string; p_source_version: string; p_project: boolean
 const calls: string[] = []
 const saves: Saved[] = []
 const outcomes: Record<string, unknown>[] = []
+const continuations: Record<string, unknown>[] = []
 const claims: unknown[] = []
 let sourceVersion = 'fixture'
 // Each read of the league's pricing inputs takes the next of these pick states; the last one repeats. The league
@@ -53,7 +54,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
     return Response.json(historyPages[body.p_after === (historyPages[0] as { nextCursor?: string }).nextCursor ? 1 : 0] ?? historyPages.at(-1))
   }
   if (name === 'save_pick_price_page') { const body = await request.json(); const rows = body.p_price_rows as unknown[]; const stale = priceAnswers.shift(); return Response.json(stale ? { updated: 0, priced: 0, stale } : { updated: rows.length, priced: rows.length }) }
-  if (name === 'continue_pick_history') return Response.json(99)
+  if (name === 'continue_pick_history') { continuations.push(await request.json()); return Response.json(99) }
   if (name === 'get_pick_prediction_inputs') {
     const { p_league_id: leagueId } = await request.json()
     if (leagueId === league && deletedPricing) return Response.json(deletedPricing)
@@ -94,6 +95,7 @@ const reset = (states: Reading[], answers: string[] = []) => {
   calls.length = 0
   saves.length = 0
   outcomes.length = 0
+  continuations.length = 0
   claims.length = 0
   readings = states
   saveAnswers = answers
@@ -337,7 +339,36 @@ Deno.test('a spent supported CPU budget yields before retrying a stale publicati
   })
   assert.deepEqual(await response.json(), { ok: true, result: { updated: 0, projected: 0, valued: 0, processed: 1, continued: 1, unsupported: 0, stale: 0 } })
   assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'continue_pick_history', 'record_pick_work_outcome'])
+  assert.deepEqual(continuations, [{ p_work_id: 42, p_after: null, p_source_version: 'fixture', p_stage: 'current', p_retries: 1 }])
   assert.equal(outcomes[0].p_continued, true)
+})
+
+// PANC-67: a successful current save with exhausted CPU persists history-from-start instead of repeating current work.
+Deno.test('a committed current save with spent CPU persists a distinct history-first stage and resumes through it', async () => {
+  reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
+  historyPage = { sourceVersion: 'fixture', nextCursor: pick, hasMore: true, readAt: '2026-12-17T10:05:00+00:00',
+    membership: 'members', picks: [{ id: pick, draftYear: 2027, round: 1, slot: null, slotOdds: middleOfThree,
+      slotProjectedAt: '2026-12-17T10:00:00+00:00', bands }] }
+  const runtime = {
+    cpuUsage: (previous?: { user: number; system: number }) => previous
+      ? { user: 500_000, system: 0 } : { user: 1_000, system: 0 },
+    now: () => 0,
+  }
+  const first = await handlePickPredictionWork(request(true), runtime)
+  assert.deepEqual(await first.json(), { ok: true, result: { updated: 1, projected: 0, valued: 1, processed: 1, continued: 1, unsupported: 0, stale: 0 } })
+  assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'continue_pick_history', 'record_pick_work_outcome'])
+  assert.deepEqual(continuations, [{ p_work_id: 42, p_after: null, p_source_version: 'fixture', p_stage: 'history', p_retries: 0 }])
+  assert.equal(outcomes[0].p_continued, true)
+  reset([])
+  historyPage = { sourceVersion: 'fixture', nextCursor: pick, hasMore: false, readAt: '2026-12-17T10:05:00+00:00',
+    membership: 'members', picks: [{ id: pick, draftYear: 2027, round: 1, slot: null, slotOdds: middleOfThree,
+      slotProjectedAt: '2026-12-17T10:00:00+00:00', bands }] }
+  const second = await handleApiRoute(new Request('http://localhost/functions/v1/api/trades/pick-values-work', {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-pancake-work-id': '42', 'x-internal-function-token': 'test' },
+    body: JSON.stringify({ leagueId: league, sourceVersion: 'fixture', historyStage: 'history' }),
+  }))
+  assert.deepEqual(await second.json(), { ok: true, result: { updated: 1, projected: 0, valued: 1, processed: 1, continued: 0, unsupported: 0, stale: 0 } })
+  assert.deepEqual(calls, ['get_pick_prediction_page', 'save_pick_price_page', 'record_pick_work_outcome'])
 })
 
 // PANC-67: each historical page cursor gets its own bounded retry budget; successes reset earlier stale retries.

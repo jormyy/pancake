@@ -8,7 +8,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_membership text,
   p_work_id bigint
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE updated integer; current_membership text;
+DECLARE updated integer; priced_count integer; current_membership text;
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -108,7 +108,8 @@ BEGIN
       CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END AS next_bands,
       CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END AS next_details,
       CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END AS next_prediction_version,
-      CASE WHEN price.row->>'priced'='true' THEN p_source_version END AS next_source
+      CASE WHEN price.row->>'priced'='true' THEN p_source_version END AS next_source,
+      price.row->>'priced'='true' AS is_priced
     FROM price_input price JOIN public.draft_picks pick ON pick.id=price.id AND pick.league_id=p_league_id AND pick.is_used
   ), saved AS (
     UPDATE public.draft_picks pick SET
@@ -124,9 +125,9 @@ BEGIN
       OR pick.prediction_details IS DISTINCT FROM calculated.next_details
       OR pick.prediction_version IS DISTINCT FROM calculated.next_prediction_version
       OR pick.prediction_source_sha256 IS DISTINCT FROM calculated.next_source)
-    RETURNING pick.id
+    RETURNING pick.id,calculated.is_priced
   )
-  SELECT count(*) INTO updated FROM saved;
+  SELECT count(*),count(*) FILTER (WHERE saved.is_priced) INTO updated,priced_count FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
@@ -135,6 +136,6 @@ BEGIN
           'new','{}'::jsonb,'old','{}'::jsonb,'errors','[]'::jsonb))))
       ON CONFLICT(transaction_id,topic) DO UPDATE SET changes=pending.changes||EXCLUDED.changes;
   END IF;
-  RETURN jsonb_build_object('updated',updated,'priced',jsonb_array_length(p_price_rows));
+  RETURN jsonb_build_object('updated',updated,'priced',priced_count);
 END;
 $$;

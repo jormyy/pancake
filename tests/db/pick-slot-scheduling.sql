@@ -252,6 +252,7 @@ BEGIN
     WHERE path='daily' AND revision='due-counters'),'future deferral is not overdue');
 
   PERFORM private.ensure_pick_refresh_run('source','retry-source');
+  UPDATE private.trade_value_sync_state SET content_sha256='retry-source' WHERE id;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until)
     SELECT 'pick-predictions','retry-outcome',league_id,jsonb_build_object('leagueId',league_id,'sourceVersion','retry-source'),
       'running',3,gen_random_uuid(),now()+interval '5 minutes' FROM scheduling_fixture
@@ -289,31 +290,31 @@ BEGIN
     SELECT 'pick-slot-projections','cpu-counter-parent',league_id,
       jsonb_build_object('leagueId',league_id,'day','cpu-counter'),'running',gen_random_uuid(),now()+interval '5 minutes'
     FROM scheduling_fixture RETURNING id INTO parent_work;
-  PERFORM public.record_pick_work_outcome(parent_work,0,0,75,0);
+  PERFORM public.record_pick_work_outcome(parent_work,1,16,75,0,NULL,NULL,NULL,1,true);
   PERFORM pg_temp.check_rules((SELECT cpu_ms IS NULL FROM private.pick_refresh_runs
     WHERE path='daily' AND revision='cpu-counter'),
     'an unavailable first CPU measurement remains null');
-  PERFORM pg_temp.check_rules((SELECT cpu_unavailable=1 FROM private.pick_refresh_runs
-    WHERE path='daily' AND revision='cpu-counter'),
-    'an unavailable first CPU measurement increments its explicit counter');
+  PERFORM pg_temp.check_rules((SELECT cpu_unavailable=1 AND picks_changed=1 AND priced=1 AND processed=0
+    FROM private.pick_refresh_runs WHERE path='daily' AND revision='cpu-counter'),
+    'a continued stage commits its changes once while recording unavailable CPU');
   continuation:=public.continue_pick_history(parent_work,(SELECT used_pick FROM scheduling_fixture));
   claimed:=public.claim_pick_work_batch(parent_work);
   PERFORM pg_temp.check_rules((claimed->>'id')::bigint=continuation,
     'a real history cursor supplies the attached unit for the mixed CPU counter fixture');
-  PERFORM pg_temp.check_rules(public.finish_pick_batch_item(continuation,parent_work,1,16,12,7),
+  PERFORM pg_temp.check_rules(public.finish_pick_batch_item(continuation,parent_work,0,8,12,7),
     'a positive unit measurement is recorded under its exact parent lease');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_runs
-    WHERE path='daily' AND revision='cpu-counter' AND processed=2 AND cpu_ms=7 AND cpu_unavailable=1),
-    'unavailable CPU stays out of the total while a later known measurement contributes seven milliseconds');
+    WHERE path='daily' AND revision='cpu-counter' AND processed=1 AND cpu_ms=7 AND cpu_unavailable=1),
+    'a no-op final page does not inflate coverage while a later known measurement contributes seven milliseconds');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.pick_refresh_dashboard()
     WHERE path='daily' AND revision='cpu-counter' AND cpu_ms=7 AND cpu_unavailable=1),
     'the dashboard does not erase known CPU or present unavailable CPU as a zero measurement');
-  PERFORM pg_temp.check_rules((SELECT processed=2 AND stages=2 AND picks_changed=1 AND priced=0
+  PERFORM pg_temp.check_rules((SELECT processed=1 AND stages=2 AND unchanged=1 AND picks_changed=1 AND priced=1
     FROM private.pick_refresh_runs WHERE path='daily' AND revision='cpu-counter'),
-    'terminal league counts separate from stage costs and history continuations do not inflate coverage');
+    'committed stage totals aggregate once per league revision and a no-op final page leaves them intact');
   -- Duplicate delivery of the same attempt changes nothing.
-  PERFORM public.record_pick_work_outcome(parent_work,0,0,75,0);
-  PERFORM pg_temp.check_rules((SELECT processed=2 AND stages=2 FROM private.pick_refresh_runs
+  PERFORM public.record_pick_work_outcome(parent_work,1,16,75,0,NULL,NULL,NULL,1,true);
+  PERFORM pg_temp.check_rules((SELECT processed=1 AND stages=2 AND picks_changed=1 AND priced=1 FROM private.pick_refresh_runs
     WHERE path='daily' AND revision='cpu-counter'),
     'duplicate outcome delivery for one attempt does not increment league or stage totals');
 
@@ -323,6 +324,7 @@ BEGIN
     WHERE path='daily' AND revision='stalled-progress';
   PERFORM pg_temp.check_rules((SELECT alert='stalled-coverage' FROM public.pick_refresh_dashboard()
     WHERE path='daily' AND revision='stalled-progress'),'a quiet incomplete run reports stalled coverage');
+  UPDATE private.trade_value_sync_state SET content_sha256='unsupported-source' WHERE id;
   PERFORM private.ensure_pick_refresh_run('source','unsupported-source');
   UPDATE private.pick_refresh_runs SET scan_complete=true,unsupported=1,created_at=now(),last_progress_at=now()
     WHERE path='source' AND revision='unsupported-source';
@@ -334,11 +336,13 @@ BEGIN
       OR error LIKE 'unsupported-coverage: source pick refresh unsupported-source')),
     'independent alert recording persists stalled and unsupported coverage');
   -- An absent daily run raises its alert once for that day.
-  alerts:=public.record_pick_coverage_alerts('2095-07-01 12:00:00+00'::timestamptz);
+  PERFORM pg_temp.check_rules(public.record_pick_coverage_alerts('2095-07-02 08:30:00+00'::timestamptz)=0,
+    'absent coverage waits for the real five-hour Eastern cadence instead of alerting two hours early');
+  alerts:=public.record_pick_coverage_alerts('2095-07-02 09:00:00+00'::timestamptz);
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.sync_runs WHERE function_name='pick-coverage-alert'
-    AND error='absent-coverage: daily pick refresh 2095-07-01'),
-    'a missed daily coordinator still raises an absent-coverage alert');
-  PERFORM pg_temp.check_rules(public.record_pick_coverage_alerts('2095-07-01 12:05:00+00'::timestamptz)=0,
+    AND error='absent-coverage: daily pick refresh 2095-07-02'),
+    'a missed daily coordinator still raises an absent-coverage alert at its real cadence boundary');
+  PERFORM pg_temp.check_rules(public.record_pick_coverage_alerts('2095-07-02 09:05:00+00'::timestamptz)=0,
     'absent coverage alerts once instead of repeating every minute');
 END;
 $$;
@@ -351,10 +355,13 @@ BEGIN
   UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL
     WHERE kind IN ('pick-slot-projections','pick-predictions');
   PERFORM private.ensure_pick_refresh_run('daily',first_day_run);
-  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
-    VALUES('pick-slot-projections','rollover-coordinator',NULL,
-      jsonb_build_object('day',first_day_run,'coordinator',true),'running',gen_random_uuid(),now()+interval '5 minutes')
-    RETURNING id INTO coordinator;
+  PERFORM private.enqueue_cadenced_work('2093-01-02 05:00 America/New_York'::timestamptz);
+  SELECT id INTO coordinator FROM private.work_items
+    WHERE kind='pick-slot-projections' AND league_id IS NULL AND key=first_day_run;
+  PERFORM pg_temp.check_rules(coordinator IS NOT NULL AND (SELECT payload->>'day'=first_day_run FROM private.work_items WHERE id=coordinator),
+    'a real cadenced root carries its scheduled day in the payload');
+  UPDATE private.work_items SET status='running',lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes'
+    WHERE id=coordinator;
   queued:=public.enqueue_pick_slot_projections();
   PERFORM pg_temp.check_rules(queued>=1 AND EXISTS(SELECT 1 FROM private.work_items
     WHERE kind='pick-slot-projections' AND league_id=f.league_id AND payload->>'day'=first_day_run),
@@ -484,6 +491,150 @@ BEGIN
     'a league whose eligible picks remain unpriced records unresolved evidence');
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs
     WHERE path='source' AND revision='unsupported-gap'),'unresolved evidence blocks the source barrier');
+END;
+$$;
+
+DO $$
+DECLARE f record; g record; pick_g uuid; draft_g uuid; gen text; rev_f_before bigint; rev_g_before bigint;
+BEGIN
+  SELECT * INTO f FROM scheduling_fixture;
+  SELECT * INTO g FROM pg_temp.rules_fixture(2,2093);
+  gen:=private.pick_source_generation();
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('source','scope-check',gen,true)
+    ON CONFLICT(path,revision) DO UPDATE SET generation=EXCLUDED.generation,scan_complete=true
+    RETURNING generation INTO gen;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+    VALUES(gen_random_uuid(),g.league_id,2093,1,g.member_ids[1],g.member_ids[1]) RETURNING id INTO pick_g;
+  INSERT INTO public.drafts(id,league_id,league_season_id,draft_type,status,is_mock,rounds)
+    VALUES(gen_random_uuid(),g.league_id,g.season_id,'snake','completed',false,2) RETURNING id INTO draft_g;
+  SELECT revision INTO rev_f_before FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  SELECT revision INTO rev_g_before FROM private.pick_refresh_league_revisions WHERE league_id=g.league_id;
+  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
+    VALUES('source','scope-check',gen,f.league_id,'priced','0',0,now()),
+      ('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+    VALUES(draft_g,1,1,1,g.member_ids[1],pick_g);
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=f.league_id)
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id),
+    'a slot insert invalidates only the affected league through its draft pick');
+  PERFORM pg_temp.check_rules((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id)
+    IS NOT DISTINCT FROM rev_f_before
+    AND (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=g.league_id)>COALESCE(rev_g_before,0),
+    'a slot insert advances only the affected league revision');
+  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
+    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  UPDATE public.snake_draft_picks SET pick_in_round=1 WHERE draft_id=draft_g;
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=f.league_id)
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id),
+    'a slot update invalidates only the affected league through its draft pick');
+  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
+    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  DELETE FROM public.snake_draft_picks WHERE draft_id=draft_g;
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=f.league_id)
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id),
+    'a slot delete invalidates only the affected league through its draft pick');
+  -- Real versus mock draft eligibility changes also invalidate the league's evidence.
+  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
+    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  UPDATE public.drafts SET is_mock=true WHERE id=draft_g;
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id),
+    'changing real versus mock draft eligibility invalidates that league evidence');
+END;
+$$;
+
+DO $$
+DECLARE f record; rows jsonb; picks jsonb; t1 timestamptz:=now()-interval '10 minutes';
+  t2 timestamptz:=now()-interval '8 minutes'; t3 timestamptz:=now()-interval '6 minutes';
+  source_a text; v_generation text; root record;
+BEGIN
+  SELECT * INTO f FROM scheduling_fixture;
+  DELETE FROM private.work_items WHERE kind IN ('pick-predictions','pick-source-completion');
+  UPDATE private.trade_value_sync_state SET fetched_at=NULL,content_sha256=NULL WHERE id;
+  SELECT jsonb_agg(jsonb_build_object('source_id','publisher-'||i,'name','Publisher '||i,'team','BOS',
+    'positions',jsonb_build_array('PG'),'rank',i,'value',10,'player_id',NULL,'reason','synthetic','candidate_ids','[]'::jsonb))
+    INTO rows FROM generate_series(1,450) i;
+  SELECT jsonb_agg(jsonb_build_object('year',year,'round',round,'tier',tier,'value',10)) INTO picks
+    FROM generate_series(2027,2029) year CROSS JOIN generate_series(1,2) round CROSS JOIN unnest(ARRAY['early','mid','late']) tier;
+  PERFORM public.publish_trade_values(rows,picks,'publisher-A',t1,'json');
+  PERFORM public.publish_trade_values(rows,picks,'publisher-B',t2,'json');
+  PERFORM public.publish_trade_values(rows,picks,'publisher-A',t3,'json');
+  source_a:=encode(extensions.digest('publisher-A','sha256'),'hex');
+  v_generation:=to_char(t3 AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS');
+  SELECT * INTO root FROM private.work_items WHERE kind='pick-predictions' AND league_id IS NULL
+    AND payload->>'sourceVersion'=source_a ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules(root.payload->>'generation'=v_generation AND root.key='source:'||source_a||':'||v_generation||':root',
+    'the real publisher keys and carries the new publication generation for a same-day A-B-A republish');
+  PERFORM pg_temp.check_rules((SELECT run.generation=v_generation AND run.rearmed_at IS NULL
+    FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=source_a),
+    'republishing an earlier digest same day starts its own fresh generation instead of deduplicating');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-predictions'
+      AND league_id IS NULL AND status IN ('pending','running','failed')
+      AND payload->>'sourceVersion'<>source_a),
+    'superseded same-day coordinator roots are retired while the current publication stays runnable');
+END;
+$$;
+
+DO $$
+DECLARE f record; stale jsonb; queued integer;
+BEGIN
+  SELECT * INTO f FROM scheduling_fixture;
+  UPDATE private.trade_value_sync_state SET content_sha256='trade-current',fetched_at='2095-05-01 00:00:00+00' WHERE id;
+  stale:=public.view_refresh_work(NULL,NULL,jsonb_build_object('operation','queue-trades','seasonId',f.season_id,
+    'version',1,'modelVersion','test-model','sourceVersion','trade-current','generation','wrong-generation'));
+  PERFORM pg_temp.check_rules(stale->>'stale'='true' AND (stale->>'queued')::integer=0,
+    'the trade worker rejects an obsolete publication generation before queueing any trade');
+  UPDATE private.trade_value_sync_state SET content_sha256='trade-current',fetched_at='2095-05-02 00:00:00+00' WHERE id;
+  stale:=public.view_refresh_work(NULL,NULL,jsonb_build_object('operation','queue-trades','seasonId',f.season_id,
+    'version',1,'modelVersion','test-model','sourceVersion','trade-current',
+    'generation',to_char('2095-05-02 00:00:00+00'::timestamptz AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')));
+  PERFORM pg_temp.check_rules(COALESCE((stale->>'stale')::boolean,false)=false,
+    'the trade worker accepts the current publication generation');
+END;
+$$;
+
+DO $$
+DECLARE f record; i integer;
+BEGIN
+  SELECT * INTO f FROM scheduling_fixture;
+  DELETE FROM private.pick_refresh_runs WHERE path='daily' AND revision='threshold-day';
+  DELETE FROM private.pick_refresh_runs WHERE path='daily' AND revision=(now() AT TIME ZONE 'America/New_York')::date::text;
+  PERFORM private.ensure_pick_refresh_run('daily','threshold-day');
+  FOR i IN 1..32 LOOP
+    INSERT INTO private.work_items(kind,key,league_id,payload,status)
+      VALUES('pick-slot-projections','threshold-unit-'||i,f.league_id,
+        jsonb_build_object('leagueId',f.league_id,'day','threshold-day','i',i),'pending');
+  END LOOP;
+  PERFORM pg_temp.check_rules((SELECT alert='approaching-limit' FROM public.pick_refresh_dashboard()
+    WHERE path='daily' AND revision='threshold-day'),
+    'approaching-limit alerts at the real 32-unit path window');
+  DELETE FROM private.work_items WHERE kind='pick-slot-projections' AND key LIKE 'threshold-unit-%';
+  DELETE FROM private.pick_refresh_runs WHERE path='daily' AND revision='threshold-day';
+END;
+$$;
+
+DO $$
+DECLARE root_id bigint; token uuid:=gen_random_uuid();
+BEGIN
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,invocation_key)
+    VALUES('pick-predictions','legacy-root-fence',NULL,
+      jsonb_build_object('sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id)),
+      'running',token,now()+interval '5 minutes','44444444-4444-4444-8444-444444444444') RETURNING id INTO root_id;
+  PERFORM set_config('request.headers','{}',true);
+  PERFORM pg_temp.check_rules(NOT private.pick_work_lease_current(root_id),
+    'a legacy generation-less coordinator root is not valid without its own invocation fence');
+  PERFORM set_config('request.headers','{"x-pancake-work-key":"44444444-4444-4444-8444-444444444444"}',true);
+  PERFORM pg_temp.check_rules(private.pick_work_lease_current(root_id),
+    'a legacy root stays valid through its own matching invocation while its source is current');
+  PERFORM set_config('request.headers','{}',true);
+  DELETE FROM private.work_items WHERE id=root_id;
 END;
 $$;
 

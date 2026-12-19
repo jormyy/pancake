@@ -26,12 +26,14 @@ BEGIN
     WHERE candidate.kind IN ('pick-slot-projections','pick-predictions') AND candidate.league_id IS NOT NULL
       AND candidate.status IN ('pending','failed') AND candidate.due_at<=clock_timestamp()
       AND (SELECT count(*) FROM public.draft_picks pick WHERE pick.league_id=candidate.league_id)<=1000
-      AND (candidate.kind<>'pick-predictions' OR COALESCE(candidate.payload->>'generation','')=private.pick_source_generation())
+      AND (candidate.kind<>'pick-predictions' OR (COALESCE(candidate.payload->>'generation','')=private.pick_source_generation()
+        AND candidate.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)))
     ORDER BY candidate_kind.last_claimed_at NULLS FIRST,candidate.due_at,candidate.id
     LIMIT 1 FOR UPDATE OF candidate SKIP LOCKED;
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE private.work_items target SET status='running',attempts=target.attempts+1,
-    lease_token=parent.lease_token,lease_until=parent.lease_until,invocation_key=NULL,pick_metrics_attempt=NULL
+    lease_token=parent.lease_token,lease_until=parent.lease_until,invocation_key=NULL,pick_metrics_attempt=NULL,
+    pick_unsupported=false,pick_continued=false
     WHERE target.id=item.id AND target.status IN ('pending','failed') RETURNING * INTO item;
   UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=item.kind;
 

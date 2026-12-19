@@ -1,4 +1,6 @@
-CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(p_league_id uuid)
+CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(
+  p_league_id uuid,p_after uuid DEFAULT NULL,p_limit integer DEFAULT 200,p_season_id uuid DEFAULT NULL
+)
 RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH context AS MATERIALIZED (
     SELECT league.id AS league_id,season.id AS season_id,season.season_year,league.roster_size,league.scoring_settings,
@@ -28,6 +30,8 @@ RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEF
       (SELECT max(started_at) FROM public.nba_games WHERE started_at<=now())) AS value
   ), open_trades AS MATERIALIZED (
     SELECT trade.id FROM public.trades trade WHERE trade.league_id=p_league_id AND trade.status IN ('pending','accepted')
+      AND (p_season_id IS NULL OR trade.league_season_id=p_season_id)
+      AND (p_after IS NULL OR trade.id>p_after) ORDER BY trade.id LIMIT GREATEST(1,LEAST(COALESCE(p_limit,200),500))
   ), assets AS MATERIALIZED (
     SELECT item.* FROM public.trade_items item JOIN open_trades trade ON trade.id=item.trade_id
   ), asset_values AS (

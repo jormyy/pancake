@@ -29,6 +29,10 @@ BEGIN
             'pick-slot-projections','pick-predictions','pick-source-completion') END AS background
       ) priority
     WHERE item.status IN ('pending','failed') AND item.due_at<=now()
+      AND (item.kind<>'pick-predictions' OR (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
+        AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        OR (COALESCE(item.payload->>'generation','')='' AND item.league_id IS NULL
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))))
       AND (item.kind NOT IN('pick-slot-projections','pick-predictions','pick-source-completion') OR NOT EXISTS(
         SELECT 1 FROM private.work_items running_pick WHERE running_pick.kind IN('pick-slot-projections','pick-predictions','pick-source-completion')
           AND running_pick.status='running' AND running_pick.lease_until>clock_timestamp()))
@@ -55,7 +59,7 @@ BEGIN
     UPDATE private.work_items item SET status='running',attempts=attempts+1,
       lease_token=gen_random_uuid(),
       lease_until=clock_timestamp()+CASE WHEN item.kind='pre-tipoff-policy' THEN interval '45 seconds' ELSE interval '5 minutes' END,
-      invocation_key=NULL
+      invocation_key=NULL,pick_metrics_attempt=NULL,pick_unsupported=false,pick_continued=false
       WHERE item.id=v_item.id RETURNING item.* INTO v_item;
     IF FOUND THEN
       IF v_item.kind IN('trade-revaluation','trade-revaluation-check','trade-revaluation-scan','forecast-inputs','notification-scan','matchup-forecasts',

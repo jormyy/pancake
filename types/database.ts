@@ -6210,7 +6210,13 @@ export type Database = {
         Returns: number
       }
       continue_pick_history: {
-        Args: { p_after: string; p_source_version?: string; p_work_id: number }
+        Args: {
+          p_after: string
+          p_retries?: number
+          p_source_version?: string
+          p_stage?: string
+          p_work_id: number
+        }
         Returns: number
       }
       count_due_waiver_claims: {

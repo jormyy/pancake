@@ -19,9 +19,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
           AND COALESCE(item.payload->>'generation','')=run.generation)),0),
     run.scan_complete,run.completed_at,run.rearmed_at,
     CASE
-      WHEN run.path='source' AND (run.unsupported>0 OR EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage
+      WHEN run.path='source' AND (run.alert_state='superseded'
+        OR run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        OR run.generation IS DISTINCT FROM private.pick_source_generation()) THEN NULL
+      WHEN run.unsupported>0 OR EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage
         WHERE coverage.path='source' AND coverage.revision=run.revision AND coverage.generation=run.generation
-          AND coverage.decision='unresolved')) THEN 'unsupported-coverage'
+          AND coverage.decision='unresolved' AND coverage.unsupported) THEN 'unsupported-coverage'
       WHEN run.completed_at IS NULL AND run.created_at<now()-interval '20 hours' THEN 'missed-coverage'
       WHEN run.completed_at IS NULL AND run.last_progress_at<now()-interval '30 minutes' AND NOT EXISTS(
         SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
@@ -33,7 +36,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
         WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
           AND item.league_id IS NOT NULL AND item.status IN ('pending','running','failed')
           AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision
-            AND COALESCE(item.payload->>'generation','')=run.generation))>=48 THEN 'approaching-limit'
+            AND COALESCE(item.payload->>'generation','')=run.generation))>=32 THEN 'approaching-limit'
     END
   FROM private.pick_refresh_runs run ORDER BY run.completed_at IS NOT NULL,run.created_at DESC LIMIT 100;
 $$;
