@@ -192,3 +192,44 @@ Deno.test('unavailable history retries carry their spent count across yields', a
     throw new Error(`Unexpected RPC: ${name}`)
   }, league, 'fixture', 42, null, cpuUnavailableBudget, 2), /Historical pick prices stayed stale/)
 })
+
+// PANC-67 approved fallback: cold and reused daily/source invocations both stop after one unit with NULL CPU.
+Deno.test('unavailable CPU fallback covers cold and reused daily and source invocations', async () => {
+  for (const kind of ['pick-slot-projections', 'pick-predictions'] as const) {
+    for (let invocation = 0; invocation < 2; invocation++) {
+      const outcomes: Record<string, unknown>[] = []
+      let claims = 0
+      const reused = { cpuUsage: (_previous?: { user: number; system: number }) => ({ user: 0, system: 0 }), now: () => 0 }
+      const result = await runBoundedPickBatch(async (name, args = {}) => {
+        if (name === 'record_pick_work_outcome' || name === 'finish_pick_batch_item') { outcomes.push(args); return true }
+        if (name === 'claim_pick_work_batch') { claims++; return unit(43, kind) }
+        throw new Error(`Unexpected RPC: ${name}`)
+      }, 42, unit(42, kind), async () => ({ updated: 1, projected: 0, priced: 1, bytes: 4 }), reused)
+      assert.equal(result.processed, 1)
+      assert.equal(result.updated, 1)
+      assert.equal(claims, 0)
+      assert.equal(outcomes.length, 1)
+      assert.equal(outcomes[0].p_cpu_ms, null)
+      assert.equal(outcomes[0].p_error, null)
+    }
+  }
+})
+
+// PANC-67: work admitted before the ceiling is rechecked after a slow claim, and the claimed child is released.
+Deno.test('a slow claim past the approved wall ceiling releases the claimed child instead of running it', async () => {
+  let calls = 0
+  let now = 0
+  const runtime: PickWorkerRuntime = { cpuUsage: previous => previous ? { user: 500, system: 0 } : { user: 1_000, system: 0 }, now: () => now }
+  const callsLog: { name: string; args: Record<string, unknown> }[] = []
+  const result = await runBoundedPickBatch(async (name, args = {}) => {
+    callsLog.push({ name, args })
+    if (name === 'record_pick_work_outcome') return null
+    if (name === 'claim_pick_work_batch') { now = 16_000; return unit(43) }
+    if (name === 'finish_pick_batch_item') return true
+    throw new Error(`Unexpected RPC: ${name}`)
+  }, 42, unit(42), async () => { calls++; return empty }, runtime)
+  assert.equal(calls, 1)
+  assert.equal(result.processed, 1)
+  assert.deepEqual(callsLog.map(call => call.name), ['record_pick_work_outcome', 'claim_pick_work_batch', 'finish_pick_batch_item'])
+  assert.equal(callsLog[2].args.p_error, 'Pick invocation headroom exhausted')
+})

@@ -6,9 +6,10 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_read_at timestamptz,
   p_source_version text,
   p_membership text,
-  p_work_id bigint
+  p_work_id bigint,
+  p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE updated integer; priced_count integer; current_membership text;
+DECLARE updated integer; priced_count integer; current_membership text; v_revision bigint;
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -17,17 +18,19 @@ BEGIN
     RAISE EXCEPTION 'A historical pick price page holds at most 256 rows.' USING ERRCODE='22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
-    RETURN jsonb_build_object('stale','lease','updated',0,'priced',0);
-  END IF;
+  -- Lock order: source publication, work lease, league, picks, eligibility revision.
   PERFORM 1 FROM private.trade_value_sync_state state
     WHERE state.id AND state.content_sha256 IS NOT DISTINCT FROM p_source_version FOR SHARE;
   IF NOT FOUND THEN RETURN jsonb_build_object('stale','source','updated',0,'priced',0); END IF;
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
+    RETURN jsonb_build_object('stale','lease','updated',0,'priced',0);
+  END IF;
   IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
     OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'priced',0);
   END IF;
   PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('stale','membership','updated',0,'priced',0); END IF;
   SELECT private.pick_pricing_page_membership(p_league_id,
     ARRAY(SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row)) INTO current_membership;
   IF current_membership IS DISTINCT FROM p_membership THEN
@@ -53,6 +56,11 @@ BEGIN
   PERFORM pick.id FROM public.draft_picks pick
     JOIN jsonb_array_elements(p_price_rows) input ON pick.id=(input->>'id')::uuid
     WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE OF pick;
+  INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(p_league_id,0) ON CONFLICT DO NOTHING;
+  SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id FOR SHARE;
+  IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
+    RETURN jsonb_build_object('stale','revision','updated',0,'priced',0);
+  END IF;
   IF EXISTS(
     WITH price_input AS (
       SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row
@@ -103,12 +111,12 @@ BEGIN
     SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row
   ), calculated AS MATERIALIZED (
     SELECT pick.id,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' END AS next_tier_odds,
-      CASE WHEN price.row->>'priced'='true' THEN (price.row->'value')::numeric END AS next_value,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END AS next_bands,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END AS next_details,
-      CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END AS next_prediction_version,
-      CASE WHEN price.row->>'priced'='true' THEN p_source_version END AS next_source,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' WHEN p_source_version IS NULL THEN NULL ELSE pick.predicted_tier_odds END AS next_tier_odds,
+      CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric WHEN p_source_version IS NULL THEN NULL ELSE pick.predicted_trade_value END AS next_value,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' WHEN p_source_version IS NULL THEN NULL ELSE pick.predicted_value_bands END AS next_bands,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL THEN NULL ELSE pick.prediction_details END AS next_details,
+      CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL THEN NULL ELSE pick.prediction_version END AS next_prediction_version,
+      CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL THEN NULL ELSE pick.prediction_source_sha256 END AS next_source,
       price.row->>'priced'='true' AS is_priced
     FROM price_input price JOIN public.draft_picks pick ON pick.id=price.id AND pick.league_id=p_league_id AND pick.is_used
   ), saved AS (
@@ -116,7 +124,7 @@ BEGIN
       predicted_tier_odds=calculated.next_tier_odds,predicted_trade_value=calculated.next_value,
       predicted_value_bands=calculated.next_bands,prediction_details=calculated.next_details,
       prediction_version=calculated.next_prediction_version,
-      predicted_at=CASE WHEN calculated.next_prediction_version IS NOT NULL THEN now() ELSE NULL END,
+      predicted_at=CASE WHEN calculated.is_priced THEN now() WHEN p_source_version IS NULL THEN NULL ELSE pick.predicted_at END,
       prediction_source_sha256=calculated.next_source
     FROM calculated WHERE pick.id=calculated.id AND (
       pick.predicted_tier_odds IS DISTINCT FROM calculated.next_tier_odds
@@ -129,6 +137,7 @@ BEGIN
   )
   SELECT count(*),count(*) FILTER (WHERE saved.is_priced) INTO updated,priced_count FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count);
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
       VALUES(pg_current_xact_id(),'l1:league:'||p_league_id::text,jsonb_build_array(jsonb_build_object(

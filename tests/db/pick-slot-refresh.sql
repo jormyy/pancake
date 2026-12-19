@@ -362,7 +362,7 @@ BEGIN
   live:=public.get_pick_prediction_inputs(fixture.league_id);
   PERFORM pg_temp.check_rules(live IS NOT NULL AND (SELECT count(DISTINCT item->>'draftYear')=2
     FROM jsonb_array_elements(live->'picks') item),'the legacy-read parity fixture covers two current band years and a historical real-slot pick');
-  PERFORM pg_temp.check_rules(live-'readAt'-'membership'=legacy,
+  PERFORM pg_temp.check_rules(live-'readAt'-'membership'-'eligibilityRevision'=legacy,
     'the compact pricing read exactly preserves the legacy read across multiple pick years');
   SELECT season.season_year+league.future_pick_years+1 INTO year
     FROM public.league_seasons season JOIN public.leagues league ON league.id=fixture.league_id WHERE season.id=fixture.season_id;
@@ -458,11 +458,11 @@ BEGIN
 END;
 $$;
 
-SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint)','EXECUTE')
+SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint)','EXECUTE')
   AND NOT has_function_privilege(role,'private.pick_pricing_inputs(uuid,uuid,integer,text)','EXECUTE')
   AND NOT has_function_privilege(role,'private.pick_refresh_membership(uuid)','EXECUTE'),role||' cannot publish pick refreshes')
 FROM unnest(ARRAY['anon','authenticated']) role;
-SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint)','EXECUTE'),
+SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint)','EXECUTE'),
   'the service role can run the atomic pick refresh');
 SELECT pg_temp.check_rules((SELECT retention_rule='One cascading watermark per league; no retention worker' AND worker IS NULL
     AND EXISTS(SELECT 1 FROM private.retention_status status WHERE status.relation_name=rule.relation_name)

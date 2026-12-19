@@ -259,17 +259,21 @@ Deno.test('pick refresh route projects for last season\'s pick once its standing
 Deno.test('pick refresh route rereads and republishes after a stale slot guard', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' },
     { slotOdds: [1, 0, 0], slotProjectedAt: '2026-12-17T10:05:00+00:00' }], ['slot'])
-  const response = await handleApiRoute(request(true))
+  const measured = { cpuUsage: (previous?: { user: number; system: number }) => previous
+    ? { user: previous.user + 500, system: previous.system } : { user: 1_000, system: 0 }, now: () => 0 }
+  const response = await handlePickPredictionWork(request(true), measured)
   assert.deepEqual(await response.json(), { ok: true, result: { updated: 1, projected: 0, valued: 1, processed: 1, continued: 0, unsupported: 0, stale: 0 } })
   assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'get_pick_prediction_inputs', 'save_pick_slot_refresh',
-    'get_pick_prediction_page', 'record_pick_work_outcome'])
+    'get_pick_prediction_page', 'record_pick_work_outcome', 'claim_pick_work_batch'])
   assert.deepEqual(saves.map(save => save.p_price_rows.filter(row => row.priced).map(row => [row.value, row.slotProjectedAt])),
     [[[500, '2026-12-17T10:00:00+00:00']], [[700, '2026-12-17T10:05:00+00:00']]])
 })
 
 Deno.test('projected source retries stop after three stale publications without completing re-analysis', async () => {
   reset([{ slotOdds: null, slotProjectedAt: null }], ['slot', 'slot', 'slot'])
-  await assert.rejects(() => handleApiRoute(request(true)), /Pick prices kept meeting newer slot odds/)
+  const measured = { cpuUsage: (previous?: { user: number; system: number }) => previous
+    ? { user: previous.user + 500, system: previous.system } : { user: 1_000, system: 0 }, now: () => 0 }
+  await assert.rejects(() => handlePickPredictionWork(request(true), measured), /Pick prices kept meeting newer slot odds/)
   assert.equal(saves.length, 3)
   assert.ok(saves.every(save => save.p_project))
   assert.equal(calls.filter(name => name === 'get_pick_slot_inputs').length, 3)

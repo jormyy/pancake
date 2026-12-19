@@ -12,12 +12,17 @@ BEGIN
     v_local:=p_now AT TIME ZONE v_kind.cadence_zone;
     v_period:=date_bin(v_kind.cadence,v_local,timestamp '2000-01-03 00:00');
     IF v_local>=v_period+v_kind.due_offset THEN
+      v_payload:=COALESCE(v_kind.schedule_payload,'{}'::jsonb);
       IF v_kind.cadence>=interval '1 day' THEN
         v_key:=v_period::date::text;
-        v_payload:=COALESCE(v_kind.schedule_payload,'{}'::jsonb)||jsonb_build_object('day',v_period::date::text);
+        IF v_kind.kind='pick-slot-projections' THEN
+          v_payload:=v_payload||jsonb_build_object('day',v_period::date::text);
+        END IF;
       ELSE
         v_key:=v_period::text;
-        v_payload:=COALESCE(v_kind.schedule_payload,'{}'::jsonb)||jsonb_build_object('period',v_period::text);
+        IF v_kind.kind='pick-slot-projections' THEN
+          v_payload:=v_payload||jsonb_build_object('period',v_period::text);
+        END IF;
       END IF;
       PERFORM private.work_enqueue(v_kind.kind,v_key,p_now,v_payload);
     END IF;

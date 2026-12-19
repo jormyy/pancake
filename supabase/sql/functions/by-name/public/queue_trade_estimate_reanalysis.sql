@@ -1,15 +1,30 @@
--- Queue the first missing trade with its own target payload, so a successor queued while the previous work item is
--- still running is a distinct active unit rather than a duplicate of the same payload.
+-- Queue the first missing trade with its own target payload. If that target's retained key is dead or already
+-- succeeded, resolve an active successor or allocate one of at most three bounded recovery identities rather than
+-- reporting success for work that cannot run.
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6')
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE target uuid;
+DECLARE target uuid; base_key text; payload jsonb; v_id bigint; v_attempt integer:=0; v_recovery integer;
 BEGIN
   SELECT t.id INTO target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
     ORDER BY t.id LIMIT 1;
   IF target IS NULL THEN RETURN 0; END IF;
-  PERFORM private.work_enqueue('trade-estimate','reanalysis:'||p_run||':'||target::text,now(),
-    jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,'targetTradeId',target));
-  RETURN 1;
+  base_key:='reanalysis:'||p_run||':'||target::text;
+  payload:=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,'targetTradeId',target);
+  v_id:=private.work_enqueue('trade-estimate',base_key,now(),payload);
+  IF v_id IS NOT NULL THEN RETURN 1; END IF;
+  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate' AND item.status IN ('pending','running','failed')
+    AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=target::text) THEN RETURN 1; END IF;
+  SELECT count(*) INTO v_attempt FROM private.work_items item WHERE item.kind='trade-estimate'
+    AND item.key LIKE base_key||':recovery:%';
+  IF v_attempt>=3 THEN RETURN 0; END IF;
+  FOR v_recovery IN v_attempt+1..3 LOOP
+    v_id:=private.work_enqueue('trade-estimate',base_key||':recovery:'||v_recovery::text,now(),
+      payload||jsonb_build_object('recoveryAttempt',v_recovery));
+    IF v_id IS NOT NULL THEN RETURN 1; END IF;
+    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate' AND item.status IN ('pending','running','failed')
+      AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=target::text) THEN RETURN 1; END IF;
+  END LOOP;
+  RETURN 0;
 END;
 $$;

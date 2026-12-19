@@ -8,6 +8,7 @@ export type PickPredictionInput = {
   seasonYear: number
   readAt: string
   sourceVersion: string | null
+  eligibilityRevision?: number
   teamCount: number
   membership: string
   futurePickYears: number
@@ -31,6 +32,9 @@ export type PickWorkBudget = {
   canContinue: () => boolean
   cpuAvailable: () => boolean
   hasWallHeadroom: () => boolean
+  // The absolute approved ceiling (750 ms CPU / 15 s wall) for work already admitted, distinct from the
+  // earlier 400 ms / 9 s admission cutoff used before claiming another unit.
+  withinLimits?: () => boolean
 }
 export type PickWorkUnit = {
   id: number
@@ -39,7 +43,7 @@ export type PickWorkUnit = {
   payload: { leagueId?: string; day?: string; sourceVersion?: string; generation?: string; historyAfter?: string
     historyStage?: 'current' | 'history' | string; historyRetries?: number }
 }
-const legacyBudget: PickWorkBudget = { canContinue: () => true, cpuAvailable: () => true, hasWallHeadroom: () => true }
+const legacyBudget: PickWorkBudget = { canContinue: () => true, cpuAvailable: () => true, hasWallHeadroom: () => true, withinLimits: () => true }
 const PICK_HISTORY_START = '00000000-0000-0000-0000-000000000000'
 
 // A saved odds vector is usable only as probabilities: same width, finite unit range and total mass one.
@@ -77,7 +81,8 @@ function validateProjectionDimensions(input: PickSlotInput) {
     || input.swaps.some(swap => !validRound(swap.round, swap.year))
     || input.matchups.some(matchup => !Number.isInteger(matchup.week) || matchup.week < 1 || matchup.week > 100
       || !validDate(matchup.weekStart) || !validDate(matchup.weekEnd)
-      || Date.parse(matchup.weekEnd) < Date.parse(matchup.weekStart))) {
+      || Date.parse(matchup.weekEnd) < Date.parse(matchup.weekStart)
+      || Date.parse(matchup.weekEnd) - Date.parse(matchup.weekStart) > 45 * DAY_MS)) {
     throw new UnsupportedPickLeagueError(`Unsupported pick projection dimensions for league ${input.leagueId}`)
   }
 }
@@ -167,6 +172,7 @@ async function saveRefresh(rpc: Rpc, leagueId: string, project: boolean, project
     p_league_id: leagueId, p_project: project, p_projection_rows: projectionRows, p_price_rows: priceRows,
     p_version: SLOT_PROJECTION_VERSION, p_read_at: readAt, p_source_version: pricing.sourceVersion,
     p_membership: pricing.membership, p_work_id: workId,
+    ...(pricing.eligibilityRevision == null ? {} : { p_eligibility_revision: pricing.eligibilityRevision }),
   }) as RefreshSummary
   return { ...result, updated: Number(result.updated), projected: Number(result.projected), priced: Number(result.priced),
     bytes: JSON.stringify({ projectionRows, priceRows }).length, ...(result.stale ? { stale: result.stale } : {}) }
@@ -185,7 +191,8 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     await continueStage(rpc, workId, sourceVersion, 'history', after, carriedRetries)
     return { updated, projected: 0, priced, bytes, continued: true }
   }
-  const canAttempt = () => budget.hasWallHeadroom() && (budget.cpuAvailable() ? budget.canContinue() : attempts === 0)
+  const within = () => (budget.withinLimits ?? budget.hasWallHeadroom)()
+  const canAttempt = () => within() && (budget.cpuAvailable() ? budget.canContinue() : attempts === 0)
   for (;;) {
     // Unavailable CPU permits at most one attempted page; wall headroom and supported CPU limits are
     // checked separately. A spent retry still yields with its count carried.
@@ -200,13 +207,14 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     const saved = await rpc('save_pick_price_page', {
       p_league_id: leagueId, p_price_rows: buildPriceRows(input), p_read_at: input.readAt,
       p_source_version: input.sourceVersion, p_membership: input.membership, p_work_id: workId,
+      ...(input.eligibilityRevision == null ? {} : { p_eligibility_revision: input.eligibilityRevision }),
     }) as { updated: number; priced?: number; stale?: string }
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (saved.stale === 'source') return { updated, projected: 0, priced, bytes, stale: 'source' }
     if (saved.stale) {
       retries += 1
       if (retries >= 3) throw new Error(`Historical pick prices stayed stale: ${saved.stale}`)
-      if (!budget.hasWallHeadroom() || !budget.canContinue()) return await stop(retries)
+      if (!within() || !budget.canContinue()) return await stop(retries)
       continue
     }
     retries = 0
@@ -214,13 +222,13 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     priced += Number(saved.priced ?? 0)
     after = input.nextCursor
     if (!input.hasMore) return { updated, projected: 0, priced, bytes }
-    if (!budget.hasWallHeadroom() || !budget.canContinue()) return await stop(0)
+    if (!within() || !budget.canContinue()) return await stop(0)
   }
 }
 
 async function refreshHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null, workId: number | null,
   historyAfter: string | null, budget: PickWorkBudget = legacyBudget, initialRetries = 0): Promise<RefreshSummary> {
-  if (!sourceVersion) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
+  if (!sourceVersion) return { updated: 0, projected: 0, priced: 0, bytes: 0, stale: 'source' }
   const history = await repriceLeagueHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   if (history.stale === 'lease') throw new Error('Work lease is no longer current')
   return history
@@ -230,9 +238,11 @@ async function finishCurrentIntoHistory(rpc: Rpc, leagueId: string, sourceVersio
   saved: RefreshSummary, prefixBytes: number, budget: PickWorkBudget): Promise<RefreshSummary> {
   const currentUpdated = Number(saved.updated), currentProjected = Number(saved.projected ?? 0)
   const currentPriced = Number(saved.priced ?? 0), currentBytes = prefixBytes + Number(saved.bytes ?? 0)
+  if (!sourceVersion) return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes }
+  const within = () => (budget.withinLimits ?? budget.hasWallHeadroom)()
   // A supported reading that spent its CPU budget, or spent wall headroom, yields directly to the first
   // history page. An unavailable reading may still attempt one 128-pick page inside its one-unit fallback.
-  if (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue())) {
+  if (!within() || (budget.cpuAvailable() && !budget.canContinue())) {
     await continueStage(rpc, workId, sourceVersion, 'history', null, 0)
     return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes, continued: true }
   }
@@ -263,7 +273,7 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     }
     retries += 1
     if (retries >= 3) throw new Error(`Pick slot refresh stayed stale: ${saved.stale}.`)
-    if (paged && workId != null && (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue()))) {
+    if (paged && workId != null && (!((budget.withinLimits ?? budget.hasWallHeadroom)()) || !budget.canContinue())) {
       return await yieldCurrentStage(rpc, workId, pricing.sourceVersion ?? sourceVersion, retries)
     }
   }
@@ -313,7 +323,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     }
     retries += 1
     if (retries >= 3) throw new Error('Pick prices kept meeting newer slot odds.')
-    if (paged && workId != null && (!budget.hasWallHeadroom() || (budget.cpuAvailable() && !budget.canContinue()))) {
+    if (paged && workId != null && (!((budget.withinLimits ?? budget.hasWallHeadroom)()) || !budget.canContinue())) {
       return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     }
   }
@@ -327,7 +337,7 @@ export async function refreshPickWorkUnit(rpc: Rpc, current: PickWorkUnit, fallb
     ? Math.max(0, Math.trunc(Number(current.payload.historyRetries))) : 0
   const historyUnit = stage === 'history' || (!stage && current.payload.historyAfter && current.payload.historyAfter !== PICK_HISTORY_START)
   if (current.kind === 'pick-slot-projections') {
-    if (historyUnit) return await refreshHistory(rpc, current.league_id, current.payload.sourceVersion ?? null,
+    if (historyUnit) return await refreshHistory(rpc, current.league_id, current.payload.sourceVersion ?? fallbackSourceVersion,
       current.id, current.payload.historyAfter ?? null, budget, stage === 'history' ? retries : 0)
     return await refreshLeagueSlotProjection(rpc, current.league_id, current.id, true,
       current.payload.historyAfter ?? null, budget, current.payload.sourceVersion ?? null, stage === 'current' ? retries : 0)

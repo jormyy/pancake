@@ -23,14 +23,19 @@ const cpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime) => {
 // Six is only an admission ceiling. Without a positive, supported CPU reading, admit no additional unit or page.
 export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initial: PickWorkUnit,
   process: (unit: PickWorkUnit, budget: PickWorkBudget) => Promise<RefreshSummary>,
-  runtime: PickWorkerRuntime = nativeRuntime): Promise<Totals> {
+  runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number): Promise<Totals> {
   const invocationCpu = runtime.cpuUsage()
-  const invocationStarted = runtime.now()
+  const invocationStarted = startedAt ?? runtime.now()
   const totals: Totals = { updated: 0, projected: 0, priced: 0, processed: 0, continued: 0, unsupported: 0, stale: 0 }
   const cpuAvailable = () => cpuMs(invocationCpu, runtime) !== null
-  const hasWallHeadroom = () => runtime.now() - invocationStarted < 9_000
+  const elapsed = () => runtime.now() - invocationStarted
+  const hasWallHeadroom = () => elapsed() < 9_000
+  const withinLimits = () => {
+    const measured = cpuMs(invocationCpu, runtime)
+    return elapsed() < 15_000 && (measured === null || measured < 750)
+  }
   const budget: PickWorkBudget = {
-    cpuAvailable, hasWallHeadroom,
+    cpuAvailable, hasWallHeadroom, withinLimits,
     canContinue: () => {
       const measured = cpuMs(invocationCpu, runtime)
       return measured !== null && measured < 400 && hasWallHeadroom()
@@ -72,6 +77,15 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     if (current.id === parentWorkId && error) throw error
     if (totals.processed >= 6 || !budget.canContinue()) break
     const claimed = await rpc('claim_pick_work_batch', { p_work_id: parentWorkId }) as PickWorkUnit | null
+    if (claimed?.id && (!withinLimits() || !budget.canContinue())) {
+      // A slow claim must not start expensive work past the approved ceiling; release the child for retry.
+      await rpc('finish_pick_batch_item', {
+        p_work_id: claimed.id, p_parent_work_id: parentWorkId, p_updated: 0, p_bytes: 0, p_duration_ms: 0,
+        p_cpu_ms: null, p_stale: null, p_unsupported: null, p_error: 'Pick invocation headroom exhausted',
+        p_priced: 0, p_continued: false,
+      })
+      break
+    }
     unit = claimed?.id ? claimed : null
   }
   return totals

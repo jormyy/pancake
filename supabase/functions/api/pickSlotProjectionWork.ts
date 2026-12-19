@@ -19,6 +19,7 @@ function workId(request: Request): number | null {
 }
 
 export async function handlePickSlotProjectionWork(request: Request, runtime?: PickWorkerRuntime): Promise<Response> {
+  const invocationStarted = (runtime?.now ?? performance.now.bind(performance))()
   const authError = requireInternalFunctionAuth(request)
   if (authError) return authError
   return runEdgeInvocation('api/picks/slot-projections-work', request, async () => {
@@ -34,7 +35,7 @@ export async function handlePickSlotProjectionWork(request: Request, runtime?: P
       if (id == null) throw new Error('Daily pick work needs its queue lease')
       const unit: PickWorkUnit = { id, kind: 'pick-slot-projections', league_id: leagueId, payload: body }
       const totals = await runBoundedPickBatch(rpc, id, unit,
-        (current, budget) => refreshPickWorkUnit(rpc, current, null, budget), runtime)
+        (current, budget) => refreshPickWorkUnit(rpc, current, null, budget), runtime, invocationStarted)
       return { result: { projected: totals.projected, valued: totals.priced, updated: totals.updated,
         processed: totals.processed, continued: totals.continued, unsupported: totals.unsupported, stale: totals.stale },
         rowsAffected: totals.updated }

@@ -8,28 +8,28 @@ BEGIN
   IF TG_TABLE_NAME='snake_draft_picks' THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT pick.league_id FROM public.draft_picks pick
+        SELECT league.id AS league_id FROM public.draft_picks pick JOIN public.leagues league ON league.id=pick.league_id
           WHERE pick.id IN (SELECT nr.draft_pick_id FROM new_rows nr WHERE nr.draft_pick_id IS NOT NULL)
         UNION
-        SELECT draft.league_id FROM public.drafts draft
+        SELECT league.id AS league_id FROM public.drafts draft JOIN public.leagues league ON league.id=draft.league_id
           WHERE draft.id IN (SELECT nr.draft_id FROM new_rows nr)
       ) affected;
     ELSIF TG_OP='DELETE' THEN
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT pick.league_id FROM public.draft_picks pick
+        SELECT league.id AS league_id FROM public.draft_picks pick JOIN public.leagues league ON league.id=pick.league_id
           WHERE pick.id IN (SELECT old_row.draft_pick_id FROM old_rows old_row WHERE old_row.draft_pick_id IS NOT NULL)
         UNION
-        SELECT draft.league_id FROM public.drafts draft
+        SELECT league.id AS league_id FROM public.drafts draft JOIN public.leagues league ON league.id=draft.league_id
           WHERE draft.id IN (SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
     ELSE
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT pick.league_id FROM public.draft_picks pick
+        SELECT league.id AS league_id FROM public.draft_picks pick JOIN public.leagues league ON league.id=pick.league_id
           WHERE pick.id IN (
             SELECT nr.draft_pick_id FROM new_rows nr WHERE nr.draft_pick_id IS NOT NULL
             UNION SELECT old_row.draft_pick_id FROM old_rows old_row WHERE old_row.draft_pick_id IS NOT NULL)
         UNION
-        SELECT draft.league_id FROM public.drafts draft
+        SELECT league.id AS league_id FROM public.drafts draft JOIN public.leagues league ON league.id=draft.league_id
           WHERE draft.id IN (
             SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
@@ -46,10 +46,11 @@ BEGIN
     END IF;
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
-    INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
-      SELECT affected.league_id,1 FROM unnest(v_leagues) affected(league_id)
-      ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
+    -- Cascading parent deletion can also remove these evidence rows without a parent league left to revise.
     DELETE FROM private.pick_refresh_coverage coverage WHERE coverage.league_id=ANY(v_leagues);
+    INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
+      SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues)
+      ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
   END IF;
   RETURN NULL;
 END;

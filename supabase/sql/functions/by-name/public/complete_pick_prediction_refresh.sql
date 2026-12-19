@@ -2,17 +2,20 @@
 -- row makes the release once-only. Old workers still call this with no work id and keep their released full barrier.
 CREATE OR REPLACE FUNCTION public.complete_pick_prediction_refresh(p_source_version text,p_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_legacy boolean:=p_work_id IS NULL;
+DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_legacy boolean:=p_work_id IS NULL; v_generation text;
 BEGIN
   IF p_work_id IS NOT NULL AND (NOT private.pick_work_lease_current(p_work_id)
     OR NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.kind='pick-predictions'))
     THEN RETURN false; END IF;
+  PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   IF NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version) THEN
     RETURN false;
   END IF;
   IF v_legacy THEN
-    PERFORM private.start_pick_source_run(p_source_version);
-    UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=p_source_version;
+    v_generation:=private.start_pick_source_run(p_source_version);
+    IF v_generation IS NULL OR v_generation IS DISTINCT FROM private.pick_source_generation() THEN RETURN false; END IF;
+    UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=p_source_version
+      AND generation=v_generation;
     IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.round BETWEEN 1 AND 3
       AND EXISTS(SELECT 1 FROM public.league_seasons WHERE league_id=pick.league_id)
       AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version

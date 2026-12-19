@@ -52,8 +52,8 @@ BEGIN
     'old continuation cursors remain compatible');
   PERFORM pg_temp.check_rules(private.refresh_queue_trade_revaluations(gen_random_uuid(),4,'fixture')='{"queued":0}',
     'missing seasons create no work');
-  PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','private.trade_revaluation_input_versions(uuid)','EXECUTE')
-    AND NOT has_function_privilege('service_role','private.trade_revaluation_input_versions(uuid)','EXECUTE'),
+  PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','private.trade_revaluation_input_versions(uuid,uuid,integer,uuid,uuid[])','EXECUTE')
+    AND NOT has_function_privilege('service_role','private.trade_revaluation_input_versions(uuid,uuid,integer,uuid,uuid[])','EXECUTE'),
     'only the private refresh entrypoint can execute the bulk helper');
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;

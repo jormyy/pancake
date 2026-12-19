@@ -4,8 +4,13 @@
 
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_revision bigint;
+DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false;
 BEGIN
+  -- Source barrier mutations take the publication state before any work item, matching admission/save order.
+  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
+    AND item.kind IN ('pick-predictions','pick-source-completion')) THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+  END IF;
   UPDATE private.work_items SET
     status=CASE WHEN p_error IS NULL THEN 'succeeded'
       WHEN kind='pre-tipoff-policy' AND (payload->>'tipoffAt')::timestamptz > now() THEN 'failed'
@@ -20,13 +25,12 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
-  IF v_item.status='succeeded' AND v_item.league_id IS NOT NULL
-    AND v_item.kind='pick-slot-projections' THEN
+  IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' THEN
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
       AND run.scan_complete AND run.completed_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-        AND pending.league_id IS NOT NULL AND pending.id<>v_item.id AND pending.status<>'succeeded'
+        AND pending.id<>v_item.id AND pending.status<>'succeeded'
         AND pending.payload->>'day'=run.revision);
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='pick-predictions' AND NOT v_item.pick_continued THEN
@@ -34,28 +38,51 @@ BEGIN
     IF v_item.league_id IS NOT NULL AND v_source IS NOT NULL AND EXISTS(
       SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=v_source
         AND run.generation=COALESCE(v_item.payload->>'generation','')) THEN
-      -- Serialize evidence with eligibility writes through a durable league revision, then verify only at the
-      -- terminal transition.
-      INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(v_item.league_id,0)
-        ON CONFLICT(league_id) DO NOTHING;
-      SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
-        WHERE league_id=v_item.league_id FOR UPDATE;
-      v_selection:=private.pick_source_coverage(v_item.league_id,v_source);
-      INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,
-        eligibility_revision,unsupported,verified_at)
-      VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,
-        CASE WHEN (v_selection->>'total')::int=0 THEN 'ineligible'
-          WHEN NOT v_item.pick_unsupported AND (v_selection->>'missing')::int=0 THEN 'priced' ELSE 'unresolved' END,
-        v_revision::text,v_revision,v_item.pick_unsupported,now())
-      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET decision=EXCLUDED.decision,
-        eligibility=EXCLUDED.eligibility,eligibility_revision=EXCLUDED.eligibility_revision,
-        unsupported=EXCLUDED.unsupported,verified_at=now();
+      IF EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=v_item.league_id) THEN
+        -- Serialize evidence with eligibility writes and priced-input evidence through a durable league revision.
+        INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(v_item.league_id,0)
+          ON CONFLICT(league_id) DO NOTHING;
+        SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
+          WHERE league_id=v_item.league_id FOR UPDATE;
+        v_selection:=private.pick_source_coverage(v_item.league_id,v_source);
+        INSERT INTO private.pick_refresh_run_leagues(path,revision,generation,league_id)
+          VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id) ON CONFLICT DO NOTHING;
+        v_priced:=NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_work work
+            WHERE work.path='source' AND work.revision=v_source AND work.generation=COALESCE(v_item.payload->>'generation','')
+              AND work.league_id=v_item.league_id AND (work.priced_revision_min IS DISTINCT FROM v_revision
+                OR work.priced_revision_max IS DISTINCT FROM v_revision));
+        INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,
+          eligibility_revision,unsupported,verified_at)
+        VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,
+          CASE WHEN (v_selection->>'total')::int=0 THEN 'ineligible'
+            WHEN NOT v_item.pick_unsupported AND (v_selection->>'missing')::int=0 AND v_priced THEN 'priced' ELSE 'unresolved' END,
+          v_revision::text,v_revision,v_item.pick_unsupported,now())
+        ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET decision=EXCLUDED.decision,
+          eligibility=EXCLUDED.eligibility,eligibility_revision=EXCLUDED.eligibility_revision,
+          unsupported=EXCLUDED.unsupported,verified_at=now();
+      END IF;
     END IF;
     -- The terminal transition is the durable point where the once-only source barrier is checked, so the
     -- parent and the final child cannot both see the other as unfinished and skip the release.
     IF v_source IS NOT NULL THEN
       PERFORM private.release_pick_prediction_refresh(v_source,false);
     END IF;
+  END IF;
+  IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
+    AND v_item.payload->>'sourcePublication'='true' THEN
+    UPDATE private.pick_refresh_runs run SET
+      downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
+      downstream_trade_cursor=NULLIF(v_item.payload->>'nextTrade','')::uuid,
+      updated_at=now(),last_progress_at=now()
+      WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+        AND run.generation=COALESCE(v_item.payload->>'generation','');
+    PERFORM private.work_enqueue('pick-source-completion',
+      v_item.payload->>'sourceVersion'||':'||COALESCE(v_item.payload->>'generation','')||':after:'||
+        COALESCE(v_item.payload->>'nextSeason','00000000-0000-0000-0000-000000000000')||':'||
+        COALESCE(v_item.payload->>'nextTrade','00000000-0000-0000-0000-000000000000'),
+      now(),jsonb_build_object('sourceVersion',v_item.payload->>'sourceVersion',
+        'generation',v_item.payload->>'generation','afterSeason',v_item.payload->>'nextSeason',
+        'afterTrade',v_item.payload->>'nextTrade'));
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)

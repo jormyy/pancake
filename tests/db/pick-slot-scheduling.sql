@@ -309,7 +309,7 @@ BEGIN
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.pick_refresh_dashboard()
     WHERE path='daily' AND revision='cpu-counter' AND cpu_ms=7 AND cpu_unavailable=1),
     'the dashboard does not erase known CPU or present unavailable CPU as a zero measurement');
-  PERFORM pg_temp.check_rules((SELECT processed=1 AND stages=2 AND unchanged=1 AND picks_changed=1 AND priced=1
+  PERFORM pg_temp.check_rules((SELECT processed=1 AND stages=2 AND unchanged=0 AND picks_changed=1 AND priced=1
     FROM private.pick_refresh_runs WHERE path='daily' AND revision='cpu-counter'),
     'committed stage totals aggregate once per league revision and a no-op final page leaves them intact');
   -- Duplicate delivery of the same attempt changes nothing.
@@ -484,6 +484,7 @@ BEGIN
     SELECT 'pick-predictions','unsupported-leaf',sf.league_id,
       jsonb_build_object('leagueId',sf.league_id,'sourceVersion','unsupported-gap','generation',run_generation),
       'running',gen_random_uuid(),now()+interval '5 minutes' FROM scheduling_fixture sf RETURNING id INTO first_work;
+  UPDATE private.work_items SET pick_unsupported=true WHERE id=first_work;
   SELECT lease_token INTO token_one FROM private.work_items WHERE id=first_work;
   PERFORM private.work_finish(first_work,token_one);
   PERFORM pg_temp.check_rules((SELECT decision='unresolved' FROM private.pick_refresh_coverage

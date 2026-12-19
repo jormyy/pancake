@@ -33,7 +33,7 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE private.work_items target SET status='running',attempts=target.attempts+1,
     lease_token=parent.lease_token,lease_until=parent.lease_until,invocation_key=NULL,pick_metrics_attempt=NULL,
-    pick_unsupported=false,pick_continued=false
+    pick_unsupported=false,pick_continued=false,pick_saved=false
     WHERE target.id=item.id AND target.status IN ('pending','failed') RETURNING * INTO item;
   UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=item.kind;
 

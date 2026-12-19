@@ -10,9 +10,10 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_read_at timestamptz,
   p_source_version text,
   p_membership text,
-  p_work_id bigint
+  p_work_id bigint,
+  p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE team_count integer; updated integer; projected integer; priced integer; current_membership text;
+DECLARE team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
@@ -21,12 +22,13 @@ BEGIN
     RAISE EXCEPTION 'A pick slot projection needs the time its inputs were read.' USING ERRCODE='22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id) THEN
-    RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
-  END IF;
+  -- Lock order: source publication, work lease, league, picks, eligibility revision (same as page saves).
   PERFORM 1 FROM private.trade_value_sync_state state
     WHERE state.id AND state.content_sha256 IS NOT DISTINCT FROM p_source_version FOR SHARE;
   IF NOT FOUND THEN RETURN jsonb_build_object('stale','source','updated',0,'projected',0,'priced',0); END IF;
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id) THEN
+    RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
+  END IF;
   IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
     OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'projected',0,'priced',0);
@@ -34,6 +36,7 @@ BEGIN
   -- League-before-picks follows member joins, drafts and trades. FOR KEY SHARE fences joins and season advances
   -- without rejecting a FAAB-only trade's FOR NO KEY UPDATE; its membership and slots still gate the publication.
   PERFORM 1 FROM public.leagues league WHERE league.id=p_league_id FOR KEY SHARE;
+  IF NOT FOUND THEN RETURN jsonb_build_object('stale','membership','updated',0,'projected',0,'priced',0); END IF;
   -- Lock only the picks this publication can touch: current projected picks and every named projection or price row.
   -- A legacy full read names every pick it writes, so its protection is unchanged while a paged row set stays small.
   PERFORM pick.id FROM public.draft_picks pick
@@ -43,6 +46,11 @@ BEGIN
         SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_projection_rows) row
         UNION SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row))
     ORDER BY pick.id FOR SHARE;
+  INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(p_league_id,0) ON CONFLICT DO NOTHING;
+  SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id FOR SHARE;
+  IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
+    RETURN jsonb_build_object('stale','revision','updated',0,'projected',0,'priced',0);
+  END IF;
   SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
     FROM public.league_members member WHERE member.league_id=p_league_id;
   IF current_membership IS DISTINCT FROM p_membership THEN
@@ -160,21 +168,21 @@ BEGIN
         WHEN p_project AND NOT pick.is_used THEN NULL ELSE pick.slot_projection_version END AS next_version,
       CASE WHEN p_project AND NOT pick.is_used AND projection.id IS NOT NULL THEN p_read_at
         WHEN p_project AND NOT pick.is_used THEN NULL ELSE pick.slot_projected_at END AS next_projected_at,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' END AS next_tier_odds,
-      CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric END AS next_value,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END AS next_bands,
-      CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END AS next_details,
-      CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END AS next_prediction_version,
-      CASE WHEN price.row->>'priced'='true' THEN p_source_version END AS next_source,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_tier_odds END AS next_tier_odds,
+      CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_trade_value END AS next_value,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_value_bands END AS next_bands,
+      CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_details END AS next_details,
+      CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_version END AS next_prediction_version,
+      CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_source_sha256 END AS next_source,
       (p_project AND NOT pick.is_used AND (pick.projected_slot IS DISTINCT FROM projection.slot
         OR pick.projected_slot_odds IS DISTINCT FROM projection.odds
         OR pick.slot_projection_version IS DISTINCT FROM CASE WHEN projection.id IS NOT NULL THEN p_version END)) AS projection_changed,
-      (pick.predicted_tier_odds IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' END
-        OR pick.predicted_trade_value IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric END
-        OR pick.predicted_value_bands IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' END
-        OR pick.prediction_details IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN price.row->'details' END
-        OR pick.prediction_version IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' END
-        OR pick.prediction_source_sha256 IS DISTINCT FROM CASE WHEN price.row->>'priced'='true' THEN p_source_version END) AS price_changed
+      (pick.predicted_tier_odds IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_tier_odds END)
+        OR pick.predicted_trade_value IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_trade_value END)
+        OR pick.predicted_value_bands IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN price.row->'bands' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_value_bands END)
+        OR pick.prediction_details IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_details END)
+        OR pick.prediction_version IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_version END)
+        OR pick.prediction_source_sha256 IS DISTINCT FROM (CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.prediction_source_sha256 END)) AS price_changed
     FROM ids JOIN public.draft_picks pick ON pick.id=ids.id AND pick.league_id=p_league_id
     LEFT JOIN projection_input projection ON projection.id=pick.id
     LEFT JOIN price_input price ON price.id=pick.id
@@ -186,7 +194,7 @@ BEGIN
       predicted_tier_odds=changed.next_tier_odds,predicted_trade_value=changed.next_value,
       predicted_value_bands=changed.next_bands,prediction_details=changed.next_details,
       prediction_version=changed.next_prediction_version,
-      predicted_at=CASE WHEN changed.next_prediction_version IS NOT NULL THEN now() ELSE NULL END,
+      predicted_at=CASE WHEN changed.price_changed THEN CASE WHEN p_source_version IS NULL OR changed.next_prediction_version IS NULL THEN NULL ELSE now() END ELSE pick.predicted_at END,
       prediction_source_sha256=changed.next_source
     FROM changed WHERE pick.id=changed.id
     RETURNING changed.projection_changed,changed.price_changed
@@ -194,6 +202,7 @@ BEGIN
   SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed)
     INTO updated,projected,priced FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,

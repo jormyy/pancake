@@ -55,9 +55,11 @@ BEGIN
     END IF;
     v_seq:=v_run.coverage_seq;
     FOR target IN
-      SELECT league.id,rev.revision AS league_revision FROM public.leagues league
+      SELECT league.id,rev.revision AS league_revision FROM private.pick_refresh_run_leagues scanned
+      JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
-      WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+      WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+        AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage WHERE coverage.path='source'
           AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
           AND coverage.league_id=league.id AND coverage.decision IN ('priced','ineligible')
@@ -76,9 +78,11 @@ BEGIN
           AND generation=v_run.generation;
       END IF;
     END LOOP;
-    IF EXISTS(SELECT 1 FROM public.leagues league
+    IF EXISTS(SELECT 1 FROM private.pick_refresh_run_leagues scanned
+      JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
-      WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+      WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+        AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage WHERE coverage.path='source'
           AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
           AND coverage.league_id=league.id AND coverage.decision IN ('priced','ineligible')
@@ -90,8 +94,12 @@ BEGIN
   UPDATE private.pick_refresh_runs SET rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
-  PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
-    jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+  -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
+  -- fans out into the paged source completion work so the daily trade analysis is not queued twice.
+  IF NOT p_legacy THEN
+    PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
+      jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+  END IF;
   RETURN true;
 END;
 $$;

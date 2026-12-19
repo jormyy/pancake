@@ -7,13 +7,11 @@ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_count integer:=0;
   v_started timestamptz:=clock_timestamp(); v_level text; v_kinds text[]; v_waiver record; v_floor record; v_day date;
 BEGIN
-  -- Coverage alerts are evaluated from this independent minute dispatcher, including while paused or shed.
-  BEGIN
-    PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-  EXCEPTION WHEN OTHERS THEN
-    RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM;
-  END;
-  IF (SELECT paused FROM private.worker_controls WHERE id) THEN RETURN 0; END IF;
+  IF (SELECT paused FROM private.worker_controls WHERE id) THEN
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+    RETURN 0;
+  END IF;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('public.dispatch_work',0)) THEN RETURN 0; END IF;
   BEGIN
     PERFORM private.flush_player_stats_hints();
@@ -27,12 +25,19 @@ BEGIN
   IF clock_timestamp()-v_started>=interval '2 seconds' THEN RETURN v_count; END IF;
   IF v_level='normal' THEN
     PERFORM private.enqueue_scheduled_work(now());
+    -- Evaluate alerts only after normal admission so a freshly queued root has its bounded startup window.
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   ELSE
     IF v_level='paused' THEN
+      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
       IF NOT FOUND THEN RETURN v_count; END IF;
     ELSE
+      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       PERFORM private.enqueue_stats_sync_dispatch(now());
       PERFORM private.enqueue_edge_invocation_reconcile(now());
     END IF;

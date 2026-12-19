@@ -20,6 +20,7 @@ const rpc = async (name: string, args: Record<string, unknown> = {}) => {
 }
 
 export async function handlePickPredictionWork(request: Request, runtime?: PickWorkerRuntime): Promise<Response> {
+  const invocationStarted = (runtime?.now ?? performance.now.bind(performance))()
   const authError = requireInternalFunctionAuth(request)
   if (authError) return authError
   return runEdgeInvocation('api/trades/pick-values-work', request, async () => {
@@ -40,7 +41,7 @@ export async function handlePickPredictionWork(request: Request, runtime?: PickW
       }
       const unit: PickWorkUnit = { id, kind: 'pick-predictions', league_id: leagueId, payload: body }
       const totals = await runBoundedPickBatch(rpc, id, unit,
-        (current, budget) => refreshPickWorkUnit(rpc, current, sourceVersion, budget), runtime)
+        (current, budget) => refreshPickWorkUnit(rpc, current, sourceVersion, budget), runtime, invocationStarted)
       return { result: { updated: totals.updated, projected: totals.projected, valued: totals.priced,
         processed: totals.processed, continued: totals.continued, unsupported: totals.unsupported, stale: totals.stale },
         rowsAffected: totals.updated }

@@ -33,7 +33,7 @@ WHERE item.status IN ('pending','running','failed')
       AND item.payload->>'sourcePublication'='true'
       AND item.payload->>'sourceVersion'=state.source_version
       AND COALESCE(item.payload->>'generation','')=state.generation));
-DELETE FROM private.work_kinds WHERE kind='pick-source-completion';
+UPDATE private.work_kinds SET retired_at=now() WHERE kind='pick-source-completion' AND retired_at IS NULL;
 -- Reuse any active legacy root or revive the rollback root instead of inserting a conflicting duplicate.
 UPDATE private.work_items existing SET status='pending',completed_at=NULL,due_at=now(),lease_token=NULL,lease_until=NULL,
   invocation_key=NULL,attempts=0,last_error=NULL,payload=jsonb_build_object('sourceVersion',state.source_version)
@@ -73,8 +73,10 @@ FROM pick_rollback_scans scans WHERE item.id=scans.id AND scans.rn=1;
 UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
   invocation_key=NULL,last_error='Consolidated into legacy trade scan during scheduler rollback'
 WHERE id IN (SELECT id FROM pick_rollback_scans WHERE rn>1);
-DELETE FROM private.retention_status WHERE relation_name='private.pick_refresh_runs';
-DELETE FROM private.retention_rules WHERE relation_name='private.pick_refresh_runs';
+DELETE FROM private.retention_status WHERE relation_name IN
+  ('private.pick_refresh_runs','private.pick_refresh_coverage','private.pick_refresh_league_work');
+DELETE FROM private.retention_rules WHERE relation_name IN
+  ('private.pick_refresh_runs','private.pick_refresh_coverage','private.pick_refresh_league_work');
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;
@@ -225,7 +227,8 @@ END;
 $$;
 
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
-DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint);
+DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint);
+DROP FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
 DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION public.claim_pick_work_batch(bigint);
@@ -244,18 +247,23 @@ DROP FUNCTION private.start_pick_source_run(text);
 DROP FUNCTION private.pick_source_coverage(uuid,text);
 DROP FUNCTION private.release_pick_prediction_refresh(text,boolean);
 DROP FUNCTION private.invalidate_pick_refresh_coverage();
+DROP FUNCTION private.pick_refresh_next_page(text,text,text,integer);
+DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer);
 DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);
 DROP FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text);
-DROP FUNCTION private.trade_revaluation_input_versions(uuid,uuid,integer,uuid);
-DROP FUNCTION private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,text,text);
+DROP FUNCTION private.trade_revaluation_input_versions(uuid,uuid,integer,uuid,uuid[]);
+DROP FUNCTION private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,text,text,uuid[],boolean,text);
 DROP INDEX public.leagues_pick_refresh_scan;
 DROP INDEX public.draft_picks_pick_refresh_eligible;
 DROP INDEX public.draft_picks_pick_refresh_history;
 DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
+DROP INDEX public.league_seasons_pick_refresh_current;
+DROP TABLE private.pick_refresh_run_leagues;
+DROP TABLE private.pick_refresh_scan_cursors;
 DROP TABLE private.pick_refresh_league_work;
 DROP TABLE private.pick_refresh_league_revisions;
 DROP TABLE private.pick_refresh_coverage;
@@ -263,6 +271,13 @@ DROP TABLE private.pick_refresh_runs;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
+ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_scan_key;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_model;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_source_version;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_generation;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_fingerprints;
+ALTER TABLE private.trade_revaluation_scans DROP COLUMN IF EXISTS pending_trades;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
 -- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis
