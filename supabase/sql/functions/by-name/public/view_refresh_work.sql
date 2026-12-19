@@ -24,6 +24,7 @@ BEGIN
       p_params->>'inputFingerprint',p_params->>'modelVersion',p_params->'inputs'));
   END IF;
   IF p_params->>'operation'='queue-trades' THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
     IF p_params ? 'sourceVersion' AND (
       p_params->>'sourceVersion' IS NULL OR p_params->>'generation' IS NULL
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()

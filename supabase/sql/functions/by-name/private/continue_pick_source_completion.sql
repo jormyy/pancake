@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_item private.work_items%ROWTYPE; scope record;
-  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer;
+  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint;
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_work_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -42,6 +42,16 @@ BEGIN
         'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
         'sourceVersion',p_source_version,'generation',v_generation,
         'nextSeason',scope.league_season_id),scope.league_id);
+    IF v_scan IS NULL THEN
+      UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
+        WHERE path='source' AND revision=p_source_version AND generation=v_generation
+        RETURNING continuation_seq INTO v_seq;
+      v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_seq::text,now(),
+        jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
+          'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
+          'sourceVersion',p_source_version,'generation',v_generation,
+          'nextSeason',scope.league_season_id),scope.league_id);
+    END IF;
     IF v_scan IS NOT NULL THEN
       UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
         FROM public.trades trade WHERE trade.id=schedule.trade_id
@@ -49,5 +59,8 @@ BEGIN
     END IF;
     RETURN;
   END LOOP;
+  PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_generation||':resume:'||
+    COALESCE(v_run.downstream_cursor::text,'00000000-0000-0000-0000-000000000000'),now(),
+    jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'fromWorkId',p_work_id));
 END;
 $$;

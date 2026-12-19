@@ -24,7 +24,7 @@ BEGIN
       AND generation IS DISTINCT FROM v_generation;
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
       lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
-    WHERE status IN ('pending','running','failed')
+    WHERE status IN ('pending','failed')
       AND ((kind IN ('pick-predictions','pick-source-completion')
           AND COALESCE(payload->>'sourceVersion','')=p_source_version
           AND COALESCE(payload->>'generation','')<>''
@@ -38,7 +38,7 @@ BEGIN
   END IF;
   UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
     lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication version'
-  WHERE status IN ('pending','running','failed')
+  WHERE status IN ('pending','failed')
     AND ((kind IN ('pick-predictions','pick-source-completion','trade-revaluation-scan')
         AND payload->>'sourceVersion' IS NOT NULL AND payload->>'sourceVersion' IS DISTINCT FROM p_source_version)
       OR (kind='trade-revaluation-scan' AND payload->>'sourcePublication'='true'

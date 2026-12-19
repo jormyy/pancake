@@ -1221,7 +1221,7 @@ BEGIN
       AND generation IS DISTINCT FROM v_generation;
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
       lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
-    WHERE status IN ('pending','running','failed')
+    WHERE status IN ('pending','failed')
       AND ((kind IN ('pick-predictions','pick-source-completion')
           AND COALESCE(payload->>'sourceVersion','')=p_source_version
           AND COALESCE(payload->>'generation','')<>''
@@ -1235,7 +1235,7 @@ BEGIN
   END IF;
   UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
     lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication version'
-  WHERE status IN ('pending','running','failed')
+  WHERE status IN ('pending','failed')
     AND ((kind IN ('pick-predictions','pick-source-completion','trade-revaluation-scan')
         AND payload->>'sourceVersion' IS NOT NULL AND payload->>'sourceVersion' IS DISTINCT FROM p_source_version)
       OR (kind='trade-revaluation-scan' AND payload->>'sourcePublication'='true'
@@ -1423,7 +1423,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_item private.work_items%ROWTYPE; scope record;
-  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer;
+  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint;
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_work_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -1461,6 +1461,16 @@ BEGIN
         'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
         'sourceVersion',p_source_version,'generation',v_generation,
         'nextSeason',scope.league_season_id),scope.league_id);
+    IF v_scan IS NULL THEN
+      UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
+        WHERE path='source' AND revision=p_source_version AND generation=v_generation
+        RETURNING continuation_seq INTO v_seq;
+      v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_seq::text,now(),
+        jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
+          'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
+          'sourceVersion',p_source_version,'generation',v_generation,
+          'nextSeason',scope.league_season_id),scope.league_id);
+    END IF;
     IF v_scan IS NOT NULL THEN
       UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
         FROM public.trades trade WHERE trade.id=schedule.trade_id
@@ -1468,6 +1478,9 @@ BEGIN
     END IF;
     RETURN;
   END LOOP;
+  PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_generation||':resume:'||
+    COALESCE(v_run.downstream_cursor::text,'00000000-0000-0000-0000-000000000000'),now(),
+    jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'fromWorkId',p_work_id));
 END;
 $$;
 
@@ -1871,7 +1884,8 @@ DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_r
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
-    AND item.kind IN ('pick-predictions','pick-source-completion') OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true')) THEN
+    AND (item.kind IN ('pick-predictions','pick-source-completion')
+      OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true'))) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   UPDATE private.work_items SET
@@ -1910,10 +1924,10 @@ BEGIN
         v_selection:=private.pick_source_coverage(v_item.league_id,v_source);
         INSERT INTO private.pick_refresh_run_leagues(path,revision,generation,league_id)
           VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id) ON CONFLICT DO NOTHING;
-        v_priced:=NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_work work
+        v_priced:=EXISTS(SELECT 1 FROM private.pick_refresh_league_work work
             WHERE work.path='source' AND work.revision=v_source AND work.generation=COALESCE(v_item.payload->>'generation','')
-              AND work.league_id=v_item.league_id AND (work.priced_revision_min IS DISTINCT FROM v_revision
-                OR work.priced_revision_max IS DISTINCT FROM v_revision));
+              AND work.league_id=v_item.league_id AND work.priced_revision_min=v_revision
+              AND work.priced_revision_max=v_revision AND work.priced>0);
         INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,
@@ -1933,7 +1947,10 @@ BEGIN
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
     AND v_item.payload->>'sourcePublication'='true'
-    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+    AND EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+      AND state.content_sha256=v_item.payload->>'sourceVersion'
+      AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
     UPDATE private.pick_refresh_runs run SET
       downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
       updated_at=now(),last_progress_at=now()
@@ -2416,6 +2433,7 @@ BEGIN
       p_params->>'inputFingerprint',p_params->>'modelVersion',p_params->'inputs'));
   END IF;
   IF p_params->>'operation'='queue-trades' THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
     IF p_params ? 'sourceVersion' AND (
       p_params->>'sourceVersion' IS NULL OR p_params->>'generation' IS NULL
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
