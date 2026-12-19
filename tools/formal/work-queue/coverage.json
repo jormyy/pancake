@@ -1,5 +1,5 @@
 {
-    "syncCommit": "14a3a32d4e2b79feb4346742621de1abaeb7bd4b",
+    "syncCommit": "ab61e9570551c9b467264f535b96ff55aa900ab2",
     "tlc": {
         "version": "1.7.4",
         "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
@@ -63,13 +63,17 @@
             "name": "current-empty-forecasts",
             "scenario": "empty-forecasts",
             "expect": "pass",
-            "invariants": ["BackgroundKindsRun"]
+            "invariants": [
+                "BackgroundKindsRun"
+            ]
         },
         {
             "name": "current-bulk-backlog",
             "scenario": "bulk-backlog",
             "expect": "pass",
-            "invariants": ["BackgroundKindsRun"]
+            "invariants": [
+                "BackgroundKindsRun"
+            ]
         },
         {
             "name": "1e696f25-empty-forecasts-starve-inputs",
@@ -78,7 +82,9 @@
             "scenario": "empty-forecasts",
             "expect": "BackgroundKindsRun",
             "starved": "forecast-inputs",
-            "invariants": ["BackgroundKindsRun"]
+            "invariants": [
+                "BackgroundKindsRun"
+            ]
         },
         {
             "name": "1e696f25-inputs-run-before-empty-forecasts",
@@ -95,7 +101,9 @@
             },
             "scenario": "empty-forecasts",
             "expect": "pass",
-            "invariants": ["BackgroundKindsRun"]
+            "invariants": [
+                "BackgroundKindsRun"
+            ]
         },
         {
             "name": "e7bddbc4-strict-due-order",
@@ -104,16 +112,22 @@
             "scenario": "bulk-backlog",
             "expect": "BackgroundKindsRun",
             "starved": "forecast-inputs",
-            "invariants": ["BackgroundKindsRun"]
+            "invariants": [
+                "BackgroundKindsRun"
+            ]
         },
         {
             "name": "e40ba582-live-poll-behind-cap",
             "rev": "e40ba582",
-            "mutate": { "LiveFirst": false },
+            "mutate": {
+                "LiveFirst": false
+            },
             "fixedBy": "e40ba582",
             "scenario": "live-night",
             "expect": "LivePollFirst",
-            "invariants": ["LivePollFirst"]
+            "invariants": [
+                "LivePollFirst"
+            ]
         },
         {
             "name": "26634d05-stalled-live-poll",
@@ -121,14 +135,20 @@
             "fixedBy": "e5f16211",
             "scenario": "lost-live-poll",
             "expect": "StalledLivePollRetries",
-            "invariants": ["StalledLivePollRetries"]
+            "invariants": [
+                "StalledLivePollRetries"
+            ]
         },
         {
             "name": "unfenced-finish",
-            "mutate": { "Fenced": false },
+            "mutate": {
+                "Fenced": false
+            },
             "scenario": "live-night",
             "expect": "NoItemRunsTwice",
-            "invariants": ["NoItemRunsTwice"]
+            "invariants": [
+                "NoItemRunsTwice"
+            ]
         }
     ]
 }

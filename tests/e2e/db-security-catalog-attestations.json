@@ -778,7 +778,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_limit integer DEFAULT 64",
-          "bodySha256": "9fa681a12c8556cb2ece13d7676a362c10716bbf4d397659a1823880be5eb6b5",
+          "bodySha256": "c75c7f257c49eaba94801e4eb611a403873a034c48d883f257b3c05da5014d0d",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -858,7 +858,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid, p_error text DEFAULT NULL::text",
-          "bodySha256": "b51de0e9a5bd351b55776f3dd46a38d84e097ae8b5f483cdb103e1635a937f68",
+          "bodySha256": "690b83b67670f7c72c89adc3a9379aed59af8f178f57505bb236bf852ccd4b40",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -878,7 +878,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "5535bedfd7a2c584664d8e3b3dc06909ac29f5f23ab2df53884848b2e10fe9aa",
+          "bodySha256": "3bfd77506d57e142e1f4b2468c78c72da13b405532668e3dd498aaa14a5141eb",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -2994,7 +2994,7 @@
     },
     {
       "filename": "20270113030000_bounded_pick_scheduling.sql",
-      "sha256": "aa5b7428d03ca989131ee6eea8ad02f005896ac13ff65ba017d05e58d7afb41d"
+      "sha256": "19403fbdd8006a542fce779670c696c23f6e50e0e7fb14eccf23f5e339e865d5"
     }
   ],
   "preMigration": {

@@ -63,6 +63,6 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270113030000_bounded_pick_scheduling.sql",
-    "sha256": "ef64709c9f83a4194d985b2869268c3e46374760201a25e149e37c5e501d8887"
+    "sha256": "5bd220df3366b79852eb8a1319d7eac117fa737485be7d3cbebe39db2a253c31"
   }
 }
