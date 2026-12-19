@@ -21,9 +21,7 @@ BEGIN
     RAISE EXCEPTION 'A pick slot projection needs the time its inputs were read.' USING ERRCODE='22023';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtext('pick-slot-projections'),hashtext(p_league_id::text));
-  IF p_work_id IS NULL OR NOT EXISTS(
-    SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='running' AND item.lease_until>now()
-      AND ((item.kind='pick-slot-projections' AND item.league_id=p_league_id) OR item.kind='pick-predictions')) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   PERFORM 1 FROM private.trade_value_sync_state state
@@ -132,9 +130,7 @@ BEGIN
   END IF;
 
   -- Locks can wait behind a user trade, so the lease that admitted this call is checked again before publication.
-  IF NOT EXISTS(
-    SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='running' AND item.lease_until>now()
-      AND ((item.kind='pick-slot-projections' AND item.league_id=p_league_id) OR item.kind='pick-predictions')) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);

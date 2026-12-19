@@ -13,6 +13,8 @@ export type PickPredictionInput = {
   futurePickYears: number
   previousStandings: boolean
   picks: PickInput[]
+  nextCursor?: string | null
+  hasMore?: boolean
 }
 type PickPredictionRow = {
   id: string
@@ -23,17 +25,40 @@ type PickPredictionRow = {
   value: number
   details: { expectedSlot: number; years: number; model: typeof SLOT_PROJECTION_VERSION }
 }
-type RefreshSummary = { updated: number; projected: number; priced: number; stale?: string }
-type Rpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>
+export type RefreshSummary = { updated: number; projected: number; priced: number; bytes: number; stale?: string; continued?: boolean }
+export type Rpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>
+export type PickWorkBudget = {
+  canContinue: () => boolean
+  cpuAvailable: () => boolean
+  hasWallHeadroom: () => boolean
+}
+export type PickWorkUnit = {
+  id: number
+  kind: 'pick-slot-projections' | 'pick-predictions'
+  league_id: string
+  payload: { leagueId?: string; day?: string; sourceVersion?: string; historyAfter?: string }
+}
+const legacyBudget: PickWorkBudget = { canContinue: () => true, cpuAvailable: () => true, hasWallHeadroom: () => true }
+export const PICK_HISTORY_START = '00000000-0000-0000-0000-000000000000'
 
 function fittingOdds(pick: PickInput, teams: number): number[] | null {
   return Array.isArray(pick.slotOdds) && pick.slotOdds.length === teams ? pick.slotOdds : null
 }
 
-// A pick is priced at its set draft slot, else from its saved slot odds. A pick with neither has no price. Each row
-// names its real-slot and projection basis. The publication rejects the whole league batch if either basis moved,
-// so a retry publishes neither stale prices nor prices mixed with staler odds. Any set slot is priced, even one
-// past a league that has since lost a team, because complete_pick_prediction_refresh waits on every pick with a set slot.
+export class UnsupportedPickLeagueError extends Error {}
+
+// The model stores one probability per member. Detect dimensions it cannot represent before allocating typed arrays.
+function validateProjectionDimensions(input: PickSlotInput) {
+  if (input.teams.length > 64 || input.teams.length !== input.pricing.teamCount
+    || !Array.isArray(input.picks) || !Array.isArray(input.players) || !Array.isArray(input.games)
+    || input.picks.length > 20_000 || input.players.length > 10_000 || input.games.length > 2_500
+    || input.matchups.length > 5_000 || input.freeAgents.length > 5_000) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick projection dimensions for league ${input.leagueId}`)
+  }
+}
+
+// A pick is priced at its set draft slot, else from its saved slot odds. Each row names its real-slot and projection
+// basis so the publication can reject a league revision whose inputs moved after the read.
 export function buildPickPredictions(input: PickPredictionInput): PickPredictionRow[] {
   const n = input.teamCount
   return input.picks.flatMap((pick): PickPredictionRow[] => {
@@ -53,9 +78,6 @@ export function buildPickPredictions(input: PickPredictionInput): PickPrediction
   })
 }
 
-// Only a pick the projection can fill calls for one: the league's future pick years, and last season's once every team
-// has its standing. A retained pick outside them never gets odds, so projecting for it would rewrite every pick's odds
-// on each publication and still leave it unpriced.
 function needsSlotOdds(input: PickPredictionInput): boolean {
   if (input.teamCount < 2) return false
   const seasonYear = Number(input.seasonYear)
@@ -68,8 +90,6 @@ type PriceRefreshRow = { id: string; slot: number | null; slotProjectedAt: strin
 
 function buildPriceRows(input: PickPredictionInput): PriceRefreshRow[] {
   const prices = new Map((input.sourceVersion ? buildPickPredictions(input) : []).map(row => [row.id, row]))
-  // An unpriced row explicitly clears a former value, so missing bands or source data use the round-band fallback
-  // rather than leaving a price based on inputs that are no longer present.
   return input.picks.map(pick => {
     const price = prices.get(pick.id)
     return price ? { ...price, priced: true } : { id: pick.id, slot: pick.slot, slotProjectedAt: pick.slotProjectedAt, priced: false }
@@ -77,11 +97,10 @@ function buildPriceRows(input: PickPredictionInput): PriceRefreshRow[] {
 }
 
 export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: PickSlotRow[]; priceRows: PriceRefreshRow[]; pricing: PickPredictionInput } {
+  validateProjectionDimensions(input)
   const projectionRows = buildPickSlotRows(input)
   const projected = new Map(projectionRows.map(row => [row.id, row]))
   const modeled = new Set(input.picks.map(pick => pick.id))
-  // Pricing reads the same compact snapshot as the simulation, replacing stored odds with the just-computed revision.
-  // Used historical picks are absent from the model but retain their real slots and bands in this read.
   const pricing = {
     ...input.pricing,
     picks: input.pricing.picks.map(pick => {
@@ -96,8 +115,6 @@ export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: P
   }
   const pricedPickIds = new Set(projected.keys())
   for (const pick of pricing.picks) if (pick.slot != null) pricedPickIds.add(pick.id)
-  // Removing an unmodeled pick's old odds and price in this same call must not let its stored odds recreate a price.
-  // Historical and other real-slot picks keep their actual-order price even though the model does not project them.
   return { projectionRows, priceRows: buildPriceRows(pricing).filter(row => pricedPickIds.has(row.id)), pricing }
 }
 
@@ -112,52 +129,129 @@ async function saveRefresh(rpc: Rpc, leagueId: string, project: boolean, project
     p_version: SLOT_PROJECTION_VERSION, p_read_at: readAt, p_source_version: pricing.sourceVersion,
     p_membership: pricing.membership, p_work_id: workId,
   }) as RefreshSummary
-  return { updated: Number(result.updated), projected: Number(result.projected), priced: Number(result.priced), ...(result.stale ? { stale: result.stale } : {}) }
+  return { ...result, updated: Number(result.updated), projected: Number(result.projected), priced: Number(result.priced),
+    bytes: JSON.stringify({ projectionRows, priceRows }).length, ...(result.stale ? { stale: result.stale } : {}) }
 }
 
-// The daily path makes one compact read and one atomic publication. A missing value source still permits odds and
-// explicit price clearing; an unavailable league or a one-team league retains its previous safe values.
-export async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: number | null): Promise<RefreshSummary> {
+// A history continuation starts at its saved cursor and does not repeat the current-pick projection. Every accepted
+// page is durable; a budget stop creates the next queue unit before this one succeeds.
+export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null,
+  workId: number | null, historyAfter: string | null, budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  let after = historyAfter ?? PICK_HISTORY_START
+  let updated = 0, bytes = 0
   for (let attempt = 1; ; attempt++) {
-    const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId }) as PickSlotInput | null
-    if (!input || input.teams.length < 2) return { updated: 0, projected: 0, priced: 0 }
+    // Unavailable CPU permits at most one 128-pick page; it never replaces the wall-time guard.
+    if (attempt === 1 && !budget.canContinue() && (budget.cpuAvailable() || !budget.hasWallHeadroom())) {
+      await rpc('continue_pick_history', { p_work_id: workId, p_after: after })
+      return { updated, projected: 0, priced: 0, bytes, continued: true }
+    }
+    const input = await rpc('get_pick_prediction_page', {
+      p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,
+    }) as PickPredictionInput
+    bytes += JSON.stringify(input).length
+    if (!currentSource(input, sourceVersion)) return { updated, projected: 0, priced: 0, bytes, stale: 'source' }
+    if (!input.nextCursor) return { updated, projected: 0, priced: 0, bytes }
+    const saved = await rpc('save_pick_price_page', {
+      p_league_id: leagueId, p_price_rows: buildPriceRows(input), p_read_at: input.readAt,
+      p_source_version: input.sourceVersion, p_membership: input.membership, p_work_id: workId,
+    }) as { updated: number; stale?: string }
+    if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+    if (saved.stale === 'source') return { updated, projected: 0, priced: 0, bytes, stale: 'source' }
+    if (saved.stale) {
+      if (attempt === 3) throw new Error(`Historical pick prices stayed stale: ${saved.stale}`)
+      continue
+    }
+    updated += Number(saved.updated)
+    after = input.nextCursor
+    if (!input.hasMore) return { updated, projected: 0, priced: 0, bytes }
+    if (!budget.canContinue()) {
+      await rpc('continue_pick_history', { p_work_id: workId, p_after: after })
+      return { updated, projected: 0, priced: 0, bytes, continued: true }
+    }
+  }
+}
+
+async function refreshHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null, workId: number | null,
+  historyAfter: string | null, budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  if (!sourceVersion) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
+  const history = await repriceLeagueHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget)
+  if (history.stale === 'lease') throw new Error('Work lease is no longer current')
+  return history
+}
+
+export async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: number | null,
+  paged = false, historyAfter: string | null = null, budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  if (paged && historyAfter) return await refreshHistory(rpc, leagueId, null, workId, historyAfter, budget)
+  for (let attempt = 1; ; attempt++) {
+    const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}) }) as PickSlotInput | null
+    if (!input || input.teams.length < 2) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
+    validateProjectionDimensions(input)
     const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(input)
     const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, input.readAt, workId)
-    // A lost lease for this work item cannot be recovered by another identical read; other revisions reread everything.
-    if (!saved.stale || saved.stale === 'lease') return saved
+    if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+    if (!saved.stale) {
+      if (!paged) return saved
+      const history = await refreshHistory(rpc, leagueId, pricing.sourceVersion, workId, null, budget)
+      return { updated: saved.updated + history.updated, projected: saved.projected, priced: saved.priced + history.priced,
+        bytes: JSON.stringify(input).length + saved.bytes + history.bytes, ...(history.stale ? { stale: history.stale } : {}),
+        ...(history.continued ? { continued: true } : {}) }
+    }
     if (attempt === 3) throw new Error(`Pick slot refresh stayed stale: ${saved.stale}.`)
   }
 }
 
-// A source publication reuses existing odds unless a projection-eligible pick lacks them. Both choices finish in the
-// same guarded, atomic publication RPC; a stale race is retried as a whole rather than publishing a mixed revision.
 export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion: string | null, refreshMissingOdds: boolean,
-  workId: number | null = null): Promise<number> {
+  workId: number | null = null, paged = false, historyAfter: string | null = null,
+  budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  if (paged && historyAfter) return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget)
   for (let attempt = 1; ; attempt++) {
-    const input = await rpc('get_pick_prediction_inputs', { p_league_id: leagueId }) as PickPredictionInput | null
-    if (!currentSource(input, sourceVersion)) return 0
+    const input = await rpc('get_pick_prediction_inputs', {
+      p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
+    }) as PickPredictionInput | null
+    if (!currentSource(input, sourceVersion)) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
+    let saved: RefreshSummary
     if (refreshMissingOdds && needsSlotOdds(input)) {
-      const projected = await rpc('get_pick_slot_inputs', { p_league_id: leagueId }) as PickSlotInput | null
+      const projected = await rpc('get_pick_slot_inputs', {
+        p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}),
+      }) as PickSlotInput | null
       if (projected && currentSource(projected.pricing, sourceVersion) && projected.teams.length >= 2) {
+        validateProjectionDimensions(projected)
         const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
-        const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
-        if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
-        if (!saved.stale) return saved.updated
-        if (attempt === 3) throw new Error('Pick prices kept meeting newer slot odds.')
-        continue
+        saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
+      } else {
+        const fallback = await rpc('get_pick_prediction_inputs', {
+          p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
+        }) as PickPredictionInput | null
+        if (!currentSource(fallback, sourceVersion)) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
+        saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
       }
-      // The projection reader excludes deleted leagues, but their retained picks still need pricing before completion.
-      // Reread the source and bands as the legacy worker did, rather than publishing from the older price snapshot.
-      const fallback = await rpc('get_pick_prediction_inputs', { p_league_id: leagueId }) as PickPredictionInput | null
-      if (!currentSource(fallback, sourceVersion)) return 0
-      const saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
-      if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
-      if (!saved.stale) return saved.updated
     } else {
-      const saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
-      if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
-      if (!saved.stale) return saved.updated
+      saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
+    }
+    if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
+    if (!saved.stale) {
+      if (!paged) return saved
+      const history = await refreshHistory(rpc, leagueId, sourceVersion, workId, null, budget)
+      return { updated: saved.updated + history.updated, projected: saved.projected, priced: saved.priced + history.priced,
+        bytes: JSON.stringify(input).length + saved.bytes + history.bytes, ...(history.stale ? { stale: history.stale } : {}),
+        ...(history.continued ? { continued: true } : {}) }
     }
     if (attempt === 3) throw new Error('Pick prices kept meeting newer slot odds.')
   }
+}
+
+// The shared lease may attach either path. Each unit keeps its own operation and source-completion boundary.
+export async function refreshPickWorkUnit(rpc: Rpc, current: PickWorkUnit, fallbackSourceVersion: string | null,
+  budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  if (current.kind === 'pick-slot-projections') {
+    return await refreshLeagueSlotProjection(rpc, current.league_id, current.id, true,
+      current.payload.historyAfter ?? null, budget)
+  }
+  const sourceVersion = current.payload.sourceVersion ?? fallbackSourceVersion
+  const saved = await priceLeaguePicks(rpc, current.league_id, sourceVersion, true, current.id, true,
+    current.payload.historyAfter ?? null, budget)
+  if (!saved.continued && !saved.stale) {
+    await rpc('complete_pick_prediction_refresh', { p_source_version: sourceVersion, p_work_id: current.id })
+  }
+  return saved
 }

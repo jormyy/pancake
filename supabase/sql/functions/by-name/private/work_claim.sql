@@ -25,9 +25,13 @@ BEGIN
           AND NOT EXISTS(SELECT 1 FROM private.matchup_forecast_queue WHERE dirty AND available_at<=now()
             AND NOT private.matchup_forecast_refresh_pending(matchup_id)
             AND (claimed_at IS NULL OR claimed_at<now()-interval '3 minutes'))
-          ELSE item.kind IN('trade-revaluation','trade-revaluation-check','trade-revaluation-scan','forecast-inputs','notification-scan') END AS background
+          ELSE item.kind IN('trade-revaluation','trade-revaluation-check','trade-revaluation-scan','forecast-inputs','notification-scan',
+            'pick-slot-projections','pick-predictions','pick-source-completion') END AS background
       ) priority
     WHERE item.status IN ('pending','failed') AND item.due_at<=now()
+      AND (item.kind NOT IN('pick-slot-projections','pick-predictions','pick-source-completion') OR NOT EXISTS(
+        SELECT 1 FROM private.work_items running_pick WHERE running_pick.kind IN('pick-slot-projections','pick-predictions','pick-source-completion')
+          AND running_pick.status='running' AND running_pick.lease_until>clock_timestamp()))
       AND (item.kind NOT IN('forecast-inputs','notification-scan') OR
         (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<3)
       AND (item.kind<>'trade-revaluation' OR
@@ -54,7 +58,8 @@ BEGIN
       invocation_key=NULL
       WHERE item.id=v_item.id RETURNING item.* INTO v_item;
     IF FOUND THEN
-      IF v_item.kind IN('trade-revaluation','trade-revaluation-check','trade-revaluation-scan','forecast-inputs','notification-scan','matchup-forecasts') THEN
+      IF v_item.kind IN('trade-revaluation','trade-revaluation-check','trade-revaluation-scan','forecast-inputs','notification-scan','matchup-forecasts',
+        'pick-slot-projections','pick-predictions','pick-source-completion') THEN
         UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=v_item.kind;
       END IF;
       RETURN NEXT v_item;

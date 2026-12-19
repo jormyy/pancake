@@ -1,17 +1,14 @@
--- Canonical SQL source for public.queue_trade_estimate_reanalysis.
--- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
--- npm run check:db-function-sources verifies every latest migration function has exact source parity.
-
+-- Queue the first missing trade instead of counting the whole history. The 25-trade reader continues as history commits.
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6')
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE remaining bigint; completed bigint;
+DECLARE target uuid;
 BEGIN
-  SELECT count(*) INTO remaining FROM public.trades t WHERE t.status IN('pending','accepted','completed')
-    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run);
-  IF remaining=0 THEN RETURN 0; END IF;
-  SELECT count(*) INTO completed FROM public.trade_estimate_history WHERE formula_version=p_run;
-  PERFORM private.work_enqueue('trade-estimate','reanalysis:'||p_run||':'||completed::text,now(),
-    jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','completed',completed,'runVersion',p_run));
-  RETURN remaining;
+  SELECT t.id INTO target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
+    ORDER BY t.id LIMIT 1;
+  IF target IS NULL THEN RETURN 0; END IF;
+  PERFORM private.work_enqueue('trade-estimate','reanalysis:'||p_run||':'||target::text,now(),
+    jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run));
+  RETURN 1;
 END;
 $$;

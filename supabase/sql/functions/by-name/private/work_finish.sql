@@ -20,6 +20,16 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  IF v_item.status='succeeded' AND v_item.league_id IS NOT NULL
+    AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
+    UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
+      WHERE run.path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+      AND run.scan_complete AND run.completed_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
+        AND pending.league_id IS NOT NULL AND pending.id<>v_item.id AND pending.status<>'succeeded'
+        AND pending.payload->>CASE WHEN v_item.kind='pick-slot-projections' THEN 'day' ELSE 'sourceVersion' END=run.revision);
+  END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,

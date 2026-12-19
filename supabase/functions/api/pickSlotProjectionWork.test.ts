@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
 const league = source.leagueId as string
 const calls: string[] = []
+const outcomes: Record<string, unknown>[] = []
 const saved: Record<string, { p_rows?: { id: string }[]; p_projection_rows: { id: string; slot: number }[];
   p_price_rows: { id: string; priced: boolean; details?: { model: string }; slotProjectedAt?: string | null }[];
   p_version?: string; p_read_at?: string; p_source_version?: string | null; p_work_id?: number }> = {}
@@ -15,6 +16,10 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   const name = path.split('/').at(-1)!
   calls.push(name)
   if (name === 'enqueue_pick_slot_projections') return Response.json(3)
+  if (name === 'record_pick_coverage_alerts') return Response.json(0)
+  if (name === 'record_pick_work_outcome') { outcomes.push(await request.json()); return Response.json(0) }
+  if (name === 'claim_pick_work_batch') return Response.json(null)
+  if (name === 'get_pick_prediction_page') return Response.json({ sourceVersion, nextCursor: null, hasMore: false, picks: [] })
   if (name === 'get_pick_slot_inputs') return Response.json({
     ...source,
     pricing: { leagueId: league, seasonYear: 2027, readAt: source.readAt, sourceVersion, teamCount: 10, membership: 'members', futurePickYears: 5,
@@ -37,7 +42,10 @@ globalThis.addEventListener('unload', () => { server.shutdown() })
 Deno.env.set('SUPABASE_URL', `http://127.0.0.1:${(server.addr as Deno.NetAddr).port}`)
 Deno.env.set('PANCAKE_SUPABASE_SECRET_KEY', 'sb_secret_test')
 Deno.env.set('PANCAKE_EDGE_INTERNAL_TOKEN', 'test')
-const { handleApiRoute } = await import('./router.ts')
+const { handlePickSlotProjectionWork } = await import('./pickSlotProjectionWork.ts')
+// These fixtures use the observed zero Edge reading rather than the CLI's varying CPU implementation.
+const edgeClock = { cpuUsage: () => ({ user: 0, system: 0 }), now: () => 0 }
+const handleApiRoute = (request: Request) => handlePickSlotProjectionWork(request, edgeClock)
 const request = (body: Record<string, unknown>, authorized = true) => new Request('http://localhost/functions/v1/api/picks/slot-projections-work', {
   method: 'POST', headers: { 'content-type': 'application/json', 'x-pancake-work-id': '41', ...(authorized ? { 'x-internal-function-token': 'test' } : {}) },
   body: JSON.stringify(body),
@@ -50,34 +58,36 @@ Deno.test('pick slot route rejects public requests before reading league data', 
 
 Deno.test('the daily pick slot item queues one item per league', async () => {
   const response = await handleApiRoute(request({ day: '2026-12-17' }))
-  assert.deepEqual(await response.json(), { ok: true, result: { queued: 3 } })
-  assert.deepEqual(calls, ['enqueue_pick_slot_projections'])
+  assert.deepEqual(await response.json(), { ok: true, result: { queued: 3, alerts: 0, projected: 0, valued: 0, updated: 0 } })
+  assert.deepEqual(calls, ['enqueue_pick_slot_projections', 'record_pick_coverage_alerts'])
 })
 
 // The approved optimized path reads the league once and publishes projections and matching prices in one guarded RPC.
 Deno.test('a league item publishes changed pick slots and matching prices together', async () => {
   calls.length = 0
+  outcomes.length = 0
   const response = await handleApiRoute(request({ leagueId: league, day: '2026-12-17' }))
-  assert.deepEqual(await response.json(), { ok: true, result: { projected: source.picks.length, valued: 2, updated: source.picks.length } })
-  assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh'])
+  assert.deepEqual(await response.json(), { ok: true, result: { projected: source.picks.length, valued: 2,
+    updated: source.picks.length, processed: 1, continued: 0, unsupported: 0, stale: 0 } })
+  assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh', 'get_pick_prediction_page', 'record_pick_work_outcome'])
   assert.equal(saved.save_pick_slot_refresh.p_version, 'slot-sim-v1')
   assert.equal(saved.save_pick_slot_refresh.p_read_at, source.readAt)
   assert.equal(saved.save_pick_slot_refresh.p_source_version, 'values-1')
   assert.deepEqual(saved.save_pick_slot_refresh.p_projection_rows.map(row => row.id), source.picks.map((pick: { id: string }) => pick.id))
+  assert.equal(outcomes.length, 1)
+  assert.equal(outcomes[0].p_cpu_ms, null, 'the actual zero-returning Edge CPU API is recorded as unavailable')
   const prices = saved.save_pick_slot_refresh.p_price_rows.filter(row => row.priced)
   assert.equal(prices.length, 2)
   assert.ok(prices.every(row => row.details?.model === 'slot-sim-v1' && row.slotProjectedAt === source.readAt))
 })
 
-Deno.test('a league item reports a stale publication guard instead of claiming an ordinary zero-count result', async () => {
+Deno.test('a league item stops instead of claiming success after lease loss', async () => {
   calls.length = 0
   sourceVersion = 'values-1'
   saveStale = 'lease'
   try {
-    const response = await handleApiRoute(request({ leagueId: league, day: '2026-12-17' }))
-    assert.equal(response.status, 200)
-    assert.deepEqual(await response.json(), { ok: true, result: { projected: 0, valued: 0, updated: 0, stale: 'lease' } })
-    assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh'])
+    await assert.rejects(() => handleApiRoute(request({ leagueId: league, day: '2026-12-17' })), /Work lease is no longer current/)
+    assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh', 'record_pick_work_outcome'])
   } finally {
     saveStale = null
   }
@@ -87,8 +97,9 @@ Deno.test('a league item without published trade values still publishes slots un
   calls.length = 0
   sourceVersion = null
   const response = await handleApiRoute(request({ leagueId: league, day: '2026-12-17' }))
-  assert.deepEqual(await response.json(), { ok: true, result: { projected: source.picks.length, valued: 0, updated: source.picks.length } })
-  assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh'])
+  assert.deepEqual(await response.json(), { ok: true, result: { projected: source.picks.length, valued: 0,
+    updated: source.picks.length, processed: 1, continued: 0, unsupported: 0, stale: 0 } })
+  assert.deepEqual(calls, ['get_pick_slot_inputs', 'save_pick_slot_refresh', 'record_pick_work_outcome'])
   assert.equal(saved.save_pick_slot_refresh.p_source_version, null)
   assert.equal(saved.save_pick_slot_refresh.p_price_rows.length, 2)
   assert.ok(saved.save_pick_slot_refresh.p_price_rows.every(row => !row.priced))

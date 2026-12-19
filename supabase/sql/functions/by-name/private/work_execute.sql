@@ -58,6 +58,7 @@ BEGIN
       END LOOP;
     WHEN 'refresh-live-matchups' THEN PERFORM private.refresh_live_matchup_totals();
     WHEN 'trade-publication' THEN PERFORM private.publish_trade_changes((v_payload->>'publicationId')::uuid);
+    WHEN 'pick-source-completion' THEN PERFORM private.continue_pick_source_completion((v_payload->>'sourceVersion')::text,p_id);
     WHEN 'setup-season-rollover' THEN PERFORM private.roll_setup_league_seasons(now());
     WHEN 'daily-stat-corrections' THEN PERFORM public.queue_daily_stat_corrections();
     WHEN 'missing-final-stats' THEN PERFORM private.reconcile_missing_final_stats(now(),(v_payload->>'beforeDate')::date);

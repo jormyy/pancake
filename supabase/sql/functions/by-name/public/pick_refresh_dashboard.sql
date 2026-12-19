@@ -1,0 +1,26 @@
+-- Bounded operational totals and explicit coverage state; individual simulation draws are never stored.
+CREATE OR REPLACE FUNCTION public.pick_refresh_dashboard()
+RETURNS TABLE(path text,revision text,queued bigint,processed bigint,unchanged bigint,stale bigint,overdue bigint,failed bigint,
+  unsupported bigint,picks_changed bigint,bytes bigint,duration_ms bigint,cpu_ms bigint,cpu_unavailable bigint,retries bigint,queue_age_seconds double precision,
+  scan_complete boolean,completed_at timestamptz,rearmed_at timestamptz,alert text)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  -- Future deferrals stay visible in queue age, but only ready past-due work is overdue.
+  SELECT run.path,run.revision,run.queued,run.processed,run.unchanged,run.stale,
+    (SELECT count(*) FROM private.work_items item WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+      AND item.league_id IS NOT NULL AND item.status IN ('pending','failed') AND item.due_at<=now()
+      AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision)),
+    -- cpu_ms sums only known measurements; cpu_unavailable counts units without a supported reading.
+    run.failed,run.unsupported,run.picks_changed,run.bytes,run.duration_ms,run.cpu_ms,run.cpu_unavailable,run.retries,
+    COALESCE((SELECT max(extract(epoch FROM now()-item.created_at)) FROM private.work_items item
+      WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+        AND item.league_id IS NOT NULL AND item.status IN ('pending','failed')
+        AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision)),0),
+    run.scan_complete,run.completed_at,run.rearmed_at,
+    CASE WHEN run.completed_at IS NULL AND run.created_at<now()-interval '20 hours' THEN 'missed-coverage'
+      WHEN run.completed_at IS NULL AND run.last_progress_at<now()-interval '30 minutes' AND NOT EXISTS(
+        SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+          AND item.status='running' AND item.lease_until>now()
+          AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision))
+        THEN 'stalled-coverage' END
+  FROM private.pick_refresh_runs run ORDER BY run.completed_at IS NOT NULL,run.created_at DESC LIMIT 100;
+$$;

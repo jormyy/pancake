@@ -30,6 +30,7 @@ BEGIN
   UPDATE public.leagues SET deleted_at=now() WHERE id=other.league_id;
   UPDATE public.league_seasons SET is_current=false WHERE id=other.season_id;
   PERFORM pg_temp.check_rules((SELECT count(*)<=25 AND count(*)>0 FROM public.get_trade_estimate_reanalysis_batch()),'work uses bounded nonempty batches');
+  DELETE FROM private.work_items WHERE kind='trade-estimate';
   INSERT INTO private.work_items(kind,key,due_at,status,payload)
     VALUES('trade-estimate','onenumber-trade-curve-v6:'||(SELECT count(*) FROM public.trade_estimate_history WHERE formula_version='onenumber-trade-curve-v6'),now(),'dead',
       '{"reanalysisVersion":"onenumber-trade-curve-v6"}'::jsonb) ON CONFLICT(kind,key) DO UPDATE SET status='dead';
@@ -39,8 +40,8 @@ BEGIN
   SELECT count(*) INTO after_count FROM private.work_items WHERE kind='trade-estimate' AND payload->>'reanalysisVersion'='onenumber-trade-curve-v6';
   PERFORM pg_temp.check_rules(before_count=after_count,'queue request is idempotent');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-estimate' AND status='pending'
-    AND key='reanalysis:onenumber-trade-curve-v6:'||(SELECT count(*) FROM public.trade_estimate_history WHERE formula_version='onenumber-trade-curve-v6')),
-    'new re-analysis work does not collide with retired pre-pick work');
+    AND key='reanalysis:onenumber-trade-curve-v6:'||(SELECT get_trade_estimate_reanalysis_batch FROM public.get_trade_estimate_reanalysis_batch() LIMIT 1)),
+    'PANC-61 part 2 queues re-analysis from the first missing trade instead of counting all history');
   FOREACH v_trade IN ARRAY ids LOOP
     inputs:=public.get_trade_estimate_reanalysis_inputs(v_trade);
     new_quote:=public.save_trade_estimate_reanalysis(v_trade,inputs,analysis);

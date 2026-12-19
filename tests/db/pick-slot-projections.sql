@@ -282,7 +282,7 @@ $$;
 
 -- Only the service role runs the job; members read slots through the pick screens.
 SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_projections(uuid,jsonb,text,timestamptz)','EXECUTE')
-  AND NOT has_function_privilege(role,'public.get_pick_slot_inputs(uuid)','EXECUTE')
+  AND NOT has_function_privilege(role,'public.get_pick_slot_inputs(uuid,boolean)','EXECUTE')
   AND NOT has_function_privilege(role,'public.enqueue_pick_slot_projections()','EXECUTE'),role||' cannot run the slot job')
 FROM unnest(ARRAY['anon','authenticated']) role;
 SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_projections(uuid,jsonb,text,timestamptz)','EXECUTE'),

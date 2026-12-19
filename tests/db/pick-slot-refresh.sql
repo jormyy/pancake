@@ -459,7 +459,7 @@ END;
 $$;
 
 SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint)','EXECUTE')
-  AND NOT has_function_privilege(role,'private.pick_pricing_inputs(uuid)','EXECUTE')
+  AND NOT has_function_privilege(role,'private.pick_pricing_inputs(uuid,uuid,integer,text)','EXECUTE')
   AND NOT has_function_privilege(role,'private.pick_refresh_membership(uuid)','EXECUTE'),role||' cannot publish pick refreshes')
 FROM unnest(ARRAY['anon','authenticated']) role;
 SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint)','EXECUTE'),

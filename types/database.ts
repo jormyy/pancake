@@ -6069,6 +6069,7 @@ export type Database = {
           push_token: string
         }[]
       }
+      claim_pick_work_batch: { Args: { p_work_id: number }; Returns: Json }
       claim_player_career_base_atomic: {
         Args: { p_now?: string; p_player_id: string }
         Returns: boolean
@@ -6162,7 +6163,7 @@ export type Database = {
         Returns: boolean
       }
       complete_pick_prediction_refresh: {
-        Args: { p_source_version: string }
+        Args: { p_source_version: string; p_work_id?: number }
         Returns: boolean
       }
       complete_player_career_base_atomic: {
@@ -6206,6 +6207,10 @@ export type Database = {
       }
       compute_fantasy_points: {
         Args: { p_league_id: string; p_stat_id: string }
+        Returns: number
+      }
+      continue_pick_history: {
+        Args: { p_after: string; p_work_id: number }
         Returns: number
       }
       count_due_waiver_claims: {
@@ -6384,6 +6389,10 @@ export type Database = {
         }
         Returns: undefined
       }
+      enqueue_pick_prediction_refresh: {
+        Args: { p_source_version: string }
+        Returns: Json
+      }
       enqueue_pick_slot_projections: {
         Args: Record<PropertyKey, never>
         Returns: number
@@ -6474,6 +6483,20 @@ export type Database = {
           p_token: string
         }
         Returns: undefined
+      }
+      finish_pick_batch_item: {
+        Args: {
+          p_bytes: number
+          p_cpu_ms: number
+          p_duration_ms: number
+          p_error?: string
+          p_parent_work_id: number
+          p_stale?: string
+          p_unsupported?: string
+          p_updated: number
+          p_work_id: number
+        }
+        Returns: boolean
       }
       generate_invite_code: {
         Args: Record<PropertyKey, never>
@@ -6757,14 +6780,21 @@ export type Database = {
         Returns: number
       }
       get_pick_prediction_inputs: {
-        Args: { p_league_id: string }
+        Args: { p_league_id: string; p_scope?: string }
         Returns: Json
       }
       get_pick_prediction_leagues: {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
-      get_pick_slot_inputs: { Args: { p_league_id: string }; Returns: Json }
+      get_pick_prediction_page: {
+        Args: { p_after?: string; p_league_id: string; p_limit?: number }
+        Returns: Json
+      }
+      get_pick_slot_inputs: {
+        Args: { p_include_history?: boolean; p_league_id: string }
+        Returns: Json
+      }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -6996,6 +7026,30 @@ export type Database = {
           p95_ms: number
           samples: number
           screen: string
+        }[]
+      }
+      pick_refresh_dashboard: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          alert: string
+          bytes: number
+          completed_at: string
+          cpu_ms: number
+          duration_ms: number
+          failed: number
+          overdue: number
+          path: string
+          picks_changed: number
+          processed: number
+          queue_age_seconds: number
+          queued: number
+          rearmed_at: string
+          retries: number
+          revision: string
+          scan_complete: boolean
+          stale: number
+          unchanged: number
+          unsupported: number
         }[]
       }
       place_auction_bid_atomic: {
@@ -7235,6 +7289,23 @@ export type Database = {
         }
         Returns: boolean
       }
+      record_pick_coverage_alerts: {
+        Args: Record<PropertyKey, never>
+        Returns: number
+      }
+      record_pick_work_outcome: {
+        Args: {
+          p_bytes: number
+          p_cpu_ms: number
+          p_duration_ms: number
+          p_error?: string
+          p_stale?: string
+          p_unsupported?: string
+          p_updated: number
+          p_work_id: number
+        }
+        Returns: undefined
+      }
       record_pre_tipoff_lineup_failure: {
         Args: {
           p_error: string
@@ -7437,6 +7508,17 @@ export type Database = {
       save_pick_predictions: {
         Args: { p_league_id: string; p_rows: Json; p_source_version: string }
         Returns: number
+      }
+      save_pick_price_page: {
+        Args: {
+          p_league_id: string
+          p_membership: string
+          p_price_rows: Json
+          p_read_at: string
+          p_source_version: string
+          p_work_id: number
+        }
+        Returns: Json
       }
       save_pick_slot_projections: {
         Args: {

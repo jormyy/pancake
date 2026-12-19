@@ -1,10 +1,12 @@
 import { supabase } from '../_shared/supabase.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { recordSyncRun, runEdgeInvocation } from '../_shared/syncRuns.ts'
-import { refreshLeagueSlotProjection } from '../_shared/pickPredictionWork.ts'
+import { refreshPickWorkUnit } from '../_shared/pickPredictionWork.ts'
+import { runBoundedPickBatch, type PickWorkerRuntime, type PickWorkUnit } from '../_shared/pickWorkBatch.ts'
 
 type Result = { data: unknown; error: unknown }
-type SlotWorkResult = { queued?: number; projected?: number; valued?: number; updated?: number; stale?: string }
+type SlotWorkResult = { queued?: number; alerts?: number; projected: number; valued: number; updated: number;
+  processed?: number; continued?: number; unsupported?: number; stale?: number }
 const rpc = async (name: string, args: Record<string, unknown> = {}) => {
   const result: Result = await (supabase.rpc as unknown as (name: string, args: Record<string, unknown>) => Promise<Result>)(name, args)
   if (result.error) throw result.error
@@ -16,9 +18,7 @@ function workId(request: Request): number | null {
   return value && /^[1-9]\d*$/.test(value) ? Number(value) : null
 }
 
-// The daily coordinator still fans out as before. A league item now reads once and atomically saves only changed
-// projections together with their matching prices, rather than writing odds and prices in separate RPCs.
-export async function handlePickSlotProjectionWork(request: Request): Promise<Response> {
+export async function handlePickSlotProjectionWork(request: Request, runtime?: PickWorkerRuntime): Promise<Response> {
   const authError = requireInternalFunctionAuth(request)
   if (authError) return authError
   return runEdgeInvocation('api/picks/slot-projections-work', request, async () => {
@@ -27,11 +27,17 @@ export async function handlePickSlotProjectionWork(request: Request): Promise<Re
       const leagueId = typeof body.leagueId === 'string' ? body.leagueId : null
       if (!leagueId) {
         const queued = Number(await rpc('enqueue_pick_slot_projections'))
-        return { result: { queued }, rowsAffected: queued }
+        const alerts = Number(await rpc('record_pick_coverage_alerts'))
+        return { result: { queued, alerts, projected: 0, valued: 0, updated: 0 }, rowsAffected: queued }
       }
-      const saved = await refreshLeagueSlotProjection(rpc, leagueId, workId(request))
-      return { result: { projected: saved.projected, valued: saved.priced, updated: saved.updated,
-        ...(saved.stale ? { stale: saved.stale } : {}) }, rowsAffected: saved.updated }
+      const id = workId(request)
+      if (id == null) throw new Error('Daily pick work needs its queue lease')
+      const unit: PickWorkUnit = { id, kind: 'pick-slot-projections', league_id: leagueId, payload: body }
+      const totals = await runBoundedPickBatch(rpc, id, unit,
+        (current, budget) => refreshPickWorkUnit(rpc, current, null, budget), runtime)
+      return { result: { projected: totals.projected, valued: totals.priced, updated: totals.updated,
+        processed: totals.processed, continued: totals.continued, unsupported: totals.unsupported, stale: totals.stale },
+        rowsAffected: totals.updated }
     }, request)
     return Response.json({ ok: true, result })
   })
