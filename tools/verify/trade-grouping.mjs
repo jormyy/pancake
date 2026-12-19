@@ -19,7 +19,8 @@ assert.match(label, /^[a-z0-9-]+$/)
 const width = Number(option('width', '390'))
 const height = Number(option('height', '844'))
 const teams = Number(option('teams', '3'))
-const prefix = path.join(dir, `trade-grouping-${label}-${teams}team-${width}${option('details', '0') === '1' ? '-details' : ''}`)
+const details = option('details', '0') === '1'
+const prefix = path.join(dir, `trade-grouping-${label}-${teams}team-${width}${details ? '-details' : ''}`)
 const state = JSON.parse(await readFile(path.join(run.work, 'tests/e2e-state.json'), 'utf8'))
 const fixture = JSON.parse(await readFile(path.join(dir, 'fixture.json'), 'utf8'))
 const receipt = { label, width, height, teams, revision: run.revision ?? null, steps: [], routes: [], failures: [] }
@@ -105,6 +106,7 @@ const measured = async (name, anchor, act, { allowBottomClamp = false } = {}) =>
   receipt.steps.push(step)
   if (drift > 2 && !(allowBottomClamp && clamped)) fail(`${name}: ${anchor} moved ${drift}px (final ${finalDrift}px)`)
   if (sideways) fail(`${name}: sideways movement or overflow`)
+  if (details && !await button('Hide trade value details').isVisible()) fail(`${name}: trade value details closed`)
   return step
 }
 
@@ -133,6 +135,11 @@ const shownRoutes = scope => page.evaluate(scopeSelector => {
   }))
 }, scope)
 
+// Remove buttons speak slots in words; the receiving groups print the same slot and original owner compactly.
+const groupedPickLabel = name => name
+  .replace(/\((projected )?pick (\d+) of round (\d+)\)/, (_, projected, slot, round) => `(${projected ? 'proj. ' : ''}${round}.${slot.padStart(2, '0')})`)
+  .replace(/ pick via (.+)$/, ' (orig. $1)')
+
 const compareRoutes = async (screen, scope) => {
   const draft = await draftRoutes()
   const names = { ...await assetNames(), ...receipt.names }
@@ -147,8 +154,9 @@ const compareRoutes = async (screen, scope) => {
   if (!shown?.length) result.mismatches.push('no receiving-team groups shown')
   for (const route of expected) {
     const group = shown?.find(entry => entry.receiver === route.to)
-    const token = route.kind === 'player' ? route.name : route.name.replace(/ pick via .*/, '').replace(/^(\d{4}) /, '$1 ')
-    const row = group?.rows.find(text => text.includes(token.split(' pick via ')[0].replace(/ pick$/, '')) && text.includes(`From ${route.from}`))
+    const row = group?.rows.find(text => route.kind === 'pick'
+      ? text === `${groupedPickLabel(route.name)} From ${route.from}`
+      : text.includes(route.name) && text.includes(`From ${route.from}`))
     if (!row) result.mismatches.push(`${route.name}: expected under ${route.to} from ${route.from}`)
   }
   const shownCount = (shown ?? []).reduce((total, group) => total + group.rows.filter(text => text.includes('From ')).length, 0)
@@ -238,7 +246,11 @@ try {
   await page.screenshot({ path: `${prefix}-propose-full.png`, fullPage: true, animations: 'disabled' })
   await compareRoutes('propose')
 
-  if (option('details', '0') === '1') await tap('Show trade value details')
+  if (details) {
+    await tap('Show trade value details')
+    await button('Hide trade value details').waitFor()
+    await page.locator('[aria-label="Dynasty trade analysis"]').waitFor()
+  }
   const middle = `${fixture.recipientTeamName} sends`
   await measured('add', middle, () => addFromSheet(`Add players, picks or FAAB from ${fixture.recipientTeamName}`, 1, 'player'))
   if (teams === 3) {
