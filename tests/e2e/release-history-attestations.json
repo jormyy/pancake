@@ -4089,6 +4089,13 @@
       "statementCount": 20,
       "statementsSha256": "3b9a977ed2e2d981459ff192a64e1481f3efd9ce28fd0c675e843e0964f7f806",
       "sha256": "8c2785d11518286caa4ceef40b52ea0f52da781fff2e2b6010e3c8881eb5c3bf"
+    },
+    {
+      "name": "waiver_priority_rank",
+      "version": "20270113020000",
+      "statementCount": 4,
+      "statementsSha256": "cba6a6aa99278a352b7e2e2504a8c0ad2ab7d1f4bd08957bf7f42e81bc0ce964",
+      "sha256": "1bdc00be42cda46e9b39b5d2b301d6c9c71505bbcaf71fbb62bde2945bbab47a"
     }
   ]
 }

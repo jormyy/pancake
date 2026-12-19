@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270113010000",
+  "candidateVersion": "20270113020000",
   "common": {
     "functions": [
       {
@@ -2987,6 +2987,10 @@
     {
       "filename": "20270113010000_atomic_pick_slot_refresh.sql",
       "sha256": "8c2785d11518286caa4ceef40b52ea0f52da781fff2e2b6010e3c8881eb5c3bf"
+    },
+    {
+      "filename": "20270113020000_waiver_priority_rank.sql",
+      "sha256": "1bdc00be42cda46e9b39b5d2b301d6c9c71505bbcaf71fbb62bde2945bbab47a"
     }
   ],
   "preMigration": {
