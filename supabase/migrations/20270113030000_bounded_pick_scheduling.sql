@@ -627,7 +627,11 @@ BEGIN
       CASE WHEN p_project AND NOT pick.is_used THEN projection.odds ELSE pick.projected_slot_odds END AS next_odds,
       CASE WHEN p_project AND NOT pick.is_used AND projection.id IS NOT NULL THEN p_version
         WHEN p_project AND NOT pick.is_used THEN NULL ELSE pick.slot_projection_version END AS next_version,
-      CASE WHEN p_project AND NOT pick.is_used AND projection.id IS NOT NULL THEN p_read_at
+      CASE WHEN p_project AND NOT pick.is_used AND projection.id IS NOT NULL
+          AND (pick.projected_slot IS DISTINCT FROM projection.slot
+            OR pick.projected_slot_odds IS DISTINCT FROM projection.odds
+            OR pick.slot_projection_version IS DISTINCT FROM p_version) THEN p_read_at
+        WHEN p_project AND NOT pick.is_used AND projection.id IS NOT NULL THEN pick.slot_projected_at
         WHEN p_project AND NOT pick.is_used THEN NULL ELSE pick.slot_projected_at END AS next_projected_at,
       CASE WHEN price.row->>'priced'='true' THEN price.row->'odds' WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_tier_odds END AS next_tier_odds,
       CASE WHEN price.row->>'priced'='true' THEN (price.row->>'value')::numeric WHEN p_source_version IS NULL OR (p_project AND NOT pick.is_used AND projection.id IS NULL AND pick.slot_projection_version IS NOT NULL) THEN NULL ELSE pick.predicted_trade_value END AS next_value,
