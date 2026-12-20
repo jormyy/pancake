@@ -94,8 +94,11 @@ BEGIN
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,
-      v_item.kind||CASE WHEN v_item.status='succeeded' THEN ' completed' ELSE ' failed after three attempts' END,
-      jsonb_build_object('work_id',v_item.id,'kind',v_item.kind,'key',v_item.key,'attempts',v_item.attempts,'error',p_error));
+      v_item.kind||CASE WHEN v_item.status='succeeded' THEN ' completed'
+        WHEN v_item.last_error='Superseded source publication scan' THEN ' superseded'
+        ELSE ' failed after '||v_item.attempts||' attempts' END,
+      jsonb_build_object('work_id',v_item.id,'kind',v_item.kind,'key',v_item.key,'attempts',v_item.attempts,
+        'error',COALESCE(p_error,v_item.last_error)));
   END IF;
   RETURN true;
 END;

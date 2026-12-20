@@ -2,7 +2,7 @@
 CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean;
+DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   stored private.pick_refresh_league_work%ROWTYPE; v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0); v_was_saved boolean:=false;
 BEGIN
@@ -20,6 +20,9 @@ BEGIN
     OR COALESCE(item.payload->>'historyAfter','') IN ('','00000000-0000-0000-0000-000000000000'));
   SELECT * INTO stored FROM private.pick_refresh_league_work
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation FOR UPDATE;
+  v_has_current:=FOUND AND stored.priced_revision_min IS NOT NULL;
+  -- A first history page may not replace the current stage's pricing basis with history evidence.
+  v_reset:=v_reset AND (COALESCE(item.payload->>'historyStage','')<>'history' OR NOT v_has_current);
   IF FOUND THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     UPDATE private.pick_refresh_league_work SET changed=stored.changed+v_changed_count,
