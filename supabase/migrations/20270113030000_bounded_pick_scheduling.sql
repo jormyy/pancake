@@ -375,7 +375,19 @@ DECLARE v_state jsonb; v_row private.pick_refresh_league_progress%ROWTYPE; v_ide
   v_work bigint; v_scope bigint;
 BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
-  IF v_state->>'state' IN ('done','unsupported') THEN RETURN (v_state->>'state')='done'; END IF;
+  IF v_state->>'state'='done' THEN
+    UPDATE private.pick_refresh_league_progress progress
+      SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
+        band_basis=COALESCE(v_state->>'basis',band_basis),recovery_attempts=0,
+        recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
+      WHERE progress.path=p_path AND progress.revision=p_revision
+        AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
+        AND (progress.decision IS NULL OR progress.decision='unresolved'
+          OR progress.band_basis IS DISTINCT FROM COALESCE(v_state->>'basis',progress.band_basis)
+          OR progress.recovery_attempts<>0 OR progress.recovery_basis IS NOT NULL);
+    RETURN true;
+  END IF;
+  IF v_state->>'state'='unsupported' THEN RETURN false; END IF;
   IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind=CASE WHEN p_path='source' THEN 'pick-predictions' ELSE 'pick-slot-projections' END
     AND active.league_id=p_league_id AND active.status IN ('pending','running','failed')
     AND (CASE WHEN p_path='source' THEN active.payload->>'sourceVersion'=p_revision
@@ -431,9 +443,10 @@ BEGIN
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND NOT (progress.decision='unresolved' AND progress.unsupported)
       AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3
-        AND COALESCE(progress.recovery_revision,-1)=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
-          WHERE rev.league_id=progress.league_id),0))
-      AND ((NOT progress.saved AND (progress.decision IS NULL OR progress.decision='unresolved'))
+        AND progress.recovery_basis = p_revision||':'||COALESCE(p_generation,'')||':'||
+          COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+            WHERE rev.league_id=progress.league_id),0)::text||':'||private.pick_band_digest(progress.league_id))
+      AND (progress.decision IS NULL OR progress.decision='unresolved'
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0)
