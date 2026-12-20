@@ -1581,5 +1581,48 @@ BEGIN
     'a daily continuation with an incompatible stored source restarts current and clears the old prefix');
 END;
 $$;
+DO $$
+DECLARE f record; removed record; gap record; removed_id uuid; day text:='2093-07-12'; source text:='source-delete-rule';
+  rev bigint; digest text; reconcile_after integer; state_value jsonb; decision_after text; band_after text;
+  min_after bigint; max_after bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  SELECT * INTO removed FROM pg_temp.rules_fixture(3,2093);
+  removed_id:=removed.league_id;
+  SELECT * INTO gap FROM pg_temp.rules_fixture(3,2093);
+  UPDATE public.leagues SET deleted_at=now() WHERE id=removed.league_id;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',true) ON CONFLICT(path,revision) DO NOTHING;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=gap.league_id),0) INTO rev;
+  digest:=private.pick_band_digest(gap.league_id);
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,unsupported,
+    eligibility_revision,saved,band_basis,priced_revision_min,priced_revision_max)
+    VALUES('daily',day,'',removed.league_id,true,NULL,false,0,false,NULL,NULL,NULL),
+      ('daily',day,'',gap.league_id,true,'unresolved',true,rev,true,digest,rev,rev);
+  -- A removed row is not a candidate and cannot fill a reconciliation page or trigger reconcile-next beside an
+  -- unsupported gap.
+  PERFORM private.pick_reconcile_page('daily',day,'',1);
+  SELECT count(*) INTO reconcile_after FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND payload ? 'reconcileToken';
+  PERFORM pg_temp.check_rules(removed_id IS NOT NULL AND reconcile_after=0,
+    'removed league progress is excluded from reconciliation candidates and does not spin reconcile-next');
+  PERFORM private.pick_schedule_recheck('daily',day,'',removed_id);
+  SELECT decision,band_basis,priced_revision_min,priced_revision_max INTO decision_after,band_after,min_after,max_after
+    FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=removed_id;
+  PERFORM pg_temp.check_rules(decision_after='ineligible' AND band_after='removed' AND min_after=0 AND max_after=0,
+    'recheck retires removed progress with complete terminal evidence');
+  -- Source keeps a soft-deleted league that still has seasons (released source rule), while removing seasonless rows.
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at=now() WHERE id;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+    SELECT gen_random_uuid(),removed_id,2093,1,removed.member_ids[1],removed.member_ids[1];
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('source',source,'gen',true) ON CONFLICT(path,revision) DO UPDATE SET generation=EXCLUDED.generation,scan_complete=true;
+  state_value:=private.pick_league_state('source',source,'gen',removed_id);
+  PERFORM pg_temp.check_rules(state_value->>'state'<>'done' OR NOT COALESCE((state_value->>'removed')::boolean,false),
+    'a soft-deleted source league with seasons is not certified done by the daily removal shortcut');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

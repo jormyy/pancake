@@ -342,8 +342,12 @@ BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
-  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NULL)
-    OR (p_path='daily' AND NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)) THEN
+  -- Daily retires a soft-deleted or seasonless league; the released source rule keeps soft-deleted leagues that
+  -- still have a season because source admission, pricing, coverage and release all include them. A league with no
+  -- seasons is retired on both paths, matching source admission and legacy completion.
+  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id)
+    OR NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)
+    OR (p_path='daily' AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NOT NULL)) THEN
     RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,
       'unsupported',false,'removed',true,'projectionOnly',false);
   END IF;
@@ -448,6 +452,16 @@ DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_s
   v_work bigint;
 BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
+  IF v_state->>'state'='done' AND COALESCE((v_state->>'removed')::boolean,false) THEN
+    -- Retire removed league rows with complete terminal evidence so candidate filters no longer select them; a later
+    -- restoration or season change makes the removed basis differ from the live digest and schedules them again.
+    UPDATE private.pick_refresh_league_progress progress SET decision='ineligible',saved=true,band_basis='removed',
+      priced_revision_min=0,priced_revision_max=0,defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,
+      defer_exhausted=false,defer_basis=NULL,updated_at=now()
+      WHERE progress.path=p_path AND progress.revision=p_revision
+        AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
+    RETURN true;
+  END IF;
   IF v_state->>'state'='done' THEN
     UPDATE private.pick_refresh_league_progress progress
       SET decision=CASE WHEN COALESCE((v_state->>'projectionOnly')::boolean,false) THEN 'projection-only'
@@ -518,6 +532,9 @@ DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_count in
 BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
+      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
+        AND (league.deleted_at IS NULL OR p_path='source'))
+      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)
       AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
         OR (progress.defer_basis IS NOT NULL
           AND progress.defer_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))

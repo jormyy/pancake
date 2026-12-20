@@ -6,6 +6,16 @@ DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_s
   v_work bigint;
 BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
+  IF v_state->>'state'='done' AND COALESCE((v_state->>'removed')::boolean,false) THEN
+    -- Retire removed league rows with complete terminal evidence so candidate filters no longer select them; a later
+    -- restoration or season change makes the removed basis differ from the live digest and schedules them again.
+    UPDATE private.pick_refresh_league_progress progress SET decision='ineligible',saved=true,band_basis='removed',
+      priced_revision_min=0,priced_revision_max=0,defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,
+      defer_exhausted=false,defer_basis=NULL,updated_at=now()
+      WHERE progress.path=p_path AND progress.revision=p_revision
+        AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
+    RETURN true;
+  END IF;
   IF v_state->>'state'='done' THEN
     UPDATE private.pick_refresh_league_progress progress
       SET decision=CASE WHEN COALESCE((v_state->>'projectionOnly')::boolean,false) THEN 'projection-only'

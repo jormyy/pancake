@@ -9,8 +9,12 @@ BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
-  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NULL)
-    OR (p_path='daily' AND NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)) THEN
+  -- Daily retires a soft-deleted or seasonless league; the released source rule keeps soft-deleted leagues that
+  -- still have a season because source admission, pricing, coverage and release all include them. A league with no
+  -- seasons is retired on both paths, matching source admission and legacy completion.
+  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id)
+    OR NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)
+    OR (p_path='daily' AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NOT NULL)) THEN
     RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,
       'unsupported',false,'removed',true,'projectionOnly',false);
   END IF;
