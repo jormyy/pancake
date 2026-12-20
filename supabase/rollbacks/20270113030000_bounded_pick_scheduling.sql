@@ -178,10 +178,10 @@ UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,n
 WHERE kind='pick-slot-projections' AND league_id IS NULL AND status IN ('pending','running','failed');
 DELETE FROM private.retention_status WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions');
+   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions','private.trade_revaluation_scan_pages','private.trade_estimate_reanalysis_cursors','private.trade_scan_revisions');
 DELETE FROM private.retention_rules WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions');
+   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions','private.trade_revaluation_scan_pages','private.trade_estimate_reanalysis_cursors','private.trade_scan_revisions');
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;
@@ -206,6 +206,42 @@ DROP TRIGGER pick_coverage_invalidate_leagues_delete ON public.leagues;
 DROP TRIGGER pick_coverage_wake_totals_insert ON analytics.player_season_totals;
 DROP TRIGGER pick_coverage_wake_totals_update ON analytics.player_season_totals;
 DROP TRIGGER pick_coverage_wake_totals_delete ON analytics.player_season_totals;
+DROP TRIGGER trade_input_insert ON public.trades;
+DROP TRIGGER trade_input_update ON public.trades;
+DROP TRIGGER trade_input_delete ON public.trades;
+DROP TRIGGER trade_input_truncate ON public.trades;
+DROP TRIGGER trade_input_insert ON public.trade_items;
+DROP TRIGGER trade_input_update ON public.trade_items;
+DROP TRIGGER trade_input_delete ON public.trade_items;
+DROP TRIGGER trade_input_truncate ON public.trade_items;
+DROP TRIGGER trade_input_insert ON public.draft_picks;
+DROP TRIGGER trade_input_update ON public.draft_picks;
+DROP TRIGGER trade_input_delete ON public.draft_picks;
+DROP TRIGGER trade_input_truncate ON public.draft_picks;
+DROP TRIGGER trade_input_insert ON public.snake_draft_picks;
+DROP TRIGGER trade_input_update ON public.snake_draft_picks;
+DROP TRIGGER trade_input_delete ON public.snake_draft_picks;
+DROP TRIGGER trade_input_truncate ON public.snake_draft_picks;
+DROP TRIGGER trade_input_insert ON public.league_members;
+DROP TRIGGER trade_input_update ON public.league_members;
+DROP TRIGGER trade_input_delete ON public.league_members;
+DROP TRIGGER trade_input_truncate ON public.league_members;
+DROP TRIGGER trade_input_insert ON public.faab_balances;
+DROP TRIGGER trade_input_update ON public.faab_balances;
+DROP TRIGGER trade_input_delete ON public.faab_balances;
+DROP TRIGGER trade_input_truncate ON public.faab_balances;
+DROP TRIGGER trade_input_insert ON public.leagues;
+DROP TRIGGER trade_input_update ON public.leagues;
+DROP TRIGGER trade_input_delete ON public.leagues;
+DROP TRIGGER trade_input_truncate ON public.leagues;
+DROP TRIGGER trade_input_insert ON public.league_seasons;
+DROP TRIGGER trade_input_update ON public.league_seasons;
+DROP TRIGGER trade_input_delete ON public.league_seasons;
+DROP TRIGGER trade_input_truncate ON public.league_seasons;
+DROP TRIGGER trade_input_insert ON private.screen_refresh_queue;
+DROP TRIGGER trade_input_update ON private.screen_refresh_queue;
+DROP TRIGGER trade_input_delete ON private.screen_refresh_queue;
+DROP TRIGGER trade_input_truncate ON private.screen_refresh_queue;
 -- Restore the original dispatcher before dropping the monitoring function it used in the new version.
 -- Canonical SQL source for public.dispatch_work.
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
@@ -406,6 +442,10 @@ DROP FUNCTION IF EXISTS private.reserve_trade_reanalysis_day(uuid);
 ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_date;
 DROP TABLE IF EXISTS private.trade_revaluation_scan_progress;
 DROP TABLE IF EXISTS private.trade_revaluation_scan_consumptions;
+DROP TABLE IF EXISTS private.trade_revaluation_scan_pages;
+DROP TABLE IF EXISTS private.trade_estimate_reanalysis_cursors;
+DROP TABLE IF EXISTS private.trade_scan_revisions;
+DROP FUNCTION IF EXISTS private.track_trade_scan_revision();
 DROP FUNCTION IF EXISTS private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,jsonb);
 DROP FUNCTION IF EXISTS private.trade_revaluation_input_versions(uuid,uuid,uuid,integer);
 
@@ -1542,6 +1582,44 @@ RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEF
   FROM open_trades trade CROSS JOIN context CROSS JOIN versions CROSS JOIN temporal
   LEFT JOIN asset_values asset ON asset.trade_id=trade.id LEFT JOIN pick_values pick ON pick.trade_id=trade.id
   LEFT JOIN balance_values balance ON balance.trade_id=trade.id;
+$$;
+
+
+CREATE OR REPLACE FUNCTION private.trade_revaluation_source_version(p_season_id uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  WITH context AS MATERIALIZED (
+    SELECT current_season.id,season.league_id,current_season.season_year,league.roster_size,league.scoring_settings,
+      league.faab_starting_budget,league.future_pick_years,queued.averages_initialized,
+      (SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id) AS teams
+    FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id AND league.deleted_at IS NULL
+    JOIN public.league_seasons current_season ON current_season.league_id=league.id AND current_season.is_current
+    LEFT JOIN private.screen_refresh_queue queued ON queued.league_season_id=current_season.id
+    WHERE season.id=p_season_id
+  ), open_trades AS MATERIALIZED (
+    SELECT trade.id FROM public.trades trade JOIN context ON context.league_id=trade.league_id WHERE trade.status IN ('pending','accepted')
+  ), assets AS MATERIALIZED (
+    SELECT item.* FROM public.trade_items item JOIN open_trades trade ON trade.id=item.trade_id
+  )
+  SELECT md5(jsonb_build_array('trade-scan-v2',to_jsonb(context),
+    (now() AT TIME ZONE 'America/New_York')::date,
+    (SELECT jsonb_agg(id ORDER BY id) FROM open_trades),
+    (SELECT jsonb_agg(jsonb_build_array(source,scope,revision) ORDER BY source,scope) FROM (
+      SELECT source,scope,sum(revision)+CASE WHEN source='public.players' AND scope=''
+        THEN GREATEST(COALESCE(NULLIF(current_setting('pancake.trade_player_revision',true),'')::bigint,0)-1,0) ELSE 0 END AS revision
+      FROM private.trade_input_revisions WHERE scope IN ('',context.league_id::text,context.id::text)
+      GROUP BY source,scope) versions),
+    (SELECT jsonb_agg(jsonb_build_array(trade_id,id,from_member_id,to_member_id,player_id,pick_id,faab_amount) ORDER BY trade_id,id) FROM assets),
+    (SELECT jsonb_agg(jsonb_build_array(pick.id,pick.season_year,pick.round,pick.current_owner_id,pick.original_owner_id,
+      member.team_name,slot.pick_in_round,pick.predicted_trade_value,pick.predicted_value_bands,
+      pick.prediction_version,pick.prediction_source_sha256) ORDER BY pick.id)
+      FROM public.draft_picks pick JOIN public.league_members member ON member.id=pick.original_owner_id
+      LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id
+      WHERE pick.id IN(SELECT pick_id FROM assets)),
+    (SELECT jsonb_agg(jsonb_build_array(member.id,COALESCE(balance.balance,context.faab_starting_budget)) ORDER BY member.id)
+      FROM public.league_members member LEFT JOIN public.faab_balances balance
+        ON balance.member_id=member.id AND balance.league_season_id=context.id
+      WHERE member.league_id=context.league_id AND member.id IN(SELECT from_member_id FROM assets))
+  )::text) FROM context WHERE EXISTS(SELECT 1 FROM open_trades);
 $$;
 
 

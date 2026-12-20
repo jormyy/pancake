@@ -4,8 +4,8 @@
 CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,
   p_after uuid DEFAULT NULL,p_context jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE queued integer:=0; selected_league uuid; source_version text; page_fingerprints jsonb; v_accumulated jsonb:='{}';
-  v_fingerprints jsonb; v_after uuid:=p_after; v_limit integer:=100; v_last uuid; v_has_more boolean;
+DECLARE queued integer:=0; selected_league uuid; source_version text; page_fingerprints jsonb;
+  v_fingerprints jsonb:='{}'; v_after uuid:=p_after; v_limit integer:=100; v_last uuid; v_has_more boolean;
   v_busy boolean:=false; v_progress private.trade_revaluation_scan_progress%ROWTYPE; v_payload jsonb; v_work bigint;
   v_try integer; v_trade_id uuid; v_legacy_cursor boolean:=false; v_coherent boolean:=true; v_found boolean;
   v_generation text:=COALESCE(p_context->>'generation','');
@@ -56,6 +56,7 @@ BEGIN
     END IF;
     -- A new ordered pass replaces an abandoned or superseded prefix only from its first page.
     DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_pages WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     v_found:=false;
@@ -65,6 +66,7 @@ BEGIN
     DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_pages WHERE league_season_id=p_season_id;
     v_found:=false;
   END IF;
   IF v_after IS NOT NULL THEN
@@ -72,12 +74,12 @@ BEGIN
       IF v_progress.after_trade IS DISTINCT FROM p_after THEN
         RAISE EXCEPTION 'Trade revaluation scan cursor is out of order.' USING ERRCODE='PT409';
       END IF;
-      v_accumulated:=COALESCE(v_progress.fingerprints,'{}'::jsonb);
       v_coherent:=v_progress.coherent;
     ELSIF v_generation<>'' OR p_context ? 'sourcePublication' OR v_caller IS NOT NULL THEN
       -- A modern continuation whose prefix is gone is either stale behind another pass or restarts page one.
       IF v_consumed_other THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
       v_after:=NULL; v_found:=false; v_coherent:=true; v_legacy_cursor:=false;
+      DELETE FROM private.trade_revaluation_scan_pages WHERE league_season_id=p_season_id;
     ELSE
       v_legacy_cursor:=true;
       v_coherent:=false;
@@ -99,7 +101,6 @@ BEGIN
         AND item.key=keys.key_name||':'||p_model||':latest' AND item.status='running') INTO v_busy;
   END IF;
   IF NOT v_busy THEN
-  v_fingerprints:=v_accumulated||page_fingerprints;
   FOR v_trade_id IN SELECT keys.key_name::uuid FROM jsonb_object_keys(page_fingerprints) AS keys(key_name) ORDER BY keys.key_name LOOP
     IF private.refresh_queue_trade_revaluation(v_trade_id,page_fingerprints->>v_trade_id::text,p_model) THEN
       queued:=queued+1;
@@ -142,6 +143,7 @@ BEGIN
   END IF;
   IF v_last IS NULL THEN
     DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_pages WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     IF NOT v_legacy_cursor THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
     RETURN jsonb_build_object('queued',queued);
@@ -149,10 +151,13 @@ BEGIN
   IF v_has_more THEN
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     IF v_coherent THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
+    INSERT INTO private.trade_revaluation_scan_pages AS stored(league_season_id,after_trade,fingerprints,created_at)
+      VALUES(p_season_id,v_last,page_fingerprints,now())
+      ON CONFLICT(league_season_id,after_trade) DO UPDATE SET fingerprints=EXCLUDED.fingerprints,created_at=now();
     INSERT INTO private.trade_revaluation_scan_progress AS stored(league_season_id,generation,model_version,source_version,pass,fingerprints,after_trade,coherent,updated_at)
-      VALUES(p_season_id,v_generation,p_model,source_version,v_pass,v_fingerprints,v_last,v_coherent,now())
+      VALUES(p_season_id,v_generation,p_model,source_version,v_pass,'{}'::jsonb,v_last,v_coherent,now())
       ON CONFLICT(league_season_id) DO UPDATE SET generation=EXCLUDED.generation,model_version=EXCLUDED.model_version,source_version=EXCLUDED.source_version,
-        pass=EXCLUDED.pass,fingerprints=EXCLUDED.fingerprints,after_trade=EXCLUDED.after_trade,coherent=EXCLUDED.coherent,updated_at=now();
+        pass=EXCLUDED.pass,fingerprints='{}'::jsonb,after_trade=EXCLUDED.after_trade,coherent=EXCLUDED.coherent,updated_at=now();
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,'scanPass',v_pass,'scanModel',p_model,'after',v_last);
     FOR v_try IN 1..8 LOOP
@@ -168,6 +173,15 @@ BEGIN
   END IF;
   DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
   IF v_coherent AND source_version IS NOT NULL AND p_model IS NOT NULL THEN
+    SELECT COALESCE(jsonb_object_agg(entry.key,entry.value),'{}'::jsonb) INTO v_fingerprints
+    FROM (
+      SELECT page.fingerprints FROM (
+        SELECT pages.after_trade,pages.fingerprints FROM private.trade_revaluation_scan_pages pages
+        WHERE pages.league_season_id=p_season_id
+        UNION ALL
+        SELECT v_last,page_fingerprints
+      ) page ORDER BY page.after_trade
+    ) pages CROSS JOIN LATERAL jsonb_each_text(pages.fingerprints) entry(key,value);
     INSERT INTO private.trade_revaluation_scans AS stored(league_season_id,source_version,model_version,next_change_at,fingerprints)
       VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),v_fingerprints)
     ON CONFLICT(league_season_id) DO UPDATE SET source_version=EXCLUDED.source_version,model_version=EXCLUDED.model_version,
@@ -180,6 +194,7 @@ BEGIN
     DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
   END IF;
+  DELETE FROM private.trade_revaluation_scan_pages WHERE league_season_id=p_season_id;
   RETURN jsonb_build_object('queued',queued);
 END;
 $$;

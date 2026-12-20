@@ -1,6 +1,6 @@
 CREATE OR REPLACE FUNCTION private.retain_pick_refresh_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout='100ms' SET statement_timeout='3s' AS $$
-DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0;
+DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0; scan_pages_count bigint:=0; reanalysis_cursor_count bigint:=0;
 BEGIN
   -- Superseded generation progress is drained first in bounded batches, locking its parent run row before rows;
   -- remaining progress of runs completed more than 90 days ago is drained next under the same locked parent.
@@ -66,9 +66,23 @@ BEGIN
           AND item.payload->>'seasonId'=candidate.league_season_id::text)
       ORDER BY candidate.updated_at LIMIT 1000);
   GET DIAGNOSTICS scan_progress_count=ROW_COUNT;
+  DELETE FROM private.trade_revaluation_scan_pages pages
+    WHERE pages.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_pages candidate
+      WHERE candidate.created_at<p_now-interval '1 day'
+        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+          AND item.status IN ('pending','running','failed')
+          AND item.payload->>'seasonId'=candidate.league_season_id::text)
+        AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_progress progress
+          WHERE progress.league_season_id=candidate.league_season_id AND progress.updated_at>=p_now-interval '1 day')
+      ORDER BY candidate.created_at LIMIT 1000);
+  GET DIAGNOSTICS scan_pages_count=ROW_COUNT;
+  DELETE FROM private.trade_estimate_reanalysis_cursors WHERE updated_at<p_now-interval '90 days';
+  GET DIAGNOSTICS reanalysis_cursor_count=ROW_COUNT;
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count,
-    'private.trade_revaluation_scan_progress',scan_progress_count);
+    'private.trade_revaluation_scan_progress',scan_progress_count,
+    'private.trade_revaluation_scan_pages',scan_pages_count,
+    'private.trade_estimate_reanalysis_cursors',reanalysis_cursor_count);
 END;
 $$;
