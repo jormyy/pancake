@@ -47,7 +47,8 @@ BEGIN
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
-    UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
+    UPDATE private.pick_refresh_league_progress SET saved=true,
+      decision=CASE WHEN v_reset THEN NULL ELSE decision END,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
