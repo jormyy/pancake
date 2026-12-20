@@ -42,7 +42,7 @@ BEGIN
     AND payload->>'targetTradeId'=(SELECT t.id::text FROM public.trades t WHERE t.status IN('pending','accepted','completed')
       AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version='onenumber-trade-curve-v6')
       ORDER BY t.id LIMIT 1)),
-    'PANC-61 part 2 queues re-analysis for the first missing trade with its own target payload');
+    'queues re-analysis for the first missing trade with its own target payload');
   round:=0; saved_count:=0; successor_while_running:=false;
   LOOP
     round:=round+1;
@@ -90,6 +90,51 @@ BEGIN
   PERFORM public.cleanup_trade_estimate_quotes();
   PERFORM private.retain_trade_estimate_quotes();
   PERFORM pg_temp.check_rules((SELECT count(*)=28 FROM public.trade_estimate_quotes q WHERE q.id IN(SELECT quote_id FROM public.trade_estimate_history WHERE trade_id=ANY(ids))),'both retention paths keep original and reanalysed quotes');
+END;
+$$;
+DO $$
+DECLARE f record; target uuid; work_id bigint; queued bigint; pending_count integer;
+BEGIN
+  -- First missing trade for this run is deterministic; the running caller is that target.
+  SELECT t.id INTO target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version='exclude-run')
+    ORDER BY t.id LIMIT 1;
+  INSERT INTO private.work_items(kind,key,status,attempts,lease_token,lease_until,payload)
+    VALUES('trade-estimate','reanalysis:exclude-run:'||target::text,'running',1,gen_random_uuid(),now()+interval '5 minutes',
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion','exclude-run','targetTradeId',target))
+    RETURNING id INTO work_id;
+  queued:=public.queue_trade_estimate_reanalysis('exclude-run',work_id);
+  SELECT count(*) INTO pending_count FROM private.work_items item WHERE item.kind='trade-estimate'
+    AND item.id<>work_id AND item.status='pending' AND item.payload->>'runVersion'='exclude-run'
+    AND item.payload->>'targetTradeId'=target::text;
+  PERFORM pg_temp.check_rules(queued=1 AND pending_count=1,
+    'a running caller is not counted as its own runnable successor');
+END;
+$$;
+DO $$
+DECLARE f record; missing uuid[]; n integer; target uuid; queued bigint; pending_target text;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9593);
+  FOR n IN 1..52 LOOP
+    target:=gen_random_uuid();
+    INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+      VALUES(target,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'pending');
+  END LOOP;
+  SELECT array_agg(t.id ORDER BY t.id) INTO missing FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version='past-fifty');
+  PERFORM pg_temp.check_rules(array_length(missing,1)>52,'fixture has more than fifty missing trades');
+  FOR n IN 1..51 LOOP
+    INSERT INTO private.work_items(kind,key,status,completed_at,payload)
+      SELECT 'trade-estimate','reanalysis:past-fifty:'||missing[n]::text||CASE WHEN rec=0 THEN '' ELSE ':recovery:'||rec::text END,
+        'succeeded',now(),jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion','past-fifty',
+          'targetTradeId',missing[n]::text)
+      FROM generate_series(0,3) rec;
+  END LOOP;
+  queued:=public.queue_trade_estimate_reanalysis('past-fifty');
+  SELECT payload->>'targetTradeId' INTO pending_target FROM private.work_items
+    WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'='past-fifty' ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules(queued=1 AND pending_target=missing[52]::text,
+    'queue skips more than fifty exhausted targets and reaches the next independent trade');
 END;
 $$;
 SELECT count(*) AS passed_checks FROM rules_checks;

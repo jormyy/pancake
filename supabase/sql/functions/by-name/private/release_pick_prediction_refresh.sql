@@ -63,6 +63,9 @@ BEGIN
     END IF;
   END IF;
   v_enqueued:=public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
+  IF v_enqueued<0 THEN
+    RAISE EXCEPTION 'Trade re-analysis recovery is exhausted.' USING ERRCODE='PT409';
+  END IF;
   UPDATE private.pick_refresh_runs SET rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;

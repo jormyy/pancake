@@ -90,11 +90,17 @@ export async function revalueTrade(userId: string, memberId: string, tradeId: st
   return published.data ? revaluation : null
 }
 
-export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_VERSION) {
-  const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', { p_run: runVersion })
-  if (batch.error) throwDb(batch.error)
+export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_VERSION,
+  targetTradeId: string | null = null, excludeWorkId: number | null = null) {
+  let tradeIds: string[] = []
+  if (targetTradeId) tradeIds = [targetTradeId]
+  else {
+    const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', { p_run: runVersion })
+    if (batch.error) throwDb(batch.error)
+    tradeIds = batch.data ?? []
+  }
   let updated = 0
-  for (const tradeId of batch.data ?? []) {
+  for (const tradeId of tradeIds) {
     const result = await supabase.rpc('get_trade_estimate_reanalysis_inputs', { p_trade_id: tradeId, p_run: runVersion })
     if (result.error) throwDb(result.error)
     if (!result.data) continue
@@ -105,7 +111,9 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
     if (saved.error) throwDb(saved.error)
     updated++
   }
-  const queued = await supabase.rpc('queue_trade_estimate_reanalysis', { p_run: runVersion })
+  const queued = await supabase.rpc('queue_trade_estimate_reanalysis', {
+    p_run: runVersion, p_exclude_work_id: excludeWorkId,
+  })
   if (queued.error) throwDb(queued.error)
   if (Number(queued.data) < 0) throw new Error('Trade re-analysis recovery is exhausted for every missing target.')
   return { updated, queued: Number(queued.data) > 0 }

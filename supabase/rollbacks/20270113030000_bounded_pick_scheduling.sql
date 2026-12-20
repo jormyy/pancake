@@ -238,6 +238,7 @@ END;
 $$;
 
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
+DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint);
 DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
