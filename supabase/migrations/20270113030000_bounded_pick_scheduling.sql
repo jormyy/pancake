@@ -119,7 +119,8 @@ INSERT INTO private.work_kinds(kind,function_name) VALUES('pick-source-completio
 CREATE OR REPLACE FUNCTION private.pick_work_lease_current(
   p_work_id bigint,
   p_league_id uuid DEFAULT NULL,
-  p_require_matching_league boolean DEFAULT false
+  p_require_matching_league boolean DEFAULT false,
+  p_allow_legacy_root boolean DEFAULT false
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE invocation text:=nullif(nullif(current_setting('request.headers',true),'')::jsonb->>'x-pancake-work-key','');
   owner_token uuid; current_source text; v_item private.work_items%ROWTYPE;
@@ -153,7 +154,15 @@ BEGIN
         OR (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL
           AND invocation IS NOT NULL AND v_item.invocation_key=invocation::uuid)),false);
   END IF;
-  IF v_item.league_id IS NULL OR v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
+  IF v_item.league_id IS NULL THEN
+    -- The released source worker saves every league through its keyed, generation-less source root. Only the
+    -- current atomic save call positively identifies that released path; history and modern roots stay fenced.
+    IF p_require_matching_league AND p_allow_legacy_root
+      AND v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
+      AND COALESCE(v_item.payload->>'generation','')='' THEN RETURN true; END IF;
+    RETURN false;
+  END IF;
+  IF v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
   IF v_item.kind='pick-slot-projections' THEN
     RETURN true;
   END IF;
@@ -472,7 +481,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean;
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -486,7 +495,7 @@ BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state
     WHERE state.id AND state.content_sha256 IS NOT DISTINCT FROM p_source_version FOR SHARE;
   IF NOT FOUND THEN RETURN jsonb_build_object('stale','source','updated',0,'projected',0,'priced',0); END IF;
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,true) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
@@ -609,7 +618,7 @@ BEGIN
   END IF;
 
   -- Locks can wait behind a user trade, so the lease that admitted this call is checked again before publication.
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,true) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);
@@ -690,7 +699,50 @@ BEGIN
           'new','{}'::jsonb,'old','{}'::jsonb,'errors','[]'::jsonb))))
       ON CONFLICT(transaction_id,topic) DO UPDATE SET changes=pending.changes||EXCLUDED.changes;
   END IF;
-  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced);
+  -- A daily current save may skip history only when every used pick already carries this source and these exact
+  -- resolved bands, or a removed slot has no stale price to clean up; any uncertain item still pages history.
+  IF p_source_version IS NOT NULL THEN
+    WITH bands AS MATERIALIZED (
+      SELECT value.round,value.draft_year,value.tier,value.trade_value
+      FROM public.get_dynasty_pick_values(p_league_id) value
+    ), used AS (
+      SELECT pick.season_year AS draft_year,pick.round,pick.predicted_at,pick.prediction_source_sha256,
+        pick.predicted_value_bands,pick.predicted_trade_value,pick.predicted_tier_odds,pick.prediction_details,
+        slot.pick_in_round
+      FROM public.draft_picks pick
+      LEFT JOIN LATERAL (
+        SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+        WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+        ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
+      ) slot ON true
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+    ), checked AS (
+      SELECT used.*,resolved.values
+      FROM used LEFT JOIN LATERAL (
+        SELECT band.values FROM (
+          SELECT band.draft_year FROM bands band WHERE band.round=used.round
+          ORDER BY abs(band.draft_year-used.draft_year),band.draft_year LIMIT 1
+        ) nearest
+        JOIN LATERAL (
+          SELECT jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
+          FROM bands band WHERE band.round=used.round AND band.draft_year=nearest.draft_year
+        ) band ON true
+      ) resolved ON true
+    )
+    SELECT NOT EXISTS(
+      SELECT 1 FROM checked
+      WHERE CASE WHEN checked.pick_in_round IS NULL THEN
+          checked.predicted_at IS NOT NULL OR checked.predicted_trade_value IS NOT NULL
+            OR checked.predicted_value_bands IS NOT NULL OR checked.predicted_tier_odds IS NOT NULL
+            OR checked.prediction_details IS NOT NULL
+        ELSE checked.predicted_at IS NULL
+          OR checked.prediction_source_sha256 IS DISTINCT FROM p_source_version
+          OR checked.predicted_value_bands IS DISTINCT FROM checked.values OR checked.values IS NULL
+        END
+    ) INTO v_history_current;
+  END IF;
+  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced,'historyCurrent',v_history_current);
 END;
 $$;
 
@@ -882,8 +934,8 @@ BEGIN
     -- A deletion or corrected input can invalidate a day after its scan finished. Re-enter here as a bounded
     -- coordinator reconciliation so the open day can complete once no unfinished unit or stale basis remains.
     IF run.completed_at IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status<>'succeeded'
-      AND NOT (item.status='dead' AND item.last_error='Superseded by pricing basis reset')) THEN
+      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text
+      AND item.status IN ('pending','running','failed')) THEN
       FOR v_target IN
         SELECT progress.league_id,COALESCE(rev.revision,0) AS league_revision,digest.bands
         FROM private.pick_refresh_league_progress progress
@@ -915,6 +967,7 @@ BEGIN
             jsonb_build_object('leagueId',v_target.league_id,'day',run_day),v_target.league_id);
           IF work IS NOT NULL THEN
             UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+            terminal_state=NULL,
               decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
               validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
@@ -1331,7 +1384,7 @@ BEGIN
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
-        RETURN COALESCE(v_id,p_work_id);
+        IF v_id IS NOT NULL THEN RETURN v_id; END IF;
       END IF;
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
@@ -1688,33 +1741,46 @@ BEGIN
     ON CONFLICT(path,revision,generation,league_id) DO NOTHING;
     v_seq:=v_run.coverage_seq;
     -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
-    -- per league input revision so the first 32 places cannot repeat forever.
+    -- per league input revision and effective band basis, so a changed floor gets its own bounded attempts and an
+    -- exhausted basis stays visibly reset instead of passing completion.
     FOR target IN
-      SELECT league.id,rev.revision AS league_revision FROM private.pick_refresh_league_progress scanned
+      SELECT league.id,COALESCE(rev.revision,0) AS league_revision,digest.bands
+      FROM private.pick_refresh_league_progress scanned
       JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
+      CROSS JOIN LATERAL (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+        ORDER BY draft_year,round,tier),'')) AS bands FROM public.get_dynasty_pick_values(league.id)) digest
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
           AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-          AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands))
         AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
           AND scanned.eligibility_revision=COALESCE(rev.revision,0))
-        AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
+        AND (SELECT count(*) FROM private.work_items prior
+          WHERE prior.kind='pick-predictions' AND prior.payload->>'sourceVersion'=p_source_version
+            AND COALESCE(prior.payload->>'generation','')=v_run.generation
+            AND prior.key LIKE 'source:'||p_source_version||':'||v_run.generation||':recover:'||league.id::text||':'
+              ||COALESCE(rev.revision,0)::text||':'||digest.bands||':%')<3
       ORDER BY league.id LIMIT 32
     LOOP
       IF private.work_enqueue('pick-predictions',
-        'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'||(v_seq+1)::text,now(),
+        'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'
+          ||target.league_revision::text||':'||target.bands||':'||(v_seq+1)::text,now(),
         jsonb_build_object('leagueId',target.id,'sourceVersion',p_source_version,'generation',v_run.generation),target.id) IS NOT NULL THEN
         v_seq:=v_seq+1;
         UPDATE private.pick_refresh_runs SET coverage_seq=v_seq WHERE path='source' AND revision=p_source_version
           AND generation=v_run.generation;
         v_repair_enqueued:=true;
         UPDATE private.pick_refresh_league_progress SET
-          recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
-          recovery_revision=COALESCE(target.league_revision,0),band_basis='reset',stage='current',stage_cursor=NULL,
-          decision='unresolved',eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          recovery_attempts=(SELECT count(*) FROM private.work_items prior
+            WHERE prior.kind='pick-predictions' AND prior.payload->>'sourceVersion'=p_source_version
+              AND COALESCE(prior.payload->>'generation','')=v_run.generation
+              AND prior.key LIKE 'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'
+                ||target.league_revision::text||':'||target.bands||':%'),
+          recovery_revision=target.league_revision,band_basis='reset',stage='current',stage_cursor=NULL,
+          terminal_state=NULL,decision='unresolved',eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
@@ -1730,37 +1796,49 @@ BEGIN
       SELECT 1 FROM private.pick_refresh_league_progress scanned
       JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
+      CROSS JOIN LATERAL (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+        ORDER BY draft_year,round,tier),'')) AS bands FROM public.get_dynasty_pick_values(league.id)) digest
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
           AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-          AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))) THEN
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands))) THEN
       -- Keep exhausted stale bases visibly reset instead of letting a later finish or dashboard mistake them for
       -- current coverage; if no repair was queued this pass, wake a bounded coordinator to re-evaluate drift.
       UPDATE private.pick_refresh_league_progress scanned SET band_basis='reset',stage='current',stage_cursor=NULL,
-        updated_at=now()
+        terminal_state=NULL,updated_at=now()
         FROM private.pick_refresh_league_revisions rev
         WHERE rev.league_id=scanned.league_id
           AND scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
-          AND scanned.recovery_attempts>=3 AND scanned.recovery_revision=COALESCE(rev.revision,0)
+          AND (SELECT count(*) FROM private.work_items prior
+            WHERE prior.kind='pick-predictions' AND prior.payload->>'sourceVersion'=p_source_version
+              AND COALESCE(prior.payload->>'generation','')=v_run.generation
+              AND prior.key LIKE 'source:'||p_source_version||':'||v_run.generation||':recover:'||scanned.league_id::text||':'
+                ||COALESCE(rev.revision,0)::text||':'||(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id))||':%')>=3
           AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
             AND scanned.eligibility_revision=COALESCE(rev.revision,0))
           AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-            AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id)));
+            AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+              ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id)));
       IF NOT v_repair_enqueued AND EXISTS(
         SELECT 1 FROM private.pick_refresh_league_progress scanned
         JOIN public.leagues league ON league.id=scanned.league_id
         LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
         WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
           AND scanned.scanned AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
           AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
             AND scanned.eligibility_revision=COALESCE(rev.revision,0))
           AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-            AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id)))) THEN
+            AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))
+          AND (SELECT count(*) FROM private.work_items prior
+            WHERE prior.kind='pick-predictions' AND prior.payload->>'sourceVersion'=p_source_version
+              AND COALESCE(prior.payload->>'generation','')=v_run.generation
+              AND prior.key LIKE 'source:'||p_source_version||':'||v_run.generation||':recover:'||league.id::text||':'
+                ||COALESCE(rev.revision,0)::text||':'||(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))||':%')<3) THEN
         UPDATE private.pick_refresh_runs SET coverage_seq=coverage_seq+1
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
           RETURNING coverage_seq INTO v_seq;
@@ -2246,6 +2324,7 @@ BEGIN
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
         WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
+      terminal_state=CASE WHEN v_reset THEN NULL ELSE stored.terminal_state END,
       priced_revision_min=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_max
@@ -2480,6 +2559,13 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
+  -- headerless against a lease whose owner is gone.
+  IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
+    UPDATE private.work_items child SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,
+      last_error='Orphaned by finished owner'
+      WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running';
+  END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
     AND ((NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
@@ -2540,7 +2626,7 @@ BEGIN
           jsonb_build_object('leagueId',v_item.league_id,'day',v_item.payload->>'day'),v_item.league_id);
         IF v_scope IS NOT NULL THEN
           UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-            decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+            terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
             validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,recovery_attempts=v_attempt,
             recovery_revision=COALESCE(v_revision,0),updated_at=now()
             WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
@@ -2553,7 +2639,7 @@ BEGIN
         END IF;
       ELSE
         UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           updated_at=now()
           WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
             AND progress.league_id=v_item.league_id;
@@ -2564,7 +2650,7 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
       AND pending.id<>v_item.id
       AND NOT (pending.status='dead' AND pending.last_error='Superseded by pricing basis reset')
-      AND pending.status<>'succeeded' AND pending.payload->>'day'=v_item.payload->>'day') THEN
+      AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
       FOR v_target IN
         SELECT progress.league_id,COALESCE(rev.revision,0) AS league_revision,digest.bands
         FROM private.pick_refresh_league_progress progress
@@ -2596,7 +2682,7 @@ BEGIN
             jsonb_build_object('leagueId',v_target.league_id,'day',v_item.payload->>'day'),v_target.league_id);
           IF v_scope IS NOT NULL THEN
             UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-              decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+              terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
               validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
@@ -3278,7 +3364,7 @@ GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.ge
   public.complete_pick_prediction_refresh(text,bigint) TO service_role;
 REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),private.ensure_pick_refresh_run(text,text),
   private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean),
-  private.continue_pick_source_completion(text,bigint),private.pick_work_lease_current(bigint,uuid,boolean),
+  private.continue_pick_source_completion(text,bigint),private.pick_work_lease_current(bigint,uuid,boolean,boolean),
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
   private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),
   private.invalidate_pick_refresh_coverage(),private.pick_refresh_next_page(text,text,text,integer),

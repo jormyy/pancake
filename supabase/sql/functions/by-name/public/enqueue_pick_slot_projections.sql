@@ -20,8 +20,8 @@ BEGIN
     -- A deletion or corrected input can invalidate a day after its scan finished. Re-enter here as a bounded
     -- coordinator reconciliation so the open day can complete once no unfinished unit or stale basis remains.
     IF run.completed_at IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status<>'succeeded'
-      AND NOT (item.status='dead' AND item.last_error='Superseded by pricing basis reset')) THEN
+      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text
+      AND item.status IN ('pending','running','failed')) THEN
       FOR v_target IN
         SELECT progress.league_id,COALESCE(rev.revision,0) AS league_revision,digest.bands
         FROM private.pick_refresh_league_progress progress
@@ -53,6 +53,7 @@ BEGIN
             jsonb_build_object('leagueId',v_target.league_id,'day',run_day),v_target.league_id);
           IF work IS NOT NULL THEN
             UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+            terminal_state=NULL,
               decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
               validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()

@@ -69,7 +69,7 @@ BEGIN
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
-        RETURN COALESCE(v_id,p_work_id);
+        IF v_id IS NOT NULL THEN RETURN v_id; END IF;
       END IF;
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)

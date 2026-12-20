@@ -6,7 +6,8 @@
 CREATE OR REPLACE FUNCTION private.pick_work_lease_current(
   p_work_id bigint,
   p_league_id uuid DEFAULT NULL,
-  p_require_matching_league boolean DEFAULT false
+  p_require_matching_league boolean DEFAULT false,
+  p_allow_legacy_root boolean DEFAULT false
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE invocation text:=nullif(nullif(current_setting('request.headers',true),'')::jsonb->>'x-pancake-work-key','');
   owner_token uuid; current_source text; v_item private.work_items%ROWTYPE;
@@ -40,7 +41,15 @@ BEGIN
         OR (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL
           AND invocation IS NOT NULL AND v_item.invocation_key=invocation::uuid)),false);
   END IF;
-  IF v_item.league_id IS NULL OR v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
+  IF v_item.league_id IS NULL THEN
+    -- The released source worker saves every league through its keyed, generation-less source root. Only the
+    -- current atomic save call positively identifies that released path; history and modern roots stay fenced.
+    IF p_require_matching_league AND p_allow_legacy_root
+      AND v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
+      AND COALESCE(v_item.payload->>'generation','')='' THEN RETURN true; END IF;
+    RETURN false;
+  END IF;
+  IF v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
   IF v_item.kind='pick-slot-projections' THEN
     RETURN true;
   END IF;

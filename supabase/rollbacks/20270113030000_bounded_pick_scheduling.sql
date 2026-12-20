@@ -245,7 +245,7 @@ DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,intege
 DROP FUNCTION public.defer_pick_batch_item(bigint,bigint);
 DROP FUNCTION public.pick_refresh_dashboard();
 DROP FUNCTION public.record_pick_coverage_alerts(timestamptz);
-DROP FUNCTION private.pick_work_lease_current(bigint,uuid,boolean);
+DROP FUNCTION private.pick_work_lease_current(bigint,uuid,boolean,boolean);
 DROP FUNCTION private.ensure_pick_refresh_run(text,text);
 DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 DROP FUNCTION private.continue_pick_source_completion(text,bigint);

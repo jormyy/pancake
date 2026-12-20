@@ -26,7 +26,7 @@ type PickPredictionRow = {
   value: number
   details: { expectedSlot: number; years: number; model: typeof SLOT_PROJECTION_VERSION }
 }
-export type RefreshSummary = { updated: number; projected: number; priced: number; bytes: number; stale?: string; continued?: boolean }
+export type RefreshSummary = { updated: number; projected: number; priced: number; bytes: number; stale?: string; continued?: boolean; historyCurrent?: boolean }
 export type Rpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>
 export type PickWorkBudget = {
   canContinue: () => boolean
@@ -273,10 +273,14 @@ async function refreshHistory(rpc: Rpc, leagueId: string, sourceVersion: string 
 }
 
 async function finishCurrentIntoHistory(rpc: Rpc, leagueId: string, sourceVersion: string | null, workId: number | null,
-  saved: RefreshSummary, prefixBytes: number, budget: PickWorkBudget): Promise<RefreshSummary> {
+  saved: RefreshSummary, prefixBytes: number, budget: PickWorkBudget,
+  allowSkipHistory = false): Promise<RefreshSummary> {
   const currentUpdated = Number(saved.updated), currentProjected = Number(saved.projected ?? 0)
   const currentPriced = Number(saved.priced ?? 0), currentBytes = prefixBytes + Number(saved.bytes ?? 0)
   if (!sourceVersion) return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes }
+  if (allowSkipHistory && saved.historyCurrent === true) {
+    return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes }
+  }
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   // A supported reading that spent its CPU budget, or spent wall headroom, yields directly to the first
   // history page. An unavailable reading may still attempt one 128-pick page inside its one-unit fallback.
@@ -312,7 +316,7 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     if (!saved.stale) {
       if (!paged) return saved
       return await finishCurrentIntoHistory(rpc, leagueId, pricing.sourceVersion ?? sourceVersion, workId,
-        saved, JSON.stringify(input).length, budget)
+        saved, JSON.stringify(input).length, budget, true)
     }
     retries += 1
     if (retries >= 3) throw new Error(`Pick slot refresh stayed stale: ${saved.stale}.`)

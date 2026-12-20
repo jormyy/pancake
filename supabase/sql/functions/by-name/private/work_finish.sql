@@ -27,6 +27,13 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
+  -- headerless against a lease whose owner is gone.
+  IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
+    UPDATE private.work_items child SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,
+      last_error='Orphaned by finished owner'
+      WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running';
+  END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
     AND ((NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
@@ -87,7 +94,7 @@ BEGIN
           jsonb_build_object('leagueId',v_item.league_id,'day',v_item.payload->>'day'),v_item.league_id);
         IF v_scope IS NOT NULL THEN
           UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-            decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+            terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
             validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,recovery_attempts=v_attempt,
             recovery_revision=COALESCE(v_revision,0),updated_at=now()
             WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
@@ -100,7 +107,7 @@ BEGIN
         END IF;
       ELSE
         UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           updated_at=now()
           WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
             AND progress.league_id=v_item.league_id;
@@ -111,7 +118,7 @@ BEGIN
     IF NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
       AND pending.id<>v_item.id
       AND NOT (pending.status='dead' AND pending.last_error='Superseded by pricing basis reset')
-      AND pending.status<>'succeeded' AND pending.payload->>'day'=v_item.payload->>'day') THEN
+      AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
       FOR v_target IN
         SELECT progress.league_id,COALESCE(rev.revision,0) AS league_revision,digest.bands
         FROM private.pick_refresh_league_progress progress
@@ -143,7 +150,7 @@ BEGIN
             jsonb_build_object('leagueId',v_target.league_id,'day',v_item.payload->>'day'),v_target.league_id);
           IF v_scope IS NOT NULL THEN
             UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-              decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+              terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
               validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
