@@ -8,7 +8,6 @@ DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=
   v_count integer:=0; v_batch integer:=0; v_last uuid; v_more_raw boolean:=false;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
   v_pass_dirty boolean; v_pass_repair boolean; v_start_seq bigint; v_work bigint;
-  v_dirty_remaining boolean:=false;
 BEGIN
   SELECT * INTO v_run FROM private.pick_refresh_runs run
     WHERE run.path=p_path AND run.revision=p_revision
@@ -65,20 +64,9 @@ BEGIN
     END IF;
     IF v_count>=v_limit THEN v_more_raw:=true; EXIT; END IF;
     v_last:=v_row.league_id; v_count:=v_count+1;
-    IF v_row.outstanding THEN
-      PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
-    ELSE
-      IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
-        v_dirty:=true;
-        IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN p_path='daily'
-            THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-          AND item.league_id=v_row.league_id AND item.status IN ('pending','running','failed')
-          AND (CASE WHEN p_path='daily' THEN item.payload->>'day'=p_revision
-            ELSE item.payload->>'sourceVersion'=p_revision
-              AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'') END)) THEN
-          v_repair:=true;
-        END IF;
-      END IF;
+    IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
+      -- A refusal (capacity or an active same-league unit) must stay durable so bounded drainage retries it.
+      v_dirty:=true; v_repair:=true;
     END IF;
   END LOOP;
   IF p_path='daily' THEN
@@ -91,18 +79,15 @@ BEGIN
       AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'')
       AND item.status IN ('pending','running','failed')) INTO v_has_work;
   END IF;
-  SELECT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-    WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted)
-      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
-        AND (league.deleted_at IS NULL OR p_path='source'))
-      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_dirty_remaining;
-  v_pass_dirty:=v_run.reconcile_dirty OR v_dirty OR v_dirty_remaining;
+  v_pass_dirty:=v_run.reconcile_dirty OR v_dirty;
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_more_raw THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,
+      coordinator_failures=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN 0 ELSE coordinator_failures END,
+      coordinator_retry_pending=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN false ELSE coordinator_retry_pending END,
+      alert_state=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN

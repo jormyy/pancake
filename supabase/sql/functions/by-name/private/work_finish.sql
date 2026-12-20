@@ -329,7 +329,7 @@ BEGIN
     PERFORM private.flush_pick_refresh_recheck('source',v_item.payload->>'sourceVersion',
       COALESCE(v_item.payload->>'generation',''));
   END IF;
-  -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
+  -- A refused coordinator wakeup leaves coordinator_retry_pending set; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
     -- Drain pending retry turns in a bounded nonblocking group without waiting on runs held elsewhere.
     PERFORM private.drain_pick_refresh_recheck(4);

@@ -169,6 +169,10 @@ CREATE INDEX work_items_pick_daily_open ON private.work_items((payload->>'day'),
   WHERE kind='pick-slot-projections' AND league_id IS NOT NULL AND status<>'succeeded';
 CREATE INDEX work_items_trade_estimate_target ON private.work_items((payload->>'runVersion'),(payload->>'targetTradeId'),status)
   WHERE kind='trade-estimate';
+CREATE INDEX work_items_trade_estimate_seek ON private.work_items((payload->>'runVersion'),(payload->>'seekAfterTrade'))
+  WHERE kind='trade-estimate' AND payload ? 'seekAfterTrade';
+CREATE INDEX trades_trade_estimate_reanalysis ON public.trades(id)
+  WHERE status IN ('pending','accepted','completed');
 CREATE INDEX league_seasons_pick_refresh_current ON public.league_seasons(league_id) WHERE is_current;
 INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_order) VALUES
   ('private.pick_refresh_runs','Completed daily and source runs: 90 days; 1000 completed runs per batch','retain_pick_refresh_runs',161),
@@ -667,7 +671,6 @@ DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=
   v_count integer:=0; v_batch integer:=0; v_last uuid; v_more_raw boolean:=false;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
   v_pass_dirty boolean; v_pass_repair boolean; v_start_seq bigint; v_work bigint;
-  v_dirty_remaining boolean:=false;
 BEGIN
   SELECT * INTO v_run FROM private.pick_refresh_runs run
     WHERE run.path=p_path AND run.revision=p_revision
@@ -724,20 +727,9 @@ BEGIN
     END IF;
     IF v_count>=v_limit THEN v_more_raw:=true; EXIT; END IF;
     v_last:=v_row.league_id; v_count:=v_count+1;
-    IF v_row.outstanding THEN
-      PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
-    ELSE
-      IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
-        v_dirty:=true;
-        IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN p_path='daily'
-            THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-          AND item.league_id=v_row.league_id AND item.status IN ('pending','running','failed')
-          AND (CASE WHEN p_path='daily' THEN item.payload->>'day'=p_revision
-            ELSE item.payload->>'sourceVersion'=p_revision
-              AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'') END)) THEN
-          v_repair:=true;
-        END IF;
-      END IF;
+    IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
+      -- A refusal (capacity or an active same-league unit) must stay durable so bounded drainage retries it.
+      v_dirty:=true; v_repair:=true;
     END IF;
   END LOOP;
   IF p_path='daily' THEN
@@ -750,18 +742,15 @@ BEGIN
       AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'')
       AND item.status IN ('pending','running','failed')) INTO v_has_work;
   END IF;
-  SELECT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-    WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted)
-      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
-        AND (league.deleted_at IS NULL OR p_path='source'))
-      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_dirty_remaining;
-  v_pass_dirty:=v_run.reconcile_dirty OR v_dirty OR v_dirty_remaining;
+  v_pass_dirty:=v_run.reconcile_dirty OR v_dirty;
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_more_raw THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,
+      coordinator_failures=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN 0 ELSE coordinator_failures END,
+      coordinator_retry_pending=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN false ELSE coordinator_retry_pending END,
+      alert_state=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
@@ -2141,6 +2130,12 @@ BEGIN
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
     ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
+  -- A repeated stop must not rebuild a deferred intent from an older mark after a newer equal-band publication
+  -- replaced it; once a deferred intent exists, the live publication is authoritative for the daily source.
+  IF item.kind='pick-slot-projections' AND item.payload ? 'deferredContinuation' THEN
+    SELECT state.content_sha256 INTO v_live_source FROM private.trade_value_sync_state state WHERE state.id;
+    IF v_live_source IS NOT NULL AND v_source IS DISTINCT FROM v_live_source THEN v_source:=v_live_source; END IF;
+  END IF;
   v_retries:=GREATEST(COALESCE(p_retries,0),0);
   v_revision:=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE v_source END;
   v_generation:=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
@@ -2628,18 +2623,36 @@ END;
 $$;
 
 
-DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint,uuid);
+DROP FUNCTION public.queue_trade_estimate_reanalysis(text);
 
--- Queue one missing trade with its own target payload, or enqueue one bounded seek continuation for the next raw
--- page when the current page has no eligible target. Active work is returned before recovery allocation; each
--- page examines at most 128 indexed trades with one aggregated identity lookup, and work items own the seek.
+-- Queue one missing trade with its own target payload, or one deterministic bounded seek continuation for the next
+-- raw indexed page. Active work is returned before recovery allocation; each page examines at most 128 candidate
+-- trades with one aggregated identity lookup, and work items themselves own the seek (including dead continuations).
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6',
   p_exclude_work_id bigint DEFAULT NULL,p_after uuid DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE target uuid; base_key text; payload jsonb; v_id bigint; v_attempt integer; v_recovery integer;
+DECLARE base_key text; payload jsonb; v_id bigint; v_attempt integer; v_recovery integer;
   v_exhausted boolean:=false; v_active_other boolean; v_after uuid:=p_after; v_last uuid; v_more boolean:=false;
-  v_page integer:=0; v_missing boolean:=false; v_seek_id bigint; v_run record;
+  v_page integer:=0; v_missing boolean:=false; v_seek_key text; v_seek_id bigint; v_seek_status text; v_run record;
+  v_exclude private.work_items%ROWTYPE; v_exclude_after uuid;
 BEGIN
+  -- A seek continuation resumes after its own position even when it died, inheriting whether earlier pages were
+  -- exhausted. A successful target callback (new or released Edge) resumes after that target while still running;
+  -- a dead target deliberately rescans from the start so its recovery identities and earlier gaps are covered.
+  IF p_exclude_work_id IS NOT NULL THEN
+    SELECT * INTO v_exclude FROM private.work_items item WHERE item.id=p_exclude_work_id;
+    IF FOUND THEN
+      IF NULLIF(v_exclude.payload->>'seekAfterTrade','') IS NOT NULL THEN
+        v_exclude_after:=(v_exclude.payload->>'seekAfterTrade')::uuid;
+        v_after:=COALESCE(v_after,v_exclude_after);
+        v_exhausted:=COALESCE((v_exclude.payload->>'seekExhausted')::boolean,false);
+      ELSIF v_exclude.status='running' AND NULLIF(v_exclude.payload->>'targetTradeId','') IS NOT NULL
+        AND EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=(v_exclude.payload->>'targetTradeId')::uuid
+          AND h.formula_version=p_run) THEN
+        v_after:=COALESCE(v_after,(v_exclude.payload->>'targetTradeId')::uuid);
+      END IF;
+    END IF;
+  END IF;
   IF v_after IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=v_after AND h.formula_version=p_run)
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
@@ -2649,15 +2662,15 @@ BEGIN
   END IF;
   FOR v_run IN
     WITH raw AS MATERIALIZED (
-      SELECT t.id FROM public.trades t WHERE t.status IN('pending','accepted','completed')
-        AND (v_after IS NULL OR t.id>v_after)
+      SELECT t.id FROM public.trades t WHERE (v_after IS NULL OR t.id>v_after)
+        AND t.status IN('pending','accepted','completed')
       ORDER BY t.id LIMIT 129
     ), identities AS (
       SELECT (item.payload->>'targetTradeId')::uuid AS target_trade_id,
-        count(*) AS attempts,
+        count(*) FILTER (WHERE item.key<>'reanalysis:'||p_run||':'||(item.payload->>'targetTradeId')) AS recovery_count,
         bool_or(item.status IN ('pending','running','failed')) AS active_any,
         bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id) AS active_other
-      FROM private.work_items item JOIN raw ON raw.id=(item.payload->>'targetTradeId')::uuid
+      FROM private.work_items item JOIN raw ON item.payload->>'targetTradeId'=raw.id::text
       WHERE item.kind='trade-estimate' AND item.payload->>'runVersion'=p_run
         AND item.key IN ('reanalysis:'||p_run||':'||(item.payload->>'targetTradeId'),
           'reanalysis:'||p_run||':'||(item.payload->>'targetTradeId')||':recovery:1',
@@ -2667,7 +2680,7 @@ BEGIN
     )
     SELECT raw.id,
       NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=raw.id AND h.formula_version=p_run) AS missing,
-      COALESCE(identities.attempts,0)::integer AS attempt_count,
+      COALESCE(identities.recovery_count,0)::integer AS attempt_count,
       COALESCE(identities.active_any,false) AS active_any,
       COALESCE(identities.active_other,false) AS active_other
     FROM raw LEFT JOIN identities ON identities.target_trade_id=raw.id
@@ -2700,16 +2713,18 @@ BEGIN
     END IF;
   END LOOP;
   IF v_more AND v_last IS NOT NULL THEN
-    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
-      AND item.payload->>'runVersion'=p_run AND item.payload->>'seekAfterTrade'=v_last::text
-      AND item.status IN ('pending','running','failed')) THEN
-      v_seek_id:=private.work_enqueue('trade-estimate',
-        'reanalysis-seek:'||p_run||':'||v_last::text||':'||txid_current()::text,now(),
-        jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
-          'seekAfterTrade',v_last::text));
-      IF v_seek_id IS NULL THEN RETURN -1; END IF;
+    v_seek_key:='reanalysis-seek:'||p_run||':'||v_last::text;
+    SELECT item.id,item.status INTO v_seek_id,v_seek_status FROM private.work_items item
+      WHERE item.kind='trade-estimate' AND item.key=v_seek_key;
+    IF FOUND THEN
+      IF v_seek_status IN ('pending','running','failed') THEN RETURN 1; END IF;
+      RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
     END IF;
-    RETURN 0;
+    v_seek_id:=private.work_enqueue('trade-estimate',v_seek_key,now(),
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
+        'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted));
+    IF v_seek_id IS NULL THEN RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END; END IF;
+    RETURN 1;
   END IF;
   IF v_missing AND v_page>0 THEN v_exhausted:=true; END IF;
   RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
@@ -3153,8 +3168,8 @@ END;
 $$;
 
 
--- Advance one ordered season of source-publication trade revaluation at a time. The released whole-season
--- scan publishes its cache once and work_finish calls back here when it succeeds, so the cursor advances only
+-- Advance one ordered season of source-publication trade revaluation at a time. The bounded paged scan publishes
+-- its cache once on its final page and work_finish calls back here when it succeeds, so the cursor advances only
 -- after confirmed consumption and no polling work accumulates while a scan is active.
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
@@ -3849,10 +3864,9 @@ END;
 $$;
 
 
--- Bounded wakeup for open pick runs whose player-value inputs moved. Each wake advances a durable dirty sequence
--- on the run, then asks the shared flush to queue one coalesced coordinator when no league unit or coordinator is
--- active. A running coordinator leaves the sequence ahead so its finish schedules a successor without rearming any
--- league's three-attempt or nine-total recovery caps.
+-- Records durable corrections for open pick runs whose player-value inputs moved; bounded dispatch/finish drains
+-- index those runs and schedule coalesced coordinators. A running coordinator leaves the sequence pending so its
+-- finish schedules a successor without rearming any league's three-attempt or nine-total recovery caps.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
@@ -4126,12 +4140,9 @@ BEGIN
       ORDER BY lease_until,id LIMIT 1;
     EXIT WHEN NOT FOUND;
     v_expired_after:=v_item.id; v_expired_at:=v_item.lease_until;
-    IF EXISTS(SELECT 1 FROM private.work_items member WHERE member.lease_token=v_item.lease_token
-      AND member.status='running'
-      AND (member.kind IN ('pick-predictions','pick-source-completion')
-        OR (member.kind='trade-revaluation-scan' AND member.payload->>'sourcePublication'='true'))) THEN
-      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
-    END IF;
+    -- Always take the publication lock before expiry finish can lock any pick run/day/admission row, matching the
+    -- claim path's order even when this token group currently holds only daily work.
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     -- Lock only rows that are actually expired under this token, skipping any another transaction holds. Live
     -- siblings whose deadline is close are never reclaimed.
     v_reclaimed:=ARRAY[]::bigint[];
@@ -4694,7 +4705,7 @@ BEGIN
     PERFORM private.flush_pick_refresh_recheck('source',v_item.payload->>'sourceVersion',
       COALESCE(v_item.payload->>'generation',''));
   END IF;
-  -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
+  -- A refused coordinator wakeup leaves coordinator_retry_pending set; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
     -- Drain pending retry turns in a bounded nonblocking group without waiting on runs held elsewhere.
     PERFORM private.drain_pick_refresh_recheck(4);
@@ -4930,6 +4941,13 @@ BEGIN
           WHERE progress.league_season_id=candidate.league_season_id AND progress.updated_at>=p_now-interval '1 day')
       ORDER BY candidate.created_at LIMIT 1000);
   GET DIAGNOSTICS scan_pages_count=ROW_COUNT;
+  -- Scoped scan revisions for removed or deleted leagues do not accumulate forever.
+  DELETE FROM private.trade_input_revisions revisions
+    WHERE revisions.scope LIKE 'scan:%'
+      AND NOT EXISTS(SELECT 1 FROM public.leagues league
+        WHERE 'scan:'||league.id::text=revisions.scope AND league.deleted_at IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id
+        WHERE 'scan:'||season.id::text=revisions.scope AND league.deleted_at IS NULL);
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count,
@@ -4961,7 +4979,7 @@ BEGIN
     AND EXISTS(SELECT 1 FROM private.work_items r WHERE (r.status='succeeded' AND r.completed_at<p_now-interval '7 days')
       OR (r.status='dead' AND r.completed_at<p_now-interval '90 days'))
     AND NOT EXISTS(SELECT 1 FROM private.work_items r WHERE r.kind='retention-prune'
-      AND r.status IN ('pending','running','failed') AND r.payload->>'followup'='true') THEN
+      AND r.status IN ('pending','failed') AND r.payload->>'followup'='true') THEN
     PERFORM private.work_enqueue('retention-prune','retention-followup:'||to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),
       clock_timestamp()+interval '10 minutes',jsonb_build_object('followup',true,'queuedAt',clock_timestamp()));
   END IF;
@@ -5790,7 +5808,8 @@ BEGIN
       ||CASE WHEN TG_OP='UPDATE' THEN ' UNION ' ELSE '' END
       ||CASE WHEN TG_OP<>'DELETE' THEN format('SELECT %I::text FROM trade_new',TG_ARGV[1]) ELSE '' END;
     IF TG_NARGS>=6 THEN
-      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I::text IN (SELECT scope FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL',
+      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I IN (SELECT scope::uuid FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL'
+        ||CASE WHEN TG_NARGS>=7 THEN format(' AND COALESCE(related.%I,false)=false',TG_ARGV[6]) ELSE '' END,
         TG_ARGV[5],TG_ARGV[3],TG_ARGV[4],scope_query,TG_ARGV[5]);
     END IF;
   END IF;
@@ -5809,18 +5828,19 @@ DO $$
 DECLARE target record; arguments text; event_name text; transition text;
 BEGIN
   FOR target IN SELECT * FROM (VALUES
-    ('public.trades','*','league_id','scan:',NULL,NULL,NULL),
-    ('public.trade_items','*','trade_id','scan:','public.trades','id','league_id'),
-    ('public.draft_picks','id,league_id,season_year,round,current_owner_id,original_owner_id,predicted_trade_value,predicted_value_bands,prediction_version,prediction_source_sha256','league_id','scan:',NULL,NULL,NULL),
-    ('public.snake_draft_picks','*','draft_id','scan:','public.drafts','id','league_id'),
-    ('public.league_members','id,league_id,user_id,team_name','league_id','scan:',NULL,NULL,NULL),
-    ('public.faab_balances','*','league_id','scan:',NULL,NULL,NULL),
-    ('public.leagues','id,roster_size,scoring_settings,faab_starting_budget,future_pick_years,deleted_at','id','scan:',NULL,NULL,NULL),
-    ('public.league_seasons','id,league_id,season_year,is_current','league_id','scan:',NULL,NULL,NULL),
-    ('private.screen_refresh_queue','league_id,league_season_id,averages_initialized','league_id','scan:',NULL,NULL,NULL)
-  ) AS targets(relation,columns,scope,prefix,join_table,join_key,join_value) LOOP
+    ('public.trades','*','league_id','scan:',NULL,NULL,NULL,NULL),
+    ('public.trade_items','*','trade_id','scan:','public.trades','id','league_id',NULL),
+    ('public.draft_picks','id,league_id,season_year,round,current_owner_id,original_owner_id,predicted_trade_value,predicted_value_bands,prediction_version,prediction_source_sha256','league_id','scan:',NULL,NULL,NULL,NULL),
+    ('public.snake_draft_picks','*','draft_id','scan:','public.drafts','id','league_id','is_mock'),
+    ('public.league_members','id,league_id,user_id,team_name','league_id','scan:',NULL,NULL,NULL,NULL),
+    ('public.faab_balances','*','league_id','scan:',NULL,NULL,NULL,NULL),
+    ('public.leagues','id,roster_size,scoring_settings,faab_starting_budget,future_pick_years,deleted_at','id','scan:',NULL,NULL,NULL,NULL),
+    ('public.league_seasons','id,league_id,season_year,is_current','league_id','scan:',NULL,NULL,NULL,NULL),
+    ('private.screen_refresh_queue','league_id,league_season_id,averages_initialized','league_id','scan:',NULL,NULL,NULL,NULL)
+  ) AS targets(relation,columns,scope,prefix,join_table,join_key,join_value,mock_column) LOOP
     arguments:=quote_literal(target.columns)||','||quote_literal(target.scope)||','||quote_literal(target.prefix)
-      ||CASE WHEN target.join_table IS NULL THEN '' ELSE ','||quote_literal(target.join_table)||','||quote_literal(target.join_key)||','||quote_literal(target.join_value) END;
+      ||CASE WHEN target.join_table IS NULL THEN '' ELSE ','||quote_literal(target.join_table)||','||quote_literal(target.join_key)||','||quote_literal(target.join_value)
+        ||CASE WHEN target.mock_column IS NULL THEN '' ELSE ','||quote_literal(target.mock_column) END END;
     FOREACH event_name IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE'] LOOP
       transition:=CASE event_name
         WHEN 'INSERT' THEN 'REFERENCING NEW TABLE AS trade_new'

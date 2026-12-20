@@ -20,7 +20,7 @@ BEGIN
     AND EXISTS(SELECT 1 FROM private.work_items r WHERE (r.status='succeeded' AND r.completed_at<p_now-interval '7 days')
       OR (r.status='dead' AND r.completed_at<p_now-interval '90 days'))
     AND NOT EXISTS(SELECT 1 FROM private.work_items r WHERE r.kind='retention-prune'
-      AND r.status IN ('pending','running','failed') AND r.payload->>'followup'='true') THEN
+      AND r.status IN ('pending','failed') AND r.payload->>'followup'='true') THEN
     PERFORM private.work_enqueue('retention-prune','retention-followup:'||to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),
       clock_timestamp()+interval '10 minutes',jsonb_build_object('followup',true,'queuedAt',clock_timestamp()));
   END IF;

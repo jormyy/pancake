@@ -1,7 +1,6 @@
--- Bounded wakeup for open pick runs whose player-value inputs moved. Each wake advances a durable dirty sequence
--- on the run, then asks the shared flush to queue one coalesced coordinator when no league unit or coordinator is
--- active. A running coordinator leaves the sequence ahead so its finish schedules a successor without rearming any
--- league's three-attempt or nine-total recovery caps.
+-- Records durable corrections for open pick runs whose player-value inputs moved; bounded dispatch/finish drains
+-- index those runs and schedule coalesced coordinators. A running coordinator leaves the sequence pending so its
+-- finish schedules a successor without rearming any league's three-attempt or nine-total recovery caps.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN

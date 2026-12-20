@@ -42,6 +42,12 @@ BEGIN
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
     ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
+  -- A repeated stop must not rebuild a deferred intent from an older mark after a newer equal-band publication
+  -- replaced it; once a deferred intent exists, the live publication is authoritative for the daily source.
+  IF item.kind='pick-slot-projections' AND item.payload ? 'deferredContinuation' THEN
+    SELECT state.content_sha256 INTO v_live_source FROM private.trade_value_sync_state state WHERE state.id;
+    IF v_live_source IS NOT NULL AND v_source IS DISTINCT FROM v_live_source THEN v_source:=v_live_source; END IF;
+  END IF;
   v_retries:=GREATEST(COALESCE(p_retries,0),0);
   v_revision:=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE v_source END;
   v_generation:=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;

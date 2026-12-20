@@ -1,5 +1,5 @@
--- Advance one ordered season of source-publication trade revaluation at a time. The released whole-season
--- scan publishes its cache once and work_finish calls back here when it succeeds, so the cursor advances only
+-- Advance one ordered season of source-publication trade revaluation at a time. The bounded paged scan publishes
+-- its cache once on its final page and work_finish calls back here when it succeeds, so the cursor advances only
 -- after confirmed consumption and no polling work accumulates while a scan is active.
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$

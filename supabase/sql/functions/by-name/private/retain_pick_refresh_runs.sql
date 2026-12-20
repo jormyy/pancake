@@ -76,6 +76,13 @@ BEGIN
           WHERE progress.league_season_id=candidate.league_season_id AND progress.updated_at>=p_now-interval '1 day')
       ORDER BY candidate.created_at LIMIT 1000);
   GET DIAGNOSTICS scan_pages_count=ROW_COUNT;
+  -- Scoped scan revisions for removed or deleted leagues do not accumulate forever.
+  DELETE FROM private.trade_input_revisions revisions
+    WHERE revisions.scope LIKE 'scan:%'
+      AND NOT EXISTS(SELECT 1 FROM public.leagues league
+        WHERE 'scan:'||league.id::text=revisions.scope AND league.deleted_at IS NULL)
+      AND NOT EXISTS(SELECT 1 FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id
+        WHERE 'scan:'||season.id::text=revisions.scope AND league.deleted_at IS NULL);
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count,

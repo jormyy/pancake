@@ -42,12 +42,9 @@ BEGIN
       ORDER BY lease_until,id LIMIT 1;
     EXIT WHEN NOT FOUND;
     v_expired_after:=v_item.id; v_expired_at:=v_item.lease_until;
-    IF EXISTS(SELECT 1 FROM private.work_items member WHERE member.lease_token=v_item.lease_token
-      AND member.status='running'
-      AND (member.kind IN ('pick-predictions','pick-source-completion')
-        OR (member.kind='trade-revaluation-scan' AND member.payload->>'sourcePublication'='true'))) THEN
-      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
-    END IF;
+    -- Always take the publication lock before expiry finish can lock any pick run/day/admission row, matching the
+    -- claim path's order even when this token group currently holds only daily work.
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     -- Lock only rows that are actually expired under this token, skipping any another transaction holds. Live
     -- siblings whose deadline is close are never reclaimed.
     v_reclaimed:=ARRAY[]::bigint[];

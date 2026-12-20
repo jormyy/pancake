@@ -52,7 +52,8 @@ BEGIN
       ||CASE WHEN TG_OP='UPDATE' THEN ' UNION ' ELSE '' END
       ||CASE WHEN TG_OP<>'DELETE' THEN format('SELECT %I::text FROM trade_new',TG_ARGV[1]) ELSE '' END;
     IF TG_NARGS>=6 THEN
-      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I::text IN (SELECT scope FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL',
+      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I IN (SELECT scope::uuid FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL'
+        ||CASE WHEN TG_NARGS>=7 THEN format(' AND COALESCE(related.%I,false)=false',TG_ARGV[6]) ELSE '' END,
         TG_ARGV[5],TG_ARGV[3],TG_ARGV[4],scope_query,TG_ARGV[5]);
     END IF;
   END IF;

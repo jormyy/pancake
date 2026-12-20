@@ -242,6 +242,7 @@ DROP TRIGGER trade_input_insert ON private.screen_refresh_queue;
 DROP TRIGGER trade_input_update ON private.screen_refresh_queue;
 DROP TRIGGER trade_input_delete ON private.screen_refresh_queue;
 DROP TRIGGER trade_input_truncate ON private.screen_refresh_queue;
+DELETE FROM private.trade_input_revisions WHERE scope LIKE 'scan:%';
 -- Restore the original dispatcher before dropping the monitoring function it used in the new version.
 -- Canonical SQL source for public.dispatch_work.
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
@@ -377,7 +378,7 @@ END;
 $$;
 
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
-DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint);
+DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint,uuid);
 DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
@@ -443,9 +444,6 @@ ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_d
 DROP TABLE IF EXISTS private.trade_revaluation_scan_progress;
 DROP TABLE IF EXISTS private.trade_revaluation_scan_consumptions;
 DROP TABLE IF EXISTS private.trade_revaluation_scan_pages;
-DROP TABLE IF EXISTS private.trade_estimate_reanalysis_cursors;
-DROP TABLE IF EXISTS private.trade_scan_revisions;
-DROP FUNCTION IF EXISTS private.track_trade_scan_revision();
 DROP TRIGGER IF EXISTS trade_input_insert ON public.trades;
 DROP TRIGGER IF EXISTS trade_input_update ON public.trades;
 DROP TRIGGER IF EXISTS trade_input_delete ON public.trades;
