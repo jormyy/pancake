@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { repriceLeagueHistory, UnsupportedPickLeagueError,
   type PickWorkBudget, type RefreshSummary } from './pickPredictionWork.ts'
-import { runBoundedPickBatch, type PickWorkerRuntime, type PickWorkUnit } from './pickWorkBatch.ts'
+import { runBoundedPickBatch, startPickWorker, type PickWorkerRuntime, type PickWorkUnit } from './pickWorkBatch.ts'
 
 const league = '10000000-0000-0000-0000-000000000001'
 const unit = (id: number, kind: PickWorkUnit['kind'] = 'pick-slot-projections'): PickWorkUnit => ({
@@ -129,8 +129,9 @@ Deno.test('an unsupported unit does not prevent the next queued unit or get repo
 Deno.test('unavailable CPU allows one 128-pick history stage before continuation', async () => {
   const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
   const after = source.picks[0].id as string
-  const pick = { ...source.picks[1], slot: 1, slotOdds: null, slotProjectedAt: source.readAt }
-  const page = { ...source, sourceVersion: 'fixture', picks: [pick], nextCursor: pick.id as string, hasMore: true }
+  const pick = { ...source.picks[1], draftYear: source.picks[1].year, slot: 1, slotOdds: null, slotProjectedAt: source.readAt,
+    bands: { early: 750.1, mid: 496.7, late: 391.4 } }
+  const page = { ...source, sourceVersion: 'fixture', teamCount: source.teams.length, picks: [pick], nextCursor: pick.id as string, hasMore: true }
   const calls: string[] = []
   const result = await repriceLeagueHistory(async (name, args = {}) => {
     calls.push(name)
@@ -199,12 +200,19 @@ Deno.test('unavailable CPU fallback covers cold and reused daily and source invo
     for (let invocation = 0; invocation < 2; invocation++) {
       const outcomes: Record<string, unknown>[] = []
       let claims = 0
-      const reused = { cpuUsage: (_previous?: { user: number; system: number }) => ({ user: 0, system: 0 }), now: () => 0 }
+      // A reused worker begins with nonzero accumulated process CPU; zero delta still means unavailable.
+      let total = invocation === 0 ? 0 : 250_000
+      const runtime: PickWorkerRuntime = {
+        cpuUsage: previous => previous ? { user: total - previous.user, system: 0 } : { user: total, system: 0 },
+        now: () => 0,
+      }
+      const start = startPickWorker(runtime)
       const result = await runBoundedPickBatch(async (name, args = {}) => {
         if (name === 'record_pick_work_outcome' || name === 'finish_pick_batch_item') { outcomes.push(args); return true }
         if (name === 'claim_pick_work_batch') { claims++; return unit(43, kind) }
         throw new Error(`Unexpected RPC: ${name}`)
-      }, 42, unit(42, kind), async () => ({ updated: 1, projected: 0, priced: 1, bytes: 4 }), reused)
+      }, 42, unit(42, kind), async () => ({ updated: 1, projected: 0, priced: 1, bytes: 4 }),
+        start.runtime, start.startedAt, start.cpu)
       assert.equal(result.processed, 1)
       assert.equal(result.updated, 1)
       assert.equal(claims, 0)
@@ -215,8 +223,9 @@ Deno.test('unavailable CPU fallback covers cold and reused daily and source invo
   }
 })
 
-// PANC-67: work admitted before the ceiling is rechecked after a slow claim, and the claimed child is released.
-Deno.test('a slow claim past the approved wall ceiling releases the claimed child instead of running it', async () => {
+// PANC-67: work admitted before the ceiling is rechecked after a slow claim; the untouched child returns to
+// due work without spending an attempt or recording a failure.
+Deno.test('a slow claim past the approved wall ceiling defers the claimed child without charging failure', async () => {
   let calls = 0
   let now = 0
   const runtime: PickWorkerRuntime = { cpuUsage: previous => previous ? { user: 500, system: 0 } : { user: 1_000, system: 0 }, now: () => now }
@@ -225,11 +234,11 @@ Deno.test('a slow claim past the approved wall ceiling releases the claimed chil
     callsLog.push({ name, args })
     if (name === 'record_pick_work_outcome') return null
     if (name === 'claim_pick_work_batch') { now = 16_000; return unit(43) }
-    if (name === 'finish_pick_batch_item') return true
+    if (name === 'defer_pick_batch_item') return true
     throw new Error(`Unexpected RPC: ${name}`)
   }, 42, unit(42), async () => { calls++; return empty }, runtime)
   assert.equal(calls, 1)
   assert.equal(result.processed, 1)
-  assert.deepEqual(callsLog.map(call => call.name), ['record_pick_work_outcome', 'claim_pick_work_batch', 'finish_pick_batch_item'])
-  assert.equal(callsLog[2].args.p_error, 'Pick invocation headroom exhausted')
+  assert.deepEqual(callsLog.map(call => call.name), ['record_pick_work_outcome', 'claim_pick_work_batch', 'defer_pick_batch_item'])
+  assert.deepEqual(callsLog[2].args, { p_work_id: 43, p_parent_work_id: 42 })
 })

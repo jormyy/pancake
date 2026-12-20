@@ -4,12 +4,22 @@
 
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0;
+DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
-  FOR v_item IN SELECT * FROM private.work_items WHERE status='running' AND lease_until<=now()
-    ORDER BY lease_until,id LIMIT 500 FOR UPDATE SKIP LOCKED
+  -- Reclaim expired leases one row at a time; source work acquires publication state before locking the work row.
   LOOP
+    v_expired:=v_expired+1; EXIT WHEN v_expired>500;
+    SELECT * INTO v_item FROM private.work_items WHERE status='running' AND lease_until<=now()
+      ORDER BY lease_until,id LIMIT 1;
+    EXIT WHEN NOT FOUND;
+    IF v_item.kind IN ('pick-predictions','pick-source-completion')
+      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
+      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+    END IF;
+    SELECT locked.* INTO v_item FROM private.work_items locked WHERE locked.id=v_item.id
+      AND locked.status='running' AND locked.lease_until<=now() FOR UPDATE SKIP LOCKED;
+    CONTINUE WHEN NOT FOUND;
     UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_item.id;
     PERFORM private.work_finish(v_item.id,v_item.lease_token,'Worker lease expired');
   END LOOP;

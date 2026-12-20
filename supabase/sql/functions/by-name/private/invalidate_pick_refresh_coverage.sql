@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[];
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -59,7 +59,7 @@ BEGIN
             SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
     END IF;
-  ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons') THEN
+  ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons','roster_players') THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT nr.league_id) INTO v_leagues FROM new_rows nr WHERE nr.league_id IS NOT NULL;
     ELSIF TG_OP='DELETE' THEN
@@ -71,6 +71,11 @@ BEGIN
     END IF;
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
+    -- Lock and advance affected league revisions first in stable order, then update progress, matching the
+    -- revision-before-progress order used by saves and terminal coverage work.
+    INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
+      SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues) ORDER BY league.id
+      ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
     -- Cascading parent deletion removes that league's progress rows; live leagues keep their membership record and
     -- only lose the verification decision, so release can see and repair the uncovered gap.
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
@@ -78,9 +83,24 @@ BEGIN
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
       unsupported=false,verified_at=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
-    INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
-      SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues)
-      ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
+    -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
+    -- after drainage. Coalesce one recheck for each open released source run with no active source work.
+    SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;
+    IF v_source IS NOT NULL THEN
+      FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
+        WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
+          AND run.generation=private.pick_source_generation()
+          AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+            AND item.payload->>'sourceVersion'=run.revision
+            AND COALESCE(item.payload->>'generation','')=run.generation
+            AND item.status IN ('pending','running','failed'))
+        FOR UPDATE SKIP LOCKED LOOP
+        PERFORM private.work_enqueue('pick-predictions',
+          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||pg_current_xact_id()::text,now(),
+          jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
+          NULL);
+      END LOOP;
+    END IF;
   END IF;
   RETURN NULL;
 END;

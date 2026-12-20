@@ -60,6 +60,36 @@ function fittingOdds(pick: PickInput, teams: number): number[] | null {
 export class UnsupportedPickLeagueError extends Error {}
 
 const DAY_MS = 86_400_000
+const MAX_SCRATCH_ELEMENTS = 1_000_000
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+// Validate shared supported dimensions and aggregate scratch-array cost before either pricing path serializes
+// or traverses picks. One model array scales with teams squared times year span times rounds.
+function validatePricingInput(input: PickPredictionInput) {
+  if (!input || !Array.isArray(input.picks) || input.picks.length > 20_000) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input?.leagueId}`)
+  }
+  if (input.picks.length === 0) return
+  const seasons = input.seasonYear
+  if (!Number.isInteger(input.teamCount) || input.teamCount < 1 || input.teamCount > 64
+    || !Number.isInteger(seasons) || seasons < 1900 || seasons > 2200
+    || !Number.isInteger(input.futurePickYears) || input.futurePickYears < 0 || input.futurePickYears > 50) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
+  }
+  let maxRound = 1
+  for (const pick of input.picks) {
+    if (!pick || typeof pick.id !== 'string' || !Number.isInteger(pick.round) || pick.round < 1 || pick.round > 64
+      || !Number.isInteger(pick.draftYear) || pick.draftYear < seasons - 100 || pick.draftYear > seasons + 50
+      || (pick.slot != null && (!Number.isInteger(pick.slot) || pick.slot < 1 || pick.slot > input.teamCount))
+      || (pick.slotOdds != null && (!Array.isArray(pick.slotOdds) || pick.slotOdds.length > input.teamCount))
+      || (pick.bands != null && (!finiteNumber(pick.bands.early) || !finiteNumber(pick.bands.mid) || !finiteNumber(pick.bands.late)))) {
+      throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
+    }
+    maxRound = Math.max(maxRound, pick.round)
+  }
+  if (input.teamCount * input.teamCount * Math.max(1, input.futurePickYears + 1) * maxRound > MAX_SCRATCH_ELEMENTS) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`)
+  }
+}
 // The model stores one probability per member. Detect dimensions it cannot represent, and the derived
 // round-count and calendar-span allocations, before building the snapshot or typed arrays.
 function validateProjectionDimensions(input: PickSlotInput) {
@@ -70,7 +100,8 @@ function validateProjectionDimensions(input: PickSlotInput) {
   }
   const validRound = (round: number, year: number) => Number.isInteger(round) && round >= 1 && round <= 64
     && Number.isInteger(year) && year >= input.seasonYear - 100 && year <= input.seasonYear + 50
-  if (input.teams.length > 64 || input.teams.length !== input.pricing.teamCount
+  if (!Number.isInteger(input.teams.length) || input.teams.length < 1 || input.teams.length > 64
+    || input.teams.length !== input.pricing.teamCount
     || !Number.isInteger(input.seasonYear) || !Number.isFinite(today)
     || !Number.isInteger(input.futurePickYears) || input.futurePickYears < 0 || input.futurePickYears > 50
     || !Array.isArray(input.picks) || !Array.isArray(input.players) || !Array.isArray(input.games)
@@ -84,6 +115,11 @@ function validateProjectionDimensions(input: PickSlotInput) {
       || Date.parse(matchup.weekEnd) < Date.parse(matchup.weekStart)
       || Date.parse(matchup.weekEnd) - Date.parse(matchup.weekStart) > 45 * DAY_MS)) {
     throw new UnsupportedPickLeagueError(`Unsupported pick projection dimensions for league ${input.leagueId}`)
+  }
+  validatePricingInput(input.pricing)
+  const maxRound = Math.max(1, ...input.picks.map(pick => pick.round), ...input.swaps.map(swap => swap.round))
+  if (input.teams.length * input.teams.length * Math.max(1, input.futurePickYears + 1) * maxRound > MAX_SCRATCH_ELEMENTS) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick projection allocation for league ${input.leagueId}`)
   }
 }
 
@@ -191,7 +227,7 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     await continueStage(rpc, workId, sourceVersion, 'history', after, carriedRetries)
     return { updated, projected: 0, priced, bytes, continued: true }
   }
-  const within = () => (budget.withinLimits ?? budget.hasWallHeadroom)()
+  const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   const canAttempt = () => within() && (budget.cpuAvailable() ? budget.canContinue() : attempts === 0)
   for (;;) {
     // Unavailable CPU permits at most one attempted page; wall headroom and supported CPU limits are
@@ -201,6 +237,7 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
     const input = await rpc('get_pick_prediction_page', {
       p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,
     }) as PickPredictionInput
+    validatePricingInput(input)
     bytes += JSON.stringify(input).length
     if (!currentSource(input, sourceVersion)) return { updated, projected: 0, priced, bytes, stale: 'source' }
     if (!input.nextCursor) return { updated, projected: 0, priced, bytes }
@@ -239,7 +276,7 @@ async function finishCurrentIntoHistory(rpc: Rpc, leagueId: string, sourceVersio
   const currentUpdated = Number(saved.updated), currentProjected = Number(saved.projected ?? 0)
   const currentPriced = Number(saved.priced ?? 0), currentBytes = prefixBytes + Number(saved.bytes ?? 0)
   if (!sourceVersion) return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes }
-  const within = () => (budget.withinLimits ?? budget.hasWallHeadroom)()
+  const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   // A supported reading that spent its CPU budget, or spent wall headroom, yields directly to the first
   // history page. An unavailable reading may still attempt one 128-pick page inside its one-unit fallback.
   if (!within() || (budget.cpuAvailable() && !budget.canContinue())) {
@@ -259,10 +296,13 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
+  const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   for (;;) {
+    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}) }) as PickSlotInput | null
     if (!input || input.teams.length < 2) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
     validateProjectionDimensions(input)
+    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
     const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(input)
     const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, input.readAt, workId)
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
@@ -286,13 +326,17 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     return await refreshHistory(rpc, leagueId, sourceVersion, workId, historyAfter, budget, initialRetries)
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
+  const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   for (;;) {
+    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     const input = await rpc('get_pick_prediction_inputs', {
       p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
     }) as PickPredictionInput | null
     if (!currentSource(input, sourceVersion)) {
       return { updated: 0, projected: 0, priced: 0, bytes: input ? JSON.stringify(input).length : 0, stale: 'source' }
     }
+    validatePricingInput(input)
+    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
     let saved: RefreshSummary, prefixBytes = JSON.stringify(input).length
     if (refreshMissingOdds && needsSlotOdds(input)) {
       const projected = await rpc('get_pick_slot_inputs', {
@@ -300,6 +344,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
       }) as PickSlotInput | null
       if (projected && currentSource(projected.pricing, sourceVersion) && projected.teams.length >= 2) {
         validateProjectionDimensions(projected)
+        if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
         const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
         saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         prefixBytes = JSON.stringify(projected).length
@@ -310,6 +355,8 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         if (!currentSource(fallback, sourceVersion)) {
           return { updated: 0, projected: 0, priced: 0, bytes: fallback ? JSON.stringify(fallback).length : 0, stale: 'source' }
         }
+        validatePricingInput(fallback)
+        if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
         saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
         prefixBytes = JSON.stringify(fallback).length
       }

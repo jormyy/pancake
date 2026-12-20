@@ -339,7 +339,7 @@ Deno.test('the real API router routes both pick worker URLs', async () => {
 Deno.test('a spent supported CPU budget yields before retrying a stale publication', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }], ['slot'])
   const response = await handlePickPredictionWork(request(true), {
-    cpuUsage: previous => ({ user: (previous?.user ?? 0) + 500_000, system: previous?.system ?? 0 }), now: () => 0,
+    cpuUsage: previous => previous ? { user: 500_000, system: 0 } : { user: 0, system: 0 }, now: () => 0,
   })
   assert.deepEqual(await response.json(), { ok: true, result: { updated: 0, projected: 0, valued: 0, processed: 1, continued: 1, unsupported: 0, stale: 0 } })
   assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'continue_pick_history', 'record_pick_work_outcome'])
@@ -350,7 +350,7 @@ Deno.test('a spent supported CPU budget yields before retrying a stale publicati
 // PANC-67: a successful current save with exhausted CPU persists history-from-start instead of repeating current work.
 Deno.test('a committed current save with spent CPU persists a distinct history-first stage and resumes through it', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
-  historyPage = { sourceVersion: 'fixture', nextCursor: pick, hasMore: true, readAt: '2026-12-17T10:05:00+00:00',
+  historyPage = { sourceVersion: 'fixture', seasonYear: 2027, teamCount: 3, futurePickYears: 3, nextCursor: pick, hasMore: true, readAt: '2026-12-17T10:05:00+00:00',
     membership: 'members', picks: [{ id: pick, draftYear: 2027, round: 1, slot: null, slotOdds: middleOfThree,
       slotProjectedAt: '2026-12-17T10:00:00+00:00', bands }] }
   const runtime = {
@@ -364,7 +364,7 @@ Deno.test('a committed current save with spent CPU persists a distinct history-f
   assert.deepEqual(continuations, [{ p_work_id: 42, p_after: null, p_source_version: 'fixture', p_stage: 'history', p_retries: 0 }])
   assert.equal(outcomes[0].p_continued, true)
   reset([])
-  historyPage = { sourceVersion: 'fixture', nextCursor: pick, hasMore: false, readAt: '2026-12-17T10:05:00+00:00',
+  historyPage = { sourceVersion: 'fixture', seasonYear: 2027, teamCount: 3, futurePickYears: 3, nextCursor: pick, hasMore: false, readAt: '2026-12-17T10:05:00+00:00',
     membership: 'members', picks: [{ id: pick, draftYear: 2027, round: 1, slot: null, slotOdds: middleOfThree,
       slotProjectedAt: '2026-12-17T10:00:00+00:00', bands }] }
   const second = await handleApiRoute(new Request('http://localhost/functions/v1/api/trades/pick-values-work', {

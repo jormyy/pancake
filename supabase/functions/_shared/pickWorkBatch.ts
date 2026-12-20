@@ -3,7 +3,7 @@ import { UnsupportedPickLeagueError, type PickWorkBudget, type PickWorkUnit, typ
 
 export type { PickWorkUnit } from './pickPredictionWork.ts'
 type Totals = { updated: number; projected: number; priced: number; processed: number; continued: number; unsupported: number; stale: number }
-type PickCpuSample = { user: number; system: number }
+export type PickCpuSample = { user: number; system: number }
 export type PickWorkerRuntime = {
   cpuUsage: (previous?: PickCpuSample) => PickCpuSample
   now: () => number
@@ -11,6 +11,10 @@ export type PickWorkerRuntime = {
 const nativeRuntime: PickWorkerRuntime = {
   cpuUsage: previous => nodeProcess.cpuUsage(previous),
   now: () => performance.now(),
+}
+export type PickWorkerStart = { runtime: PickWorkerRuntime; cpu: PickCpuSample; startedAt: number }
+export function startPickWorker(runtime: PickWorkerRuntime = nativeRuntime): PickWorkerStart {
+  return { runtime, cpu: runtime.cpuUsage(), startedAt: runtime.now() }
 }
 const emptySummary = (): RefreshSummary => ({ updated: 0, projected: 0, priced: 0, bytes: 0 })
 const cpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime) => {
@@ -23,8 +27,8 @@ const cpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime) => {
 // Six is only an admission ceiling. Without a positive, supported CPU reading, admit no additional unit or page.
 export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initial: PickWorkUnit,
   process: (unit: PickWorkUnit, budget: PickWorkBudget) => Promise<RefreshSummary>,
-  runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number): Promise<Totals> {
-  const invocationCpu = runtime.cpuUsage()
+  runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number, startedCpu?: PickCpuSample): Promise<Totals> {
+  const invocationCpu = startedCpu ?? runtime.cpuUsage()
   const invocationStarted = startedAt ?? runtime.now()
   const totals: Totals = { updated: 0, projected: 0, priced: 0, processed: 0, continued: 0, unsupported: 0, stale: 0 }
   const cpuAvailable = () => cpuMs(invocationCpu, runtime) !== null
@@ -78,12 +82,9 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     if (totals.processed >= 6 || !budget.canContinue()) break
     const claimed = await rpc('claim_pick_work_batch', { p_work_id: parentWorkId }) as PickWorkUnit | null
     if (claimed?.id && (!withinLimits() || !budget.canContinue())) {
-      // A slow claim must not start expensive work past the approved ceiling; release the child for retry.
-      await rpc('finish_pick_batch_item', {
-        p_work_id: claimed.id, p_parent_work_id: parentWorkId, p_updated: 0, p_bytes: 0, p_duration_ms: 0,
-        p_cpu_ms: null, p_stale: null, p_unsupported: null, p_error: 'Pick invocation headroom exhausted',
-        p_priced: 0, p_continued: false,
-      })
+      // A slow claim must not spend an attempt or record a failure: return the untouched child to due work.
+      const deferred = await rpc('defer_pick_batch_item', { p_work_id: claimed.id, p_parent_work_id: parentWorkId })
+      if (deferred !== true) throw new Error('Pick batch lease is no longer current')
       break
     }
     unit = claimed?.id ? claimed : null

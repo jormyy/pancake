@@ -2,7 +2,7 @@ import { supabase } from '../_shared/supabase.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { recordSyncRun, runEdgeInvocation } from '../_shared/syncRuns.ts'
 import { refreshPickWorkUnit } from '../_shared/pickPredictionWork.ts'
-import { runBoundedPickBatch, type PickWorkerRuntime, type PickWorkUnit } from '../_shared/pickWorkBatch.ts'
+import { runBoundedPickBatch, startPickWorker, type PickWorkerRuntime, type PickWorkUnit } from '../_shared/pickWorkBatch.ts'
 
 type Result = { data: unknown; error: unknown }
 type PredictionWorkResult = { updated: number; projected: number; valued?: number; processed?: number; continued?: number;
@@ -20,7 +20,7 @@ const rpc = async (name: string, args: Record<string, unknown> = {}) => {
 }
 
 export async function handlePickPredictionWork(request: Request, runtime?: PickWorkerRuntime): Promise<Response> {
-  const invocationStarted = (runtime?.now ?? performance.now.bind(performance))()
+  const workerStart = startPickWorker(runtime)
   const authError = requireInternalFunctionAuth(request)
   if (authError) return authError
   return runEdgeInvocation('api/trades/pick-values-work', request, async () => {
@@ -41,7 +41,7 @@ export async function handlePickPredictionWork(request: Request, runtime?: PickW
       }
       const unit: PickWorkUnit = { id, kind: 'pick-predictions', league_id: leagueId, payload: body }
       const totals = await runBoundedPickBatch(rpc, id, unit,
-        (current, budget) => refreshPickWorkUnit(rpc, current, sourceVersion, budget), runtime, invocationStarted)
+        (current, budget) => refreshPickWorkUnit(rpc, current, sourceVersion, budget), workerStart.runtime, workerStart.startedAt, workerStart.cpu)
       return { result: { updated: totals.updated, projected: totals.projected, valued: totals.priced,
         processed: totals.processed, continued: totals.continued, unsupported: totals.unsupported, stale: totals.stale },
         rowsAffected: totals.updated }

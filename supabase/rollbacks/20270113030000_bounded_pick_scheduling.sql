@@ -94,6 +94,9 @@ DROP TRIGGER pick_coverage_invalidate_slots_delete ON public.snake_draft_picks;
 DROP TRIGGER pick_coverage_invalidate_drafts_insert ON public.drafts;
 DROP TRIGGER pick_coverage_invalidate_drafts_update ON public.drafts;
 DROP TRIGGER pick_coverage_invalidate_drafts_delete ON public.drafts;
+DROP TRIGGER pick_coverage_invalidate_roster_insert ON public.roster_players;
+DROP TRIGGER pick_coverage_invalidate_roster_update ON public.roster_players;
+DROP TRIGGER pick_coverage_invalidate_roster_delete ON public.roster_players;
 -- Restore the original dispatcher before dropping the monitoring function it used in the new version.
 -- Canonical SQL source for public.dispatch_work.
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
@@ -236,6 +239,7 @@ DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,int
 DROP FUNCTION public.claim_pick_work_batch(bigint);
 DROP FUNCTION public.continue_pick_history(bigint,uuid,text,text,integer);
 DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
+DROP FUNCTION public.defer_pick_batch_item(bigint,bigint);
 DROP FUNCTION public.pick_refresh_dashboard();
 DROP FUNCTION public.record_pick_coverage_alerts(timestamptz);
 DROP FUNCTION private.pick_work_lease_current(bigint,uuid,boolean);

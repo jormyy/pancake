@@ -102,7 +102,7 @@ Deno.test('a daily history continuation resumes under its carried source', async
   outcomes.length = 0
   const after = source.picks[0].id as string
   sourceVersion = 'values-1'
-  historyPage = { sourceVersion: 'values-1', readAt: source.readAt, teamCount: 10, membership: 'page-members',
+  historyPage = { sourceVersion: 'values-1', readAt: source.readAt, seasonYear: 2027, futurePickYears: 5, teamCount: 10, membership: 'page-members',
     nextCursor: source.picks[1].id, hasMore: false, picks: [
       { id: source.picks[1].id, draftYear: 2027, round: 1, slot: 1, slotOdds: null, slotProjectedAt: null,
         bands: { early: 750.1, mid: 496.7, late: 391.4 } }] }

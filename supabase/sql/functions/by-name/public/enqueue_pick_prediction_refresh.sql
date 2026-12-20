@@ -3,7 +3,7 @@
 -- the same bounded active window with league units.
 CREATE OR REPLACE FUNCTION public.enqueue_pick_prediction_refresh(p_source_version text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE target uuid; new_units integer := 0; active integer; path_active integer; available integer;
+DECLARE target uuid; new_units integer := 0; active integer; path_active integer; coord_active integer; available integer;
   parent bigint; work bigint; has_more boolean; current_source text; v_generation text; page jsonb;
   targets uuid[]; run private.pick_refresh_runs%ROWTYPE;
 BEGIN
@@ -20,11 +20,14 @@ BEGIN
     AND generation=v_generation FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'scanComplete',false,'stale','generation'); END IF;
   IF run.scan_complete THEN RETURN jsonb_build_object('queued',0,'scanComplete',true); END IF;
-  SELECT count(*) INTO active FROM private.work_items item
+  -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
+  -- consume every league slot; league leaves keep their full 32-unit path capacity.
+  SELECT count(*) FILTER (WHERE item.league_id IS NOT NULL),
+    count(*) FILTER (WHERE item.league_id IS NOT NULL AND item.kind='pick-predictions'),
+    count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
+    FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  SELECT count(*) INTO path_active FROM private.work_items item
-    WHERE item.kind='pick-predictions' AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32,64-active,32-path_active));
+  available:=GREATEST(0,LEAST(32-path_active,64-active-LEAST(coord_active,16)));
   page:=private.pick_refresh_next_page('source',p_source_version,v_generation,available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP

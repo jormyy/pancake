@@ -5,6 +5,11 @@ CREATE OR REPLACE FUNCTION public.finish_pick_batch_item(
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE;
 BEGIN
+  -- The source publication lock is taken before any work row lock, matching publication and save order.
+  IF EXISTS(SELECT 1 FROM private.work_items work WHERE work.id IN (p_work_id,p_parent_work_id)
+    AND (work.kind='pick-predictions' OR work.kind='pick-source-completion')) THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+  END IF;
   IF NOT private.pick_work_lease_current(p_parent_work_id) THEN RETURN false; END IF;
   SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp();
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp();

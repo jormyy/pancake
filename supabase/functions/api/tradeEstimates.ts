@@ -107,5 +107,6 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
   }
   const queued = await supabase.rpc('queue_trade_estimate_reanalysis', { p_run: runVersion })
   if (queued.error) throwDb(queued.error)
+  if (Number(queued.data) < 0) throw new Error('Trade re-analysis recovery is exhausted for every missing target.')
   return { updated, queued: Number(queued.data) > 0 }
 }

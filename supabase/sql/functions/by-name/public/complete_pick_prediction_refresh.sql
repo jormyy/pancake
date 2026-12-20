@@ -4,10 +4,11 @@ CREATE OR REPLACE FUNCTION public.complete_pick_prediction_refresh(p_source_vers
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_legacy boolean:=p_work_id IS NULL; v_generation text;
 BEGIN
+  -- Lock publication state before checking the work lease or source run rows.
+  PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   IF p_work_id IS NOT NULL AND (NOT private.pick_work_lease_current(p_work_id)
     OR NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.kind='pick-predictions'))
     THEN RETURN false; END IF;
-  PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   IF NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version) THEN
     RETURN false;
   END IF;

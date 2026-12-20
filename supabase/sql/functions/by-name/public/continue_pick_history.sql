@@ -35,8 +35,16 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
         item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
-      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET stage=EXCLUDED.stage,
-        stage_cursor=EXCLUDED.stage_cursor,updated_at=now();
+      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET
+        stage=CASE WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
+          THEN 'history' ELSE EXCLUDED.stage END,
+        stage_cursor=CASE WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='history'
+          THEN GREATEST(COALESCE(pick_refresh_league_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid),
+            COALESCE(EXCLUDED.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid))
+          WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
+          THEN pick_refresh_league_progress.stage_cursor
+          ELSE EXCLUDED.stage_cursor END,
+        updated_at=now();
   END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
     ||v_generation||':'||v_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
@@ -47,11 +55,23 @@ BEGIN
       AND existing.key=v_key AND existing.status IN ('pending','running','failed')
     ORDER BY existing.id DESC LIMIT 1;
   IF v_id IS NULL THEN
+    -- A retained succeeded successor is reusable only when durable progress proves it moved past this cursor.
     SELECT existing.id INTO v_id FROM private.work_items existing
+      JOIN private.pick_refresh_league_progress progress ON progress.league_id=existing.league_id
+        AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND progress.revision=v_revision AND progress.generation=v_generation
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
-        AND existing.key=v_key ORDER BY existing.id DESC LIMIT 1;
+        AND existing.key=v_key AND existing.status='succeeded'
+        AND (progress.stage IS DISTINCT FROM 'history'
+          OR progress.stage_cursor IS DISTINCT FROM p_after
+          OR COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
+      ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN
+    IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind
+      AND existing.league_id=item.league_id AND existing.id<>p_work_id AND existing.key=v_key AND existing.status='dead') THEN
+      RAISE EXCEPTION 'Pick continuation recovery is exhausted.' USING ERRCODE='PT409';
+    END IF;
     RAISE EXCEPTION 'Pick continuation could not persist a durable successor.' USING ERRCODE='PT409';
   END IF;
   RETURN v_id;

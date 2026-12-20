@@ -45,9 +45,9 @@ BEGIN
         AND pending.id<>v_item.id AND pending.status<>'succeeded'
         AND pending.payload->>'day'=run.revision);
   END IF;
-  IF v_item.status='succeeded' AND v_item.kind='pick-predictions' AND NOT v_item.pick_continued THEN
+  IF v_item.kind='pick-predictions' AND NOT v_item.pick_continued THEN
     v_source:=v_item.payload->>'sourceVersion';
-    IF v_item.league_id IS NOT NULL AND v_source IS NOT NULL AND EXISTS(
+    IF v_item.status='succeeded' AND v_item.league_id IS NOT NULL AND v_source IS NOT NULL AND EXISTS(
       SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=v_source
         AND run.generation=COALESCE(v_item.payload->>'generation','')) THEN
       IF EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=v_item.league_id) THEN
@@ -61,7 +61,8 @@ BEGIN
             WHERE progress.path='source' AND progress.revision=v_source
               AND progress.generation=COALESCE(v_item.payload->>'generation','')
               AND progress.league_id=v_item.league_id AND progress.priced_revision_min=v_revision
-              AND progress.priced_revision_max=v_revision AND progress.validated>0);
+              AND progress.priced_revision_max=v_revision
+              AND progress.validated>=(v_selection->>'total')::int);
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,
@@ -74,8 +75,9 @@ BEGIN
       END IF;
     END IF;
     -- The terminal transition is the durable point where the once-only source barrier is checked, so the
-    -- parent and the final child cannot both see the other as unfinished and skip the release.
-    IF v_source IS NOT NULL THEN
+    -- parent and the final child cannot both see the other as unfinished and skip the release. A dead unit
+    -- also rechecks so independent repairable gaps can drain.
+    IF v_source IS NOT NULL AND v_item.status IN ('succeeded','dead') THEN
       PERFORM private.release_pick_prediction_refresh(v_source,false);
     END IF;
   END IF;

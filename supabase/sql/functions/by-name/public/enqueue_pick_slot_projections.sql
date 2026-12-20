@@ -3,7 +3,7 @@
 -- resume point so sustained overload still reaches every league.
 CREATE OR REPLACE FUNCTION public.enqueue_pick_slot_projections()
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE run_day date; target uuid; new_units integer := 0; active integer; path_active integer; available integer;
+DECLARE run_day date; target uuid; new_units integer := 0; active integer; path_active integer; coord_active integer; available integer;
   parent bigint; work bigint; has_more boolean; page jsonb; targets uuid[]; run private.pick_refresh_runs%ROWTYPE;
 BEGIN
   SELECT COALESCE(item.payload->>'day',CASE WHEN item.key~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN item.key END)::date INTO run_day
@@ -16,11 +16,14 @@ BEGIN
   PERFORM private.ensure_pick_refresh_run('daily',run_day::text);
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path='daily' AND revision=run_day::text FOR UPDATE;
   IF run.scan_complete THEN RETURN 0; END IF;
-  SELECT count(*) INTO active FROM private.work_items item
+  -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
+  -- consume every league slot; league leaves keep their full 32-unit path capacity.
+  SELECT count(*) FILTER (WHERE item.league_id IS NOT NULL),
+    count(*) FILTER (WHERE item.league_id IS NOT NULL AND item.kind='pick-slot-projections'),
+    count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
+    FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  SELECT count(*) INTO path_active FROM private.work_items item
-    WHERE item.kind='pick-slot-projections' AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32,64-active,32-path_active));
+  available:=GREATEST(0,LEAST(32-path_active,64-active-LEAST(coord_active,16)));
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -42,10 +45,11 @@ BEGIN
       WHERE item.kind='pick-slot-projections' AND item.league_id IS NOT NULL AND item.status<>'succeeded'
         AND item.payload->>'day'=run_day::text) THEN now() ELSE completed_at END
     WHERE path='daily' AND revision=run_day::text;
+  SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
+    AND item.status='running' ORDER BY item.id DESC LIMIT 1;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-    AND item.league_id IS NULL AND item.status IN ('pending','failed') AND item.payload->>'day'=run_day::text) THEN
-    SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
-      AND item.status='running' ORDER BY item.id DESC LIMIT 1;
+    AND item.league_id IS NULL AND item.status IN ('pending','running','failed') AND item.payload->>'day'=run_day::text
+    AND COALESCE(item.id,0)<>COALESCE(parent,0)) THEN
     PERFORM private.work_enqueue('pick-slot-projections',
       run_day::text||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,

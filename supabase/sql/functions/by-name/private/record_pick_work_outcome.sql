@@ -9,6 +9,7 @@ DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision tex
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
   v_success boolean; v_new_state text; v_transition boolean:=false;
   v_added_changed bigint:=0; v_added_priced bigint:=0;
+  v_d_processed integer:=0; v_d_unchanged integer:=0; v_d_stale integer:=0; v_d_failed integer:=0; v_d_unsupported integer:=0;
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;
@@ -67,15 +68,27 @@ BEGIN
         WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
           AND league_id=item.league_id;
       v_transition:=true;
+      -- Move one league's terminal state instead of counting each later state again; unchanged tracks the
+      -- final processed state with zero committed changes.
+      v_d_processed:=CASE WHEN v_new_state='processed' THEN 1 ELSE 0 END
+        -CASE WHEN v_old_state='processed' THEN 1 ELSE 0 END;
+      v_d_unchanged:=CASE WHEN v_new_state='processed' AND v_old_changed=0 THEN 1 ELSE 0 END
+        -CASE WHEN v_old_state='processed' AND v_old_changed=0 THEN 1 ELSE 0 END;
+      v_d_stale:=CASE WHEN v_new_state='stale' THEN 1 ELSE 0 END
+        -CASE WHEN v_old_state='stale' THEN 1 ELSE 0 END;
+      v_d_failed:=CASE WHEN v_new_state='failed' THEN 1 ELSE 0 END
+        -CASE WHEN v_old_state='failed' THEN 1 ELSE 0 END;
+      v_d_unsupported:=CASE WHEN v_new_state='unsupported' THEN 1 ELSE 0 END
+        -CASE WHEN v_old_state='unsupported' THEN 1 ELSE 0 END;
     END IF;
   END IF;
   UPDATE private.pick_refresh_runs run SET
     stages=run.stages+1,
-    processed=run.processed+CASE WHEN terminal AND v_transition AND v_new_state='processed' THEN 1 ELSE 0 END,
-    unchanged=run.unchanged+CASE WHEN terminal AND v_transition AND v_new_state='processed' AND v_old_changed=0 THEN 1 ELSE 0 END,
-    stale=run.stale+CASE WHEN terminal AND v_transition AND v_new_state='stale' THEN 1 ELSE 0 END,
-    failed=run.failed+CASE WHEN terminal AND v_transition AND v_new_state='failed' THEN 1 ELSE 0 END,
-    unsupported=run.unsupported+CASE WHEN terminal AND v_transition AND v_new_state='unsupported' THEN 1 ELSE 0 END,
+    processed=run.processed+CASE WHEN terminal AND v_transition THEN v_d_processed ELSE 0 END,
+    unchanged=run.unchanged+CASE WHEN terminal AND v_transition THEN v_d_unchanged ELSE 0 END,
+    stale=run.stale+CASE WHEN terminal AND v_transition THEN v_d_stale ELSE 0 END,
+    failed=run.failed+CASE WHEN terminal AND v_transition THEN v_d_failed ELSE 0 END,
+    unsupported=run.unsupported+CASE WHEN terminal AND v_transition THEN v_d_unsupported ELSE 0 END,
     bytes=run.bytes+GREATEST(COALESCE(p_bytes,0),0),
     duration_ms=run.duration_ms+GREATEST(COALESCE(p_duration_ms,0),0),
     cpu_ms=CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN run.cpu_ms ELSE COALESCE(run.cpu_ms,0)+p_cpu_ms END,

@@ -41,7 +41,7 @@ BEGIN
         ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
       ) slot ON true
       WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3
-        AND (NOT pick.is_used OR slot.pick_in_round IS NOT NULL)
+        AND (p_scope='history' OR NOT pick.is_used OR slot.pick_in_round IS NOT NULL)
         AND (p_scope='all' OR p_scope='current' AND NOT pick.is_used OR p_scope='history' AND pick.is_used)
         AND (p_after IS NULL OR pick.id>p_after)
       ORDER BY pick.id
@@ -90,7 +90,7 @@ BEGIN
           ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
         ) slot ON true
         WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-          AND slot.pick_in_round IS NOT NULL AND pick.id>(SELECT page.id FROM picks page ORDER BY page.id DESC LIMIT 1))
+          AND pick.id>(SELECT page.id FROM picks page ORDER BY page.id DESC LIMIT 1))
     ) ELSE '{}'::jsonb END FROM season_context context
   );
 END;

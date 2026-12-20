@@ -22,7 +22,7 @@ BEGIN
   IF NOT v_run.scan_complete THEN RETURN false; END IF;
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NOT NULL
     AND item.payload->>'sourceVersion'=p_source_version
-    AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status<>'succeeded') THEN
+    AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
   END IF;
   IF p_legacy THEN
@@ -42,6 +42,20 @@ BEGIN
       END IF;
     END LOOP;
   ELSE
+    -- Late eligible entrants behind the completed cursor and newly repaired inputs get a progress row before gap
+    -- selection, so the barrier cannot release while any eligible pick still lacks current-source evidence.
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    SELECT 'source',p_source_version,v_run.generation,league.id,true
+    FROM public.leagues league
+    WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
+        AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
+        AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
+          OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
+            AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member
+              WHERE member.league_id=league.id))))
+    ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
     v_seq:=v_run.coverage_seq;
     -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
     -- per league input revision so the first 32 places cannot repeat forever.
@@ -67,7 +81,7 @@ BEGIN
           AND generation=v_run.generation;
         UPDATE private.pick_refresh_league_progress SET
           recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
-          recovery_revision=COALESCE(target.league_revision,0),updated_at=now()
+          recovery_revision=COALESCE(target.league_revision,0),stage='current',stage_cursor=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
       END IF;

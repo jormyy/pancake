@@ -22,7 +22,8 @@ BEGIN
   IF p_now>=due_at
     AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily' AND run.revision=due_day::text)
     AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-      AND item.league_id IS NULL AND item.status IN ('pending','running')
+      AND item.league_id IS NULL
+      AND (item.status='running' OR (item.status='pending' AND item.created_at>p_now-interval '15 minutes'))
       AND (item.payload->>'day'=due_day::text OR item.key=due_day::text)) THEN
     IF NOT EXISTS(SELECT 1 FROM public.sync_runs recorded_run WHERE recorded_run.function_name='pick-coverage-alert'
       AND recorded_run.error='absent-coverage: daily pick refresh '||due_day::text
