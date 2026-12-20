@@ -278,6 +278,7 @@ DROP FUNCTION private.wake_pick_refresh_from_totals();
 DROP INDEX public.leagues_pick_refresh_scan;
 DROP INDEX public.draft_picks_pick_refresh_eligible;
 DROP INDEX public.draft_picks_pick_refresh_history;
+DROP INDEX private.pick_refresh_league_progress_generation;
 DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;

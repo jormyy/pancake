@@ -33,8 +33,13 @@ BEGIN
               AND payload->>'generation' IS DISTINCT FROM v_generation)
             OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
               AND payload->>'legacySourceVersion'<>p_source_version))));
-    DELETE FROM private.pick_refresh_league_progress WHERE path='source' AND revision=p_source_version
-      AND generation IS DISTINCT FROM v_generation;
+    -- Fence the prior generation immediately while keeping publication cost bounded; retention drains any remaining
+    -- superseded-generation progress in indexed batches.
+    DELETE FROM private.pick_refresh_league_progress progress
+      WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
+        WHERE candidate.path='source' AND candidate.revision=p_source_version
+          AND candidate.generation IS DISTINCT FROM v_generation
+        ORDER BY candidate.updated_at,candidate.league_id LIMIT 1000);
   END IF;
   UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
     lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication version'

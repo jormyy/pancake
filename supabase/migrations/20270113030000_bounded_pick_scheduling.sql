@@ -81,6 +81,7 @@ REVOKE ALL ON private.pick_refresh_league_progress FROM PUBLIC,anon,authenticate
 CREATE INDEX pick_refresh_league_progress_league ON private.pick_refresh_league_progress(league_id);
 CREATE INDEX pick_refresh_league_progress_decision ON private.pick_refresh_league_progress(path,revision,generation,decision);
 CREATE INDEX pick_refresh_league_progress_retention ON private.pick_refresh_league_progress(path,revision,updated_at,league_id);
+CREATE INDEX pick_refresh_league_progress_generation ON private.pick_refresh_league_progress(path,revision,generation,updated_at,league_id);
 CREATE INDEX pick_refresh_league_progress_gaps ON private.pick_refresh_league_progress(path,revision,generation)
   WHERE band_basis='reset' OR (decision='unresolved' AND unsupported) OR defer_exhausted;
 CREATE TABLE private.pick_refresh_league_revisions (
@@ -114,7 +115,7 @@ CREATE INDEX work_items_pick_daily_open ON private.work_items((payload->>'day'),
 CREATE INDEX league_seasons_pick_refresh_current ON public.league_seasons(league_id) WHERE is_current;
 INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_order) VALUES
   ('private.pick_refresh_runs','Completed daily and source runs: 90 days; 1000 completed runs per batch','retain_pick_refresh_runs',161),
-  ('private.pick_refresh_league_progress','Completed league progress: 90 days; 2000 rows per batch, pruned with private.pick_refresh_runs',NULL,162),
+  ('private.pick_refresh_league_progress','Completed league progress: 90 days; 20000 rows per batch including superseded generations',NULL,162),
   ('private.pick_refresh_league_revisions','Current per-league pricing revision: retained while its league exists',NULL,163),
   ('private.pick_refresh_scan_cursors','Persistent rotation cursor per refresh path: two rows total',NULL,164)
 ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule,worker=EXCLUDED.worker,run_order=EXCLUDED.run_order;
@@ -2299,8 +2300,13 @@ BEGIN
               AND payload->>'generation' IS DISTINCT FROM v_generation)
             OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
               AND payload->>'legacySourceVersion'<>p_source_version))));
-    DELETE FROM private.pick_refresh_league_progress WHERE path='source' AND revision=p_source_version
-      AND generation IS DISTINCT FROM v_generation;
+    -- Fence the prior generation immediately while keeping publication cost bounded; retention drains any remaining
+    -- superseded-generation progress in indexed batches.
+    DELETE FROM private.pick_refresh_league_progress progress
+      WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
+        WHERE candidate.path='source' AND candidate.revision=p_source_version
+          AND candidate.generation IS DISTINCT FROM v_generation
+        ORDER BY candidate.updated_at,candidate.league_id LIMIT 1000);
   END IF;
   UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
     lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication version'
@@ -3649,7 +3655,13 @@ RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_ti
 DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint;
 BEGIN
   -- Only completed generations older than 90 days are pruned. Incomplete runs and runs with live work stay for
-  -- monitoring and repair; each pass removes up to 2,000 progress rows and 1,000 emptied completed runs.
+  -- monitoring and repair; each pass removes up to 20,000 progress rows (superseded generations first) and 1,000 emptied completed runs.
+  DELETE FROM private.pick_refresh_league_progress progress
+    WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
+      JOIN private.pick_refresh_runs run ON run.path=candidate.path AND run.revision=candidate.revision
+      WHERE candidate.path='source' AND candidate.generation<>run.generation
+      ORDER BY candidate.updated_at,candidate.league_id LIMIT 20000);
+  GET DIAGNOSTICS progress_count=ROW_COUNT;
   FOR v_run IN SELECT run.path,run.revision FROM private.pick_refresh_runs run
     WHERE run.completed_at IS NOT NULL AND run.completed_at<p_now-interval '90 days'
       AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.status IN ('pending','running','failed')
@@ -3659,11 +3671,11 @@ BEGIN
     ORDER BY run.completed_at,run.path,run.revision
     LIMIT 1000
   LOOP
-    EXIT WHEN progress_count>=2000;
+    EXIT WHEN progress_count>=20000;
     DELETE FROM private.pick_refresh_league_progress progress
       WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
         WHERE candidate.path=v_run.path AND candidate.revision=v_run.revision
-        ORDER BY candidate.updated_at,candidate.league_id LIMIT 2000-progress_count);
+        ORDER BY candidate.updated_at,candidate.league_id LIMIT 20000-progress_count);
     GET DIAGNOSTICS v_deleted=ROW_COUNT;
     progress_count:=progress_count+v_deleted;
   END LOOP;

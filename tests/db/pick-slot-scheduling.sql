@@ -1476,5 +1476,23 @@ BEGIN
     'repeated season totals changes keep one wakeup per drained open run');
 END;
 $$;
+DO $$
+DECLARE f record; source text:='prune-superseded-source'; old_count integer; new_count integer;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,2093);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,completed_at,scan_complete)
+    VALUES('source',source,'gen-new',now()-interval '1 day',true)
+    ON CONFLICT(path,revision) DO UPDATE SET generation=EXCLUDED.generation,completed_at=EXCLUDED.completed_at,scan_complete=true;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    VALUES('source',source,'gen-old',f.league_id,true),('source',source,'gen-new',f.league_id,true);
+  PERFORM private.retain_pick_refresh_runs(now());
+  SELECT count(*) INTO old_count FROM private.pick_refresh_league_progress
+    WHERE path='source' AND revision=source AND generation='gen-old';
+  SELECT count(*) INTO new_count FROM private.pick_refresh_league_progress
+    WHERE path='source' AND revision=source AND generation='gen-new';
+  PERFORM pg_temp.check_rules(old_count=0 AND new_count=1,
+    'retention drains superseded generation progress in indexed batches while keeping the current generation');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;
