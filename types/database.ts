@@ -6342,6 +6342,10 @@ export type Database = {
         }
         Returns: string
       }
+      defer_pick_batch_item: {
+        Args: { p_parent_work_id: number; p_work_id: number }
+        Returns: boolean
+      }
       delete_league_atomic: { Args: { p_league_id: string }; Returns: Json }
       delete_mock_draft_room_atomic: {
         Args: { p_draft_id: string; p_member_id: string; p_user_id: string }
@@ -6501,6 +6505,7 @@ export type Database = {
           p_priced?: number
           p_stale?: string
           p_unsupported?: string
+          p_unsupported_revision?: number
           p_updated: number
           p_work_id: number
         }
@@ -6851,7 +6856,7 @@ export type Database = {
         Returns: Json
       }
       get_trade_estimate_reanalysis_batch: {
-        Args: { p_run?: string }
+        Args: { p_after?: string; p_run?: string }
         Returns: string[]
       }
       get_trade_estimate_reanalysis_inputs: {
@@ -7263,7 +7268,7 @@ export type Database = {
         Returns: string
       }
       queue_trade_estimate_reanalysis: {
-        Args: { p_run?: string }
+        Args: { p_after?: string; p_exclude_work_id?: number; p_run?: string }
         Returns: number
       }
       rebuild_nba_calendar_atomic: {
@@ -7312,6 +7317,7 @@ export type Database = {
           p_priced?: number
           p_stale?: string
           p_unsupported?: string
+          p_unsupported_revision?: number
           p_updated: number
           p_work_id: number
         }

@@ -778,7 +778,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_limit integer DEFAULT 64",
-          "bodySha256": "c75c7f257c49eaba94801e4eb611a403873a034c48d883f257b3c05da5014d0d",
+          "bodySha256": "ee1cf5b56a9210782fcb8968833292594db9ab9617c71d65e3131170c38f720c",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -838,7 +838,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid",
-          "bodySha256": "4ccd5b85eed616f59544f2868993f5e11860b09b6cd6336a92b35d759428ce4d",
+          "bodySha256": "08bde10c60a7863a208ada5705939696136c3455c927aa79f8c0dbdeb6af930d",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -858,7 +858,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "p_id bigint, p_token uuid, p_error text DEFAULT NULL::text",
-          "bodySha256": "690b83b67670f7c72c89adc3a9379aed59af8f178f57505bb236bf852ccd4b40",
+          "bodySha256": "16718257fbf8a7ef954ec8ff795b29447deb226cec8a8a11f31da8d5704d32e6",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -878,7 +878,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "3bfd77506d57e142e1f4b2468c78c72da13b405532668e3dd498aaa14a5141eb",
+          "bodySha256": "9eaee9dab037a9afd2c346e06f6ae344feea0601e76afbdabd5b44bbe927ba53",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -1077,6 +1077,27 @@
           "enabled": "O",
           "definition": "CREATE TRIGGER notification_scan_rosters AFTER INSERT OR DELETE OR UPDATE ON public.roster_players FOR EACH STATEMENT EXECUTE FUNCTION private.mark_notification_scan_due()",
           "functionName": "mark_notification_scan_due",
+          "functionSchema": "private"
+        },
+        {
+          "name": "pick_coverage_invalidate_roster_delete",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER pick_coverage_invalidate_roster_delete AFTER DELETE ON public.roster_players REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage()",
+          "functionName": "invalidate_pick_refresh_coverage",
+          "functionSchema": "private"
+        },
+        {
+          "name": "pick_coverage_invalidate_roster_insert",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER pick_coverage_invalidate_roster_insert AFTER INSERT ON public.roster_players REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage()",
+          "functionName": "invalidate_pick_refresh_coverage",
+          "functionSchema": "private"
+        },
+        {
+          "name": "pick_coverage_invalidate_roster_update",
+          "enabled": "O",
+          "definition": "CREATE TRIGGER pick_coverage_invalidate_roster_update AFTER UPDATE ON public.roster_players REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage()",
+          "functionName": "invalidate_pick_refresh_coverage",
           "functionSchema": "private"
         },
         {
@@ -2994,7 +3015,7 @@
     },
     {
       "filename": "20270113030000_bounded_pick_scheduling.sql",
-      "sha256": "19403fbdd8006a542fce779670c696c23f6e50e0e7fb14eccf23f5e339e865d5"
+      "sha256": "5479b1d6cf5a0e96f8c79ee8cdef1427951454071a085240374ad22df6c60e6e"
     }
   ],
   "preMigration": {
