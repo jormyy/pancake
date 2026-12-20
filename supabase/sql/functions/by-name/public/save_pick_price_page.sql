@@ -173,7 +173,7 @@ BEGIN
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   SELECT (row->>'id')::uuid INTO v_next_cursor FROM jsonb_array_elements(p_price_rows) row
     ORDER BY (row->>'id')::uuid DESC LIMIT 1;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor,NULL,p_source_version);
   -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
   -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
   -- the digest differ, so the next daily run pages affected history again.

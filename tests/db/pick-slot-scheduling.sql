@@ -782,14 +782,15 @@ BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
   INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
-    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
-    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at,prediction_source_sha256)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now(),
+      (SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
-  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,source_version,league_id,scanned,stage,stage_cursor,
     saved,decision,validated,priced_revision_min,priced_revision_max,band_basis)
-    VALUES('daily',day,'',f.league_id,true,'history',cursor,true,'priced',1,rev,rev,
+    VALUES('daily',day,'',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),f.league_id,true,'history',cursor,true,'priced',1,rev,rev,
       private.pick_band_digest(f.league_id));
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r30-current-replay',f.league_id,
@@ -816,14 +817,15 @@ BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
   INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
-    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
-    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at,prediction_source_sha256)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now(),
+      (SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
-  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,terminal_state,
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,source_version,league_id,scanned,stage,stage_cursor,terminal_state,
     saved,decision,validated,priced_revision_min,priced_revision_max,band_basis)
-    VALUES('daily',day,'',f.league_id,true,'history',NULL,'processed',true,'priced',1,rev,rev,
+    VALUES('daily',day,'',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),f.league_id,true,'history',NULL,'processed',true,'priced',1,rev,rev,
       private.pick_band_digest(f.league_id));
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r31-current-retry',f.league_id,
@@ -1270,7 +1272,7 @@ BEGIN
     VALUES('pick-slot-projections','r46-ordinary-advance',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
     RETURNING id INTO work;
-  PERFORM private.note_pick_save(work,f.league_id,NULL,1,0,0,NULL,private.pick_band_digest(f.league_id),'current','current',NULL);
+  PERFORM private.note_pick_save(work,f.league_id,NULL,1,0,0,NULL,private.pick_band_digest(f.league_id),'current','current',NULL,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
   returned:=public.continue_pick_history(work,NULL,NULL,'current',0);
   SELECT defer_count,defer_stage,defer_exhausted INTO count_after,stage_after,exhausted_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
@@ -1319,9 +1321,9 @@ BEGIN
     VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
-  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,source_version,league_id,scanned,
     defer_stage,defer_cursor,defer_count,defer_until,defer_basis)
-    VALUES('daily',day,'',f.league_id,true,'current',NULL,3,now()-interval '1 minute','old-floor-digest');
+    VALUES('daily',day,'','saved-source-b',f.league_id,true,'current',NULL,3,now()-interval '1 minute','old-floor-digest');
   INSERT INTO private.pick_slot_refresh_marks(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(f.league_id,now(),'saved-source-b',1,true,1,now())
     ON CONFLICT(league_id) DO UPDATE SET source_version=EXCLUDED.source_version,read_at=EXCLUDED.read_at;
@@ -1411,7 +1413,7 @@ BEGIN
     VALUES('pick-slot-projections','r58-no-progress',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
     RETURNING id INTO work;
-  PERFORM private.note_pick_save(work,f.league_id,rev,1,0,0,NULL,digest,'current','current',NULL);
+  PERFORM private.note_pick_save(work,f.league_id,rev,1,0,0,NULL,digest,'current','current',NULL,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
   SELECT pick_saved INTO pick_saved_after FROM private.work_items WHERE id=work;
   SELECT defer_count INTO count_before FROM private.pick_refresh_league_progress
     WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
@@ -1422,7 +1424,7 @@ BEGIN
   UPDATE private.pick_refresh_league_progress SET stage='history',stage_cursor=cursor_old,defer_count=0,defer_stage=NULL,
     defer_basis=NULL,defer_cursor=NULL,defer_until=NULL WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   UPDATE private.pick_refresh_runs SET last_progress_at=history_old WHERE path='daily' AND revision=day;
-  PERFORM private.note_pick_save(work,f.league_id,rev,0,0,0,NULL,digest,'history','history',cursor_new);
+  PERFORM private.note_pick_save(work,f.league_id,rev,0,0,0,NULL,digest,'history','history',cursor_new,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
   PERFORM private.record_pick_work_outcome(work,0,0,0,NULL,NULL,NULL,NULL,0,true);
   SELECT last_progress_at INTO progress_at FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
   PERFORM pg_temp.check_rules(progress_at>now()-interval '1 minute',
@@ -1492,6 +1494,91 @@ BEGIN
     WHERE path='source' AND revision=source AND generation='gen-new';
   PERFORM pg_temp.check_rules(old_count=0 AND new_count=1,
     'retention drains superseded generation progress in indexed batches while keeping the current generation');
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-07-10'; pick1 uuid:=gen_random_uuid(); pick2 uuid:=gen_random_uuid();
+  work_a bigint; work_b bigint; token uuid:=gen_random_uuid(); rev bigint; digest text; cursor_a uuid:=gen_random_uuid();
+  old_history bigint; source_after text; cursor_after uuid; validated_after integer; ids_after uuid[]; old_status text;
+  state_value text; returned bigint; stage_after text;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  UPDATE private.trade_value_sync_state SET content_sha256='prefix-source-b',fetched_at=now() WHERE id;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,used_at)
+    VALUES(pick1,f.league_id,2093,1,f.member_ids[1],f.member_ids[1],true,now()),
+      (pick2,f.league_id,2093,1,f.member_ids[2],f.member_ids[2],true,now());
+  WITH historical_draft AS (
+    INSERT INTO public.drafts(id,league_id,league_season_id,draft_type,status,is_mock,rounds)
+      SELECT gen_random_uuid(),f.league_id,f.season_id,'snake','completed',false,1 RETURNING id
+  ) INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+    SELECT historical_draft.id,entry.overall_pick,entry.round,entry.pick_in_round,entry.member_id,entry.draft_pick_id
+    FROM historical_draft,(VALUES (1,1,1,f.member_ids[1],pick1),(2,1,2,f.member_ids[2],pick2))
+      entry(overall_pick,round,pick_in_round,member_id,draft_pick_id);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete) VALUES('daily',day,'',false);
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  digest:=private.pick_band_digest(f.league_id);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','prefix-a',f.league_id,jsonb_build_object('leagueId',f.league_id,'day',day),
+      'running',1,token,now()+interval '5 minutes',false) RETURNING id INTO work_a;
+  PERFORM private.note_pick_save(work_a,f.league_id,rev,1,2,1,ARRAY[pick1],digest,'current','history',NULL,NULL,'prefix-source-a');
+  PERFORM private.note_pick_save(work_a,f.league_id,rev,0,1,1,ARRAY[pick2],digest,'history','history',cursor_a,NULL,'prefix-source-a');
+  UPDATE private.work_items SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,last_error='ack lost' WHERE id=work_a;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status)
+    VALUES('pick-slot-projections','prefix-old-history',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion','prefix-source-a',
+        'historyStage','history','historyAfter',cursor_a::text),'pending') RETURNING id INTO old_history;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','prefix-b',f.league_id,jsonb_build_object('leagueId',f.league_id,'day',day),
+      'running',1,gen_random_uuid(),now()+interval '5 minutes',false) RETURNING id INTO work_b;
+  PERFORM private.note_pick_save(work_b,f.league_id,rev,2,1,1,ARRAY[pick2],digest,'current','history',NULL,NULL,'prefix-source-b');
+  SELECT source_version,stage_cursor,validated,validated_ids INTO source_after,cursor_after,validated_after,ids_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  SELECT status INTO old_status FROM private.work_items WHERE id=old_history;
+  PERFORM pg_temp.check_rules(source_after='prefix-source-b' AND cursor_after IS NULL AND validated_after=1
+    AND ids_after=ARRAY[pick2] AND old_status='dead',
+    'a daily save under a new source resets the incompatible prefix and retires old-source history work even on equal bands');
+  UPDATE public.draft_picks SET prediction_source_sha256='prefix-source-a',prediction_version='slot-sim-v1' WHERE id=pick1;
+  UPDATE public.draft_picks SET prediction_source_sha256='prefix-source-b',prediction_version='slot-sim-v1' WHERE id=pick2;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  UPDATE private.pick_refresh_league_progress SET saved=true,decision='priced',band_basis=digest,
+    priced_revision_min=rev,priced_revision_max=rev,validated=2,validated_ids=ARRAY[pick1,pick2],stage='history',stage_cursor=cursor_a
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  state_value:=private.pick_league_state('daily',day,'',f.league_id)->>'state';
+  PERFORM pg_temp.check_rules(state_value<>'done',
+    'daily completion stays incomplete when one eligible pick still carries another source');
+  UPDATE public.draft_picks SET prediction_source_sha256='prefix-source-b' WHERE id=pick1;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  UPDATE private.pick_refresh_league_progress SET saved=true,decision='priced',band_basis=digest,
+    priced_revision_min=rev,priced_revision_max=rev,validated=2,validated_ids=ARRAY[pick1,pick2],stage='history',stage_cursor=cursor_a
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  state_value:=private.pick_league_state('daily',day,'',f.league_id)->>'state';
+  PERFORM pg_temp.check_rules(state_value='done','daily completion closes only when every eligible pick matches the committed source');
+  UPDATE public.draft_picks SET prediction_source_sha256='prefix-source-c' WHERE league_id=f.league_id;
+  UPDATE private.trade_value_sync_state SET content_sha256='prefix-source-c' WHERE id;
+  state_value:=private.pick_league_state('daily',day,'',f.league_id)->>'state';
+  PERFORM pg_temp.check_rules(state_value='stale',
+    'daily completion rejects a saved prefix bound to another committed source even when current picks match that source');
+  -- A continuation whose stored daily prefix source differs from the committed mark restarts from current, not after the old cursor.
+  UPDATE private.pick_slot_refresh_marks AS mark SET source_version='prefix-source-b',read_at=now(),updated=true,refreshed_at=now()
+    WHERE mark.league_id=f.league_id;
+  INSERT INTO private.pick_slot_refresh_marks(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
+    SELECT f.league_id,now(),'prefix-source-b',1,true,1,now()
+    WHERE NOT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=f.league_id);
+  UPDATE private.pick_refresh_league_progress SET source_version='prefix-source-a',saved=true,decision='priced',
+    band_basis=digest,priced_revision_min=rev,priced_revision_max=rev,stage='history',stage_cursor=cursor_a,
+    validated=2,validated_ids=ARRAY[pick1,pick2] WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=work_b;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','prefix-cont',f.league_id,jsonb_build_object('leagueId',f.league_id,'day',day),
+      'running',1,gen_random_uuid(),now()+interval '5 minutes',false) RETURNING id INTO work_b;
+  returned:=public.continue_pick_history(work_b,NULL,NULL,'current',0);
+  SELECT payload->>'historyStage' INTO stage_after FROM private.work_items WHERE id=returned;
+  SELECT stage,stage_cursor,validated,validated_ids INTO source_after,cursor_after,validated_after,ids_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>work_b AND stage_after='current'
+    AND source_after='current' AND cursor_after IS NULL AND validated_after=0 AND ids_after='{}'::uuid[],
+    'a daily continuation with an incompatible stored source restarts current and clears the old prefix');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;

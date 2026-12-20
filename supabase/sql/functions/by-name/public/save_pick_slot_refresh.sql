@@ -268,7 +268,7 @@ BEGIN
   END IF;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
-    CASE WHEN v_history_current THEN validated ELSE NULL END);
+    CASE WHEN v_history_current THEN validated ELSE NULL END,p_source_version);
   -- A guarded projection-only save (no published trade values yet) completes the released daily behavior without
   -- pretending it validated prices; a later source or basis change still returns this progress to pending.
   IF p_source_version IS NULL THEN

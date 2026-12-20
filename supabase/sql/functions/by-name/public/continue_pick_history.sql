@@ -13,7 +13,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
   v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
-  v_ordinary_until timestamptz; v_digest text;
+  v_ordinary_until timestamptz; v_digest text; v_prefix_invalid boolean:=false;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -31,9 +31,9 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,item.league_id,true) THEN
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
-  -- A daily current save binds its history handoff to the source version it actually saved under; an old item
-  -- payload carrying an earlier publication must not override that explicit caller version. Source-path items
-  -- keep their immutable publication identity from the payload, so an already-started history pass stays fenced.
+  -- Daily work reads the committed league mark (or current publication) rather than any caller or stale item
+  -- payload version; source-path items keep their immutable publication identity from the payload so an
+  -- already-started history pass stays fenced.
   v_source:=CASE WHEN item.kind='pick-slot-projections'
     THEN COALESCE((SELECT mark.source_version FROM private.pick_slot_refresh_marks mark
         WHERE mark.league_id=item.league_id AND mark.source_version IS NOT NULL),
@@ -59,6 +59,18 @@ BEGIN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
       v_basis_reset:=COALESCE(progress.band_basis='reset',false);
+      -- A daily prefix saved under a different publication is incompatible even when bands match; restart the
+      -- committed position from current and clear the old prefix before any successor is keyed.
+      IF item.kind='pick-slot-projections' AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_source THEN
+        v_prefix_invalid:=true;
+        UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
+          validated=0,validated_ids='{}'::uuid[],updated_at=now()
+          WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
+            AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
+        progress.stage:='current'; progress.stage_cursor:=NULL;
+        IF v_stage='history' THEN v_retries:=0; END IF;
+        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
+      END IF;
       -- A current-stage retry normalized onto an already-history position must not carry its own retry count into
       -- history identity lookup or into the successor payload.
       IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
@@ -267,8 +279,8 @@ BEGIN
         AND COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',3),'')::integer,
           progress.recovery_attempts,0)>=3);
     END IF;
-    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset)
-      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3 OR v_stored_total>=9) THEN
+    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid)
+      AND (v_basis_reset OR v_prefix_invalid OR COALESCE(progress.recovery_attempts,0)>=3 OR v_stored_total>=9) THEN
       -- A bounded pre-save budget yield on work already admitted as a final recovery keeps its durable
       -- stage and must not be charged as a new repair or reset the basis. Three deferrals are allowed;
       -- beyond that the old item fails visibly while the admitted basis proof stays intact.
@@ -295,13 +307,13 @@ BEGIN
   END IF;
   -- Ordinary budget yields at one durable stage and cursor are also consecutive no-progress stops: bound them
   -- with durable exponential backoff and visible exhaustion instead of a fresh immediately due predecessor key.
-  v_run_stage:=CASE WHEN v_basis_reset THEN 'current' ELSE COALESCE(item.payload->>'historyStage',
+  v_run_stage:=CASE WHEN v_basis_reset OR v_prefix_invalid THEN 'current' ELSE COALESCE(item.payload->>'historyStage',
     CASE WHEN NULLIF(item.payload->>'historyAfter','') IS NOT NULL THEN 'history' ELSE 'current' END) END;
   IF v_run_stage NOT IN ('current','history') THEN v_run_stage:='current'; END IF;
   v_run_cursor:=CASE WHEN v_run_stage='history'
     THEN COALESCE(NULLIF(item.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
     ELSE NULL END;
-  IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_charged AND v_defer_stored IS NULL THEN
+  IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
     -- Compare one digest sample against the basis stored at the previous stop; a changed floor starts a new

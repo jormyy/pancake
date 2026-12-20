@@ -45,6 +45,7 @@ CREATE TABLE private.pick_refresh_league_progress (
   path text NOT NULL,
   revision text NOT NULL,
   generation text NOT NULL DEFAULT '',
+  source_version text,
   league_id uuid NOT NULL,
   scanned boolean NOT NULL DEFAULT true,
   decision text CHECK(decision IS NULL OR decision IN ('priced','ineligible','unresolved','projection-only')),
@@ -334,6 +335,7 @@ CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
   v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean; v_unsupported boolean; v_coverage jsonb;
+  v_expected_source text;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -345,6 +347,7 @@ BEGIN
   END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
+  SELECT state.content_sha256 INTO v_expected_source FROM private.trade_value_sync_state state WHERE state.id;
   v_basis:=private.pick_band_digest(p_league_id);
   IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
     RETURN jsonb_build_object('state','done','basis',v_basis,'revision',v_revision,'total',0,'missing',0,'cleanup',false,'unsupported',false);
@@ -357,6 +360,8 @@ BEGIN
     v_missing:=(v_coverage->>'missing')::int;
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
+    v_coverage:=private.pick_source_coverage(p_league_id,v_expected_source);
+    v_missing:=(v_coverage->>'missing')::int;
   END IF;
   v_unsupported:=v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision;
@@ -367,6 +372,7 @@ BEGIN
     AND v_row.band_basis IS NOT NULL AND v_row.band_basis<>'reset' THEN v_state:='done';
   ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF v_row.band_basis='reset' OR v_row.band_basis IS DISTINCT FROM v_basis
+    OR (p_path='daily' AND v_row.source_version IS DISTINCT FROM v_expected_source)
     OR v_row.priced_revision_min IS NULL OR v_row.priced_revision_max IS NULL
     OR v_row.priced_revision_min<>v_revision OR v_row.priced_revision_max<>v_revision THEN
     v_state:=CASE WHEN NOT v_row.saved THEN 'missing' ELSE 'stale' END;
@@ -1107,7 +1113,7 @@ BEGIN
   END IF;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
-    CASE WHEN v_history_current THEN validated ELSE NULL END);
+    CASE WHEN v_history_current THEN validated ELSE NULL END,p_source_version);
   -- A guarded projection-only save (no published trade values yet) completes the released daily behavior without
   -- pretending it validated prices; a later source or basis change still returns this progress to pending.
   IF p_source_version IS NULL THEN
@@ -1309,7 +1315,7 @@ BEGIN
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   SELECT (row->>'id')::uuid INTO v_next_cursor FROM jsonb_array_elements(p_price_rows) row
     ORDER BY (row->>'id')::uuid DESC LIMIT 1;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor,NULL,p_source_version);
   -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
   -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
   -- the digest differ, so the next daily run pages affected history again.
@@ -1781,7 +1787,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
   v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
-  v_ordinary_until timestamptz; v_digest text;
+  v_ordinary_until timestamptz; v_digest text; v_prefix_invalid boolean:=false;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -1799,9 +1805,9 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,item.league_id,true) THEN
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
-  -- A daily current save binds its history handoff to the source version it actually saved under; an old item
-  -- payload carrying an earlier publication must not override that explicit caller version. Source-path items
-  -- keep their immutable publication identity from the payload, so an already-started history pass stays fenced.
+  -- Daily work reads the committed league mark (or current publication) rather than any caller or stale item
+  -- payload version; source-path items keep their immutable publication identity from the payload so an
+  -- already-started history pass stays fenced.
   v_source:=CASE WHEN item.kind='pick-slot-projections'
     THEN COALESCE((SELECT mark.source_version FROM private.pick_slot_refresh_marks mark
         WHERE mark.league_id=item.league_id AND mark.source_version IS NOT NULL),
@@ -1827,6 +1833,18 @@ BEGIN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
       v_basis_reset:=COALESCE(progress.band_basis='reset',false);
+      -- A daily prefix saved under a different publication is incompatible even when bands match; restart the
+      -- committed position from current and clear the old prefix before any successor is keyed.
+      IF item.kind='pick-slot-projections' AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_source THEN
+        v_prefix_invalid:=true;
+        UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
+          validated=0,validated_ids='{}'::uuid[],updated_at=now()
+          WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
+            AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
+        progress.stage:='current'; progress.stage_cursor:=NULL;
+        IF v_stage='history' THEN v_retries:=0; END IF;
+        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
+      END IF;
       -- A current-stage retry normalized onto an already-history position must not carry its own retry count into
       -- history identity lookup or into the successor payload.
       IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
@@ -2035,8 +2053,8 @@ BEGIN
         AND COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',3),'')::integer,
           progress.recovery_attempts,0)>=3);
     END IF;
-    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset)
-      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3 OR v_stored_total>=9) THEN
+    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid)
+      AND (v_basis_reset OR v_prefix_invalid OR COALESCE(progress.recovery_attempts,0)>=3 OR v_stored_total>=9) THEN
       -- A bounded pre-save budget yield on work already admitted as a final recovery keeps its durable
       -- stage and must not be charged as a new repair or reset the basis. Three deferrals are allowed;
       -- beyond that the old item fails visibly while the admitted basis proof stays intact.
@@ -2063,13 +2081,13 @@ BEGIN
   END IF;
   -- Ordinary budget yields at one durable stage and cursor are also consecutive no-progress stops: bound them
   -- with durable exponential backoff and visible exhaustion instead of a fresh immediately due predecessor key.
-  v_run_stage:=CASE WHEN v_basis_reset THEN 'current' ELSE COALESCE(item.payload->>'historyStage',
+  v_run_stage:=CASE WHEN v_basis_reset OR v_prefix_invalid THEN 'current' ELSE COALESCE(item.payload->>'historyStage',
     CASE WHEN NULLIF(item.payload->>'historyAfter','') IS NOT NULL THEN 'history' ELSE 'current' END) END;
   IF v_run_stage NOT IN ('current','history') THEN v_run_stage:='current'; END IF;
   v_run_cursor:=CASE WHEN v_run_stage='history'
     THEN COALESCE(NULLIF(item.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
     ELSE NULL END;
-  IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_charged AND v_defer_stored IS NULL THEN
+  IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
     -- Compare one digest sample against the basis stored at the previous stop; a changed floor starts a new
@@ -3030,13 +3048,15 @@ CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
   p_validated_ids uuid[] DEFAULT NULL,
   p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL,
-  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL,p_validated_override integer DEFAULT NULL
+  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL,p_validated_override integer DEFAULT NULL,
+  p_source_version text DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
   v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0);
   v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[]; v_band_changed boolean:=false; v_history_save boolean:=p_save_kind='history'; v_reset_basis boolean:=false; v_advanced boolean:=false;
+  v_source text; v_source_changed boolean:=false;
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -3044,6 +3064,7 @@ BEGIN
   v_path:=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END;
   v_revision:=CASE WHEN v_path='daily' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END;
   v_generation:=CASE WHEN v_path='source' THEN COALESCE(item.payload->>'generation','') ELSE '' END;
+  v_source:=CASE WHEN v_path='source' THEN COALESCE(p_source_version,v_revision) ELSE p_source_version END;
   IF v_revision IS NULL THEN RETURN; END IF;
   -- Run before progress, matching outcome accounting and publication start order.
   PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=v_path AND run.revision=v_revision
@@ -3052,6 +3073,7 @@ BEGIN
   SELECT * INTO stored FROM private.pick_refresh_league_progress
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation FOR UPDATE;
   v_found:=FOUND;
+  v_source_changed:=v_found AND v_path='daily' AND stored.source_version IS DISTINCT FROM v_source;
   v_has_current:=v_found AND stored.priced_revision_min IS NOT NULL;
   v_stage:=CASE WHEN v_found AND stored.stage IS NOT NULL THEN stored.stage ELSE COALESCE(item.payload->>'historyStage','') END;
   v_stage_cursor:=CASE WHEN v_found AND stored.stage IS NOT NULL THEN stored.stage_cursor
@@ -3060,6 +3082,7 @@ BEGIN
     OR v_stage_cursor='00000000-0000-0000-0000-000000000000'::uuid);
   -- A first history page may not replace the current stage's pricing basis with history evidence.
   v_reset:=v_reset AND (v_stage<>'history' OR NOT v_has_current);
+  IF v_source_changed THEN v_reset:=true; END IF;
   IF v_found THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     v_band_changed:=COALESCE(stored.band_basis='reset',false) OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
@@ -3071,7 +3094,7 @@ BEGIN
       v_reset:=true;
     END IF;
     -- Clear no-progress deferral only when this save advances the verified position or completes a stage.
-    v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false)
+    v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false) OR v_source_changed
       OR (p_stage='history' AND stored.stage IS DISTINCT FROM 'history')
       OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
       OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR stored.terminal_state IS NOT NULL
@@ -3087,7 +3110,8 @@ BEGIN
         WHEN p_stage IS NOT NULL THEN p_stage WHEN v_reset THEN 'current' ELSE stage END,
       stage_cursor=CASE WHEN v_reset_basis OR COALESCE(v_band_changed,false) THEN NULL
         WHEN p_stage='history' THEN
-          CASE WHEN p_cursor IS NULL THEN CASE WHEN stage='history' THEN stage_cursor ELSE NULL END
+          CASE WHEN v_reset THEN p_cursor
+            WHEN p_cursor IS NULL THEN CASE WHEN stage='history' THEN stage_cursor ELSE NULL END
             WHEN stage='history' AND stage_cursor IS NOT NULL AND p_cursor<stage_cursor THEN stage_cursor
             ELSE p_cursor END
         WHEN p_stage='current' THEN NULL
@@ -3099,6 +3123,7 @@ BEGIN
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
+      source_version=v_source,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
         WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
       priced_revision_min=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_min
@@ -3121,9 +3146,9 @@ BEGIN
     UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id;
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
-    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,source_version,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,stage,stage_cursor,updated_at)
-    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
+    VALUES(v_path,v_revision,v_generation,v_source,p_league_id,true,true,v_changed_count,v_priced_count,
       CASE WHEN p_validated_override IS NOT NULL THEN GREATEST(p_validated_override,0)
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,
@@ -3152,6 +3177,14 @@ BEGIN
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
     UPDATE private.work_items resetting SET payload=resetting.payload||jsonb_build_object('supersededByReset',true)
       WHERE resetting.id=p_work_id;
+  END IF;
+  IF v_path='daily' AND v_source_changed THEN
+    UPDATE private.work_items obsolete SET status='dead',completed_at=now(),
+      lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error='Superseded by saved source version'
+      WHERE obsolete.kind='pick-slot-projections' AND obsolete.league_id=p_league_id AND obsolete.id<>p_work_id
+        AND obsolete.status IN ('pending','failed') AND obsolete.payload->>'day'=v_revision
+        AND COALESCE(obsolete.payload->>'sourceVersion','') IS DISTINCT FROM v_source
+        AND (obsolete.payload->>'historyStage'='history' OR obsolete.payload ? 'historyAfter');
   END IF;
 END;
 $$;
@@ -4172,7 +4205,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
   private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),
   private.invalidate_pick_refresh_coverage(),private.pick_refresh_next_page(text,text,text,integer),
-  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid,integer),
+  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid,integer,text),
   private.pick_dynasty_values(uuid),private.pick_band_digest(uuid),private.pick_cleanup_gap(uuid),
   private.pick_eligible_total(uuid),private.pick_league_state(text,text,text,uuid),
   private.pick_recovery_allowance(text,text,text,uuid),

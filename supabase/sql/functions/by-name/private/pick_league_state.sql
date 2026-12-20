@@ -4,6 +4,7 @@ CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
   v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean; v_unsupported boolean; v_coverage jsonb;
+  v_expected_source text;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -15,6 +16,7 @@ BEGIN
   END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
+  SELECT state.content_sha256 INTO v_expected_source FROM private.trade_value_sync_state state WHERE state.id;
   v_basis:=private.pick_band_digest(p_league_id);
   IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
     RETURN jsonb_build_object('state','done','basis',v_basis,'revision',v_revision,'total',0,'missing',0,'cleanup',false,'unsupported',false);
@@ -27,6 +29,8 @@ BEGIN
     v_missing:=(v_coverage->>'missing')::int;
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
+    v_coverage:=private.pick_source_coverage(p_league_id,v_expected_source);
+    v_missing:=(v_coverage->>'missing')::int;
   END IF;
   v_unsupported:=v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision;
@@ -37,6 +41,7 @@ BEGIN
     AND v_row.band_basis IS NOT NULL AND v_row.band_basis<>'reset' THEN v_state:='done';
   ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF v_row.band_basis='reset' OR v_row.band_basis IS DISTINCT FROM v_basis
+    OR (p_path='daily' AND v_row.source_version IS DISTINCT FROM v_expected_source)
     OR v_row.priced_revision_min IS NULL OR v_row.priced_revision_max IS NULL
     OR v_row.priced_revision_min<>v_revision OR v_row.priced_revision_max<>v_revision THEN
     v_state:=CASE WHEN NOT v_row.saved THEN 'missing' ELSE 'stale' END;
