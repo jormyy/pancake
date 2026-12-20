@@ -73,11 +73,14 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
       try { cpu = runtime.cpuUsage() } catch { latched = true }
     }
     let summary = emptySummary(), error: unknown = null, unsupported: string | null = null
+    let unsupportedRevision: number | null = null
     try {
       summary = await process(current, budget)
     } catch (caught) {
-      if (caught instanceof UnsupportedPickLeagueError) unsupported = caught.message
-      else error = caught
+      if (caught instanceof UnsupportedPickLeagueError) {
+        unsupported = caught.message
+        unsupportedRevision = caught.revision
+      } else error = caught
     }
     const duration_ms = Math.max(0, Math.round(runtime.now() - started))
     const measuredCpu = latched || cpu === null ? null : readCpuMs(cpu, runtime)
@@ -88,6 +91,7 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
       p_stale: summary.stale ?? null, p_unsupported: unsupported,
       p_error: error instanceof Error ? error.message : error ? String(error) : null,
       p_priced: summary.priced, p_continued: summary.continued === true,
+      p_unsupported_revision: unsupportedRevision,
     }
     if (current.id === parentWorkId) {
       await rpc('record_pick_work_outcome', args)

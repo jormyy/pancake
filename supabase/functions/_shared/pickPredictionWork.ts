@@ -57,7 +57,13 @@ function fittingOdds(pick: PickInput, teams: number): number[] | null {
   return Math.abs(total - 1) <= 0.000001 ? pick.slotOdds : null
 }
 
-export class UnsupportedPickLeagueError extends Error {}
+export class UnsupportedPickLeagueError extends Error {
+  revision: number | null
+  constructor(message: string, revision?: number | null) {
+    super(message)
+    this.revision = revision ?? null
+  }
+}
 
 const DAY_MS = 86_400_000
 const MAX_SCRATCH_ELEMENTS = 1_000_000
@@ -65,18 +71,19 @@ const finiteNumber = (value: unknown): value is number => typeof value === 'numb
 // Validate shared supported dimensions and aggregate scratch-array cost before either pricing path serializes
 // or traverses picks. One model array scales with teams squared times year span times rounds.
 function validatePricingInput(input: PickPredictionInput) {
+  const revision = Number.isInteger(input?.eligibilityRevision) ? input.eligibilityRevision : null
   if (!input || !Array.isArray(input.picks) || input.picks.length > 20_000) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input?.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input?.leagueId}`, revision)
   }
   if (input.picks.length === 0) return
   const seasons = input.seasonYear
   if (!Number.isInteger(input.teamCount) || input.teamCount < 1 || input.teamCount > 64
     || !Number.isInteger(seasons) || seasons < 1900 || seasons > 2200
     || !Number.isInteger(input.futurePickYears) || input.futurePickYears < 0 || input.futurePickYears > 50) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`, revision)
   }
   if (input.picks.length * Math.max(1, input.teamCount) > MAX_SCRATCH_ELEMENTS) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`, revision)
   }
   let maxRound = 1
   for (const pick of input.picks) {
@@ -85,17 +92,18 @@ function validatePricingInput(input: PickPredictionInput) {
       || (pick.slot != null && (!Number.isInteger(pick.slot) || pick.slot < 1 || pick.slot > 1024))
       || (pick.slotOdds != null && (!Array.isArray(pick.slotOdds) || pick.slotOdds.length > 1024))
       || (pick.bands != null && (!finiteNumber(pick.bands.early) || !finiteNumber(pick.bands.mid) || !finiteNumber(pick.bands.late)))) {
-      throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
+      throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`, revision)
     }
     maxRound = Math.max(maxRound, pick.round)
   }
   if (input.teamCount * input.teamCount * Math.max(1, input.futurePickYears + 1) * maxRound > MAX_SCRATCH_ELEMENTS) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`, revision)
   }
 }
 // The model stores one probability per member. Detect dimensions it cannot represent, and the derived
 // round-count and calendar-span allocations, before building the snapshot or typed arrays.
 function validateProjectionDimensions(input: PickSlotInput) {
+  const revision = Number.isInteger(input?.pricing?.eligibilityRevision) ? input.pricing.eligibilityRevision : null
   const today = Date.parse(input.today)
   const validDate = (value: string) => {
     const parsed = Date.parse(value)
@@ -117,12 +125,12 @@ function validateProjectionDimensions(input: PickSlotInput) {
       || !validDate(matchup.weekStart) || !validDate(matchup.weekEnd)
       || Date.parse(matchup.weekEnd) < Date.parse(matchup.weekStart)
       || Date.parse(matchup.weekEnd) - Date.parse(matchup.weekStart) > 45 * DAY_MS)) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick projection dimensions for league ${input.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick projection dimensions for league ${input.leagueId}`, revision)
   }
   validatePricingInput(input.pricing)
   const maxRound = Math.max(1, ...input.picks.map(pick => pick.round), ...input.swaps.map(swap => swap.round))
   if (input.teams.length * input.teams.length * Math.max(1, input.futurePickYears + 1) * maxRound > MAX_SCRATCH_ELEMENTS) {
-    throw new UnsupportedPickLeagueError(`Unsupported pick projection allocation for league ${input.leagueId}`)
+    throw new UnsupportedPickLeagueError(`Unsupported pick projection allocation for league ${input.leagueId}`, revision)
   }
 }
 
@@ -199,7 +207,9 @@ async function continueStage(rpc: Rpc, workId: number | null, sourceVersion: str
     p_work_id: workId, p_after: after && after !== PICK_HISTORY_START ? after : null,
     p_source_version: sourceVersion, p_stage: stage, p_retries: Math.max(0, Math.trunc(retries)),
   })
-  return id != null
+  if (id == null) return false
+  if (Number(id) < 0) throw new Error('Pick continuation recovery is exhausted.')
+  return true
 }
 const yieldCurrentStage = async (rpc: Rpc, workId: number | null, sourceVersion: string | null,
   retries: number): Promise<RefreshSummary> => {

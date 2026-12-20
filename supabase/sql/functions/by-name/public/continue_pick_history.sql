@@ -8,7 +8,8 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
-  v_old_basis text; v_reopen_identity text; v_reopen_total integer; v_reopen_attempt integer; v_state jsonb;
+  v_decision jsonb; v_charged boolean:=false; v_reopen_total integer; v_reopen_attempt integer;
+  v_reopen_stored text; v_reopen_revision bigint;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -214,48 +215,44 @@ BEGIN
     v_incomplete:=true;
   END IF;
   IF v_incomplete THEN
-    -- Every incomplete terminal replay, including one found before the ordinary key lookup, is charged to the
-    -- durable run-scoped sequence under the current effective basis before a fresh successor is created.
+    -- Every incomplete terminal replay, including one found before the ordinary key lookup, is charged through
+    -- the shared durable recovery allowance under the current effective basis before creating a fresh successor.
+    v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+      v_revision,v_generation,item.league_id);
+    IF NOT COALESCE((v_decision->>'found')::boolean,false) THEN
+      RAISE EXCEPTION 'Pick continuation progress is missing.' USING ERRCODE='PT409';
+    END IF;
+    IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN -1; END IF;
+    v_reopen_attempt:=(v_decision->>'attempt')::integer;
+    v_reopen_total:=(v_decision->>'total')::integer;
+    v_reopen_stored:=v_decision->>'stored';
+    v_reopen_revision:=(v_decision->>'revision')::bigint;
+    v_charged:=true;
+    v_key:=v_key||':reopen:'||v_reopen_total::text||':'||v_reopen_attempt::text;
+  ELSE
+    -- A reset-stage successor or any fresh successor after a spent recovery sequence must also respect the
+    -- shared allowance, including a replay after a lost acknowledgment.
     SELECT * INTO progress FROM private.pick_refresh_league_progress saved_progress
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
-    v_state:=private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
-      v_revision,v_generation,item.league_id);
-    v_old_basis:=COALESCE(progress.recovery_basis,'');
-    v_reopen_identity:=v_revision||':'||v_generation||':'||(v_state->>'revision')||':'||(v_state->>'basis');
-    IF v_old_basis LIKE v_reopen_identity||'|%' THEN
-      v_reopen_attempt:=COALESCE(progress.recovery_attempts,0)+1;
-      v_reopen_total:=COALESCE(NULLIF(split_part(v_old_basis,'|',2),'')::integer,0)+1;
-    ELSE
-      v_reopen_attempt:=1;
-      v_reopen_total:=CASE WHEN v_old_basis LIKE '%|%|%'
-        THEN COALESCE(NULLIF(split_part(v_old_basis,'|',2),'')::integer,0)+1
-        ELSE COALESCE(progress.recovery_attempts,0)+1 END;
+    IF FOUND AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
+      OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
+      v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+        v_revision,v_generation,item.league_id);
+      IF COALESCE((v_decision->>'exhausted')::boolean,false) THEN RETURN -1; END IF;
     END IF;
-    IF v_reopen_attempt>3 OR v_reopen_total>9 THEN
-      IF progress.league_id IS NOT NULL THEN
-        UPDATE private.pick_refresh_league_progress SET band_basis='reset',
-          recovery_attempts=LEAST(GREATEST(v_reopen_attempt,3),9),
-          recovery_revision=COALESCE((v_state->>'revision')::bigint,recovery_revision),
-          recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
-          WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-            AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
-      END IF;
-      -- Return after persisting exhaustion: raising would roll back the durable exhausted state.
-      RETURN NULL;
-    END IF;
-    IF progress.league_id IS NOT NULL THEN
+  END IF;
+  v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
+  IF v_id IS NOT NULL AND v_id<>p_work_id THEN
+    IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
-        recovery_revision=COALESCE((v_state->>'revision')::bigint,recovery_revision),
-        recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
+        recovery_revision=v_reopen_revision,recovery_basis=v_reopen_stored,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;
-    v_key:=v_key||':reopen:'||v_reopen_total::text||':'||v_reopen_attempt::text;
+    RETURN v_id;
   END IF;
-  v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
-  IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   IF v_id IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind
       AND existing.league_id=item.league_id AND existing.id<>p_work_id AND existing.key=v_key AND existing.status='dead') THEN

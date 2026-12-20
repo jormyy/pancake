@@ -3,7 +3,7 @@
 CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
-  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean;
+  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean; v_unsupported boolean;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -22,13 +22,14 @@ BEGIN
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;
-  IF v_cleanup THEN v_state:='cleanup';
+  v_unsupported:=v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
+    AND v_row.eligibility_revision>=v_revision;
+  IF v_unsupported THEN v_state:='unsupported';
+  ELSIF v_cleanup THEN v_state:='cleanup';
   ELSIF v_total=0 AND NOT v_has_picks THEN v_state:='done';
   ELSIF v_total=0 AND v_row.saved AND v_row.decision IN ('ineligible','priced')
     AND v_row.band_basis IS NOT NULL AND v_row.band_basis<>'reset' THEN v_state:='done';
   ELSIF v_row.path IS NULL THEN v_state:='missing';
-  ELSIF NOT v_row.saved AND v_row.decision='unresolved' AND v_row.unsupported
-    AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
   ELSIF v_row.band_basis='reset' OR v_row.band_basis IS DISTINCT FROM v_basis
     OR v_row.priced_revision_min IS NULL OR v_row.priced_revision_max IS NULL
     OR v_row.priced_revision_min<>v_revision OR v_row.priced_revision_max<>v_revision THEN
@@ -36,8 +37,6 @@ BEGIN
   ELSIF NOT v_row.saved THEN v_state:='missing';
   ELSIF v_total=0 THEN v_state:='done';
   ELSIF v_missing=0 AND v_row.validated>=v_total THEN v_state:='done';
-  ELSIF v_row.decision='unresolved' AND v_row.unsupported
-    AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
   ELSE v_state:='pending';
   END IF;
   RETURN jsonb_build_object('state',v_state,'basis',v_basis,'revision',v_revision,'total',v_total,

@@ -113,8 +113,7 @@ BEGIN
       INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
         eligibility_revision,unsupported,verified_at)
       VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,v_decision,
-        v_revision::text,v_revision,
-        (v_state->>'state')='unsupported' OR (v_item.pick_unsupported AND v_state->>'state'<>'done'),now())
+        v_revision::text,v_revision,(v_state->>'state')='unsupported',now())
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true,decision=EXCLUDED.decision,
         eligibility=EXCLUDED.eligibility,eligibility_revision=EXCLUDED.eligibility_revision,
         unsupported=EXCLUDED.unsupported,verified_at=now(),updated_at=now();

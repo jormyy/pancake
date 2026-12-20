@@ -3,7 +3,8 @@
 -- and a no-op final page leaves the league's changed total intact.
 CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
   p_work_id bigint,p_updated integer,p_bytes integer,p_duration_ms integer,p_cpu_ms integer,
-  p_stale text,p_unsupported text,p_error text,p_priced integer DEFAULT 0,p_continued boolean DEFAULT false
+  p_stale text,p_unsupported text,p_error text,p_priced integer DEFAULT 0,p_continued boolean DEFAULT false,
+  p_unsupported_revision bigint DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
@@ -65,11 +66,10 @@ BEGIN
       WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation;
   END IF;
   IF p_unsupported IS NOT NULL THEN
-    -- Deterministic unsupported inputs stay bound to the revision they were verified under so reconciliation does
-    -- not requeue them until invalidation clears the decision on an input change.
-    SELECT COALESCE(revision,0) INTO v_revision FROM private.pick_refresh_league_revisions
-      WHERE league_id=item.league_id;
-    v_revision:=COALESCE(v_revision,0);
+    -- Deterministic unsupported inputs stay bound to the revision the worker actually rejected so a correction
+    -- committed before reporting is not stamped with the corrected revision.
+    SELECT COALESCE(p_unsupported_revision,rev.revision,0) INTO v_revision
+      FROM (SELECT 1) marker LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=item.league_id;
     UPDATE private.pick_refresh_league_progress SET decision='unresolved',unsupported=true,
       eligibility=v_revision::text,eligibility_revision=v_revision,verified_at=now(),updated_at=now()
       WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation

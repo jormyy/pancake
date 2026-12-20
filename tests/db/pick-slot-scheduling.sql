@@ -957,8 +957,15 @@ BEGIN
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(returned IS NULL AND attempt_after=4 AND basis_after LIKE '%|10|4' AND band_after='reset',
+  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=4 AND basis_after LIKE '%|10|4' AND band_after='reset',
     'exhausted continuation persists its reset and recovery basis instead of rolling back with an exception');
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
+  SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=5 AND basis_after LIKE '%|11|5' AND band_after='reset'
+    AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id=f.league_id AND item.id<>current_work AND item.status IN ('pending','running','failed')),
+    'replaying after exhaustion stays exhausted through the reset branch without enqueuing work');
 END;
 $$;
 DO $$
@@ -972,6 +979,8 @@ BEGIN
     VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,band_basis)
+    VALUES('daily',day,'',f.league_id,true,true,'reset');
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','daily-unsupported-outcome',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes')
@@ -983,11 +992,11 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id
       AND payload->>'day'=day AND status IN ('pending','running','failed')),
     'a deterministic unsupported daily outcome persists its decision and is not requeued');
-  UPDATE public.leagues SET name='Rules fixture changed' WHERE id=f.league_id;
+  UPDATE public.draft_picks SET projected_slot=2 WHERE league_id=f.league_id;
   SELECT decision,unsupported INTO decision_after,unsupported_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   PERFORM pg_temp.check_rules(decision_after IS NULL AND NOT unsupported_after,
-    'an input change clears the revision-bound unsupported decision for retry');
+    'a pricing input change clears the revision-bound unsupported decision for retry');
 END;
 $$;
 
