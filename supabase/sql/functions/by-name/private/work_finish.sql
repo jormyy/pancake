@@ -30,8 +30,9 @@ BEGIN
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
   -- headerless against a lease whose owner is gone.
   IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
-    UPDATE private.work_items child SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,
-      last_error='Orphaned by finished owner'
+    UPDATE private.work_items child SET status=CASE WHEN child.attempts>=3 THEN 'dead' ELSE 'pending' END,
+      due_at=now(),completed_at=CASE WHEN child.attempts>=3 THEN now() ELSE NULL END,
+      lease_token=NULL,lease_until=NULL,last_error='Owner finished before attached child'
       WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running';
   END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
@@ -94,7 +95,7 @@ BEGIN
           jsonb_build_object('leagueId',v_item.league_id,'day',v_item.payload->>'day'),v_item.league_id);
         IF v_scope IS NOT NULL THEN
           UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-            terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+            decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
             validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,recovery_attempts=v_attempt,
             recovery_revision=COALESCE(v_revision,0),updated_at=now()
             WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
@@ -102,12 +103,12 @@ BEGIN
           UPDATE private.work_items item SET status='dead',completed_at=now(),
             last_error='Superseded by pricing basis reset'
             WHERE item.kind='pick-slot-projections' AND item.league_id=v_item.league_id AND item.id<>v_item.id
-              AND item.status IN ('pending','failed') AND item.payload->>'day'=v_item.payload->>'day'
+              AND item.status IN ('pending','failed','succeeded') AND item.payload->>'day'=v_item.payload->>'day'
               AND (item.payload->>'historyStage'='history' OR item.payload ? 'historyAfter');
         END IF;
       ELSE
         UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-          terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           updated_at=now()
           WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
             AND progress.league_id=v_item.league_id;
@@ -150,7 +151,7 @@ BEGIN
             jsonb_build_object('leagueId',v_target.league_id,'day',v_item.payload->>'day'),v_target.league_id);
           IF v_scope IS NOT NULL THEN
             UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
-              terminal_state=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+              decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
               validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
@@ -158,7 +159,7 @@ BEGIN
             UPDATE private.work_items retired SET status='dead',completed_at=now(),
               last_error='Superseded by pricing basis reset'
               WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id AND retired.id<>v_item.id
-                AND retired.status IN ('pending','failed') AND retired.payload->>'day'=v_item.payload->>'day'
+                AND retired.status IN ('pending','failed','succeeded') AND retired.payload->>'day'=v_item.payload->>'day'
                 AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
             EXIT;
           END IF;

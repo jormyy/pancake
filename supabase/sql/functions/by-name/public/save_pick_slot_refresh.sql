@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -231,49 +231,6 @@ BEGIN
           'new','{}'::jsonb,'old','{}'::jsonb,'errors','[]'::jsonb))))
       ON CONFLICT(transaction_id,topic) DO UPDATE SET changes=pending.changes||EXCLUDED.changes;
   END IF;
-  -- A daily current save may skip history only when every used pick already carries this source and these exact
-  -- resolved bands, or a removed slot has no stale price to clean up; any uncertain item still pages history.
-  IF p_source_version IS NOT NULL THEN
-    WITH bands AS MATERIALIZED (
-      SELECT value.round,value.draft_year,value.tier,value.trade_value
-      FROM public.get_dynasty_pick_values(p_league_id) value
-    ), used AS (
-      SELECT pick.season_year AS draft_year,pick.round,pick.predicted_at,pick.prediction_source_sha256,
-        pick.predicted_value_bands,pick.predicted_trade_value,pick.predicted_tier_odds,pick.prediction_details,
-        slot.pick_in_round
-      FROM public.draft_picks pick
-      LEFT JOIN LATERAL (
-        SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-        WHERE draft_slot.draft_pick_id=pick.id
-          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-        ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
-      ) slot ON true
-      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-    ), checked AS (
-      SELECT used.*,resolved.values
-      FROM used LEFT JOIN LATERAL (
-        SELECT band.values FROM (
-          SELECT band.draft_year FROM bands band WHERE band.round=used.round
-          ORDER BY abs(band.draft_year-used.draft_year),band.draft_year LIMIT 1
-        ) nearest
-        JOIN LATERAL (
-          SELECT jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
-          FROM bands band WHERE band.round=used.round AND band.draft_year=nearest.draft_year
-        ) band ON true
-      ) resolved ON true
-    )
-    SELECT NOT EXISTS(
-      SELECT 1 FROM checked
-      WHERE CASE WHEN checked.pick_in_round IS NULL THEN
-          checked.predicted_at IS NOT NULL OR checked.predicted_trade_value IS NOT NULL
-            OR checked.predicted_value_bands IS NOT NULL OR checked.predicted_tier_odds IS NOT NULL
-            OR checked.prediction_details IS NOT NULL
-        ELSE checked.predicted_at IS NULL
-          OR checked.prediction_source_sha256 IS DISTINCT FROM p_source_version
-          OR checked.predicted_value_bands IS DISTINCT FROM checked.values OR checked.values IS NULL
-        END
-    ) INTO v_history_current;
-  END IF;
-  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced,'historyCurrent',v_history_current);
+  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced);
 END;
 $$;

@@ -53,7 +53,6 @@ BEGIN
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
         WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
-      terminal_state=CASE WHEN v_reset THEN NULL ELSE stored.terminal_state END,
       priced_revision_min=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_max
@@ -80,7 +79,7 @@ BEGIN
     UPDATE private.work_items retired SET status='dead',completed_at=now(),
       last_error='Superseded by pricing basis reset'
       WHERE retired.kind=CASE WHEN v_path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-        AND retired.league_id=p_league_id AND retired.id<>p_work_id AND retired.status IN ('pending','failed')
+        AND retired.league_id=p_league_id AND retired.id<>p_work_id AND retired.status IN ('pending','failed','succeeded')
         AND (retired.payload->>'day'=v_revision OR (retired.payload->>'sourceVersion'=v_revision
           AND COALESCE(retired.payload->>'generation','')=v_generation))
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');

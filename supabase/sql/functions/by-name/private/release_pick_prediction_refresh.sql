@@ -96,13 +96,13 @@ BEGIN
               AND prior.key LIKE 'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'
                 ||target.league_revision::text||':'||target.bands||':%'),
           recovery_revision=target.league_revision,band_basis='reset',stage='current',stage_cursor=NULL,
-          terminal_state=NULL,decision='unresolved',eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          decision='unresolved',eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
         UPDATE private.work_items item SET status='dead',completed_at=now(),
           last_error='Superseded by pricing basis reset'
-          WHERE item.kind='pick-predictions' AND item.league_id=target.id AND item.status IN ('pending','failed')
+          WHERE item.kind='pick-predictions' AND item.league_id=target.id AND item.status IN ('pending','failed','succeeded')
             AND item.payload->>'sourceVersion'=p_source_version
             AND COALESCE(item.payload->>'generation','')=v_run.generation
             AND COALESCE(item.payload->>'historyStage','')='history';
@@ -123,7 +123,7 @@ BEGIN
       -- Keep exhausted stale bases visibly reset instead of letting a later finish or dashboard mistake them for
       -- current coverage; if no repair was queued this pass, wake a bounded coordinator to re-evaluate drift.
       UPDATE private.pick_refresh_league_progress scanned SET band_basis='reset',stage='current',stage_cursor=NULL,
-        terminal_state=NULL,updated_at=now()
+        updated_at=now()
         FROM private.pick_refresh_league_revisions rev
         WHERE rev.league_id=scanned.league_id
           AND scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation

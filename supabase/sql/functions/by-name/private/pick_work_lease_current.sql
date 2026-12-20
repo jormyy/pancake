@@ -42,11 +42,14 @@ BEGIN
           AND invocation IS NOT NULL AND v_item.invocation_key=invocation::uuid)),false);
   END IF;
   IF v_item.league_id IS NULL THEN
-    -- The released source worker saves every league through its keyed, generation-less source root. Only the
-    -- current atomic save call positively identifies that released path; history and modern roots stay fenced.
-    IF p_require_matching_league AND p_allow_legacy_root
-      AND v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
-      AND COALESCE(v_item.payload->>'generation','')='' THEN RETURN true; END IF;
+    -- The released atomic save passes its keyed root work id for every league. Identify that call positively:
+    -- current source and either the old missing generation or the current generation; history and other saves stay fenced.
+    IF p_require_matching_league AND p_allow_legacy_root AND v_item.invocation_key IS NOT NULL THEN
+      IF v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
+        AND (COALESCE(v_item.payload->>'generation','')=''
+          OR v_item.payload->>'generation'=COALESCE(private.pick_source_generation(),'')) THEN RETURN true; END IF;
+      IF v_item.kind='pick-slot-projections' AND v_item.payload->>'day' IS NOT NULL THEN RETURN true; END IF;
+    END IF;
     RETURN false;
   END IF;
   IF v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
