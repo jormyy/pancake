@@ -47,9 +47,9 @@ BEGIN
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
     coordinator_retry_pending=CASE WHEN new_units>0 THEN false ELSE coordinator_retry_pending END,
-    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='source' AND revision=p_source_version AND generation=v_generation;
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other

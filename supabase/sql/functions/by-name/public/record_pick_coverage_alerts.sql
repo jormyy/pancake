@@ -7,20 +7,23 @@ BEGIN
   -- Never wait behind dispatch holding run rows: a concurrent poll skips and retries on the next minute tick.
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0)) THEN RETURN 0; END IF;
   FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
-    UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
-      WHERE path=line.path AND revision=line.revision AND generation=line.generation
-        AND alert_state IS DISTINCT FROM line.alert
-        AND NOT (COALESCE(alert_state,'') IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
-          AND line.alert NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted'));
-    IF FOUND THEN
-      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-        VALUES('pick-coverage-alert','failed',p_now,p_now,0,
-          left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
-      recorded:=recorded+1;
-    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
+    IF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
+      -- Durable exhaustion is claimed only while the locked run still holds that exact state; a concurrent
+      -- recovery that already cleared it must never be overwritten by this snapshot.
       UPDATE private.pick_refresh_runs SET alert_notified_at=now(),updated_at=now()
         WHERE path=line.path AND revision=line.revision AND generation=line.generation
           AND alert_state=line.alert AND alert_notified_at IS NULL;
+      IF FOUND THEN
+        INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+          VALUES('pick-coverage-alert','failed',p_now,p_now,0,
+            left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
+        recorded:=recorded+1;
+      END IF;
+    ELSE
+      UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
+        WHERE path=line.path AND revision=line.revision AND generation=line.generation
+          AND alert_state IS DISTINCT FROM line.alert
+          AND COALESCE(alert_state,'') NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted');
       IF FOUND THEN
         INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
           VALUES('pick-coverage-alert','failed',p_now,p_now,0,

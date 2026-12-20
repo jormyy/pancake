@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
-  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_more_count integer; v_try integer;
+  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_more_count integer; v_try integer; v_payload jsonb; v_scan_key text;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -37,11 +37,20 @@ BEGIN
     FOR v_scope IN SELECT DISTINCT queued.league_id,queued.league_season_id,queued.version
       FROM private.screen_refresh_queue queued JOIN public.trades trade ON trade.league_season_id=queued.league_season_id
       WHERE trade.status IN ('pending','accepted') LOOP
-      v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
-        (now() AT TIME ZONE 'America/New_York')::date::text,now(),
-        jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
-          'generation',private.pick_source_generation()),v_scope.league_id);
+      v_scan_key:=v_scope.league_season_id::text||':source:'||
+        (now() AT TIME ZONE 'America/New_York')::date::text;
+      v_payload:=jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
+        'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
+        'generation',private.pick_source_generation());
+      v_scan:=private.work_enqueue('trade-revaluation-scan',v_scan_key,now(),v_payload,v_scope.league_id);
+      IF v_scan IS NULL THEN
+        UPDATE private.work_items item SET status='pending',due_at=now(),completed_at=NULL,attempts=0,
+          payload=v_payload,last_error=NULL,lease_token=NULL,lease_until=NULL,invocation_key=NULL
+          WHERE item.kind='trade-revaluation-scan' AND item.key=v_scan_key AND item.status='dead'
+            AND item.payload->>'seasonId'=v_scope.league_season_id::text
+            AND item.last_error='Ambiguous unlabelled source publication scan retired at upgrade'
+          RETURNING item.id INTO v_scan;
+      END IF;
       IF v_scan IS NOT NULL THEN
         PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
@@ -111,8 +120,8 @@ BEGIN
         AND alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted';
     RETURN false;
   END IF;
-  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_state END,
-    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),alert_notified_at=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
+  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state IN ('trade-reanalysis-exhausted','coordinator-exhausted') THEN NULL ELSE alert_state END,
+    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),alert_notified_at=CASE WHEN alert_state IN ('trade-reanalysis-exhausted','coordinator-exhausted') THEN NULL ELSE alert_notified_at END,updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path

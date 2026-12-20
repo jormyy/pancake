@@ -56,8 +56,8 @@ BEGIN
   )
   DELETE FROM private.pick_refresh_runs run WHERE run.ctid IN (SELECT row_id FROM victims);
   GET DIAGNOSTICS run_count=ROW_COUNT;
-  -- Abandoned scan prefixes and their final consumption evidence are bounded by the season's lifetime (cascade)
-  -- and a one-day idle cleanup that never touches a season with an active scan.
+  -- Idle cleanup removes only abandoned scan prefixes; season-lifetime consumption rows are excluded here and
+  -- leave through the league_seasons cascade.
   DELETE FROM private.trade_revaluation_scan_progress progress
     WHERE progress.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_progress candidate
       WHERE candidate.updated_at<p_now-interval '1 day'

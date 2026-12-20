@@ -162,7 +162,7 @@ INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_orde
   ('private.pick_refresh_league_progress','Completed league progress: 90 days; 20000 rows per batch including superseded generations',NULL,162),
   ('private.pick_refresh_league_revisions','Current per-league pricing revision: retained while its league exists',NULL,163),
   ('private.pick_refresh_scan_cursors','Persistent rotation cursor per refresh path: two rows total',NULL,164),
-  ('private.trade_revaluation_scan_progress','Abandoned scan prefixes: deleted after 1 day idle when no scan is active; otherwise season-lifetime with league_seasons cascade','retain_pick_refresh_runs',165),
+  ('private.trade_revaluation_scan_progress','Abandoned scan prefixes: pruned by retain_pick_refresh_runs after 1 day idle when no scan is active; otherwise season-lifetime with league_seasons cascade',NULL,165),
   ('private.trade_revaluation_scan_consumptions','Final scan consumption evidence: retained for the season lifetime and removed with its league_seasons cascade',NULL,166)
 ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule,worker=EXCLUDED.worker,run_order=EXCLUDED.run_order;
 INSERT INTO private.retention_status(relation_name) VALUES
@@ -1867,9 +1867,9 @@ BEGIN
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
     coordinator_retry_pending=CASE WHEN new_units>0 THEN false ELSE coordinator_retry_pending END,
-    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='source' AND revision=p_source_version AND generation=v_generation;
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
@@ -2815,7 +2815,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
-  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_more_count integer; v_try integer;
+  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_more_count integer; v_try integer; v_payload jsonb; v_scan_key text;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -2848,11 +2848,20 @@ BEGIN
     FOR v_scope IN SELECT DISTINCT queued.league_id,queued.league_season_id,queued.version
       FROM private.screen_refresh_queue queued JOIN public.trades trade ON trade.league_season_id=queued.league_season_id
       WHERE trade.status IN ('pending','accepted') LOOP
-      v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
-        (now() AT TIME ZONE 'America/New_York')::date::text,now(),
-        jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
-          'generation',private.pick_source_generation()),v_scope.league_id);
+      v_scan_key:=v_scope.league_season_id::text||':source:'||
+        (now() AT TIME ZONE 'America/New_York')::date::text;
+      v_payload:=jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
+        'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
+        'generation',private.pick_source_generation());
+      v_scan:=private.work_enqueue('trade-revaluation-scan',v_scan_key,now(),v_payload,v_scope.league_id);
+      IF v_scan IS NULL THEN
+        UPDATE private.work_items item SET status='pending',due_at=now(),completed_at=NULL,attempts=0,
+          payload=v_payload,last_error=NULL,lease_token=NULL,lease_until=NULL,invocation_key=NULL
+          WHERE item.kind='trade-revaluation-scan' AND item.key=v_scan_key AND item.status='dead'
+            AND item.payload->>'seasonId'=v_scope.league_season_id::text
+            AND item.last_error='Ambiguous unlabelled source publication scan retired at upgrade'
+          RETURNING item.id INTO v_scan;
+      END IF;
       IF v_scan IS NOT NULL THEN
         PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
@@ -2922,8 +2931,8 @@ BEGIN
         AND alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted';
     RETURN false;
   END IF;
-  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_state END,
-    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),alert_notified_at=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
+  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state IN ('trade-reanalysis-exhausted','coordinator-exhausted') THEN NULL ELSE alert_state END,
+    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),alert_notified_at=CASE WHEN alert_state IN ('trade-reanalysis-exhausted','coordinator-exhausted') THEN NULL ELSE alert_notified_at END,updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
@@ -4539,11 +4548,11 @@ BEGIN
       UPDATE private.pick_refresh_runs run SET
         coordinator_failures=run.coordinator_failures+1,
         coordinator_retry_pending=CASE WHEN run.coordinator_failures<2 THEN true ELSE false END,
-        alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
-          THEN 'source-completion-exhausted' ELSE run.alert_state END,
-        alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+        alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
+          THEN 'coordinator-exhausted' ELSE run.alert_state END,
+        alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
           THEN now() ELSE run.alerted_at END,
-        alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+        alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
           THEN NULL ELSE run.alert_notified_at END,
         updated_at=now()
         WHERE run.path='source' AND run.revision=COALESCE(v_source,'') AND run.generation=COALESCE(v_item.payload->>'generation','')
@@ -4718,20 +4727,23 @@ BEGIN
   -- Never wait behind dispatch holding run rows: a concurrent poll skips and retries on the next minute tick.
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0)) THEN RETURN 0; END IF;
   FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
-    UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
-      WHERE path=line.path AND revision=line.revision AND generation=line.generation
-        AND alert_state IS DISTINCT FROM line.alert
-        AND NOT (COALESCE(alert_state,'') IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
-          AND line.alert NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted'));
-    IF FOUND THEN
-      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-        VALUES('pick-coverage-alert','failed',p_now,p_now,0,
-          left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
-      recorded:=recorded+1;
-    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
+    IF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
+      -- Durable exhaustion is claimed only while the locked run still holds that exact state; a concurrent
+      -- recovery that already cleared it must never be overwritten by this snapshot.
       UPDATE private.pick_refresh_runs SET alert_notified_at=now(),updated_at=now()
         WHERE path=line.path AND revision=line.revision AND generation=line.generation
           AND alert_state=line.alert AND alert_notified_at IS NULL;
+      IF FOUND THEN
+        INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+          VALUES('pick-coverage-alert','failed',p_now,p_now,0,
+            left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
+        recorded:=recorded+1;
+      END IF;
+    ELSE
+      UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
+        WHERE path=line.path AND revision=line.revision AND generation=line.generation
+          AND alert_state IS DISTINCT FROM line.alert
+          AND COALESCE(alert_state,'') NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted');
       IF FOUND THEN
         INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
           VALUES('pick-coverage-alert','failed',p_now,p_now,0,
@@ -4834,8 +4846,8 @@ BEGIN
   )
   DELETE FROM private.pick_refresh_runs run WHERE run.ctid IN (SELECT row_id FROM victims);
   GET DIAGNOSTICS run_count=ROW_COUNT;
-  -- Abandoned scan prefixes and their final consumption evidence are bounded by the season's lifetime (cascade)
-  -- and a one-day idle cleanup that never touches a season with an active scan.
+  -- Idle cleanup removes only abandoned scan prefixes; season-lifetime consumption rows are excluded here and
+  -- leave through the league_seasons cascade.
   DELETE FROM private.trade_revaluation_scan_progress progress
     WHERE progress.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_progress candidate
       WHERE candidate.updated_at<p_now-interval '1 day'
@@ -5623,9 +5635,12 @@ BEGIN
     IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.league_id IS NULL AND item.payload->>'sourceVersion'=current_source
       AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed')) THEN
-      -- Leave the released generation-less root untouched: the released all-league worker can still run and
-      -- complete it during the database-first interval, and its lease stays valid for every league save.
-      NULL;
+      -- Bind the released generation-less root to the current run generation so its lease stays valid for every
+      -- league save and terminal retry/expiry finds this exact run, without letting it recover a later publication.
+      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('generation',current_generation)
+        WHERE item.kind='pick-predictions' AND item.league_id IS NULL
+          AND item.payload->>'sourceVersion'=current_source
+          AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed');
     ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.payload->>'sourceVersion'=current_source
       AND COALESCE(item.payload->>'generation','')=current_generation

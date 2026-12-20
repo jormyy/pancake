@@ -8,12 +8,12 @@ CREATE TEMP TABLE pick_rollback_state ON COMMIT DROP AS
 SELECT state.content_sha256 AS source_version,
   COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'') AS generation,
   (EXISTS(SELECT 1 FROM private.work_items item
-      WHERE item.kind IN ('pick-predictions','pick-source-completion')
+      WHERE item.kind='pick-predictions'
         AND item.status IN ('pending','running','failed')
         AND item.payload->>'sourceVersion'=state.content_sha256
         AND COALESCE(item.payload->>'generation','')=
           COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'')
-        AND (item.kind='pick-source-completion' OR COALESCE(item.payload->>'generation','')<>''))
+        AND COALESCE(item.payload->>'generation','')<>'')
     OR EXISTS(SELECT 1 FROM private.pick_refresh_runs run
       WHERE run.path='source' AND run.revision=state.content_sha256
         AND run.generation=COALESCE(to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS'),'')
@@ -56,56 +56,126 @@ WHERE state.needs_root
   AND NOT EXISTS(SELECT 1 FROM private.work_items same WHERE same.kind='pick-predictions'
     AND same.key='rollback-source:'||state.source_version||':'||state.generation)
 ON CONFLICT DO NOTHING;
--- When picks already released (rearmed) but downstream scan pages remain, consolidate each season into one legacy scan.
+-- When picks already released (rearmed) but downstream scan pages remain, consolidate every ordinary and
+-- publication tail for each affected season into one legacy scan.
 CREATE TEMP TABLE pick_rollback_scans ON COMMIT DROP AS
+WITH publication_seasons AS (
+  SELECT DISTINCT item.payload->>'seasonId' AS season_id
+  FROM private.work_items item CROSS JOIN pick_rollback_state state
+  WHERE NOT state.needs_root AND item.kind='trade-revaluation-scan'
+    AND item.status IN ('pending','running','failed')
+    AND item.payload->>'sourcePublication'='true'
+    AND item.payload->>'sourceVersion'=state.source_version
+    AND COALESCE(item.payload->>'generation','')=state.generation
+)
 SELECT item.id,item.payload->>'seasonId' AS season_id,
   row_number() OVER (PARTITION BY item.payload->>'seasonId' ORDER BY item.id) AS rn
-FROM private.work_items item CROSS JOIN pick_rollback_state state
-WHERE NOT state.needs_root AND item.kind='trade-revaluation-scan'
-  AND item.status IN ('pending','running','failed')
-  AND item.payload->>'sourcePublication'='true'
-  AND item.payload->>'sourceVersion'=state.source_version
-  AND COALESCE(item.payload->>'generation','')=state.generation;
+FROM private.work_items item JOIN publication_seasons pub ON pub.season_id=item.payload->>'seasonId'
+WHERE item.kind='trade-revaluation-scan' AND item.status IN ('pending','running','failed');
 UPDATE private.work_items item SET
   payload=item.payload-'sourcePublication'-'sourceVersion'-'generation'-'after',
-  status='pending',due_at=now(),lease_token=NULL,lease_until=NULL,invocation_key=NULL,completed_at=NULL,last_error=NULL
+  status='pending',due_at=now(),attempts=0,lease_token=NULL,lease_until=NULL,invocation_key=NULL,completed_at=NULL,last_error=NULL
 FROM pick_rollback_scans scans WHERE item.id=scans.id AND scans.rn=1;
 UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
   invocation_key=NULL,last_error='Consolidated into legacy trade scan during scheduler rollback'
 WHERE id IN (SELECT id FROM pick_rollback_scans WHERE rn>1);
--- Reconstruct every still-owed released season beyond the modern cursor, and every unfinished daily day before
--- today, as runnable legacy work so dropping modern progress loses no unsent scope or repeats delivered work.
-INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
-SELECT DISTINCT ON (season.id) 'trade-revaluation-scan',season.id::text||':source:'||
-    (now() AT TIME ZONE 'America/New_York')::date::text,
-  jsonb_build_object('revaluationScan',true,'leagueId',season.league_id,'seasonId',season.id,'version',queued.version),
-  season.league_id,now()
+-- Reconstruct every still-owed released season beyond the modern cursor and without consumption, including older
+-- seasons with surviving accepted offers, as one runnable legacy scan even when its base key is retained.
+CREATE TEMP TABLE pick_rollback_owed_scans ON COMMIT DROP AS
+SELECT DISTINCT ON (season.id) season.id AS season_id,season.league_id,queued.version
 FROM pick_rollback_state state
+JOIN private.pick_refresh_runs run ON run.path='source' AND run.revision=state.source_version
+  AND run.generation=state.generation AND run.rearmed_at IS NOT NULL
 JOIN private.screen_refresh_queue queued ON true
-JOIN public.league_seasons season ON season.id=queued.league_season_id AND season.is_current
+JOIN public.league_seasons season ON season.id=queued.league_season_id
 JOIN public.leagues league ON league.id=season.league_id AND league.deleted_at IS NULL
 WHERE NOT state.needs_root
-  AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source'
-    AND run.revision=state.source_version AND run.generation=state.generation AND run.rearmed_at IS NOT NULL)
+  AND EXISTS(SELECT 1 FROM public.league_seasons current_season
+    WHERE current_season.league_id=season.league_id AND current_season.is_current)
+  AND (run.downstream_cursor IS NULL OR season.id>run.downstream_cursor)
+  AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_consumptions consumed
+    WHERE consumed.league_season_id=season.id AND consumed.source_version=state.source_version
+      AND consumed.generation=state.generation)
   AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=season.id AND trade.status IN ('pending','accepted'))
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
     AND active.status IN ('pending','running','failed')
     AND active.payload->>'seasonId'=season.id::text)
-ORDER BY season.id,queued.version
+ORDER BY season.id,queued.version;
+UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
+  lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error=NULL,
+  payload=jsonb_build_object('revaluationScan',true,'leagueId',owed.league_id,'seasonId',owed.season_id,'version',owed.version)
+FROM pick_rollback_owed_scans owed
+WHERE item.kind='trade-revaluation-scan' AND item.key=owed.season_id::text||':source:'||
+    (now() AT TIME ZONE 'America/New_York')::date::text
+  AND item.status='dead';
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT 'trade-revaluation-scan',owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text,
+  jsonb_build_object('revaluationScan',true,'leagueId',owed.league_id,'seasonId',owed.season_id,'version',owed.version),
+  owed.league_id,now()
+FROM pick_rollback_owed_scans owed
+WHERE NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='trade-revaluation-scan'
+  AND existing.key=owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text)
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+    AND active.status IN ('pending','running','failed') AND active.payload->>'seasonId'=owed.season_id::text)
 ON CONFLICT DO NOTHING;
 INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
-SELECT 'pick-slot-projections',league.id::text||':'||run.revision,
-  jsonb_build_object('leagueId',league.id,'day',run.revision),league.id,now()
+SELECT 'trade-revaluation-scan',owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text||
+    ':rollback:'||txid_current()::text,
+  jsonb_build_object('revaluationScan',true,'leagueId',owed.league_id,'seasonId',owed.season_id,'version',owed.version),
+  owed.league_id,now()
+FROM pick_rollback_owed_scans owed
+WHERE EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='trade-revaluation-scan'
+    AND existing.key=owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text)
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+    AND active.status IN ('pending','running','failed') AND active.payload->>'seasonId'=owed.season_id::text)
+ON CONFLICT DO NOTHING;
+-- Reconstruct each open daily day, including its originally scheduled day, only for leagues whose durable progress
+-- is incomplete or absent; completed leagues stay done, and retained terminal keys receive one runnable attempt.
+CREATE TEMP TABLE pick_rollback_days ON COMMIT DROP AS
+SELECT DISTINCT run.revision AS day,league.id AS league_id
 FROM private.pick_refresh_runs run
 JOIN public.leagues league ON league.deleted_at IS NULL
 WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-  AND run.revision<(now() AT TIME ZONE 'America/New_York')::date::text
+  AND run.revision<=(now() AT TIME ZONE 'America/New_York')::date::text
   AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
   AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used)
+  AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+    WHERE progress.path='daily' AND progress.revision=run.revision AND progress.league_id=league.id
+      AND progress.decision IS NOT NULL AND progress.decision<>'unresolved'
+      AND progress.band_basis IS NOT NULL AND progress.band_basis<>'reset'
+      AND progress.saved AND NOT progress.defer_exhausted);
+UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
+  lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error=NULL,
+  payload=jsonb_build_object('leagueId',owed.league_id,'day',owed.day)
+FROM pick_rollback_days owed
+WHERE item.kind='pick-slot-projections' AND item.key=owed.league_id::text||':'||owed.day AND item.status='dead'
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='pick-slot-projections'
-    AND active.league_id=league.id AND active.payload->>'day'=run.revision
+    AND active.league_id=owed.league_id AND active.payload->>'day'=owed.day
+    AND active.status IN ('pending','running','failed'));
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT 'pick-slot-projections',owed.league_id::text||':'||owed.day,
+  jsonb_build_object('leagueId',owed.league_id,'day',owed.day),owed.league_id,now()
+FROM pick_rollback_days owed
+WHERE NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='pick-slot-projections'
+    AND existing.key=owed.league_id::text||':'||owed.day)
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='pick-slot-projections'
+    AND active.league_id=owed.league_id AND active.payload->>'day'=owed.day
     AND active.status IN ('pending','running','failed'))
 ON CONFLICT DO NOTHING;
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT 'pick-slot-projections',owed.league_id::text||':'||owed.day||':rollback:'||txid_current()::text,
+  jsonb_build_object('leagueId',owed.league_id,'day',owed.day),owed.league_id,now()
+FROM pick_rollback_days owed
+WHERE EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='pick-slot-projections'
+    AND existing.key=owed.league_id::text||':'||owed.day)
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='pick-slot-projections'
+    AND active.league_id=owed.league_id AND active.payload->>'day'=owed.day
+    AND active.status IN ('pending','running','failed'))
+ON CONFLICT DO NOTHING;
+-- Old coordinators use today only, so retire modern league-null roots after preserving their owed leaves.
+UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
+  invocation_key=NULL,last_error='Retired bounded pick coordinator during scheduler rollback'
+WHERE kind='pick-slot-projections' AND league_id IS NULL AND status IN ('pending','running','failed');
 DELETE FROM private.retention_status WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
    'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions');
