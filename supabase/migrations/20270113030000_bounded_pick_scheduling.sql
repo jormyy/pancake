@@ -1784,8 +1784,14 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,item.league_id,true) THEN
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
-  v_source:=COALESCE(item.payload->>'sourceVersion',p_source_version,
-    (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id));
+  -- A daily current save binds its history handoff to the source version it actually saved under; an old item
+  -- payload carrying an earlier publication must not override that explicit caller version. Source-path items
+  -- keep their immutable publication identity from the payload, so an already-started history pass stays fenced.
+  v_source:=CASE WHEN item.kind='pick-slot-projections'
+    THEN COALESCE(p_source_version,item.payload->>'sourceVersion',
+      (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
+    ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
+      (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
   v_retries:=GREATEST(COALESCE(p_retries,0),0);
   v_revision:=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE v_source END;
   v_generation:=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;

@@ -1310,7 +1310,7 @@ END;
 $$;
 DO $$
 DECLARE f record; day text:='2093-07-04'; work bigint; returned bigint; count_after integer; basis_after text;
-  token uuid:=gen_random_uuid();
+  source_after text; token uuid:=gen_random_uuid();
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
@@ -1324,14 +1324,16 @@ BEGIN
     VALUES('daily',day,'',f.league_id,true,'current',NULL,3,now()-interval '1 minute','old-floor-digest');
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
     VALUES('pick-slot-projections','r54-basis-change-stop',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion','old-source-a'),'running',token,
+      now()+interval '5 minutes',false)
     RETURNING id INTO work;
-  returned:=public.continue_pick_history(work,NULL,NULL,'current',0);
+  returned:=public.continue_pick_history(work,NULL,'saved-source-b','current',0);
   SELECT defer_count,defer_basis INTO count_after,basis_after FROM private.pick_refresh_league_progress
     WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>work AND count_after=1
-    AND basis_after=private.pick_band_digest(f.league_id),
-    'a stop on a changed band digest starts a new consecutive count and stores the same digest sample');
+  SELECT item.payload->>'sourceVersion' INTO source_after FROM private.work_items item WHERE item.id=returned;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned>0 AND returned<>work AND count_after=1
+    AND basis_after=private.pick_band_digest(f.league_id) AND source_after='saved-source-b',
+    'a stop on a changed band digest starts a new consecutive count, stores the same digest sample and binds daily handoff to the saved source');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;
