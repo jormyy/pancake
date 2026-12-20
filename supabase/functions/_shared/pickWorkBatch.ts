@@ -14,6 +14,7 @@ const nativeRuntime: PickWorkerRuntime = {
 }
 export type PickWorkerStart = { runtime: PickWorkerRuntime; cpu: PickCpuSample | null; startedAt: number }
 export function startPickWorker(runtime: PickWorkerRuntime = nativeRuntime): PickWorkerStart {
+  // A failed startup sample is explicitly unavailable (null); only an omitted sample may be taken later.
   let cpu: PickCpuSample | null = null
   try { cpu = runtime.cpuUsage() } catch { cpu = null }
   return { runtime, cpu, startedAt: runtime.now() }
@@ -32,21 +33,26 @@ const readCpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime): number | n
 }
 
 // Six is only an admission ceiling. Without a positive, supported CPU reading, admit no additional unit or page.
+// An explicitly unavailable startup sample (null) is latched; only an omitted sample may be taken on entry.
 export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initial: PickWorkUnit,
   process: (unit: PickWorkUnit, budget: PickWorkBudget) => Promise<RefreshSummary>,
   runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number, startedCpu?: PickCpuSample | null): Promise<Totals> {
   let latched = false
-  let invocationCpu: PickCpuSample | null = startedCpu ?? null
-  if (invocationCpu === null) {
+  let invocationCpu: PickCpuSample | null | undefined = startedCpu
+  if (startedCpu === undefined) {
     try { invocationCpu = runtime.cpuUsage() } catch { latched = true }
+  } else if (startedCpu === null) {
+    latched = true
   }
-  if (invocationCpu === null) latched = true
+  if (!latched && (invocationCpu === undefined || invocationCpu === null
+    || !Number.isFinite(invocationCpu.user) || !Number.isFinite(invocationCpu.system))) latched = true
   if (latched) invocationCpu = null
   const invocationStarted = startedAt ?? runtime.now()
   const totals: Totals = { updated: 0, projected: 0, priced: 0, processed: 0, continued: 0, unsupported: 0, stale: 0 }
   const cumulativeCpu = (): number | null => {
-    if (latched || invocationCpu === null) return null
-    const measured = readCpuMs(invocationCpu, runtime)
+    if (latched || invocationCpu == null) return null
+    const baseline = invocationCpu
+    const measured = readCpuMs(baseline, runtime)
     if (measured === null) latched = true
     return measured
   }
@@ -57,8 +63,14 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     const measured = cumulativeCpu()
     return elapsed() < 15_000 && (measured === null || measured < 750)
   }
+  // Reserve room for 2,000-draw slot simulation, row construction, writes, outcome reporting and cleanup before
+  // admitting a noninterruptible build. Unavailable CPU still permits the single one-unit fallback page.
+  const canStart = () => {
+    const measured = cumulativeCpu()
+    return elapsed() < 7_000 && (measured === null || measured < 550)
+  }
   const budget: PickWorkBudget = {
-    cpuAvailable, hasWallHeadroom, withinLimits,
+    cpuAvailable, hasWallHeadroom, withinLimits, canStart,
     canContinue: () => {
       const measured = cumulativeCpu()
       return measured !== null && measured < 400 && hasWallHeadroom()
@@ -69,8 +81,19 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     const current = unit
     const started = runtime.now()
     let cpu: PickCpuSample | null = null
+    let baselineFailed = false
     if (!latched) {
-      try { cpu = runtime.cpuUsage() } catch { latched = true }
+      try {
+        cpu = runtime.cpuUsage()
+        if (!cpu || !Number.isFinite(cpu.user) || !Number.isFinite(cpu.system)) { cpu = null; baselineFailed = true }
+      } catch { latched = true; baselineFailed = true }
+    }
+    // An untouched claimed child cannot be measured for its own stage: return it to due work without running
+    // process or spending an attempt. The initial unit keeps the one-league, one-page null-metric fallback.
+    if ((baselineFailed || latched) && current.id !== parentWorkId) {
+      const deferred = await rpc('defer_pick_batch_item', { p_work_id: current.id, p_parent_work_id: parentWorkId })
+      if (deferred !== true) throw new Error('Pick batch lease is no longer current')
+      break
     }
     let summary = emptySummary(), error: unknown = null, unsupported: string | null = null
     let unsupportedRevision: number | null = null

@@ -12,6 +12,8 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_reopen_stored text; v_reopen_revision bigint;
   v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
+  v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
+  v_ordinary_until timestamptz;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -54,6 +56,16 @@ BEGIN
       -- history identity lookup or into the successor payload.
       IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
         v_retries:=0;
+      END IF;
+      -- Only a committed non-reset save proves advancement and clears consecutive no-progress deferral state.
+      IF item.pick_saved AND NOT v_basis_reset AND (progress.defer_count<>0
+        OR progress.defer_stage IS NOT NULL OR progress.defer_cursor IS NOT NULL OR progress.defer_exhausted) THEN
+        UPDATE private.pick_refresh_league_progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
+          defer_until=NULL,defer_exhausted=false,updated_at=now()
+          WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+            AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+        progress.defer_stage:=NULL; progress.defer_cursor:=NULL; progress.defer_count:=0;
+        progress.defer_until:=NULL; progress.defer_exhausted:=false;
       END IF;
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
@@ -273,7 +285,33 @@ BEGIN
       END IF;
     END IF;
   END IF;
-  v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
+  -- Ordinary budget yields at one durable stage and cursor are also consecutive no-progress stops: bound them
+  -- with durable exponential backoff and visible exhaustion instead of a fresh immediately due predecessor key.
+  v_run_stage:=CASE WHEN v_basis_reset THEN 'current' ELSE COALESCE(item.payload->>'historyStage',
+    CASE WHEN NULLIF(item.payload->>'historyAfter','') IS NOT NULL THEN 'history' ELSE 'current' END) END;
+  IF v_run_stage NOT IN ('current','history') THEN v_run_stage:='current'; END IF;
+  v_run_cursor:=CASE WHEN v_run_stage='history'
+    THEN COALESCE(NULLIF(item.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+    ELSE NULL END;
+  IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_charged AND v_defer_stored IS NULL THEN
+    v_ordinary:=true;
+    IF progress.defer_exhausted THEN RETURN -1; END IF;
+    IF progress.defer_stage IS NOT DISTINCT FROM v_run_stage AND progress.defer_cursor IS NOT DISTINCT FROM v_run_cursor THEN
+      v_ordinary_count:=COALESCE(progress.defer_count,0)+1;
+    ELSE
+      v_ordinary_count:=1;
+    END IF;
+    IF v_ordinary_count>3 THEN
+      UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
+        defer_count=3,defer_exhausted=true,updated_at=now()
+        WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+      RETURN -1;
+    END IF;
+    v_ordinary_until:=now()+CASE v_ordinary_count WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes'
+      ELSE interval '15 minutes' END;
+  END IF;
+  v_id:=private.work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
@@ -282,6 +320,11 @@ BEGIN
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     ELSIF v_defer_stored IS NOT NULL THEN
       UPDATE private.pick_refresh_league_progress SET recovery_basis=v_defer_stored,updated_at=now()
+        WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+    ELSIF v_ordinary THEN
+      UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
+        defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;

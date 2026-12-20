@@ -53,6 +53,10 @@ BEGIN
     FROM public.leagues league
     WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
       AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
+      AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
+        WHERE existing.path='source' AND existing.revision=p_source_version
+          AND existing.generation=v_run.generation AND existing.league_id=league.id)
+    ORDER BY league.id LIMIT 1000
     ON CONFLICT(path,revision,generation,league_id) DO NOTHING;
     IF NOT private.pick_reconcile_page('source',p_source_version,v_run.generation,32) THEN
       RETURN false;

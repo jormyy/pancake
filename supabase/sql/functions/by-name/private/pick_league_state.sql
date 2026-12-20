@@ -3,12 +3,15 @@
 CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
-  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean; v_unsupported boolean;
+  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean; v_unsupported boolean; v_coverage jsonb;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
   IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id) THEN
+    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
+  END IF;
+  IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
     RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
   END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
@@ -17,8 +20,9 @@ BEGIN
   v_cleanup:=private.pick_cleanup_gap(p_league_id);
   v_has_picks:=EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3);
   IF p_path='source' THEN
-    v_total:=(private.pick_source_coverage(p_league_id,p_revision)->>'total')::int;
-    v_missing:=(private.pick_source_coverage(p_league_id,p_revision)->>'missing')::int;
+    v_coverage:=private.pick_source_coverage(p_league_id,p_revision);
+    v_total:=(v_coverage->>'total')::int;
+    v_missing:=(v_coverage->>'missing')::int;
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;

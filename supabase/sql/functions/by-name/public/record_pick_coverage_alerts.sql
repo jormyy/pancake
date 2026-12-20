@@ -14,6 +14,13 @@ BEGIN
       recorded:=recorded+1;
     END IF;
   END LOOP;
+  -- Clear recovered alert state so the same alert can fire again if coverage lapses later; superseded source
+  -- generations keep their marker for the dashboard.
+  UPDATE private.pick_refresh_runs run SET alert_state=NULL,alerted_at=NULL,updated_at=now()
+    WHERE run.alert_state IS NOT NULL AND run.alert_state<>'superseded'
+      AND NOT EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
+        WHERE current_line.path=run.path AND current_line.revision=run.revision
+          AND current_line.alert=run.alert_state);
   -- Absent daily coverage: no run row exists after the work kind's own scheduled offset in its cadence zone.
   SELECT cadence_zone,due_offset INTO v_zone,v_offset FROM private.work_kinds WHERE kind='pick-slot-projections';
   v_zone:=COALESCE(v_zone,'America/New_York'); v_offset:=COALESCE(v_offset,interval '5 hours');
@@ -23,7 +30,8 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily' AND run.revision=due_day::text)
     AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id IS NULL
-      AND (item.status='running' OR (item.status='pending' AND item.created_at>p_now-interval '15 minutes'))
+      AND ((item.status='running' AND item.lease_until>p_now)
+        OR (item.status='pending' AND item.created_at>p_now-interval '15 minutes'))
       AND (item.payload->>'day'=due_day::text OR item.key=due_day::text)) THEN
     IF NOT EXISTS(SELECT 1 FROM public.sync_runs recorded_run WHERE recorded_run.function_name='pick-coverage-alert'
       AND recorded_run.error='absent-coverage: daily pick refresh '||due_day::text

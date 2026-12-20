@@ -20,6 +20,9 @@ BEGIN
     RETURN true;
   END IF;
   IF v_state->>'state'='unsupported' THEN RETURN false; END IF;
+  IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
+    AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
+    AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;
   IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind=CASE WHEN p_path='source' THEN 'pick-predictions' ELSE 'pick-slot-projections' END
     AND active.league_id=p_league_id AND active.status IN ('pending','running','failed')
     AND (CASE WHEN p_path='source' THEN active.payload->>'sourceVersion'=p_revision

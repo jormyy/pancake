@@ -8,6 +8,31 @@ DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0;
   v_reclaimed bigint[]; v_reclaimed_id bigint; v_superseded boolean;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
+  -- Retire late wakeups for a superseded publication generation or digest before selecting candidates. Only
+  -- pending and failed rows are retired; running rows keep their shared leases until they finish or expire.
+  IF EXISTS(SELECT 1 FROM private.work_items item
+    WHERE item.status IN ('pending','failed') AND (
+      (item.kind='pick-predictions' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL AND NOT COALESCE(
+        (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
+        OR (COALESCE(item.payload->>'generation','')='' AND item.league_id IS NULL
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)),false))
+      OR (item.kind='pick-source-completion' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL AND NOT COALESCE(
+        (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)),false)))) THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+    UPDATE private.work_items item SET status='dead',completed_at=COALESCE(completed_at,now()),
+      lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
+    WHERE item.status IN ('pending','failed') AND (
+      (item.kind='pick-predictions' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL AND NOT COALESCE(
+        (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
+        OR (COALESCE(item.payload->>'generation','')='' AND item.league_id IS NULL
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)),false))
+      OR (item.kind='pick-source-completion' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL AND NOT COALESCE(
+        (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
+          AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)),false)));
+  END IF;
   -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
   -- every expired owner and child is accounted exactly once in either expiry order.
   LOOP

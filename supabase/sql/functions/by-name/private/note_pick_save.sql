@@ -2,7 +2,8 @@
 CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
   p_validated_ids uuid[] DEFAULT NULL,
-  p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL
+  p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL,
+  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
@@ -49,8 +50,9 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,
       decision=CASE WHEN v_reset THEN NULL ELSE decision END,
-      stage=CASE WHEN v_reset THEN 'current' ELSE stage END,
-      stage_cursor=CASE WHEN v_reset THEN NULL ELSE stage_cursor END,changed=stored.changed+v_changed_count,
+      stage=CASE WHEN v_reset THEN 'current' WHEN p_stage IS NOT NULL THEN p_stage ELSE stage END,
+      stage_cursor=CASE WHEN v_reset THEN NULL WHEN p_stage IS NOT NULL THEN p_cursor ELSE stage_cursor END,
+      changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
@@ -68,10 +70,12 @@ BEGIN
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
-      validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,updated_at)
+      validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,stage,stage_cursor,updated_at)
     VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
       CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
-      v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,now());
+      v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,
+      CASE WHEN p_stage IN ('current','history') THEN p_stage ELSE NULL END,
+      CASE WHEN p_stage='history' THEN p_cursor ELSE NULL END,now());
   END IF;
   UPDATE private.pick_refresh_runs SET
     picks_changed=picks_changed+v_changed_count,priced=priced+v_priced_count,

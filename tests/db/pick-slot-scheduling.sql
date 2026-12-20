@@ -284,8 +284,15 @@ BEGIN
     'missed coverage persists a failed monitoring record without pretending its worker failed');
   UPDATE private.pick_refresh_runs SET created_at=now()-interval '91 days' WHERE path='daily' AND revision='missed-source';
   PERFORM private.retain_pick_refresh_runs(now());
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_runs
+    WHERE path='daily' AND revision='missed-source' AND completed_at IS NULL),
+    'retention protects an unresolved incomplete coverage record instead of aging it out');
+  UPDATE private.pick_refresh_runs SET completed_at=now()-interval '91 days'
+    WHERE path='daily' AND revision='missed-source';
+  PERFORM private.retain_pick_refresh_runs(now());
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs
-    WHERE path='daily' AND revision='missed-source'),'retention also bounds abandoned incomplete coverage records');
+    WHERE path='daily' AND revision='missed-source'),
+    'retention removes a completed run after 90 days');
 END;
 $$;
 
@@ -297,9 +304,9 @@ BEGIN
   UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL,invocation_key=NULL
     WHERE kind IN ('pick-slot-projections','pick-predictions') AND status='running';
   DELETE FROM private.work_items WHERE kind='pick-predictions' AND status IN ('pending','failed');
-  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
     SELECT 'pick-slot-projections','cpu-counter-parent',league_id,
-      jsonb_build_object('leagueId',league_id,'day','cpu-counter'),'running',gen_random_uuid(),now()+interval '5 minutes'
+      jsonb_build_object('leagueId',league_id,'day','cpu-counter'),'running',gen_random_uuid(),now()+interval '5 minutes',true
     FROM scheduling_fixture RETURNING id INTO parent_work;
   PERFORM public.record_pick_work_outcome(parent_work,1,16,75,0,NULL,NULL,NULL,1,true);
   PERFORM pg_temp.check_rules((SELECT cpu_ms IS NULL FROM private.pick_refresh_runs
@@ -568,7 +575,7 @@ BEGIN
     'a slot insert advances only the affected league revision');
   UPDATE private.pick_refresh_league_progress SET decision='priced',eligibility='0',eligibility_revision=0,verified_at=now()
     WHERE path='source' AND revision='scope-check' AND generation=gen AND league_id=g.league_id;
-  UPDATE public.snake_draft_picks SET pick_in_round=1 WHERE draft_id=draft_g;
+  UPDATE public.snake_draft_picks SET pick_in_round=2 WHERE draft_id=draft_g;
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
       AND revision='scope-check' AND league_id=f.league_id)
     AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
@@ -1105,6 +1112,168 @@ BEGIN
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.status='pending'
       AND item.payload->>'historyStage'='current'),
     'a pre-save budget yield on a current item with ninth-total second-basis recovery preserves its basis and stage');
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-06-01'; rev_before bigint; rev_after bigint; decision_after text;
+  stage_after text; cursor_after uuid; band_after text; mock_id uuid;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,stage,
+    stage_cursor,band_basis)
+    VALUES('daily',day,'',f.league_id,true,'priced','history','30000000-0000-4000-8000-000000000099',
+      private.pick_band_digest(f.league_id));
+  SELECT revision INTO rev_before FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  UPDATE public.leagues SET name='Renamed league' WHERE id=f.league_id;
+  SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  SELECT decision,stage,stage_cursor,band_basis INTO decision_after,stage_after,cursor_after,band_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(rev_after=rev_before AND decision_after='priced' AND stage_after='history'
+    AND cursor_after='30000000-0000-4000-8000-000000000099' AND band_after=private.pick_band_digest(f.league_id)
+    AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id=f.league_id AND item.payload->>'day'=day),
+    'a league rename leaves retained progress, revision and wakeups untouched');
+  UPDATE public.league_members SET team_name='New team name' WHERE id=f.member_ids[1];
+  SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  PERFORM pg_temp.check_rules(rev_after=rev_before,
+    'a member display-name edit does not invalidate pick coverage');
+  INSERT INTO public.drafts(id,league_id,league_season_id,status,is_mock)
+    VALUES(gen_random_uuid(),f.league_id,f.season_id,'pending',true) RETURNING id INTO mock_id;
+  UPDATE public.drafts SET status='in_progress' WHERE id=mock_id;
+  INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,picked_at)
+    VALUES(mock_id,1,1,1,f.member_ids[1],now());
+  UPDATE public.snake_draft_picks SET pick_in_round=2 WHERE draft_id=mock_id;
+  DELETE FROM public.snake_draft_picks WHERE draft_id=mock_id;
+  DELETE FROM public.drafts WHERE id=mock_id;
+  SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  PERFORM pg_temp.check_rules(rev_after=rev_before,
+    'mock draft and mock slot edits do not invalidate pick coverage');
+  UPDATE public.leagues SET future_pick_years=future_pick_years+1 WHERE id=f.league_id;
+  SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
+  SELECT decision,stage,stage_cursor,band_basis INTO decision_after,stage_after,cursor_after,band_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
+    AND cursor_after IS NULL AND band_after='reset'
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status='pending'),
+    'a genuine league input correction invalidates retained proof and queues one recheck');
+END;
+$$;
+DO $$
+DECLARE source_version text; gen text; stale_pending bigint; stale_running bigint; valid_pending bigint;
+  claimed integer; pending_status text; running_status text; valid_status text; token uuid:=gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT state.content_sha256 INTO source_version FROM private.trade_value_sync_state state WHERE state.id;
+  gen:=private.pick_source_generation();
+  INSERT INTO private.work_items(kind,key,payload,status)
+    VALUES('pick-predictions','r45-stale-pending',
+      jsonb_build_object('sourceVersion','stale-digest-r45','generation',gen,'coordinator',true),'pending')
+    RETURNING id INTO stale_pending;
+  INSERT INTO private.work_items(kind,key,payload,status,lease_token,lease_until)
+    VALUES('pick-predictions','r45-stale-running',
+      jsonb_build_object('sourceVersion','stale-digest-r45','generation',gen),'running',
+      token,now()+interval '5 minutes')
+    RETURNING id INTO stale_running;
+  IF source_version IS NOT NULL THEN
+    INSERT INTO private.work_items(kind,key,payload,status)
+      VALUES('pick-predictions','r45-valid-pending',
+        jsonb_build_object('sourceVersion',source_version,'generation',gen),'pending')
+      RETURNING id INTO valid_pending;
+  END IF;
+  SELECT count(*) INTO claimed FROM private.work_claim(0);
+  SELECT status INTO pending_status FROM private.work_items WHERE id=stale_pending;
+  SELECT status INTO running_status FROM private.work_items WHERE id=stale_running;
+  IF valid_pending IS NOT NULL THEN SELECT status INTO valid_status FROM private.work_items WHERE id=valid_pending; END IF;
+  PERFORM pg_temp.check_rules(pending_status='dead'
+    AND (SELECT last_error FROM private.work_items WHERE id=stale_pending)='Superseded source publication generation'
+    AND running_status='running' AND (valid_pending IS NULL OR valid_status='pending'),
+    'work_claim retires late superseded source wakeups while leaving running shared leases and current wakeups alone');
+  UPDATE private.work_items SET status='dead',lease_token=NULL,lease_until=NULL WHERE id=stale_running;
+  IF valid_pending IS NOT NULL THEN UPDATE private.work_items SET status='dead' WHERE id=valid_pending; END IF;
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-07-01'; current_work bigint; current_token uuid:=gen_random_uuid();
+  returned bigint; due_at timestamptz; defer_count_after integer; defer_stage_after text; due_ok boolean;
+  exhausted_after boolean; alerts integer;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    VALUES('daily',day,'',f.league_id,true);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r46-ordinary-1',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',current_token,now()+interval '5 minutes')
+    RETURNING id INTO current_work;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',0);
+  SELECT item.due_at INTO due_at FROM private.work_items item WHERE item.id=returned;
+  SELECT defer_count,defer_stage INTO defer_count_after,defer_stage_after FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>current_work AND defer_count_after=1
+    AND defer_stage_after='current' AND due_at>now()+interval '50 seconds' AND due_at<=now()+interval '2 minutes',
+    'an ordinary no-progress yield records durable backoff and its first deferral count');
+  FOR round IN 2..3 LOOP
+    UPDATE private.work_items SET status='succeeded',lease_token=NULL,lease_until=NULL,completed_at=now() WHERE id=current_work;
+    UPDATE private.work_items SET status='running',lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes',
+      pick_saved=false WHERE id=returned;
+    current_work:=returned;
+    returned:=public.continue_pick_history(current_work,NULL,NULL,'current',0);
+    SELECT item.due_at INTO due_at FROM private.work_items item WHERE item.id=returned;
+    SELECT defer_count,defer_stage INTO defer_count_after,defer_stage_after FROM private.pick_refresh_league_progress
+      WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+    PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>current_work AND defer_count_after=round
+      AND due_at>now()+CASE WHEN round=2 THEN interval '4 minutes' ELSE interval '14 minutes' END,
+      'consecutive ordinary no-progress yield '||round||' extends durable backoff in order');
+  END LOOP;
+  UPDATE private.work_items SET status='succeeded',lease_token=NULL,lease_until=NULL,completed_at=now() WHERE id=current_work;
+  UPDATE private.work_items SET status='running',lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes',
+    pick_saved=false WHERE id=returned;
+  current_work:=returned;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',0);
+  SELECT defer_exhausted INTO exhausted_after FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  alerts:=public.record_pick_coverage_alerts();
+  PERFORM pg_temp.check_rules(returned=-1 AND exhausted_after
+    AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status IN ('pending','running','failed') AND item.id<>current_work)
+    AND EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() WHERE path='daily' AND revision=day AND alert='deferral-exhausted'),
+    'consecutive ordinary no-progress yields exhaust visibly without a fresh immediately due successor');
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-07-02'; work bigint; token uuid:=gen_random_uuid(); returned bigint;
+  count_after integer; stage_after text; exhausted_after boolean; due_at timestamptz;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
+    defer_stage,defer_cursor,defer_count,defer_until)
+    VALUES('daily',day,'',f.league_id,true,'current',NULL,2,now()+interval '10 minutes');
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','r46-ordinary-advance',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',true)
+    RETURNING id INTO work;
+  returned:=public.continue_pick_history(work,NULL,NULL,'current',0);
+  SELECT defer_count,defer_stage,defer_exhausted INTO count_after,stage_after,exhausted_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  SELECT item.due_at INTO due_at FROM private.work_items item WHERE item.id=returned;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND count_after=0 AND stage_after IS NULL AND NOT exhausted_after
+    AND due_at<=now()+interval '5 seconds',
+    'a committed save clears consecutive deferral state and resumes without backoff');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;

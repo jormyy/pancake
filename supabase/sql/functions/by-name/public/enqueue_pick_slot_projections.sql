@@ -12,6 +12,9 @@ BEGIN
       AND (item.payload->>'day' IS NOT NULL OR item.key~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
       AND item.status='running' AND item.lease_until>clock_timestamp()
     ORDER BY item.id DESC LIMIT 1;
+  -- Serialize capacity accounting across both pick admission paths so shared 64-unit and per-path 32-league
+  -- limits cannot be oversubscribed by concurrent scans, publications, invalidation or continuations.
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   run_day:=COALESCE(run_day,(now() AT TIME ZONE 'America/New_York')::date);
   PERFORM private.ensure_pick_refresh_run('daily',run_day::text);
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path='daily' AND revision=run_day::text FOR UPDATE;
@@ -35,7 +38,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,48-active));
+  available:=GREATEST(0,LEAST(32-path_active,64-active));
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -67,11 +70,19 @@ BEGIN
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
   -- revisions coalesce away so a backlog of delayed days cannot grow the queue or starve league leaves.
   IF coord_active>=16 THEN
+    -- Coalesce only duplicate pending coordinators that already have another active coordinator for the same
+    -- unfinished day, so a cross-day sweep never removes the last durable wakeup of another open run.
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
-      lease_token=NULL,lease_until=NULL,last_error='Coalesced overdue pick coordinator'
+      lease_token=NULL,lease_until=NULL,last_error='Coalesced duplicate pick coordinator'
     WHERE id IN (SELECT item.id FROM private.work_items item
       WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL AND item.status='pending'
-        AND NOT (item.payload->>'day'=run_day::text)
+        AND COALESCE(item.payload->>'day','')<>run_day::text
+        AND EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='pick-slot-projections'
+          AND other.league_id IS NULL AND other.id<>item.id AND other.status IN ('pending','running','failed')
+          AND other.payload->>'day'=item.payload->>'day'
+          AND (other.status='running' OR other.id>item.id))
+        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily'
+          AND run.revision=item.payload->>'day' AND run.completed_at IS NULL)
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'

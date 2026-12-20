@@ -8,6 +8,7 @@ DECLARE target uuid; new_units integer := 0; active integer; path_active integer
   targets uuid[]; run private.pick_refresh_runs%ROWTYPE;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id;
   IF current_source IS NULL OR current_source IS DISTINCT FROM p_source_version THEN
     RETURN jsonb_build_object('queued',0,'scanComplete',false,'stale','source');
@@ -27,7 +28,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,48-active));
+  available:=GREATEST(0,LEAST(32-path_active,64-active));
   page:=private.pick_refresh_next_page('source',p_source_version,v_generation,available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -49,11 +50,23 @@ BEGIN
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
   -- revisions coalesce away so a backlog of delayed days cannot grow the queue or starve league leaves.
   IF coord_active>=16 THEN
+    -- Keep one durable coordinator per unfinished publication generation; coalesce only duplicates or
+    -- coordinators for superseded generations whose run has already been retired.
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
-      lease_token=NULL,lease_until=NULL,last_error='Coalesced overdue pick coordinator'
+      lease_token=NULL,lease_until=NULL,last_error='Coalesced duplicate pick coordinator'
     WHERE id IN (SELECT item.id FROM private.work_items item
       WHERE item.kind='pick-predictions' AND item.league_id IS NULL AND item.status='pending'
-        AND NOT (COALESCE(item.payload->>'generation','')=v_generation AND item.payload->>'sourceVersion'=p_source_version)
+        AND (
+          (COALESCE(item.payload->>'generation','')=v_generation AND item.payload->>'sourceVersion'=p_source_version
+            AND EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='pick-predictions'
+              AND other.league_id IS NULL AND other.id<>item.id AND other.status IN ('pending','running','failed')
+              AND other.payload->>'sourceVersion'=p_source_version
+              AND COALESCE(other.payload->>'generation','')=v_generation
+              AND (other.status='running' OR other.id>item.id)))
+          OR NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source'
+            AND run.revision=item.payload->>'sourceVersion'
+            AND run.generation=COALESCE(item.payload->>'generation','')
+            AND run.completed_at IS NULL))
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
