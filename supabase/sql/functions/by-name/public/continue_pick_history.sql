@@ -28,10 +28,18 @@ BEGIN
     WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
       AND run.revision=v_revision
       AND (item.kind='pick-slot-projections' OR run.generation=v_generation)) THEN
-    SELECT saved_progress.stage_cursor INTO v_prior_cursor FROM private.pick_refresh_league_progress saved_progress
+    SELECT * INTO progress FROM private.pick_refresh_league_progress saved_progress
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
+    IF FOUND THEN
+      v_prior_cursor:=progress.stage_cursor;
+      -- A queued or running old history page may not advance the cursor once the league was restarted on a new
+      -- pricing basis; it yields a current-stage repair from the start instead.
+      IF progress.band_basis='reset' AND v_stage='history' THEN
+        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL; v_retries:=0;
+      END IF;
+    END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
         item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
