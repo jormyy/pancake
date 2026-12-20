@@ -5,7 +5,7 @@
 CREATE OR REPLACE FUNCTION public.publish_trade_values(p_rows jsonb,p_picks jsonb,p_source_body text,p_fetched_at timestamptz,p_mode text,p_request_id uuid DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_state private.trade_value_sync_state%ROWTYPE; v_matched integer; v_duplicates integer;
-  v_source text; v_generation text;
+  v_source text; v_generation text; v_work bigint;
 BEGIN
   SELECT * INTO v_state FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   IF p_mode IS NULL OR p_mode NOT IN ('live','json','csv')
@@ -77,8 +77,13 @@ BEGIN
   INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details)
     SELECT id,'resources',1,NULL,NULL FROM public.leagues WHERE deleted_at IS NULL
     ON CONFLICT(league_id,topic) DO UPDATE SET revision=stored.revision+1,scopes=NULL,details=NULL,updated_at=clock_timestamp();
-  PERFORM private.pick_work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
+  v_work:=private.pick_work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
     jsonb_build_object('sourceVersion',v_source,'generation',v_generation),NULL);
+  IF v_work IS NULL THEN
+    UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1
+      WHERE path='source' AND revision=v_source AND completed_at IS NULL AND rearmed_at IS NULL;
+    PERFORM private.flush_pick_refresh_recheck();
+  END IF;
   RETURN jsonb_build_object('players',450,'matched',v_matched,'unmatched',450-v_matched,'picks',18,'derivedPicks',9);
 END;
 $$;

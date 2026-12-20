@@ -43,7 +43,11 @@ BEGIN
           OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
           OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
           OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
-          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id) THEN
+          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+          OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value
+          OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
+          OR nr.prediction_version IS DISTINCT FROM orow.prediction_version
+          OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256) THEN
         RETURN NULL;
       END IF;
     ELSIF TG_TABLE_NAME='snake_draft_picks' THEN
@@ -117,17 +121,23 @@ BEGIN
           JOIN public.leagues league ON league.id=pick.league_id
       ) affected;
     ELSE
+      WITH changed AS (
+        SELECT nr.draft_id,nr.draft_pick_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+          WHERE nr.draft_pick_id IS DISTINCT FROM orow.draft_pick_id OR nr.draft_id IS DISTINCT FROM orow.draft_id
+            OR nr.pick_in_round IS DISTINCT FROM orow.pick_in_round OR nr.picked_at IS DISTINCT FROM orow.picked_at
+        UNION ALL
+        SELECT orow.draft_id,orow.draft_pick_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+          WHERE nr.draft_pick_id IS DISTINCT FROM orow.draft_pick_id OR nr.draft_id IS DISTINCT FROM orow.draft_id
+            OR nr.pick_in_round IS DISTINCT FROM orow.pick_in_round OR nr.picked_at IS DISTINCT FROM orow.picked_at
+      )
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT league.id AS league_id FROM public.drafts draft
+        SELECT league.id AS league_id FROM changed
+          JOIN public.drafts draft ON draft.id=changed.draft_id AND NOT draft.is_mock
           JOIN public.leagues league ON league.id=draft.league_id
-          WHERE NOT draft.is_mock AND draft.id IN (
-            SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
         UNION
-        SELECT league.id AS league_id FROM (
-            SELECT nr.draft_id,nr.draft_pick_id FROM new_rows nr
-            UNION ALL SELECT old_row.draft_id,old_row.draft_pick_id FROM old_rows old_row) change
-          JOIN public.drafts draft ON draft.id=change.draft_id AND NOT draft.is_mock
-          JOIN public.draft_picks pick ON pick.id=change.draft_pick_id
+        SELECT league.id AS league_id FROM changed
+          JOIN public.drafts draft ON draft.id=changed.draft_id AND NOT draft.is_mock
+          JOIN public.draft_picks pick ON pick.id=changed.draft_pick_id
           JOIN public.leagues league ON league.id=pick.league_id
       ) affected;
     END IF;
@@ -138,8 +148,12 @@ BEGIN
       SELECT array_agg(DISTINCT old_row.league_id) INTO v_leagues FROM old_rows old_row WHERE NOT old_row.is_mock AND old_row.league_id IS NOT NULL;
     ELSE
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT nr.league_id FROM new_rows nr WHERE NOT nr.is_mock AND nr.league_id IS NOT NULL
-        UNION SELECT old_row.league_id FROM old_rows old_row WHERE NOT old_row.is_mock AND old_row.league_id IS NOT NULL) affected;
+        SELECT nr.league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+          WHERE NOT nr.is_mock AND nr.league_id IS NOT NULL
+            AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.is_mock IS DISTINCT FROM orow.is_mock)
+        UNION SELECT orow.league_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+          WHERE NOT orow.is_mock AND orow.league_id IS NOT NULL
+            AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.is_mock IS DISTINCT FROM orow.is_mock)) affected;
     END IF;
   ELSIF TG_TABLE_NAME='leagues' THEN
     IF TG_OP='INSERT' THEN
@@ -148,7 +162,12 @@ BEGIN
       SELECT array_agg(DISTINCT old_row.id) INTO v_leagues FROM old_rows old_row;
     ELSE
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT nr.id AS league_id FROM new_rows nr UNION SELECT old_row.id FROM old_rows old_row) affected;
+        SELECT nr.id AS league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+          WHERE nr.future_pick_years IS DISTINCT FROM orow.future_pick_years
+            OR nr.scoring_settings IS DISTINCT FROM orow.scoring_settings
+            OR nr.rookie_draft_order IS DISTINCT FROM orow.rookie_draft_order
+            OR nr.roster_size IS DISTINCT FROM orow.roster_size OR nr.taxi_slots IS DISTINCT FROM orow.taxi_slots
+            OR nr.taxi_max_seasons IS DISTINCT FROM orow.taxi_max_seasons OR nr.deleted_at IS DISTINCT FROM orow.deleted_at) affected;
     END IF;
   ELSIF TG_TABLE_NAME IN ('draft_picks','league_members','league_seasons','roster_players') THEN
     IF TG_OP='INSERT' THEN
@@ -156,9 +175,49 @@ BEGIN
     ELSIF TG_OP='DELETE' THEN
       SELECT array_agg(DISTINCT old_row.league_id) INTO v_leagues FROM old_rows old_row WHERE old_row.league_id IS NOT NULL;
     ELSE
-      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
-        SELECT nr.league_id FROM new_rows nr WHERE nr.league_id IS NOT NULL
-        UNION SELECT old_row.league_id FROM old_rows old_row WHERE old_row.league_id IS NOT NULL) affected;
+      IF TG_TABLE_NAME='draft_picks' THEN
+        SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+          SELECT nr.league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+            WHERE nr.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.season_year IS DISTINCT FROM orow.season_year
+              OR nr.round IS DISTINCT FROM orow.round OR nr.is_used IS DISTINCT FROM orow.is_used
+              OR nr.original_owner_id IS DISTINCT FROM orow.original_owner_id OR nr.current_owner_id IS DISTINCT FROM orow.current_owner_id
+              OR nr.projected_slot IS DISTINCT FROM orow.projected_slot OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
+              OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
+              OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+              OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
+              OR nr.prediction_version IS DISTINCT FROM orow.prediction_version OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256)
+          UNION SELECT orow.league_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+            WHERE orow.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.season_year IS DISTINCT FROM orow.season_year
+              OR nr.round IS DISTINCT FROM orow.round OR nr.is_used IS DISTINCT FROM orow.is_used
+              OR nr.original_owner_id IS DISTINCT FROM orow.original_owner_id OR nr.current_owner_id IS DISTINCT FROM orow.current_owner_id
+              OR nr.projected_slot IS DISTINCT FROM orow.projected_slot OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
+              OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
+              OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+              OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
+              OR nr.prediction_version IS DISTINCT FROM orow.prediction_version OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256)) affected;
+      ELSIF TG_TABLE_NAME='league_members' THEN
+        SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+          SELECT nr.league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+            WHERE nr.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.user_id IS DISTINCT FROM orow.user_id)
+          UNION SELECT orow.league_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+            WHERE orow.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.user_id IS DISTINCT FROM orow.user_id)) affected;
+      ELSIF TG_TABLE_NAME='league_seasons' THEN
+        SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+          SELECT nr.league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+            WHERE nr.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.season_year IS DISTINCT FROM orow.season_year OR nr.is_current IS DISTINCT FROM orow.is_current)
+          UNION SELECT orow.league_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+            WHERE orow.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.season_year IS DISTINCT FROM orow.season_year OR nr.is_current IS DISTINCT FROM orow.is_current)) affected;
+      ELSE
+        SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+          SELECT nr.league_id FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+            WHERE nr.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.league_season_id IS DISTINCT FROM orow.league_season_id
+              OR nr.member_id IS DISTINCT FROM orow.member_id OR nr.player_id IS DISTINCT FROM orow.player_id
+              OR nr.is_on_ir IS DISTINCT FROM orow.is_on_ir OR nr.is_on_taxi IS DISTINCT FROM orow.is_on_taxi)
+          UNION SELECT orow.league_id FROM old_rows orow JOIN new_rows nr ON nr.id=orow.id
+            WHERE orow.league_id IS NOT NULL AND (nr.league_id IS DISTINCT FROM orow.league_id OR nr.league_season_id IS DISTINCT FROM orow.league_season_id
+              OR nr.member_id IS DISTINCT FROM orow.member_id OR nr.player_id IS DISTINCT FROM orow.player_id
+              OR nr.is_on_ir IS DISTINCT FROM orow.is_on_ir OR nr.is_on_taxi IS DISTINCT FROM orow.is_on_taxi)) affected;
+      END IF;
     END IF;
   END IF;
   -- Only used-pick, real-slot, team, season and mock-draft changes alter historical pick pricing; forecast-only or
@@ -180,7 +239,11 @@ BEGIN
             OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
             OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
             OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
-            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version)
+            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version
+            OR nr.predicted_trade_value IS DISTINCT FROM old_row.predicted_trade_value
+            OR nr.predicted_value_bands IS DISTINCT FROM old_row.predicted_value_bands
+            OR nr.prediction_version IS DISTINCT FROM old_row.prediction_version
+            OR nr.prediction_source_sha256 IS DISTINCT FROM old_row.prediction_source_sha256)
         UNION
         SELECT old_row.league_id FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
           WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
@@ -189,7 +252,11 @@ BEGIN
             OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
             OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
             OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
-            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version)
+            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version
+            OR nr.predicted_trade_value IS DISTINCT FROM old_row.predicted_trade_value
+            OR nr.predicted_value_bands IS DISTINCT FROM old_row.predicted_value_bands
+            OR nr.prediction_version IS DISTINCT FROM old_row.prediction_version
+            OR nr.prediction_source_sha256 IS DISTINCT FROM old_row.prediction_source_sha256)
       ) change WHERE change.league_id IS NOT NULL;
     END IF;
   ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
@@ -205,6 +272,13 @@ BEGIN
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
       SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues) ORDER BY league.id
       ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
+    -- Restart the entrant pass for the current open source publication so a newly eligible pick behind the
+    -- previous cursor is visited, and take run locks before progress to match saves and outcomes.
+    UPDATE private.pick_refresh_runs SET entrant_after=NULL,entrants_complete=false,updated_at=now()
+      WHERE path='source' AND scan_complete AND rearmed_at IS NULL
+        AND revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        AND generation=private.pick_source_generation();
+    PERFORM private.wake_pick_refresh_recheck();
     -- Only the open daily run and the current publication generation need their evidence rewritten; retained
     -- superseded generations and completed historical days drain through retention instead of being updated here.
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
@@ -217,7 +291,7 @@ BEGIN
             AND progress.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))));
     UPDATE private.pick_refresh_league_progress progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
-      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
+      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,restart_basis=NULL,updated_at=now()
       WHERE progress.league_id=ANY(v_leagues) AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run
         WHERE run.path=progress.path AND run.revision=progress.revision
           AND ((progress.path='daily' AND run.completed_at IS NULL)
@@ -242,11 +316,6 @@ BEGIN
       UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
         WHERE league_id=ANY(v_history_leagues) AND history_basis IS NOT NULL;
     END IF;
-    -- Deletion can cascade away the last queued unit, and a corrected input may invalidate evidence after
-    -- drainage. Advance the durable dirty sequence on open runs and flush one bounded coordinator when drained;
-    -- a running coordinator leaves the sequence for its finish to schedule a successor. No per-league work is
-    -- enqueued synchronously by the trigger.
-    PERFORM private.wake_pick_refresh_recheck();
   END IF;
   RETURN NULL;
 END;

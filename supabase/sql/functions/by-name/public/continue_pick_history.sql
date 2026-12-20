@@ -14,6 +14,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
   v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
   v_ordinary_until timestamptz; v_digest text; v_prefix_invalid boolean:=false;
+  v_restart_marker text; v_band_digest text;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -59,31 +60,45 @@ BEGIN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
       v_basis_reset:=COALESCE(progress.band_basis='reset',false);
+      v_band_digest:=private.pick_band_digest(item.league_id);
+      v_restart_marker:='restart:'||v_source||'|'||v_band_digest;
       -- A daily prefix saved under a different publication is incompatible even when bands match; restart the
-      -- committed position from current and clear the old prefix before any successor is keyed.
+      -- committed position from current once for this basis, not again on every pre-save stop.
       IF item.kind='pick-slot-projections' AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_source THEN
-        v_prefix_invalid:=true;
-        UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
-          validated=0,validated_ids='{}'::uuid[],updated_at=now()
-          WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
-            AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
+        IF progress.restart_basis IS DISTINCT FROM v_restart_marker THEN
+          v_prefix_invalid:=true;
+          UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
+            validated=0,validated_ids='{}'::uuid[],restart_basis=v_restart_marker,updated_at=now()
+            WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
+              AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
+          progress.restart_basis:=v_restart_marker;
+        END IF;
         progress.stage:='current'; progress.stage_cursor:=NULL;
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
       END IF;
+      -- A queued or running old history page may not advance the cursor once the league was restarted on a new
+      -- pricing basis; one reset per basis records its marker so repeated yields use ordinary backoff.
+      IF v_basis_reset THEN
+        IF progress.restart_basis IS NOT DISTINCT FROM v_restart_marker THEN
+          v_basis_reset:=false;
+        ELSE
+          UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
+            validated=0,validated_ids='{}'::uuid[],restart_basis=v_restart_marker,updated_at=now()
+            WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+              AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
+              AND saved_progress.league_id=item.league_id;
+          progress.restart_basis:=v_restart_marker; progress.stage:='current'; progress.stage_cursor:=NULL;
+          IF v_stage='history' THEN v_retries:=0; END IF;
+          v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
+        END IF;
+      END IF;
       -- A current-stage retry normalized onto an already-history position must not carry its own retry count into
       -- history identity lookup or into the successor payload.
-      IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
+      IF NOT v_basis_reset AND NOT v_prefix_invalid AND v_stage='current' AND progress.stage='history' THEN
         v_retries:=0;
       END IF;
-      -- A queued or running old history page may not advance the cursor once the league was restarted on a new
-      -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
-      IF v_basis_reset THEN
-        -- The first restart after a basis reset drops history and starts current from scratch; retries on a
-        -- current-stage item are carried through later yields so budget deferral does not reset the count.
-        IF v_stage='history' THEN v_retries:=0; END IF;
-        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF progress.stage='history'
+      IF progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN
@@ -335,7 +350,7 @@ BEGIN
     v_ordinary_until:=now()+CASE v_ordinary_count WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes'
       ELSE interval '15 minutes' END;
   END IF;
-  v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id);
+  v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id,p_work_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,

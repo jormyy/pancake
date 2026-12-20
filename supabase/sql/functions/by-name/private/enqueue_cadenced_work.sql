@@ -24,7 +24,11 @@ BEGIN
           v_payload:=v_payload||jsonb_build_object('period',v_period::text);
         END IF;
       END IF;
-      PERFORM private.work_enqueue(v_kind.kind,v_key,p_now,v_payload);
+      IF v_kind.kind='pick-slot-projections' THEN
+        PERFORM private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
+      ELSE
+        PERFORM private.work_enqueue(v_kind.kind,v_key,p_now,v_payload);
+      END IF;
     END IF;
   END LOOP;
 END;

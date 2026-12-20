@@ -269,18 +269,18 @@ DROP FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text);
 DROP FUNCTION private.pick_dynasty_values(uuid);
 DROP FUNCTION private.pick_band_digest(uuid);
 DROP FUNCTION private.pick_cleanup_gap(uuid);
-DROP FUNCTION private.pick_eligible_total(uuid);
 DROP FUNCTION private.pick_league_state(text,text,text,uuid);
 DROP FUNCTION private.pick_recovery_allowance(text,text,text,uuid);
 DROP FUNCTION private.pick_schedule_recheck(text,text,text,uuid);
 DROP FUNCTION private.pick_reconcile_page(text,text,text,integer);
-DROP FUNCTION private.pick_work_enqueue(text,text,timestamptz,jsonb,uuid);
+DROP FUNCTION private.pick_work_enqueue(text,text,timestamptz,jsonb,uuid,bigint);
 DROP FUNCTION private.flush_pick_refresh_recheck(text,text,text);
 DROP FUNCTION private.wake_pick_refresh_recheck();
 DROP FUNCTION private.wake_pick_refresh_from_totals();
 DROP INDEX public.leagues_pick_refresh_scan;
 DROP INDEX public.draft_picks_pick_refresh_eligible;
 DROP INDEX public.draft_picks_pick_refresh_history;
+DROP INDEX private.pick_refresh_league_progress_reconcile;
 DROP INDEX private.pick_refresh_league_progress_generation;
 DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
@@ -1476,6 +1476,8 @@ GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pic
   public.complete_pick_prediction_refresh(text) TO service_role;
 REVOKE ALL ON FUNCTION public.queue_trade_estimate_reanalysis(text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.queue_trade_estimate_reanalysis(text) TO service_role;
+REVOKE ALL ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) TO service_role;
 REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid),
   private.trade_revaluation_input_versions(uuid),private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid)
 FROM PUBLIC,anon,authenticated,service_role;

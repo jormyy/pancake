@@ -14,13 +14,16 @@ BEGIN
       recorded:=recorded+1;
     END IF;
   END LOOP;
-  -- Clear recovered alert state so the same alert can fire again if coverage lapses later; superseded source
-  -- generations keep their marker for the dashboard.
+  -- Clear only confirmed recoveries: completed transient coverage notifications no longer apply, and open runs
+  -- clear when the dashboard still contains their row with no alert. Durable exhaustion markers stay until the
+  -- owning workflow clears them.
   UPDATE private.pick_refresh_runs run SET alert_state=NULL,alerted_at=NULL,updated_at=now()
-    WHERE run.alert_state IS NOT NULL AND run.alert_state<>'superseded'
-      AND NOT EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
-        WHERE current_line.path=run.path AND current_line.revision=run.revision
-          AND current_line.alert=run.alert_state);
+    WHERE run.alert_state IS NOT NULL
+      AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted')
+      AND (run.completed_at IS NOT NULL
+        OR EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
+          WHERE current_line.path=run.path AND current_line.revision=run.revision
+            AND current_line.generation=run.generation AND current_line.alert IS NULL));
   -- Absent daily coverage: no run row exists after the work kind's own scheduled offset in its cadence zone.
   SELECT cadence_zone,due_offset INTO v_zone,v_offset FROM private.work_kinds WHERE kind='pick-slot-projections';
   v_zone:=COALESCE(v_zone,'America/New_York'); v_offset:=COALESCE(v_offset,interval '5 hours');

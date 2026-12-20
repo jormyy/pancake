@@ -18,7 +18,7 @@ BEGIN
     picks_changed=0,priced=0,stages=0,bytes=0,duration_ms=0,cpu_ms=NULL,cpu_unavailable=0,retries=0,
     last_progress_at=now(),created_at=now(),updated_at=now(),completed_at=NULL,rearmed_at=NULL,
     alert_state=NULL,alerted_at=NULL,recheck_seq=0,recheck_scheduled_seq=0,
-    reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,reconcile_seq=-1,
+    reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=0,
     entrant_after=NULL,entrants_complete=false
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
   IF FOUND THEN
@@ -56,6 +56,11 @@ BEGIN
   UPDATE private.pick_refresh_runs SET completed_at=COALESCE(completed_at,now()),
     rearmed_at=COALESCE(rearmed_at,now()),scan_complete=true,alert_state='superseded',updated_at=now()
     WHERE path='source' AND revision IS DISTINCT FROM p_source_version AND completed_at IS NULL;
+  -- A new publication can change the source a daily pass must commit; fence every open daily pass and force
+  -- its clean reconciliation to run again against the new expected source without reopening finished days.
+  UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,reconcile_after=NULL,reconcile_dirty=false,
+    reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=recheck_seq+1,updated_at=now()
+    WHERE path='daily' AND completed_at IS NULL;
   RETURN v_generation;
 END;
 $$;

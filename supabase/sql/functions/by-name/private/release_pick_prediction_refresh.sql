@@ -49,29 +49,27 @@ BEGIN
     -- Late eligible entrants behind the completed cursor are checked in durable indexed pages; only a complete
     -- entrant pass advances to the bounded completion rule so a 10,000-league release never scans them all at once.
     IF NOT v_run.entrants_complete THEN
-      WITH added AS (
-        INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
-        SELECT 'source',p_source_version,v_run.generation,league.id,true
-        FROM public.leagues league
+      -- Page eligible candidate IDs first (bounded by examined leagues, not by missing progress rows), then
+      -- insert missing progress and advance the cursor to the last examined ID even when every row already existed.
+      WITH candidate AS MATERIALIZED (
+        SELECT league.id FROM public.leagues league
         WHERE league.id > COALESCE(v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
           AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
-          AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
-            WHERE existing.path='source' AND existing.revision=p_source_version
-              AND existing.generation=v_run.generation AND existing.league_id=league.id)
         ORDER BY league.id LIMIT 1000
+      ), added AS (
+        INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+        SELECT 'source',p_source_version,v_run.generation,candidate.id,true FROM candidate
         ON CONFLICT(path,revision,generation,league_id) DO NOTHING
         RETURNING league_id)
-      SELECT (SELECT count(*) FROM added),(SELECT league_id FROM added ORDER BY league_id DESC LIMIT 1)
+      SELECT (SELECT count(*) FROM added),
+        (SELECT candidate.id FROM candidate ORDER BY candidate.id DESC LIMIT 1)
         INTO v_entered,v_last;
       v_last:=COALESCE(v_last,v_run.entrant_after);
       SELECT EXISTS(SELECT 1 FROM public.leagues league
-        WHERE league.id > COALESCE(v_last,v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
+        WHERE league.id > COALESCE(v_last,'00000000-0000-0000-0000-000000000000'::uuid)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
-          AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
-            WHERE existing.path='source' AND existing.revision=p_source_version
-              AND existing.generation=v_run.generation AND existing.league_id=league.id)) INTO v_more;
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_more;
       IF v_more THEN
         UPDATE private.pick_refresh_runs SET entrant_after=v_last,recheck_seq=recheck_seq+1,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation;

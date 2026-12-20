@@ -32,8 +32,8 @@ BEGIN
     v_total:=(v_coverage->>'total')::int;
     v_missing:=(v_coverage->>'missing')::int;
   ELSE
-    v_total:=private.pick_eligible_total(p_league_id);
     v_coverage:=private.pick_source_coverage(p_league_id,v_expected_source);
+    v_total:=(v_coverage->>'total')::int;
     v_missing:=(v_coverage->>'missing')::int;
   END IF;
   v_unsupported:=v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported

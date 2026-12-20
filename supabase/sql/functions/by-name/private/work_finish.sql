@@ -139,6 +139,12 @@ BEGIN
           AND run.generation=COALESCE(v_item.payload->>'generation','')
           AND (run.downstream_cursor IS NULL OR (v_item.payload->>'nextSeason')::uuid>=run.downstream_cursor);
     END IF;
+    IF v_item.status='dead' THEN
+      DELETE FROM private.trade_revaluation_scan_progress progress
+        WHERE progress.league_season_id=COALESCE(NULLIF(v_item.payload->>'nextSeason','')::uuid,
+            NULLIF(v_item.payload->>'seasonId','')::uuid)
+          AND progress.generation=COALESCE(v_item.payload->>'generation','');
+    END IF;
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
   IF v_item.kind='pick-source-completion' AND v_item.status='dead'
@@ -155,7 +161,19 @@ BEGIN
     PERFORM private.flush_pick_refresh_recheck('source',v_item.payload->>'sourceVersion',
       COALESCE(v_item.payload->>'generation',''));
   END IF;
-  IF v_item.kind='trade-estimate' AND v_item.status='dead' THEN
+  -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
+  IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
+    FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
+      WHERE run.recheck_seq>run.recheck_scheduled_seq
+        AND ((run.path='daily' AND run.completed_at IS NULL)
+          OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+            AND run.generation=private.pick_source_generation()))
+    LOOP
+      PERFORM private.flush_pick_refresh_recheck(v_target.path,v_target.revision,v_target.generation);
+    END LOOP;
+  END IF;
+  IF v_item.kind='trade-estimate' AND v_item.status='dead'
+    AND NULLIF(v_item.payload->>'reanalysisVersion','') IS NOT NULL THEN
     -- Terminal expiry or attempt exhaustion must not strand later missing trades when the worker never reached its
     -- enqueue step; queue the bounded successor and surface total exhaustion durably.
     v_queued:=public.queue_trade_estimate_reanalysis(

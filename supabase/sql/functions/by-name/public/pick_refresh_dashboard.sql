@@ -23,13 +23,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       WHEN run.path='source' AND (run.alert_state='superseded'
         OR run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR run.generation IS DISTINCT FROM private.pick_source_generation()) THEN NULL
-      WHEN run.alert_state IS NOT NULL THEN run.alert_state
+      WHEN run.alert_state IN ('trade-reanalysis-exhausted','source-completion-exhausted') THEN run.alert_state
+      WHEN run.completed_at IS NOT NULL THEN NULL
       WHEN EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
         WHERE progress.path=run.path AND progress.revision=run.revision AND progress.generation=run.generation
           AND progress.defer_exhausted) THEN 'deferral-exhausted'
       WHEN EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
         WHERE progress.path=run.path AND progress.revision=run.revision AND progress.generation=run.generation
-          AND progress.band_basis='reset') THEN 'unpriced-coverage'
+          AND progress.band_basis='reset')
+        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+          AND item.status IN ('pending','running') AND item.league_id IS NOT NULL
+          AND (run.path='daily' AND item.payload->>'day'=run.revision OR run.path='source' AND item.payload->>'sourceVersion'=run.revision
+            AND COALESCE(item.payload->>'generation','')=run.generation)) THEN 'unpriced-coverage'
       WHEN run.unsupported>0 OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
         WHERE progress.path='source' AND progress.revision=run.revision AND progress.generation=run.generation
           AND progress.decision='unresolved' AND progress.unsupported) THEN 'unsupported-coverage'

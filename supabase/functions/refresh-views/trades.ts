@@ -30,7 +30,6 @@ export async function refreshTradeWork(body: TradeWork): Promise<{ result: Recor
     if (error) throw error
     const queued = data as { queued?: number; stale?: boolean; busy?: boolean; hasMore?: boolean }
     if (queued?.stale) throw new Error('Superseded source publication')
-    if (queued?.busy) throw new Error('Trade revaluation scan is busy')
     return { result: { queued: Number(queued?.queued ?? 0), ...(queued?.hasMore ? { hasMore: true } : {}) },
       rowsAffected: Number(queued?.queued ?? 0) }
   }

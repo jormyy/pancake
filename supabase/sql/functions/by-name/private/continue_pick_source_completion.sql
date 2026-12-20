@@ -36,6 +36,14 @@ BEGIN
         AND item.payload->>'sourceVersion'=p_source_version
         AND COALESCE(item.payload->>'generation','')=v_generation
         AND item.payload->>'seasonId'=scope.league_season_id::text AND item.status='succeeded'
+        AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+          WHERE scans.league_season_id=scope.league_season_id
+            AND scans.source_version=private.trade_revaluation_source_version(scope.league_season_id))
+        AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
+          AND other.payload->>'sourcePublication'='true' AND other.payload->>'sourceVersion'=p_source_version
+          AND COALESCE(other.payload->>'generation','')=v_generation
+          AND other.payload->>'seasonId'=scope.league_season_id::text
+          AND other.status IN ('pending','running','failed'))
       ORDER BY item.id DESC LIMIT 1;
     IF v_scan IS NOT NULL THEN
       UPDATE private.pick_refresh_runs SET downstream_cursor=scope.league_season_id,

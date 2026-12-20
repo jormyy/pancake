@@ -28,11 +28,17 @@ BEGIN
         AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
         AND progress.generation=CASE WHEN v_item.kind='pick-slot-projections' THEN '' ELSE COALESCE(v_item.payload->>'generation','') END;
     IF FOUND THEN
-      v_payload:=(v_payload-'historyAfter')||jsonb_build_object('historyStage',
-        CASE WHEN v_progress.stage='history' THEN 'history' ELSE 'current' END);
-      IF v_progress.stage='history' AND v_progress.stage_cursor IS NOT NULL
-        AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
-        v_payload:=v_payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+      v_payload:=v_payload-'historyAfter';
+      IF v_progress.stage='history' AND v_progress.source_version IS NOT NULL THEN
+        v_payload:=v_payload||jsonb_build_object('historyStage','history','sourceVersion',v_progress.source_version);
+        IF v_progress.stage_cursor IS NOT NULL AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+          v_payload:=v_payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+        END IF;
+      ELSE
+        v_payload:=(v_payload-'sourceVersion')||jsonb_build_object('historyStage','current');
+        IF v_progress.source_version IS NOT NULL THEN
+          v_payload:=v_payload||jsonb_build_object('sourceVersion',v_progress.source_version);
+        END IF;
       END IF;
       UPDATE private.work_items SET payload=v_payload WHERE id=p_id;
     END IF;

@@ -28,7 +28,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,64-active));
+  available:=GREATEST(0,LEAST(32-path_active,GREATEST(64-active-1,0)));
   page:=private.pick_refresh_next_page('source',p_source_version,v_generation,available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -74,11 +74,15 @@ BEGIN
     AND COALESCE(item.payload->>'generation','')=v_generation) THEN
     SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NULL
       AND item.status='running' ORDER BY item.id DESC LIMIT 1;
-    PERFORM private.pick_work_enqueue('pick-predictions',
+    work:=private.pick_work_enqueue('pick-predictions',
       'source:'||p_source_version||':'||v_generation||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'coordinator',true,
-        'fromWorkId',COALESCE(parent,0),'after',run.scan_after));
+        'fromWorkId',COALESCE(parent,0),'after',run.scan_after),NULL::uuid);
+    IF work IS NULL THEN
+      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE path='source' AND revision=p_source_version AND generation=v_generation;
+    END IF;
   END IF;
   RETURN jsonb_build_object('queued',new_units,'scanComplete',NOT has_more);
 END;
