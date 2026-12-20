@@ -2803,8 +2803,9 @@ BEGIN
   -- excluded so its own running row does not deadlock the handoff.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
     AND item.id IS DISTINCT FROM p_exclude_work_id
-    AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
-      OR COALESCE((item.payload->>'coordinator')::boolean,false))
+    AND (NOT p_legacy OR item.league_id IS NOT NULL
+      OR (NOT (item.league_id IS NULL AND item.status='running' AND item.invocation_key IS NOT NULL)
+        AND (item.status<>'pending' OR COALESCE((item.payload->>'coordinator')::boolean,false))))
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -2873,8 +2874,9 @@ BEGIN
   IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
     OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.id IS DISTINCT FROM p_exclude_work_id
-      AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
-      OR COALESCE((item.payload->>'coordinator')::boolean,false))
+      AND (NOT p_legacy OR item.league_id IS NOT NULL
+      OR (NOT (item.league_id IS NULL AND item.status='running' AND item.invocation_key IS NOT NULL)
+        AND (item.status<>'pending' OR COALESCE((item.payload->>'coordinator')::boolean,false))))
       AND item.payload->>'sourceVersion'=p_source_version
       AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -5626,13 +5628,9 @@ BEGIN
     IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.league_id IS NULL AND item.payload->>'sourceVersion'=current_source
       AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed')) THEN
-      -- Adopt the released generation-less root so both Edge bundles can finish it; the run row and lease
-      -- checks keep it bound to the current generation without adding a second all-league root.
-      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('generation',current_generation,
-          'sourceVersion',current_source,'coordinator',true)
-        WHERE item.kind='pick-predictions' AND item.league_id IS NULL
-          AND item.payload->>'sourceVersion'=current_source
-          AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed');
+      -- Leave the released generation-less root untouched: the released all-league worker can still run and
+      -- complete it during the database-first interval, and its lease stays valid for every league save.
+      NULL;
     ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.payload->>'sourceVersion'=current_source
       AND COALESCE(item.payload->>'generation','')=current_generation

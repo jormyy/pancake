@@ -24,8 +24,9 @@ BEGIN
   -- excluded so its own running row does not deadlock the handoff.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
     AND item.id IS DISTINCT FROM p_exclude_work_id
-    AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
-      OR COALESCE((item.payload->>'coordinator')::boolean,false))
+    AND (NOT p_legacy OR item.league_id IS NOT NULL
+      OR (NOT (item.league_id IS NULL AND item.status='running' AND item.invocation_key IS NOT NULL)
+        AND (item.status<>'pending' OR COALESCE((item.payload->>'coordinator')::boolean,false))))
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -94,8 +95,9 @@ BEGIN
   IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
     OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.id IS DISTINCT FROM p_exclude_work_id
-      AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
-      OR COALESCE((item.payload->>'coordinator')::boolean,false))
+      AND (NOT p_legacy OR item.league_id IS NOT NULL
+      OR (NOT (item.league_id IS NULL AND item.status='running' AND item.invocation_key IS NOT NULL)
+        AND (item.status<>'pending' OR COALESCE((item.payload->>'coordinator')::boolean,false))))
       AND item.payload->>'sourceVersion'=p_source_version
       AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
