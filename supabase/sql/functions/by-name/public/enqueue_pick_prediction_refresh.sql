@@ -45,6 +45,7 @@ BEGIN
   END LOOP;
   has_more:=(page->>'more')::boolean;
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
+    coordinator_failures=CASE WHEN new_units>0 OR has_more THEN 0 ELSE coordinator_failures END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='source' AND revision=p_source_version AND generation=v_generation;
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other

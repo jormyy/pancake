@@ -15,7 +15,7 @@ BEGIN
         AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         AND run.generation=private.pick_source_generation())
   LOOP
-    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1,coordinator_failures=0
       WHERE run.path=v_run.path AND run.revision=v_run.revision;
     PERFORM private.flush_pick_refresh_recheck(v_run.path,v_run.revision,v_run.generation);
   END LOOP;

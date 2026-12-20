@@ -367,7 +367,7 @@ BEGIN
     OR (SELECT count(*) FROM private.work_items active WHERE active.kind=item.kind
         AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32 THEN
     v_deferred_charge:=CASE WHEN v_charged THEN jsonb_build_object('type','recovered','attempt',v_reopen_attempt,
-        'total',v_reopen_total,'stored',v_reopen_stored,'revision',v_reopen_revision)
+        'total',v_reopen_total,'stored',v_reopen_stored,'revision',v_reopen_revision,'previous',progress.recovery_basis)
       WHEN v_defer_stored IS NOT NULL THEN jsonb_build_object('type','defer','stored',v_defer_stored)
       WHEN v_ordinary THEN jsonb_build_object('type','ordinary','stage',v_run_stage,'cursor',v_run_cursor,
         'count',v_ordinary_count,'until',v_ordinary_until,'basis',v_digest) ELSE NULL END;
