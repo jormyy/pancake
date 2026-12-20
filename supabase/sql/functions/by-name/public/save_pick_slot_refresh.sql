@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean;
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -218,6 +218,23 @@ BEGIN
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current');
+  -- Authorize unchanged-history reuse against the exact band basis validated above, not an earlier read, so a
+  -- floor change committed after the worker read cannot certify stale historical prices as current.
+  IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
+    SELECT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
+      AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+        'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+          ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+        v_band_basis,
+        (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
+            COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
+          FROM public.draft_picks pick LEFT JOIN LATERAL (
+            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))) INTO v_history_current;
+  END IF;
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
@@ -231,6 +248,6 @@ BEGIN
           'new','{}'::jsonb,'old','{}'::jsonb,'errors','[]'::jsonb))))
       ON CONFLICT(transaction_id,topic) DO UPDATE SET changes=pending.changes||EXCLUDED.changes;
   END IF;
-  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced);
+  RETURN jsonb_build_object('updated',updated,'projected',projected,'priced',priced,'historyCurrent',v_history_current);
 END;
 $$;

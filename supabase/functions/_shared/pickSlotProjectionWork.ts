@@ -34,7 +34,6 @@ type SwapInput = { year: number; round: number; holderId: string; counterpartyId
 export type PickSlotInput = {
   leagueId: string
   pricing: PickPredictionInput
-  historyCurrent?: boolean
   seasonYear: number
   today: string
   readAt: string

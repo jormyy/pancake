@@ -161,7 +161,7 @@ BEGIN
       WHERE progress.league_id=p_league_id AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
         AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END
-        AND progress.saved AND progress.band_basis IS DISTINCT FROM 'reset'
+        AND progress.saved AND progress.band_basis=v_band_basis
         AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max)
     AND NOT EXISTS(
       SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
@@ -179,8 +179,7 @@ BEGIN
       md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
-        (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
-          FROM public.get_dynasty_pick_values(p_league_id) value),
+        v_band_basis,
         (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
             COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
           FROM public.draft_picks pick LEFT JOIN LATERAL (

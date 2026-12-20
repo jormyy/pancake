@@ -59,9 +59,13 @@ BEGIN
             AND v_prior_terminal='processed')) THEN
         -- A predecessor replayed after its history successor already advanced or completed must not enqueue a
         -- second page at the old cursor before proof is checked.
+        -- Only a runnable successor, or a succeeded successor produced by this exact repair, proves replay;
+        -- an unrelated earlier success at the same cursor cannot swallow fresh work.
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
-            AND existing.status IN ('succeeded','pending','running','failed')
+            AND (existing.status IN ('pending','running','failed')
+              OR (existing.status='succeeded' AND existing.payload->>'fromWorkId'=p_work_id::text
+                AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -100,6 +104,22 @@ BEGIN
     v_payload:=v_payload||jsonb_build_object('historyAfter',v_effective_after);
   END IF;
   IF v_source IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('sourceVersion',v_source); END IF;
+  -- Equal positions (including the normalized first cursor) share one active successor even across retries;
+  -- without this a changed retry count or predecessor would enqueue a duplicate page at the same cursor.
+  IF NOT v_basis_reset AND v_effective_stage='history' THEN
+    SELECT existing.id INTO v_id FROM private.work_items existing
+      WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
+        AND existing.status IN ('pending','running','failed')
+        AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
+        AND existing.payload->>'historyStage'='history'
+        AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+          =COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)
+        AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
+          OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
+            AND COALESCE(existing.payload->>'generation','')=v_generation)
+      ORDER BY existing.id DESC LIMIT 1;
+    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+  END IF;
   -- A basis reset creates one stable current-stage successor, independent of which stale history page happens
   -- to yield; ordinary pages keep the exact predecessor identity and effective retry count.
   IF v_basis_reset THEN

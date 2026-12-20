@@ -26,7 +26,7 @@ type PickPredictionRow = {
   value: number
   details: { expectedSlot: number; years: number; model: typeof SLOT_PROJECTION_VERSION }
 }
-export type RefreshSummary = { updated: number; projected: number; priced: number; bytes: number; stale?: string; continued?: boolean }
+export type RefreshSummary = { updated: number; projected: number; priced: number; bytes: number; stale?: string; continued?: boolean; historyCurrent?: boolean }
 export type Rpc = (name: string, args?: Record<string, unknown>) => Promise<unknown>
 export type PickWorkBudget = {
   canContinue: () => boolean
@@ -312,7 +312,7 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
     if (!saved.stale) {
       if (!paged) return saved
       return await finishCurrentIntoHistory(rpc, leagueId, pricing.sourceVersion ?? sourceVersion, workId,
-        saved, JSON.stringify(input).length, budget, input.historyCurrent === true)
+        saved, JSON.stringify(input).length, budget, saved.historyCurrent === true)
     }
     retries += 1
     if (retries >= 3) throw new Error(`Pick slot refresh stayed stale: ${saved.stale}.`)
@@ -375,7 +375,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (!saved.stale) {
       if (!paged) return saved
-      return await finishCurrentIntoHistory(rpc, leagueId, sourceVersion, workId, saved, prefixBytes, budget)
+      return await finishCurrentIntoHistory(rpc, leagueId, sourceVersion, workId, saved, prefixBytes, budget, saved.historyCurrent === true)
     }
     retries += 1
     if (retries >= 3) throw new Error('Pick prices kept meeting newer slot odds.')
