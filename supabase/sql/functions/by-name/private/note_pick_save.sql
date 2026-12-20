@@ -2,13 +2,13 @@
 CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
   p_validated_ids uuid[] DEFAULT NULL,
-  p_band_basis text DEFAULT NULL
+  p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
   v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0);
-  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[]; v_band_changed boolean:=false;
+  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[]; v_band_changed boolean:=false; v_history_save boolean:=p_save_kind='history'; v_reset_basis boolean:=false;
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -33,23 +33,26 @@ BEGIN
   v_reset:=v_reset AND (v_stage<>'history' OR NOT v_has_current);
   IF v_found THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
-    v_band_changed:=stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
-      AND stored.band_basis IS DISTINCT FROM p_band_basis;
+    v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
+      AND stored.band_basis IS DISTINCT FROM p_band_basis);
+    v_reset_basis:=v_band_changed AND v_history_save;
     IF v_band_changed THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
+      -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
       v_reset:=true;
     END IF;
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
     v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
-    UPDATE private.pick_refresh_league_progress SET saved=CASE WHEN v_band_changed AND v_stage='history' THEN false ELSE true END,changed=stored.changed+v_changed_count,
+    UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_band_changed THEN 0
         WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_band_changed THEN '{}'::uuid[] ELSE v_ids END,
-      band_basis=CASE WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
+      band_basis=CASE WHEN v_reset_basis THEN 'reset'
+        WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
       priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max

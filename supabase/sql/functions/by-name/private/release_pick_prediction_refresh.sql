@@ -65,7 +65,8 @@ BEGIN
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
-          AND scanned.eligibility_revision=COALESCE(rev.revision,0))
+          AND scanned.eligibility_revision=COALESCE(rev.revision,0)
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))
         AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
           AND scanned.eligibility_revision=COALESCE(rev.revision,0))
         AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
@@ -92,7 +93,8 @@ BEGIN
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
         AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
-          AND scanned.eligibility_revision=COALESCE(rev.revision,0))) THEN
+          AND scanned.eligibility_revision=COALESCE(rev.revision,0)
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))) THEN
       RETURN false;
     END IF;
   END IF;

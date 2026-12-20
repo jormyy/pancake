@@ -144,7 +144,7 @@ BEGIN
     (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE is_priced)
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history');
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
       VALUES(pg_current_xact_id(),'l1:league:'||p_league_id::text,jsonb_build_array(jsonb_build_object(

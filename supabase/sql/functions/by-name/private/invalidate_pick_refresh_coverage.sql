@@ -102,15 +102,14 @@ BEGIN
         LOOP
         -- Persist a reconciliation even while a recheck runs: a concurrent finish may have observed the
         -- league before this deletion committed. Pending checks coalesce; a running one gets a later successor.
-        IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-          AND item.status IN ('pending','failed')
-          AND item.key LIKE 'source:'||v_run.revision||':'||v_run.generation||':recheck%') THEN
-          v_recheck:=private.work_enqueue('pick-predictions',
-            'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
-            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
-              'reconcileToken',txid_current()::text),
-            NULL);
-        END IF;
+        -- Always persist this transaction's reconciliation request; same-transaction triggers coalesce on its key.
+        -- A pending check observed here can be claimed and finish before this transaction commits, so skipping it
+        -- would lose the wakeup for this change.
+        v_recheck:=private.work_enqueue('pick-predictions',
+          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
+          jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
+            'reconcileToken',txid_current()::text),
+          NULL);
       END LOOP;
     END IF;
   END IF;
