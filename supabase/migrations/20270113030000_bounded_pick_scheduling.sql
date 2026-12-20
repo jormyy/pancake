@@ -1539,7 +1539,9 @@ BEGIN
           AND generation=v_run.generation;
         UPDATE private.pick_refresh_league_progress SET
           recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
-          recovery_revision=COALESCE(target.league_revision,0),stage='current',stage_cursor=NULL,updated_at=now()
+          recovery_revision=COALESCE(target.league_revision,0),stage='current',stage_cursor=NULL,
+          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
       END IF;
@@ -1801,11 +1803,8 @@ BEGIN
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
           AND run.generation=private.pick_source_generation()
         LOOP
-        -- Persist a reconciliation even while a recheck runs: a concurrent finish may have observed the
-        -- league before this deletion committed. Pending checks coalesce; a running one gets a later successor.
-        -- Always persist this transaction's reconciliation request; same-transaction triggers coalesce on its key.
-        -- A pending check observed here can be claimed and finish before this transaction commits, so skipping it
-        -- would lose the wakeup for this change.
+        -- Persist one reconciliation per transaction. Triggers in the same transaction coalesce on the txid key,
+        -- while a check already pending or running may finish before this transaction commits, so never skip it.
         v_recheck:=private.work_enqueue('pick-predictions',
           'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
@@ -1996,7 +1995,7 @@ BEGIN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
       AND stored.band_basis IS DISTINCT FROM p_band_basis);
-    v_reset_basis:=v_band_changed AND v_history_save;
+    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
     IF v_band_changed THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
@@ -2008,15 +2007,15 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
-      validated=CASE WHEN v_band_changed THEN 0
+      validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
-      validated_ids=CASE WHEN v_band_changed THEN '{}'::uuid[] ELSE v_ids END,
+      validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
         WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
-      priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
+      priced_revision_min=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
-      priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max
+      priced_revision_max=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_max
         WHEN v_reset THEN p_input_revision ELSE GREATEST(COALESCE(stored.priced_revision_max,p_input_revision),p_input_revision) END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
@@ -2214,7 +2213,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_scope record; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
+DECLARE v_item private.work_items%ROWTYPE; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
@@ -2260,28 +2259,27 @@ BEGIN
     v_item.status:='dead';
     v_item.last_error:='Superseded source publication generation';
   END IF;
-  IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' THEN
-    -- A changed effective band basis leaves history pages marked reset. Restart affected open pricing from a fresh
-    -- current page before the daily run can complete, bounded per input revision.
-    FOR v_scope IN
-      SELECT progress.league_id,progress.recovery_attempts FROM private.pick_refresh_league_progress progress
-      JOIN public.leagues league ON league.id=progress.league_id
-      WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
-        AND (progress.band_basis='reset' OR (progress.band_basis IS NOT NULL
-          AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-            ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id))))
-        AND progress.recovery_attempts<3
-      FOR UPDATE OF progress
-    LOOP
-      IF private.work_enqueue('pick-slot-projections',(v_item.payload->>'day')||':recover:'||v_scope.league_id::text||':'||
-        (v_scope.recovery_attempts+1)::text,now(),jsonb_build_object('leagueId',v_scope.league_id,
-          'day',v_item.payload->>'day'),v_scope.league_id) IS NOT NULL THEN
-        UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_scope.recovery_attempts+1,
-          recovery_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
-            WHERE league_id=v_scope.league_id),0),updated_at=now()
-          WHERE path='daily' AND revision=v_item.payload->>'day' AND league_id=v_scope.league_id;
-      END IF;
-    END LOOP;
+  IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NOT NULL THEN
+    -- A daily band change marks only that league's progress reset. Restart its history and current evidence from the
+    -- start once per input revision; do not evaluate pricing bands for other leagues on every unit finish.
+    SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
+      WHERE league_id=v_item.league_id FOR UPDATE;
+    UPDATE private.pick_refresh_league_progress progress
+      SET stage='current',stage_cursor=NULL,decision=NULL,eligibility=NULL,eligibility_revision=0,
+        unsupported=false,verified_at=NULL,validated=0,validated_ids='{}'::uuid[],
+        priced_revision_min=NULL,priced_revision_max=NULL,
+        recovery_attempts=CASE WHEN progress.recovery_revision=COALESCE(v_revision,0) THEN progress.recovery_attempts+1 ELSE 1 END,
+        recovery_revision=COALESCE(v_revision,0),updated_at=now()
+      WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day' AND progress.league_id=v_item.league_id
+        AND progress.band_basis='reset'
+        AND (progress.recovery_revision IS DISTINCT FROM COALESCE(v_revision,0) OR progress.recovery_attempts<3);
+    IF FOUND THEN
+      SELECT progress.recovery_attempts INTO v_attempt FROM private.pick_refresh_league_progress progress
+        WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day' AND progress.league_id=v_item.league_id;
+      PERFORM private.work_enqueue('pick-slot-projections',(v_item.payload->>'day')||':recover:'||v_item.league_id::text||
+        ':'||COALESCE(v_revision,0)::text||':'||v_attempt::text,now(),
+        jsonb_build_object('leagueId',v_item.league_id,'day',v_item.payload->>'day'),v_item.league_id);
+    END IF;
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
       AND run.scan_complete AND run.completed_at IS NULL
@@ -2289,11 +2287,7 @@ BEGIN
         AND pending.id<>v_item.id AND pending.status<>'succeeded'
         AND pending.payload->>'day'=run.revision)
       AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-        JOIN public.leagues league ON league.id=progress.league_id
-        WHERE progress.path='daily' AND progress.revision=run.revision
-          AND (progress.band_basis='reset' OR (progress.band_basis IS NOT NULL
-            AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-              ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))));
+        WHERE progress.path='daily' AND progress.revision=run.revision AND progress.band_basis='reset');
   END IF;
   IF v_item.kind='pick-predictions' AND NOT v_item.pick_continued THEN
     v_source:=v_item.payload->>'sourceVersion';

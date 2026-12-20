@@ -80,7 +80,9 @@ BEGIN
           AND generation=v_run.generation;
         UPDATE private.pick_refresh_league_progress SET
           recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
-          recovery_revision=COALESCE(target.league_revision,0),stage='current',stage_cursor=NULL,updated_at=now()
+          recovery_revision=COALESCE(target.league_revision,0),stage='current',stage_cursor=NULL,
+          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
       END IF;

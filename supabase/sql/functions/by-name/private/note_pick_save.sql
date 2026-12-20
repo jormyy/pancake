@@ -35,7 +35,7 @@ BEGIN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
       AND stored.band_basis IS DISTINCT FROM p_band_basis);
-    v_reset_basis:=v_band_changed AND v_history_save;
+    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
     IF v_band_changed THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
@@ -47,15 +47,15 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
-      validated=CASE WHEN v_band_changed THEN 0
+      validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
-      validated_ids=CASE WHEN v_band_changed THEN '{}'::uuid[] ELSE v_ids END,
+      validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
         WHEN p_band_basis IS NOT NULL THEN p_band_basis ELSE stored.band_basis END,
-      priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
+      priced_revision_min=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
-      priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max
+      priced_revision_max=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_max
         WHEN v_reset THEN p_input_revision ELSE GREATEST(COALESCE(stored.priced_revision_max,p_input_revision),p_input_revision) END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;

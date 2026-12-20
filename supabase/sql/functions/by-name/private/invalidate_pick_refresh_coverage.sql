@@ -100,11 +100,8 @@ BEGIN
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
           AND run.generation=private.pick_source_generation()
         LOOP
-        -- Persist a reconciliation even while a recheck runs: a concurrent finish may have observed the
-        -- league before this deletion committed. Pending checks coalesce; a running one gets a later successor.
-        -- Always persist this transaction's reconciliation request; same-transaction triggers coalesce on its key.
-        -- A pending check observed here can be claimed and finish before this transaction commits, so skipping it
-        -- would lose the wakeup for this change.
+        -- Persist one reconciliation per transaction. Triggers in the same transaction coalesce on the txid key,
+        -- while a check already pending or running may finish before this transaction commits, so never skip it.
         v_recheck:=private.work_enqueue('pick-predictions',
           'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
