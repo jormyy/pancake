@@ -14,7 +14,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer;
- team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint;
+ team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
@@ -205,7 +205,11 @@ BEGIN
     (SELECT count(*) FROM calculated WHERE price_priced)
     INTO updated,projected,priced,validated FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced,validated);
+  -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
+  v_basis:=CASE WHEN projected>0 AND validated>0
+    THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
+    ELSE COALESCE(p_eligibility_revision,v_revision) END;
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,

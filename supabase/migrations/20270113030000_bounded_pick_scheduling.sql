@@ -474,7 +474,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer;
- team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint;
+ team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
     RAISE EXCEPTION 'Unknown pick slot projection version.' USING ERRCODE='22023';
@@ -665,7 +665,11 @@ BEGIN
     (SELECT count(*) FROM calculated WHERE price_priced)
     INTO updated,projected,priced,validated FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced,validated);
+  -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
+  v_basis:=CASE WHEN projected>0 AND validated>0
+    THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
+    ELSE COALESCE(p_eligibility_revision,v_revision) END;
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
@@ -1505,11 +1509,19 @@ BEGIN
       SELECT 1
       FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
       WHERE nr.league_id IS DISTINCT FROM current_setting('pancake.pick_slot_refresh',true)::uuid
-        OR (to_jsonb(orow) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
-              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
-          IS DISTINCT FROM
-           (to_jsonb(nr) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
-              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
+        OR nr.created_at IS DISTINCT FROM orow.created_at
+        OR nr.current_owner_id IS DISTINCT FROM orow.current_owner_id
+        OR nr.id IS DISTINCT FROM orow.id
+        OR nr.is_used IS DISTINCT FROM orow.is_used
+        OR nr.original_owner_id IS DISTINCT FROM orow.original_owner_id
+        OR nr.projected_slot IS DISTINCT FROM orow.projected_slot
+        OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
+        OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+        OR nr.round IS DISTINCT FROM orow.round
+        OR nr.season_year IS DISTINCT FROM orow.season_year
+        OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
+        OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
+        OR nr.used_at IS DISTINCT FROM orow.used_at
     ) THEN
       RETURN NULL;
     END IF;

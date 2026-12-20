@@ -13,11 +13,19 @@ BEGIN
       SELECT 1
       FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
       WHERE nr.league_id IS DISTINCT FROM current_setting('pancake.pick_slot_refresh',true)::uuid
-        OR (to_jsonb(orow) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
-              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
-          IS DISTINCT FROM
-           (to_jsonb(nr) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
-              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
+        OR nr.created_at IS DISTINCT FROM orow.created_at
+        OR nr.current_owner_id IS DISTINCT FROM orow.current_owner_id
+        OR nr.id IS DISTINCT FROM orow.id
+        OR nr.is_used IS DISTINCT FROM orow.is_used
+        OR nr.original_owner_id IS DISTINCT FROM orow.original_owner_id
+        OR nr.projected_slot IS DISTINCT FROM orow.projected_slot
+        OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
+        OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+        OR nr.round IS DISTINCT FROM orow.round
+        OR nr.season_year IS DISTINCT FROM orow.season_year
+        OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
+        OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
+        OR nr.used_at IS DISTINCT FROM orow.used_at
     ) THEN
       RETURN NULL;
     END IF;
