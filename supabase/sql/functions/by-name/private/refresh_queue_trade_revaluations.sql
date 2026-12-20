@@ -113,9 +113,11 @@ BEGIN
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
       IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true),
+        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
+            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts),
           last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND status='running';
+          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
+            AND payload->>'seasonId'=p_season_id::text;
       END IF;
       IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
         UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),
@@ -167,9 +169,11 @@ BEGIN
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
       IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true),
+        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
+            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts),
           last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND status='running';
+          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
+            AND payload->>'seasonId'=p_season_id::text;
       END IF;
       IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
         UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),

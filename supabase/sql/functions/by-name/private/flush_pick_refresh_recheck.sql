@@ -59,11 +59,13 @@ BEGIN
   END IF;
   IF p_path='daily' THEN
     v_work:=private.pick_work_enqueue('pick-slot-projections',
-      v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,
+      CASE WHEN v_run.coordinator_failures>0 THEN now()+make_interval(secs=>60*power(2,least(v_run.coordinator_failures,4))::int) ELSE now() END,
       jsonb_build_object('day',v_run.revision,'coordinator',true,'recheckSeq',v_run.recheck_seq),NULL);
   ELSE
     v_work:=private.pick_work_enqueue('pick-predictions',
-      'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,
+      CASE WHEN v_run.coordinator_failures>0 THEN now()+make_interval(secs=>60*power(2,least(v_run.coordinator_failures,4))::int) ELSE now() END,
       jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
         'recheckSeq',v_run.recheck_seq),NULL);
   END IF;

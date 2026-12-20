@@ -33,7 +33,9 @@ BEGIN
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
-    AND v_item.status IN ('succeeded','dead') THEN
+    AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
+    AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
+    AND v_item.status='succeeded' THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
@@ -110,7 +112,7 @@ BEGIN
           AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
           AND progress.generation=COALESCE(v_item.payload->>'generation','')
           AND progress.league_id=v_item.league_id FOR SHARE;
-      IF FOUND AND (
+      IF NOT FOUND OR (
           (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
             AND (COALESCE(v_progress.stage,'current')<>'history'
               OR COALESCE(v_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)::text
@@ -129,6 +131,14 @@ BEGIN
           OR (v_item.payload->'deferredCharge'->>'type'='recovered'
             AND v_progress.recovery_basis IS NOT NULL
             AND v_progress.recovery_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'previous')
+          OR (v_item.payload->'deferredCharge'->>'type'='defer'
+            AND (v_progress.recovery_basis IS NULL
+              OR split_part(v_progress.recovery_basis,'|',1)||'|'||split_part(v_progress.recovery_basis,'|',2)||'|'||
+                split_part(v_progress.recovery_basis,'|',3)
+                IS DISTINCT FROM
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',1)||'|'||
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',2)||'|'||
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)))
         ) THEN
         NULL;
       ELSE

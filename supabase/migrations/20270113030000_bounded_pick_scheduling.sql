@@ -1732,13 +1732,21 @@ BEGIN
   END LOOP;
   has_more:=(page->>'more')::boolean;
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
+    coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='daily' AND revision=run_day::text;
   -- When the scan is complete and no league unit remains, apply the shared completion rule before closing the day.
   IF NOT has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status IN ('pending','running','failed')) THEN
     IF private.pick_reconcile_page('daily',run_day::text,'',32) THEN
-      UPDATE private.pick_refresh_runs day SET completed_at=now(),updated_at=now()
+      UPDATE private.pick_refresh_runs day SET completed_at=now(),coordinator_failures=0,
+        alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
+        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+        updated_at=now()
         WHERE day.path='daily' AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL;
     END IF;
   END IF;
@@ -1826,7 +1834,10 @@ BEGIN
   END LOOP;
   has_more:=(page->>'more')::boolean;
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
-    coordinator_failures=CASE WHEN new_units>0 OR has_more THEN 0 ELSE coordinator_failures END,
+    coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='source' AND revision=p_source_version AND generation=v_generation;
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
@@ -3730,11 +3741,13 @@ BEGIN
   END IF;
   IF p_path='daily' THEN
     v_work:=private.pick_work_enqueue('pick-slot-projections',
-      v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,
+      CASE WHEN v_run.coordinator_failures>0 THEN now()+make_interval(secs=>60*power(2,least(v_run.coordinator_failures,4))::int) ELSE now() END,
       jsonb_build_object('day',v_run.revision,'coordinator',true,'recheckSeq',v_run.recheck_seq),NULL);
   ELSE
     v_work:=private.pick_work_enqueue('pick-predictions',
-      'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,
+      CASE WHEN v_run.coordinator_failures>0 THEN now()+make_interval(secs=>60*power(2,least(v_run.coordinator_failures,4))::int) ELSE now() END,
       jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
         'recheckSeq',v_run.recheck_seq),NULL);
   END IF;
@@ -4270,7 +4283,9 @@ BEGIN
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
-    AND v_item.status IN ('succeeded','dead') THEN
+    AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
+    AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
+    AND v_item.status='succeeded' THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
@@ -4347,7 +4362,7 @@ BEGIN
           AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
           AND progress.generation=COALESCE(v_item.payload->>'generation','')
           AND progress.league_id=v_item.league_id FOR SHARE;
-      IF FOUND AND (
+      IF NOT FOUND OR (
           (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
             AND (COALESCE(v_progress.stage,'current')<>'history'
               OR COALESCE(v_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)::text
@@ -4366,6 +4381,14 @@ BEGIN
           OR (v_item.payload->'deferredCharge'->>'type'='recovered'
             AND v_progress.recovery_basis IS NOT NULL
             AND v_progress.recovery_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'previous')
+          OR (v_item.payload->'deferredCharge'->>'type'='defer'
+            AND (v_progress.recovery_basis IS NULL
+              OR split_part(v_progress.recovery_basis,'|',1)||'|'||split_part(v_progress.recovery_basis,'|',2)||'|'||
+                split_part(v_progress.recovery_basis,'|',3)
+                IS DISTINCT FROM
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',1)||'|'||
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',2)||'|'||
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)))
         ) THEN
         NULL;
       ELSE
@@ -5365,9 +5388,11 @@ BEGIN
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
       IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true),
+        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
+            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts),
           last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND status='running';
+          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
+            AND payload->>'seasonId'=p_season_id::text;
       END IF;
       IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
         UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),
@@ -5419,9 +5444,11 @@ BEGIN
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
       IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true),
+        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
+            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts),
           last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND status='running';
+          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
+            AND payload->>'seasonId'=p_season_id::text;
       END IF;
       IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
         UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),
