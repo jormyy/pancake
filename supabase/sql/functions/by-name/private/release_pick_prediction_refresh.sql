@@ -38,14 +38,8 @@ BEGIN
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
           'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
-      IF v_scan IS NOT NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
-        WHERE item.kind='trade-revaluation-scan' AND item.id<>v_scan
-          AND item.key LIKE v_scope.league_season_id::text||':source:'||
-            (now() AT TIME ZONE 'America/New_York')::date::text||'%'
-          AND item.status IN ('succeeded','running','failed','dead')) THEN
-        UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
-          FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
-          AND trade.status IN ('pending','accepted');
+      IF v_scan IS NOT NULL THEN
+        PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
     END LOOP;
   ELSE

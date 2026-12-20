@@ -111,6 +111,7 @@ ALTER TABLE private.work_items ADD COLUMN IF NOT EXISTS pick_continued boolean N
 ALTER TABLE private.work_items ADD COLUMN IF NOT EXISTS pick_saved boolean NOT NULL DEFAULT false;
 ALTER TABLE private.pick_slot_refresh_marks ADD COLUMN IF NOT EXISTS history_basis text;
 ALTER TABLE private.pick_slot_refresh_marks ADD COLUMN IF NOT EXISTS history_count integer;
+ALTER TABLE private.screen_refresh_queue ADD COLUMN IF NOT EXISTS source_analysis_date date;
 CREATE INDEX pick_refresh_runs_retention ON private.pick_refresh_runs(completed_at,path,revision) WHERE completed_at IS NOT NULL;
 CREATE INDEX leagues_pick_refresh_scan ON public.leagues(id) WHERE deleted_at IS NULL;
 CREATE INDEX draft_picks_pick_refresh_eligible ON public.draft_picks(league_id,id) WHERE NOT is_used;
@@ -264,6 +265,25 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     || '|' || COALESCE((SELECT mark.revision::text FROM private.pick_slot_refresh_marks mark
       WHERE mark.league_id=p_league_id),'0')
   );
+$$;
+
+
+-- Atomically reserve one extra source-driven trade re-analysis allowance per season and Eastern day. The queue row
+-- lock serializes modern, legacy, replacement and retry enqueues, so the nightly schedule is.rearmed at most once.
+CREATE OR REPLACE FUNCTION private.reserve_trade_reanalysis_day(p_season_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_day date:=(now() AT TIME ZONE 'America/New_York')::date; v_reserved uuid;
+BEGIN
+  UPDATE private.screen_refresh_queue queued SET source_analysis_date=v_day
+    WHERE queued.league_season_id=p_season_id
+      AND queued.source_analysis_date IS DISTINCT FROM v_day
+    RETURNING queued.league_season_id INTO v_reserved;
+  IF v_reserved IS NULL THEN RETURN false; END IF;
+  UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
+    FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=p_season_id
+      AND trade.status IN ('pending','accepted');
+  RETURN true;
+END;
 $$;
 
 
@@ -2609,14 +2629,8 @@ BEGIN
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
           'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
-      IF v_scan IS NOT NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
-        WHERE item.kind='trade-revaluation-scan' AND item.id<>v_scan
-          AND item.key LIKE v_scope.league_season_id::text||':source:'||
-            (now() AT TIME ZONE 'America/New_York')::date::text||'%'
-          AND item.status IN ('succeeded','running','failed','dead')) THEN
-        UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
-          FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
-          AND trade.status IN ('pending','accepted');
+      IF v_scan IS NOT NULL THEN
+        PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
     END LOOP;
   ELSE
@@ -2951,16 +2965,9 @@ BEGIN
         RAISE EXCEPTION 'Source trade scan handoff is exhausted for season %',scope.league_season_id USING ERRCODE='PT409';
       END IF;
     END IF;
-    -- One extra analysis allowance per season and Eastern day, independent of retry or generation key. A prior
-    -- same-day scan that ran or delivered already owns that allowance.
-    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:'||
-        (now() AT TIME ZONE 'America/New_York')::date::text||'%'
-      AND item.status IN ('succeeded','running','failed','dead')) THEN
-      UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
-        FROM public.trades trade WHERE trade.id=schedule.trade_id
-          AND trade.league_season_id=scope.league_season_id AND trade.status IN ('pending','accepted');
-    END IF;
+    -- Reserve the one extra analysis allowance per season and Eastern day atomically across modern, legacy,
+    -- replacement and retry keys; a pending scan that already granted it cannot be granted twice.
+    PERFORM private.reserve_trade_reanalysis_day(scope.league_season_id);
     RETURN;
   END LOOP;
   PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_generation||':resume:'||
@@ -4712,6 +4719,6 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.pick_recovery_allowance(text,text,text,uuid),
   private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer),
   private.pick_work_enqueue(text,text,timestamptz,jsonb,uuid),private.flush_pick_refresh_recheck(text,text,text),
-  private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals()
+  private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals(),private.reserve_trade_reanalysis_day(uuid)
 FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;

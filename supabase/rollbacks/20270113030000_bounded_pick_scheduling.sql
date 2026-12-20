@@ -297,6 +297,8 @@ ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
+DROP FUNCTION IF EXISTS private.reserve_trade_reanalysis_day(uuid);
+ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_date;
 
 -- Shared pick-pricing read for the daily and source-publication workers.
 -- Each distinct draft year and round resolves its nearest bands once for that pair. Source eligibility and the trade-reanalysis

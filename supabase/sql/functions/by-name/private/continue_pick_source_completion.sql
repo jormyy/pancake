@@ -60,16 +60,9 @@ BEGIN
         RAISE EXCEPTION 'Source trade scan handoff is exhausted for season %',scope.league_season_id USING ERRCODE='PT409';
       END IF;
     END IF;
-    -- One extra analysis allowance per season and Eastern day, independent of retry or generation key. A prior
-    -- same-day scan that ran or delivered already owns that allowance.
-    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:'||
-        (now() AT TIME ZONE 'America/New_York')::date::text||'%'
-      AND item.status IN ('succeeded','running','failed','dead')) THEN
-      UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
-        FROM public.trades trade WHERE trade.id=schedule.trade_id
-          AND trade.league_season_id=scope.league_season_id AND trade.status IN ('pending','accepted');
-    END IF;
+    -- Reserve the one extra analysis allowance per season and Eastern day atomically across modern, legacy,
+    -- replacement and retry keys; a pending scan that already granted it cannot be granted twice.
+    PERFORM private.reserve_trade_reanalysis_day(scope.league_season_id);
     RETURN;
   END LOOP;
   PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_generation||':resume:'||
