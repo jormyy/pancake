@@ -34,7 +34,10 @@ BEGIN
               AND COALESCE(payload->>'generation','')<>''
               AND payload->>'generation' IS DISTINCT FROM v_generation)
             OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
-              AND payload->>'legacySourceVersion'<>p_source_version))));
+              AND (payload->>'legacySourceVersion'<>p_source_version
+                OR COALESCE(payload->>'generation','') IS DISTINCT FROM v_generation))
+            OR (NULLIF(payload->>'sourceVersion','') IS NULL
+              AND NULLIF(payload->>'legacySourceVersion','') IS NULL))));
     -- Fence the prior generation immediately while keeping publication cost bounded; retention drains any remaining
     -- superseded-generation progress in indexed batches.
     DELETE FROM private.pick_refresh_league_progress progress

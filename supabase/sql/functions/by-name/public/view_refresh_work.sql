@@ -30,8 +30,14 @@ BEGIN
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
       OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
         WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')))
-      OR (p_params ? 'legacySourceVersion' AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
-        WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')) THEN
+      OR (p_params ? 'legacySourceVersion' AND (
+        NULLIF(p_params->>'legacySourceVersion','') IS NULL OR p_params->>'generation' IS NULL
+        OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
+        OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+          WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')))
+      OR (p_params->>'sourcePublication'='true'
+        AND NULLIF(p_params->>'sourceVersion','') IS NULL
+        AND NULLIF(p_params->>'legacySourceVersion','') IS NULL) THEN
       RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
     END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,

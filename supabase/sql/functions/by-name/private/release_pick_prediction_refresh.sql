@@ -24,6 +24,8 @@ BEGIN
   -- excluded so its own running row does not deadlock the handoff.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
     AND item.id IS DISTINCT FROM p_exclude_work_id
+    AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
+      OR COALESCE((item.payload->>'coordinator')::boolean,false))
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -37,7 +39,8 @@ BEGIN
       v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
+          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
+          'generation',private.pick_source_generation()),v_scope.league_id);
       IF v_scan IS NOT NULL THEN
         PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
@@ -91,6 +94,8 @@ BEGIN
   IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
     OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.id IS DISTINCT FROM p_exclude_work_id
+      AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
+      OR COALESCE((item.payload->>'coordinator')::boolean,false))
       AND item.payload->>'sourceVersion'=p_source_version
       AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;

@@ -65,8 +65,11 @@ BEGIN
           AND state.content_sha256=v_item.payload->>'sourceVersion'
           AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()))
       OR (NULLIF(v_item.payload->>'legacySourceVersion','') IS NOT NULL
-        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
-          AND state.content_sha256=v_item.payload->>'legacySourceVersion'))) THEN
+        AND (COALESCE(v_item.payload->>'generation','') IS DISTINCT FROM private.pick_source_generation()
+          OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+            AND state.content_sha256=v_item.payload->>'legacySourceVersion')))
+      OR (NULLIF(v_item.payload->>'sourceVersion','') IS NULL
+        AND NULLIF(v_item.payload->>'legacySourceVersion','') IS NULL)) THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error='Superseded source publication scan' WHERE id=v_item.id;
     v_item.status:='dead';

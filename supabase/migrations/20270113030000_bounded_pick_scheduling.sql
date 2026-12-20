@@ -2537,7 +2537,10 @@ BEGIN
               AND COALESCE(payload->>'generation','')<>''
               AND payload->>'generation' IS DISTINCT FROM v_generation)
             OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
-              AND payload->>'legacySourceVersion'<>p_source_version))));
+              AND (payload->>'legacySourceVersion'<>p_source_version
+                OR COALESCE(payload->>'generation','') IS DISTINCT FROM v_generation))
+            OR (NULLIF(payload->>'sourceVersion','') IS NULL
+              AND NULLIF(payload->>'legacySourceVersion','') IS NULL))));
     -- Fence the prior generation immediately while keeping publication cost bounded; retention drains any remaining
     -- superseded-generation progress in indexed batches.
     DELETE FROM private.pick_refresh_league_progress progress
@@ -2615,6 +2618,8 @@ BEGIN
   -- excluded so its own running row does not deadlock the handoff.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
     AND item.id IS DISTINCT FROM p_exclude_work_id
+    AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
+      OR COALESCE((item.payload->>'coordinator')::boolean,false))
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -2628,7 +2633,8 @@ BEGIN
       v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
+          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version,
+          'generation',private.pick_source_generation()),v_scope.league_id);
       IF v_scan IS NOT NULL THEN
         PERFORM private.reserve_trade_reanalysis_day(v_scope.league_season_id);
       END IF;
@@ -2682,6 +2688,8 @@ BEGIN
   IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
     OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.id IS DISTINCT FROM p_exclude_work_id
+      AND (NOT p_legacy OR item.league_id IS NOT NULL OR item.status<>'pending'
+      OR COALESCE((item.payload->>'coordinator')::boolean,false))
       AND item.payload->>'sourceVersion'=p_source_version
       AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -3996,8 +4004,11 @@ BEGIN
           AND state.content_sha256=v_item.payload->>'sourceVersion'
           AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()))
       OR (NULLIF(v_item.payload->>'legacySourceVersion','') IS NOT NULL
-        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
-          AND state.content_sha256=v_item.payload->>'legacySourceVersion'))) THEN
+        AND (COALESCE(v_item.payload->>'generation','') IS DISTINCT FROM private.pick_source_generation()
+          OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+            AND state.content_sha256=v_item.payload->>'legacySourceVersion')))
+      OR (NULLIF(v_item.payload->>'sourceVersion','') IS NULL
+        AND NULLIF(v_item.payload->>'legacySourceVersion','') IS NULL)) THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error='Superseded source publication scan' WHERE id=v_item.id;
     v_item.status:='dead';
@@ -4577,8 +4588,14 @@ BEGIN
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
       OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
         WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')))
-      OR (p_params ? 'legacySourceVersion' AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
-        WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')) THEN
+      OR (p_params ? 'legacySourceVersion' AND (
+        NULLIF(p_params->>'legacySourceVersion','') IS NULL OR p_params->>'generation' IS NULL
+        OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
+        OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+          WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')))
+      OR (p_params->>'sourcePublication'='true'
+        AND NULLIF(p_params->>'sourceVersion','') IS NULL
+        AND NULLIF(p_params->>'legacySourceVersion','') IS NULL) THEN
       RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
     END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,
