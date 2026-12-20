@@ -11,16 +11,18 @@ BEGIN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp()
-    AND kind IN ('pick-slot-projections','pick-predictions');
+    AND kind IN ('pick-slot-projections','pick-predictions') FOR UPDATE;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
-    AND kind IN ('pick-slot-projections','pick-predictions');
+    AND kind IN ('pick-slot-projections','pick-predictions') FOR UPDATE;
   IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
     THEN RETURN false; END IF;
+  IF parent.invocation_key IS NOT NULL AND v_invocation IS NULL THEN RETURN false; END IF;
   IF v_invocation IS NOT NULL THEN
     SELECT owner.lease_token INTO v_owner FROM private.work_items owner
       WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
         AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions');
-    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token
+      OR parent.invocation_key IS DISTINCT FROM v_invocation::uuid THEN RETURN false; END IF;
   END IF;
   -- Acquire the league revision before progress updates, matching saves and terminal coverage lock order.
   IF item.league_id IS NOT NULL THEN

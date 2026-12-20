@@ -75,11 +75,12 @@ BEGIN
         AND existing.key=v_key AND existing.status='succeeded'
         AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
             AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
-            AND stored.stage_cursor>GREATEST(COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid),
-              COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid)))
+            AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
+            AND stored.stage_cursor>=COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
           OR (stored.decision IN ('priced','ineligible')
             AND stored.eligibility_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
-              WHERE league_id=item.league_id),0)))
+              WHERE league_id=item.league_id),0))
+          OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
       ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN

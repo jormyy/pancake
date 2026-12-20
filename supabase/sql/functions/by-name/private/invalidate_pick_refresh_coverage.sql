@@ -93,36 +93,23 @@ BEGIN
       unsupported=false,verified_at=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
-    -- after drainage. Coalesce one recheck for each open released source run with no active source work.
+    -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_source IS NOT NULL THEN
       FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
           AND run.generation=private.pick_source_generation()
         LOOP
-        -- Persist a reconciliation even while other work runs: a concurrent finish may have observed the
-        -- league before this deletion committed, so the coalesced recheck must remain runnable after both.
-        PERFORM pg_advisory_xact_lock(hashtextextended('pick-recheck:'||v_run.revision||':'||v_run.generation,0));
+        -- Persist a reconciliation even while a recheck runs: a concurrent finish may have observed the
+        -- league before this deletion committed. Pending checks coalesce; a running one gets a later successor.
         IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-          AND item.status IN ('pending','running','failed')
+          AND item.status IN ('pending','failed')
           AND item.key LIKE 'source:'||v_run.revision||':'||v_run.generation||':recheck%') THEN
           v_recheck:=private.work_enqueue('pick-predictions',
-            'source:'||v_run.revision||':'||v_run.generation||':recheck',now(),
-            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
+            'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
+            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
+              'reconcileToken',txid_current()::text),
             NULL);
-          IF v_recheck IS NULL THEN
-            v_recheck:=private.work_enqueue('pick-predictions',
-              'source:'||v_run.revision||':'||v_run.generation||':recheck:'||
-                (SELECT count(*) FROM private.work_items item WHERE item.key LIKE
-                  'source:'||v_run.revision||':'||v_run.generation||':recheck%')::text,now(),
-              jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
-              NULL);
-          END IF;
-          IF v_recheck IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-            AND item.status IN ('pending','running','failed')
-            AND item.key LIKE 'source:'||v_run.revision||':'||v_run.generation||':recheck%') THEN
-            RAISE EXCEPTION 'Pick coverage reconciliation could not persist a runnable successor.' USING ERRCODE='PT409';
-          END IF;
         END IF;
       END LOOP;
     END IF;

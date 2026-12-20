@@ -1,6 +1,6 @@
 -- Ensure the current publication generation's source run. Serialize publication checks with the source state lock;
--- a stale caller cannot retire a newer generation. Active leases are canceled explicitly and queued superseded
--- work is retired separately, in source-then-work lock order.
+-- a stale caller cannot retire a newer generation. Queued superseded work is retired in source-then-work lock
+-- order while active shared leases drain.
 CREATE OR REPLACE FUNCTION private.start_pick_source_run(p_source_version text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_generation text;

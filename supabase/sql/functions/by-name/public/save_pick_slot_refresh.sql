@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[]; v_band_basis text;
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -118,31 +118,34 @@ BEGIN
 
   -- A successful legacy price save has no compact-read timestamp to advance this watermark. Revalidate bands under
   -- the same lock so an earlier optimized read cannot restore them; float8 matches the workers' JavaScript wire values.
-  IF EXISTS(
-    WITH bands AS MATERIALIZED (
-      SELECT value.round,value.draft_year,value.tier,value.trade_value
-      FROM public.get_dynasty_pick_values(p_league_id) value
-    ), price_input AS MATERIALIZED (
-      SELECT pick.id,pick.season_year AS draft_year,pick.round,row
-      FROM jsonb_array_elements(p_price_rows) row
-        JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
-      WHERE (row->>'priced')::boolean
-    ), targets AS MATERIALIZED (
-      SELECT DISTINCT draft_year,round FROM price_input
-    ), resolved_bands AS MATERIALIZED (
-      SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
-      FROM targets target JOIN LATERAL (
-        SELECT band.draft_year FROM bands band WHERE band.round=target.round
-        ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
-      ) nearest ON true
-      JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
-      GROUP BY target.draft_year,target.round
-    )
-    SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
+
+  WITH bands AS MATERIALIZED (
+    SELECT value.round,value.draft_year,value.tier,value.trade_value
+    FROM public.get_dynasty_pick_values(p_league_id) value
+  ), price_input AS MATERIALIZED (
+    SELECT pick.id,pick.season_year AS draft_year,pick.round,row
+    FROM jsonb_array_elements(p_price_rows) row
+      JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+    WHERE (row->>'priced')::boolean
+  ), targets AS MATERIALIZED (
+    SELECT DISTINCT draft_year,round FROM price_input
+  ), resolved_bands AS MATERIALIZED (
+    SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
+    FROM targets target JOIN LATERAL (
+      SELECT band.draft_year FROM bands band WHERE band.round=target.round
+      ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
+    ) nearest ON true
+    JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
+    GROUP BY target.draft_year,target.round
+  )
+  SELECT EXISTS(SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
       AND (band.values->>'early')::float8=(input.row->'bands'->>'early')::float8
       AND (band.values->>'mid')::float8=(input.row->'bands'->>'mid')::float8
       AND (band.values->>'late')::float8=(input.row->'bands'->>'late')::float8
-    WHERE band.draft_year IS NULL) THEN
+    WHERE band.draft_year IS NULL),
+    (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM bands)
+    INTO v_bands_stale,v_band_basis;
+  IF v_bands_stale THEN
     RETURN jsonb_build_object('stale','bands','updated',0,'projected',0,'priced',0);
   END IF;
 
@@ -214,7 +217,6 @@ BEGIN
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(p_league_id) INTO v_band_basis;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())

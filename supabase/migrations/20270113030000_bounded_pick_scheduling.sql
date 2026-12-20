@@ -289,8 +289,8 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 
--- One indexed page of used picks with real slots. The released reader remains available for old workers.
--- History pages include used picks whose real slot was removed so cleanup can clear obsolete prices.
+-- One indexed page of used picks for history pricing, including picks whose real slot was removed so cleanup
+-- can clear obsolete prices. The released reader remains available for old workers.
 CREATE OR REPLACE FUNCTION public.get_pick_prediction_page(p_league_id uuid,p_after uuid DEFAULT NULL,p_limit integer DEFAULT 128)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   SELECT private.pick_pricing_inputs(p_league_id,p_after,p_limit,'history');
@@ -458,7 +458,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[]; v_band_basis text;
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -563,31 +563,34 @@ BEGIN
 
   -- A successful legacy price save has no compact-read timestamp to advance this watermark. Revalidate bands under
   -- the same lock so an earlier optimized read cannot restore them; float8 matches the workers' JavaScript wire values.
-  IF EXISTS(
-    WITH bands AS MATERIALIZED (
-      SELECT value.round,value.draft_year,value.tier,value.trade_value
-      FROM public.get_dynasty_pick_values(p_league_id) value
-    ), price_input AS MATERIALIZED (
-      SELECT pick.id,pick.season_year AS draft_year,pick.round,row
-      FROM jsonb_array_elements(p_price_rows) row
-        JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
-      WHERE (row->>'priced')::boolean
-    ), targets AS MATERIALIZED (
-      SELECT DISTINCT draft_year,round FROM price_input
-    ), resolved_bands AS MATERIALIZED (
-      SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
-      FROM targets target JOIN LATERAL (
-        SELECT band.draft_year FROM bands band WHERE band.round=target.round
-        ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
-      ) nearest ON true
-      JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
-      GROUP BY target.draft_year,target.round
-    )
-    SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
+
+  WITH bands AS MATERIALIZED (
+    SELECT value.round,value.draft_year,value.tier,value.trade_value
+    FROM public.get_dynasty_pick_values(p_league_id) value
+  ), price_input AS MATERIALIZED (
+    SELECT pick.id,pick.season_year AS draft_year,pick.round,row
+    FROM jsonb_array_elements(p_price_rows) row
+      JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+    WHERE (row->>'priced')::boolean
+  ), targets AS MATERIALIZED (
+    SELECT DISTINCT draft_year,round FROM price_input
+  ), resolved_bands AS MATERIALIZED (
+    SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
+    FROM targets target JOIN LATERAL (
+      SELECT band.draft_year FROM bands band WHERE band.round=target.round
+      ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
+    ) nearest ON true
+    JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
+    GROUP BY target.draft_year,target.round
+  )
+  SELECT EXISTS(SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
       AND (band.values->>'early')::float8=(input.row->'bands'->>'early')::float8
       AND (band.values->>'mid')::float8=(input.row->'bands'->>'mid')::float8
       AND (band.values->>'late')::float8=(input.row->'bands'->>'late')::float8
-    WHERE band.draft_year IS NULL) THEN
+    WHERE band.draft_year IS NULL),
+    (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM bands)
+    INTO v_bands_stale,v_band_basis;
+  IF v_bands_stale THEN
     RETURN jsonb_build_object('stale','bands','updated',0,'projected',0,'priced',0);
   END IF;
 
@@ -659,7 +662,6 @@ BEGIN
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(p_league_id) INTO v_band_basis;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
@@ -690,7 +692,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE updated integer; priced_count integer; validated_count integer; validated_ids uuid[]; v_band_basis text; current_membership text; v_revision bigint;
+DECLARE updated integer; priced_count integer; validated_count integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; current_membership text; v_revision bigint;
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -757,31 +759,34 @@ BEGIN
       OR pick.slot_projected_at IS DISTINCT FROM (input.row->>'slotProjectedAt')::timestamptz) THEN
     RETURN jsonb_build_object('stale','slot','updated',0,'priced',0);
   END IF;
-  IF EXISTS(
-    WITH bands AS MATERIALIZED (
-      SELECT value.round,value.draft_year,value.tier,value.trade_value
-      FROM public.get_dynasty_pick_values(p_league_id) value
-    ), price_input AS MATERIALIZED (
-      SELECT pick.id,pick.season_year AS draft_year,pick.round,row
-      FROM jsonb_array_elements(p_price_rows) row
-        JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
-      WHERE (row->>'priced')::boolean
-    ), targets AS MATERIALIZED (
-      SELECT DISTINCT draft_year,round FROM price_input
-    ), resolved_bands AS MATERIALIZED (
-      SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
-      FROM targets target JOIN LATERAL (
-        SELECT band.draft_year FROM bands band WHERE band.round=target.round
-        ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
-      ) nearest ON true
-      JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
-      GROUP BY target.draft_year,target.round
-    )
-    SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
+
+  WITH bands AS MATERIALIZED (
+    SELECT value.round,value.draft_year,value.tier,value.trade_value
+    FROM public.get_dynasty_pick_values(p_league_id) value
+  ), price_input AS MATERIALIZED (
+    SELECT pick.id,pick.season_year AS draft_year,pick.round,row
+    FROM jsonb_array_elements(p_price_rows) row
+      JOIN public.draft_picks pick ON pick.id=(row->>'id')::uuid AND pick.league_id=p_league_id
+    WHERE (row->>'priced')::boolean
+  ), targets AS MATERIALIZED (
+    SELECT DISTINCT draft_year,round FROM price_input
+  ), resolved_bands AS MATERIALIZED (
+    SELECT target.draft_year,target.round,jsonb_object_agg(band.tier,band.trade_value ORDER BY band.tier) AS values
+    FROM targets target JOIN LATERAL (
+      SELECT band.draft_year FROM bands band WHERE band.round=target.round
+      ORDER BY abs(band.draft_year-target.draft_year),band.draft_year LIMIT 1
+    ) nearest ON true
+    JOIN bands band ON band.round=target.round AND band.draft_year=nearest.draft_year
+    GROUP BY target.draft_year,target.round
+  )
+  SELECT EXISTS(SELECT 1 FROM price_input input LEFT JOIN resolved_bands band ON band.round=input.round AND band.draft_year=input.draft_year
       AND (band.values->>'early')::float8=(input.row->'bands'->>'early')::float8
       AND (band.values->>'mid')::float8=(input.row->'bands'->>'mid')::float8
       AND (band.values->>'late')::float8=(input.row->'bands'->>'late')::float8
-    WHERE band.draft_year IS NULL) THEN
+    WHERE band.draft_year IS NULL),
+    (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM bands)
+    INTO v_bands_stale,v_band_basis;
+  IF v_bands_stale THEN
     RETURN jsonb_build_object('stale','bands','updated',0,'priced',0);
   END IF;
   IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
@@ -822,7 +827,6 @@ BEGIN
     (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE is_priced)
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(p_league_id) INTO v_band_basis;
   PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis);
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
@@ -1234,11 +1238,12 @@ BEGIN
         AND existing.key=v_key AND existing.status='succeeded'
         AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
             AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
-            AND stored.stage_cursor>GREATEST(COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid),
-              COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid)))
+            AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
+            AND stored.stage_cursor>=COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
           OR (stored.decision IN ('priced','ineligible')
             AND stored.eligibility_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
-              WHERE league_id=item.league_id),0)))
+              WHERE league_id=item.league_id),0))
+          OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
       ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN
@@ -1266,16 +1271,18 @@ BEGIN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp()
-    AND kind IN ('pick-slot-projections','pick-predictions');
+    AND kind IN ('pick-slot-projections','pick-predictions') FOR UPDATE;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
-    AND kind IN ('pick-slot-projections','pick-predictions');
+    AND kind IN ('pick-slot-projections','pick-predictions') FOR UPDATE;
   IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
     THEN RETURN false; END IF;
+  IF parent.invocation_key IS NOT NULL AND v_invocation IS NULL THEN RETURN false; END IF;
   IF v_invocation IS NOT NULL THEN
     SELECT owner.lease_token INTO v_owner FROM private.work_items owner
       WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
         AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions');
-    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token
+      OR parent.invocation_key IS DISTINCT FROM v_invocation::uuid THEN RETURN false; END IF;
   END IF;
   -- Acquire the league revision before progress updates, matching saves and terminal coverage lock order.
   IF item.league_id IS NOT NULL THEN
@@ -1375,8 +1382,8 @@ $$;
 
 
 -- Ensure the current publication generation's source run. Serialize publication checks with the source state lock;
--- a stale caller cannot retire a newer generation. Active leases are canceled explicitly and queued superseded
--- work is retired separately, in source-then-work lock order.
+-- a stale caller cannot retire a newer generation. Queued superseded work is retired in source-then-work lock
+-- order while active shared leases drain.
 CREATE OR REPLACE FUNCTION private.start_pick_source_run(p_source_version text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_generation text;
@@ -1785,36 +1792,23 @@ BEGIN
       unsupported=false,verified_at=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
-    -- after drainage. Coalesce one recheck for each open released source run with no active source work.
+    -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_source IS NOT NULL THEN
       FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
           AND run.generation=private.pick_source_generation()
         LOOP
-        -- Persist a reconciliation even while other work runs: a concurrent finish may have observed the
-        -- league before this deletion committed, so the coalesced recheck must remain runnable after both.
-        PERFORM pg_advisory_xact_lock(hashtextextended('pick-recheck:'||v_run.revision||':'||v_run.generation,0));
+        -- Persist a reconciliation even while a recheck runs: a concurrent finish may have observed the
+        -- league before this deletion committed. Pending checks coalesce; a running one gets a later successor.
         IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-          AND item.status IN ('pending','running','failed')
+          AND item.status IN ('pending','failed')
           AND item.key LIKE 'source:'||v_run.revision||':'||v_run.generation||':recheck%') THEN
           v_recheck:=private.work_enqueue('pick-predictions',
-            'source:'||v_run.revision||':'||v_run.generation||':recheck',now(),
-            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
+            'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
+            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
+              'reconcileToken',txid_current()::text),
             NULL);
-          IF v_recheck IS NULL THEN
-            v_recheck:=private.work_enqueue('pick-predictions',
-              'source:'||v_run.revision||':'||v_run.generation||':recheck:'||
-                (SELECT count(*) FROM private.work_items item WHERE item.key LIKE
-                  'source:'||v_run.revision||':'||v_run.generation||':recheck%')::text,now(),
-              jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
-              NULL);
-          END IF;
-          IF v_recheck IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-            AND item.status IN ('pending','running','failed')
-            AND item.key LIKE 'source:'||v_run.revision||':'||v_run.generation||':recheck%') THEN
-            RAISE EXCEPTION 'Pick coverage reconciliation could not persist a runnable successor.' USING ERRCODE='PT409';
-          END IF;
         END IF;
       END LOOP;
     END IF;
@@ -2009,7 +2003,7 @@ BEGIN
     v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
-    UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
+    UPDATE private.pick_refresh_league_progress SET saved=CASE WHEN v_band_changed AND v_stage='history' THEN false ELSE true END,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_band_changed THEN 0
         WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
