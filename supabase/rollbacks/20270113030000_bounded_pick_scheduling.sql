@@ -73,6 +73,39 @@ FROM pick_rollback_scans scans WHERE item.id=scans.id AND scans.rn=1;
 UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,lease_until=NULL,
   invocation_key=NULL,last_error='Consolidated into legacy trade scan during scheduler rollback'
 WHERE id IN (SELECT id FROM pick_rollback_scans WHERE rn>1);
+-- Reconstruct every still-owed released season beyond the modern cursor, and every unfinished daily day before
+-- today, as runnable legacy work so dropping modern progress loses no unsent scope or repeats delivered work.
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT DISTINCT ON (season.id) 'trade-revaluation-scan',season.id::text||':source:'||
+    (now() AT TIME ZONE 'America/New_York')::date::text,
+  jsonb_build_object('revaluationScan',true,'leagueId',season.league_id,'seasonId',season.id,'version',queued.version),
+  season.league_id,now()
+FROM pick_rollback_state state
+JOIN private.screen_refresh_queue queued ON true
+JOIN public.league_seasons season ON season.id=queued.league_season_id AND season.is_current
+JOIN public.leagues league ON league.id=season.league_id AND league.deleted_at IS NULL
+WHERE NOT state.needs_root
+  AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source'
+    AND run.revision=state.source_version AND run.generation=state.generation AND run.rearmed_at IS NOT NULL)
+  AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=season.id AND trade.status IN ('pending','accepted'))
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+    AND active.status IN ('pending','running','failed')
+    AND active.payload->>'seasonId'=season.id::text)
+ORDER BY season.id,queued.version
+ON CONFLICT DO NOTHING;
+INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
+SELECT 'pick-slot-projections',league.id::text||':'||run.revision,
+  jsonb_build_object('leagueId',league.id,'day',run.revision),league.id,now()
+FROM private.pick_refresh_runs run
+JOIN public.leagues league ON league.deleted_at IS NULL
+WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+  AND run.revision<(now() AT TIME ZONE 'America/New_York')::date::text
+  AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+  AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used)
+  AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='pick-slot-projections'
+    AND active.league_id=league.id AND active.payload->>'day'=run.revision
+    AND active.status IN ('pending','running','failed'))
+ON CONFLICT DO NOTHING;
 DELETE FROM private.retention_status WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
    'private.pick_refresh_scan_cursors');
@@ -300,6 +333,7 @@ ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
 DROP FUNCTION IF EXISTS private.reserve_trade_reanalysis_day(uuid);
 ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_date;
 DROP TABLE IF EXISTS private.trade_revaluation_scan_progress;
+DROP TABLE IF EXISTS private.trade_revaluation_scan_consumptions;
 DROP FUNCTION IF EXISTS private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,jsonb);
 DROP FUNCTION IF EXISTS private.trade_revaluation_input_versions(uuid,uuid,uuid,integer);
 

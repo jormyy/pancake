@@ -9,6 +9,8 @@ DECLARE queued integer:=0; selected_league uuid; source_version text; page_finge
   v_busy boolean:=false; v_progress private.trade_revaluation_scan_progress%ROWTYPE; v_payload jsonb; v_work bigint;
   v_try integer; v_trade_id uuid; v_legacy_cursor boolean:=false; v_coherent boolean:=true; v_found boolean;
   v_generation text:=COALESCE(p_context->>'generation','');
+  v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
+  v_busy_existing boolean:=false; v_page_key text;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('private.trade_revaluation_scan:'||p_season_id::text,0));
   PERFORM private.compact_trade_input_revisions();
@@ -16,15 +18,33 @@ BEGIN
   source_version:=private.trade_revaluation_source_version(p_season_id);
   SELECT * INTO v_progress FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
   v_found:=FOUND;
+  -- Only one ordered scan owns a season's prefix: a different live root cannot erase or overwrite it, while the
+  -- caller may restart its own displaced epoch idempotently from page one.
+  IF v_after IS NULL AND EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+    AND active.status IN ('pending','running','failed') AND active.id IS DISTINCT FROM v_caller
+    AND active.payload->>'seasonId'=p_season_id::text) THEN
+    IF v_found OR (p_context->>'sourcePublication')='true' THEN
+      RAISE EXCEPTION 'Another trade revaluation scan owns the season.' USING ERRCODE='PT409';
+    END IF;
+  END IF;
   IF v_found AND (v_progress.generation IS DISTINCT FROM v_generation
     OR v_progress.model_version IS DISTINCT FROM p_model OR v_progress.source_version IS DISTINCT FROM source_version) THEN
     -- A new ordered scan replaces an abandoned or superseded prefix only from its first page.
     IF v_after IS NULL THEN
       DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+      DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
+      DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
       v_found:=false;
     ELSE
       RAISE EXCEPTION 'Trade revaluation scan progress belongs to another input epoch.' USING ERRCODE='PT409';
     END IF;
+  ELSIF v_found AND v_after IS NULL THEN
+    -- A first-page replay of an in-progress scan restarts it cleanly only when it is this caller's own work;
+    -- other roots were rejected above.
+    DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    v_found:=false;
   END IF;
   IF v_after IS NOT NULL THEN
     IF v_found THEN
@@ -37,8 +57,6 @@ BEGIN
       v_legacy_cursor:=true;
       v_coherent:=false;
     END IF;
-  ELSIF v_found AND (p_context->>'sourcePublication')='true' THEN
-    RAISE EXCEPTION 'Trade revaluation scan prefix is already in progress.' USING ERRCODE='PT409';
   END IF;
   WITH page AS (
     SELECT input.trade_id,input.input_version,row_number() OVER (ORDER BY input.trade_id) AS rn
@@ -59,15 +77,34 @@ BEGIN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
-    -- One bounded retry owner per page: coalesce onto an active retry or advance through at most three attempts.
+    -- One bounded retry owner per page, excluding the caller's own running retry key: coalesce onto another
+    -- active retry or advance to the next unused attempt, and persist exhaustion instead of reporting success.
+    v_page_key:=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':';
+    v_work:=NULL; v_busy_existing:=false;
     FOR v_try IN 1..3 LOOP
-      v_work:=private.work_enqueue('trade-revaluation-scan',
-        p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text,
+      SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key||v_try::text;
+      IF FOUND THEN
+        IF v_existing_id IS DISTINCT FROM v_caller AND v_existing_status IN ('pending','running','failed') THEN
+          v_busy_existing:=true; EXIT;
+        END IF;
+        CONTINUE;
+      END IF;
+      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key||v_try::text,
         now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',v_try),selected_league);
-      EXIT WHEN v_work IS NOT NULL OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-        AND item.key=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text
-        AND item.status IN ('pending','running','failed'));
+      EXIT WHEN v_work IS NOT NULL;
     END LOOP;
+    IF v_work IS NULL THEN
+      IF v_busy_existing THEN
+        DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
+        RETURN jsonb_build_object('queued',0,'busy',true);
+      END IF;
+      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+        VALUES('trade-revaluation-scan','failed',now(),now(),0,
+          left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
+      RAISE EXCEPTION 'Trade revaluation scan retry capacity is exhausted.' USING ERRCODE='PT409';
+    END IF;
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',0,'busy',true);
   END IF;
   v_fingerprints:=v_accumulated||page_fingerprints;
@@ -84,22 +121,42 @@ BEGIN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
+    v_page_key:=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':';
+    v_work:=NULL; v_busy_existing:=false;
     FOR v_try IN 1..3 LOOP
-      v_work:=private.work_enqueue('trade-revaluation-scan',
-        p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text,
+      SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key||v_try::text;
+      IF FOUND THEN
+        IF v_existing_id IS DISTINCT FROM v_caller AND v_existing_status IN ('pending','running','failed') THEN
+          v_busy_existing:=true; EXIT;
+        END IF;
+        CONTINUE;
+      END IF;
+      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key||v_try::text,
         now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',v_try),selected_league);
-      EXIT WHEN v_work IS NOT NULL OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-        AND item.key=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text
-        AND item.status IN ('pending','running','failed'));
+      EXIT WHEN v_work IS NOT NULL;
     END LOOP;
+    IF v_work IS NULL THEN
+      IF v_busy_existing THEN
+        DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
+        RETURN jsonb_build_object('queued',queued,'busy',true);
+      END IF;
+      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+        VALUES('trade-revaluation-scan','failed',now(),now(),0,
+          left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
+      RAISE EXCEPTION 'Trade revaluation scan retry capacity is exhausted.' USING ERRCODE='PT409';
+    END IF;
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',queued,'busy',true);
   END IF;
   IF v_last IS NULL THEN
     DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     IF NOT v_legacy_cursor THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
     RETURN jsonb_build_object('queued',queued);
   END IF;
   IF v_has_more THEN
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     IF v_coherent THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
     INSERT INTO private.trade_revaluation_scan_progress AS stored(league_season_id,generation,model_version,source_version,fingerprints,after_trade,coherent,updated_at)
       VALUES(p_season_id,v_generation,p_model,source_version,v_fingerprints,v_last,v_coherent,now())
@@ -124,8 +181,13 @@ BEGIN
       VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),v_fingerprints)
     ON CONFLICT(league_season_id) DO UPDATE SET source_version=EXCLUDED.source_version,model_version=EXCLUDED.model_version,
       next_change_at=EXCLUDED.next_change_at,fingerprints=EXCLUDED.fingerprints;
+    INSERT INTO private.trade_revaluation_scan_consumptions(league_season_id,generation,model_version,source_version,consumed_at)
+      VALUES(p_season_id,v_generation,p_model,source_version,now())
+    ON CONFLICT(league_season_id) DO UPDATE SET generation=EXCLUDED.generation,model_version=EXCLUDED.model_version,
+      source_version=EXCLUDED.source_version,consumed_at=now();
   ELSIF v_coherent THEN
     DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
+    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
   END IF;
   RETURN jsonb_build_object('queued',queued);
 END;

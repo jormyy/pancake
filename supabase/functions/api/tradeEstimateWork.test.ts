@@ -16,6 +16,7 @@ let lastInputTrade: string | null = null
 let queueCalls = 0
 let failSaveTarget: string | null = null
 let withdrawnTarget: string | null = null
+let queueExhausted = false
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
   const path = new URL(req.url).pathname
   if (path === '/rest/v1/trade_estimates') return Response.json({ quote_id: attached ? trade : null })
@@ -25,7 +26,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (path.endsWith('/queue_trade_estimate_reanalysis')) {
     queueCalls++
     lastQueueArgs = await req.json()
-    return Response.json(reanalyzed.size < reanalysisIds.length ? 1 : 0)
+    return Response.json(queueExhausted ? -1 : (reanalyzed.size < reanalysisIds.length ? 1 : 0))
   }
   if (path.endsWith('/save_trade_estimate_reanalysis')) {
     const body = await req.json()
@@ -121,7 +122,7 @@ Deno.test('reanalysis skips withdrawn targets and still queues the next target',
   withdrawnTarget = null
 })
 
-Deno.test('reanalysis queues a successor after a terminal save failure and surfaces exhaustion', async () => {
+Deno.test('reanalysis leaves transient failure to the original item retry owner', async () => {
   const target = '88888888-8888-4888-8888-888888888888'
   failSaveTarget = target
   const calls = queueCalls
@@ -129,9 +130,21 @@ Deno.test('reanalysis queues a successor after a terminal save failure and surfa
     headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json', 'x-pancake-work-id': '99' },
     body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'failure-run', targetTradeId: target }) })),
     /reanalysis save failed/)
-  assert.equal(queueCalls - calls, 1)
-  assert.deepEqual(lastQueueArgs, { p_run: 'failure-run', p_exclude_work_id: 99 })
+  assert.equal(queueCalls - calls, 0)
   failSaveTarget = null
+})
+
+Deno.test('reanalysis surfaces durable exhaustion when the queue returns minus one', async () => {
+  const target = '99999999-9999-4999-8999-999999999999'
+  queueExhausted = true
+  const calls = queueCalls
+  await assert.rejects(() => handleTradeEstimateWork(new Request('http://localhost/trades/estimate-work', { method: 'POST',
+    headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json', 'x-pancake-work-id': '100' },
+    body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'exhausted-run', targetTradeId: target }) })),
+    /Trade re-analysis recovery is exhausted/)
+  assert.equal(queueCalls - calls, 1)
+  assert.deepEqual(lastQueueArgs, { p_run: 'exhausted-run', p_exclude_work_id: 100 })
+  queueExhausted = false
 })
 
 const estimateRequest = () => new Request('http://localhost/trades/estimate-work', { method: 'POST',

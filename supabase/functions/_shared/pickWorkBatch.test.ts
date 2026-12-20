@@ -51,7 +51,7 @@ Deno.test('bounded batches stop after six units and finish every attached item',
   assert.ok(outcomes.every(args => args.p_cpu_ms === 1))
 })
 
-// PANC-67: native delta readings keep their nonzero process baseline and stop above 400 ms.
+// native delta readings keep their nonzero process baseline and stop above 400 ms.
 Deno.test('a reused CPU baseline uses the native delta and the 400 ms cutoff', async () => {
   let microseconds = 300_000
   const runtime: PickWorkerRuntime = {
@@ -183,7 +183,7 @@ Deno.test('unavailable CPU cannot read history after the wall headroom is spent'
   assert.deepEqual(calls, ['continue_pick_history'])
 })
 
-// PANC-67: a stale history page under an unavailable reading yields with its retry count carried, and the
+// a stale history page under an unavailable reading yields with its retry count carried, and the
 // three-attempt bound holds across the new queue unit instead of resetting.
 Deno.test('unavailable history retries carry their spent count across yields', async () => {
   const page = { sourceVersion: 'fixture', nextCursor: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', hasMore: true,
@@ -236,7 +236,7 @@ Deno.test('unavailable CPU fallback covers cold and reused daily and source invo
   }
 })
 
-// PANC-67: work admitted before the ceiling is rechecked after a slow claim; the untouched child returns to
+// work admitted before the ceiling is rechecked after a slow claim; the untouched child returns to
 // due work without spending an attempt or recording a failure.
 Deno.test('a slow claim past the approved wall ceiling defers the claimed child without charging failure', async () => {
   let calls = 0

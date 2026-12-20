@@ -57,12 +57,6 @@ BEGIN
   PERFORM pick.id FROM public.draft_picks pick
     JOIN jsonb_array_elements(p_price_rows) input ON pick.id=(input->>'id')::uuid
     WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE OF pick;
-  -- Lock the run after input rows and revision, before progress, matching saves and outcomes.
-  PERFORM 1 FROM private.pick_refresh_runs run JOIN private.work_items item ON item.id=p_work_id
-    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-      AND run.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
-      AND (item.kind='pick-slot-projections' OR run.generation=COALESCE(item.payload->>'generation',''))
-    FOR UPDATE OF run;
   -- The stored progress cursor is authoritative: accept only the next contiguous eligible history slice after it
   -- (or an idempotent replay of the slice ending at it), never an arbitrary or non-contiguous page.
   SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
@@ -99,6 +93,12 @@ BEGIN
   IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
     RETURN jsonb_build_object('stale','revision','updated',0,'priced',0);
   END IF;
+  -- Lock the run after input rows and revision, before progress, matching saves and outcomes.
+  PERFORM 1 FROM private.pick_refresh_runs run JOIN private.work_items item ON item.id=p_work_id
+    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND (item.kind='pick-slot-projections' OR run.generation=COALESCE(item.payload->>'generation',''))
+    FOR UPDATE OF run;
   IF EXISTS(
     WITH price_input AS (
       SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row

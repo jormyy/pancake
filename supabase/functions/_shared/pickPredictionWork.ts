@@ -272,6 +272,7 @@ async function continueStage(rpc: Rpc, workId: number | null, sourceVersion: str
     p_source_version: sourceVersion, p_stage: stage, p_retries: Math.max(0, Math.trunc(retries)),
   })
   if (id == null) return false
+  if (Number(id) === -2) return true
   if (Number(id) < 0) throw new Error('Pick continuation recovery is exhausted.')
   return true
 }

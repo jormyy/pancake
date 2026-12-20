@@ -359,11 +359,13 @@ BEGIN
     OR (SELECT count(*) FROM private.work_items active WHERE active.kind=item.kind
         AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32 THEN
     UPDATE private.work_items SET payload=payload||jsonb_build_object('deferredContinuation',v_payload,
-      'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END)
+      'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,
+      'deferredLease',item.lease_token::text)
       WHERE id=p_work_id;
-    RETURN NULL;
+    v_id:=-2;
+  ELSE
+    v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id,p_work_id);
   END IF;
-  v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id,p_work_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
@@ -381,6 +383,7 @@ BEGIN
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;
+    IF v_id<0 THEN RETURN -2; END IF;
     RETURN v_id;
   END IF;
   IF v_id IS NULL THEN

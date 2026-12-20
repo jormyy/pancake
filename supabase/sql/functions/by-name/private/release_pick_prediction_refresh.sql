@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
-  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_try integer;
+  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_more_count integer; v_try integer;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -51,25 +51,27 @@ BEGIN
     IF NOT v_run.entrants_complete THEN
       -- Page eligible candidate IDs first (bounded by examined leagues, not by missing progress rows), then
       -- insert missing progress and advance the cursor to the last examined ID even when every row already existed.
-      WITH candidate AS MATERIALIZED (
+      -- Page raw indexed league IDs first so sparse eligibility never scans an unbounded range; advance across
+      -- rows even when none of them is eligible.
+      WITH raw AS MATERIALIZED (
         SELECT league.id FROM public.leagues league
         WHERE league.id > COALESCE(v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
-          AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
         ORDER BY league.id LIMIT 1000
+      ), candidate AS MATERIALIZED (
+        SELECT raw.id FROM raw
+        WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=raw.id)
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=raw.id AND pick.round BETWEEN 1 AND 3)
       ), added AS (
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
         SELECT 'source',p_source_version,v_run.generation,candidate.id,true FROM candidate
         ON CONFLICT(path,revision,generation,league_id) DO NOTHING
         RETURNING league_id)
       SELECT (SELECT count(*) FROM added),
-        (SELECT candidate.id FROM candidate ORDER BY candidate.id DESC LIMIT 1)
-        INTO v_entered,v_last;
+        (SELECT raw.id FROM raw ORDER BY raw.id DESC LIMIT 1),
+        (SELECT count(*) FROM raw)
+        INTO v_entered,v_last,v_more_count;
       v_last:=COALESCE(v_last,v_run.entrant_after);
-      SELECT EXISTS(SELECT 1 FROM public.leagues league
-        WHERE league.id > COALESCE(v_last,'00000000-0000-0000-0000-000000000000'::uuid)
-          AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_more;
+      v_more:=v_more_count>=1000;
       IF v_more THEN
         UPDATE private.pick_refresh_runs SET entrant_after=v_last,recheck_seq=recheck_seq+1,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation;

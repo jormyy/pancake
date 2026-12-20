@@ -96,7 +96,7 @@ Deno.test('a league item stops instead of claiming success after lease loss', as
   }
 })
 
-// PANC-67: a daily history continuation keeps the source from its payload and resumes the page under its guard.
+// a daily history continuation keeps the source from its payload and resumes the page under its guard.
 Deno.test('a daily history continuation resumes under its carried source', async () => {
   calls.length = 0
   outcomes.length = 0
@@ -120,7 +120,7 @@ Deno.test('a daily history continuation resumes under its carried source', async
   historyPage = null
 })
 
-// PANC-67: the real API router routes the daily slot worker URL to its handler.
+// the real API router routes the daily slot worker URL to its handler.
 Deno.test('the real API router routes the daily slot worker URL', async () => {
   const { handleApiRoute: route } = await import('./router.ts')
   calls.length = 0

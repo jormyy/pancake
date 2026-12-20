@@ -14,7 +14,11 @@ BEGIN
     -- restoration or season change makes the removed basis differ from the live digest and schedules them again.
     UPDATE private.pick_refresh_league_progress progress SET decision='ineligible',saved=true,band_basis='removed',
       priced_revision_min=0,priced_revision_max=0,defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,
-      defer_exhausted=false,defer_basis=NULL,recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
+      defer_exhausted=false,defer_basis=NULL,
+      recovery_attempts=0,
+      recovery_basis=CASE WHEN progress.recovery_basis IS NOT NULL
+        THEN split_part(progress.recovery_basis,'|',1)||'|'||split_part(progress.recovery_basis,'|',2)||'|0'
+        ELSE NULL END,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
     RETURN true;
@@ -27,12 +31,16 @@ BEGIN
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
         priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
         defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,
-        recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
+        recovery_attempts=0,
+        recovery_basis=CASE WHEN progress.recovery_basis IS NOT NULL
+          THEN split_part(progress.recovery_basis,'|',1)||'|'||split_part(progress.recovery_basis,'|',2)||'|0'
+          ELSE NULL END,
+        updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
           OR progress.band_basis IS DISTINCT FROM COALESCE(v_state->>'basis',progress.band_basis)
-          OR progress.recovery_attempts<>0 OR progress.recovery_basis IS NOT NULL);
+          OR (progress.recovery_basis IS NOT NULL AND progress.recovery_basis NOT LIKE '%|0'));
     RETURN true;
   END IF;
   IF v_state->>'state'='unsupported' THEN RETURN false; END IF;

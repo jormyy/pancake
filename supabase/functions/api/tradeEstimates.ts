@@ -118,18 +118,20 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
   } catch (error) {
     failure = error
   } finally {
-    try {
-      const response = await supabase.rpc('queue_trade_estimate_reanalysis', {
-        p_run: runVersion, p_exclude_work_id: excludeWorkId,
-      })
-      if (response.error) throwDb(response.error)
-      if (Number(response.data) < 0) {
-        const exhaustion = new Error('Trade re-analysis recovery is exhausted for every missing target.')
-        failure = failure === null ? exhaustion
-          : new Error(`${failure instanceof Error ? failure.message : String(failure)}; ${exhaustion.message}`)
-      } else queued = Number(response.data) > 0
-    } catch (error) {
-      if (failure === null) failure = error
+    // On a transient failure the original work item keeps the retry owner through ordinary backoff; work_finish
+    // hands off to the next target only after terminal exhaustion. Only a successful run chains a successor.
+    if (failure === null) {
+      try {
+        const response = await supabase.rpc('queue_trade_estimate_reanalysis', {
+          p_run: runVersion, p_exclude_work_id: excludeWorkId,
+        })
+        if (response.error) throwDb(response.error)
+        if (Number(response.data) < 0) {
+          throw new Error('Trade re-analysis recovery is exhausted for every missing target.')
+        } else queued = Number(response.data) > 0
+      } catch (error) {
+        failure = error
+      }
     }
   }
   if (failure !== null) throw failure

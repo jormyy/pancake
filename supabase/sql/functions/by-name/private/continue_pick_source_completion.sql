@@ -23,9 +23,11 @@ BEGIN
   FOR v_round IN 1..100 LOOP
     SELECT queued.league_id,queued.league_season_id,queued.version INTO scope
     FROM private.screen_refresh_queue queued
-      JOIN public.league_seasons season ON season.id=queued.league_season_id AND season.is_current
+      JOIN public.league_seasons season ON season.id=queued.league_season_id
       JOIN public.leagues league ON league.id=season.league_id AND league.deleted_at IS NULL
     WHERE (v_run.downstream_cursor IS NULL OR queued.league_season_id>v_run.downstream_cursor)
+      AND EXISTS(SELECT 1 FROM public.league_seasons current_season
+        WHERE current_season.league_id=season.league_id AND current_season.is_current)
       AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=queued.league_season_id
         AND trade.status IN ('pending','accepted'))
     ORDER BY queued.league_season_id LIMIT 1;
@@ -39,6 +41,9 @@ BEGIN
         AND COALESCE(item.payload->>'generation','')=v_generation
         AND item.payload->>'seasonId'=scope.league_season_id::text AND item.status='succeeded'
         AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+          JOIN private.trade_revaluation_scan_consumptions consumed ON consumed.league_season_id=scans.league_season_id
+            AND consumed.source_version=scans.source_version AND consumed.model_version IS NOT DISTINCT FROM scans.model_version
+            AND consumed.generation=v_generation
           WHERE scans.league_season_id=scope.league_season_id
             AND scans.source_version=private.trade_revaluation_source_version(scope.league_season_id))
         AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
@@ -51,7 +56,8 @@ BEGIN
       UPDATE private.pick_refresh_runs SET downstream_cursor=scope.league_season_id,
         updated_at=now(),last_progress_at=now(),
         alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END
+        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END
         WHERE path='source' AND revision=p_source_version AND generation=v_generation;
       v_run.downstream_cursor:=scope.league_season_id;
       CONTINUE;

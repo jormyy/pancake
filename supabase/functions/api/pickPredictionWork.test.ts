@@ -132,7 +132,7 @@ Deno.test('the source coordinator scans once and completes only after eligible u
   assert.deepEqual(calls, ['enqueue_pick_prediction_refresh', 'complete_pick_prediction_refresh', 'record_pick_coverage_alerts'])
 })
 
-// PANC-67: shared leasing does not turn an attached daily unit into source publication.
+// shared leasing does not turn an attached daily unit into source publication.
 Deno.test('an attached daily unit keeps its projection and does not release source completion again', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
   claims.push({ id: 43, kind: 'pick-slot-projections', league_id: league,
@@ -304,7 +304,7 @@ Deno.test('pick refresh route does not overwrite a newer source snapshot', async
   assert.equal(outcomes[0].p_stale, 'source')
 })
 
-// PANC-67: a daily history continuation keeps the source it started under and resumes the page under that guard.
+// a daily history continuation keeps the source it started under and resumes the page under that guard.
 Deno.test('a daily history continuation carries its source and resumes under its guard', async () => {
   const after = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   reset([])
@@ -318,7 +318,7 @@ Deno.test('a daily history continuation carries its source and resumes under its
   assert.equal(outcomes[0].p_stale, 'source')
 })
 
-// PANC-67: the real API router routes each worker URL to its handler without direct-wrapper substitution.
+// the real API router routes each worker URL to its handler without direct-wrapper substitution.
 Deno.test('the real API router routes both pick worker URLs', async () => {
   const { handleApiRoute: route } = await import('./router.ts')
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
@@ -337,7 +337,7 @@ Deno.test('the real API router routes both pick worker URLs', async () => {
   assert.equal((await daily.json()).ok, true)
 })
 
-// PANC-67: a supported CPU budget is rechecked before retrying a stale slot save, yielding durable continuation.
+// a supported CPU budget is rechecked before retrying a stale slot save, yielding durable continuation.
 Deno.test('a spent supported CPU budget yields before retrying a stale publication', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }], ['slot'])
   const response = await handlePickPredictionWork(request(true), {
@@ -362,7 +362,7 @@ Deno.test('a completed continuation replay finishes a source predecessor without
   assert.equal(outcomes[0].p_continued, false)
 })
 
-// PANC-67: a successful current save with exhausted CPU persists history-from-start instead of repeating current work.
+// a successful current save with exhausted CPU persists history-from-start instead of repeating current work.
 Deno.test('a committed current save with spent CPU persists a distinct history-first stage and resumes through it', async () => {
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
   historyPage = { sourceVersion: 'fixture', seasonYear: 2027, teamCount: 3, futurePickYears: 3, nextCursor: pick, hasMore: true, readAt: '2026-12-17T10:05:00+00:00',
@@ -390,7 +390,7 @@ Deno.test('a committed current save with spent CPU persists a distinct history-f
   assert.deepEqual(calls, ['get_pick_prediction_page', 'save_pick_price_page', 'record_pick_work_outcome'])
 })
 
-// PANC-67: each historical page cursor gets its own bounded retry budget; successes reset earlier stale retries.
+// each historical page cursor gets its own bounded retry budget; successes reset earlier stale retries.
 Deno.test('history page retries reset after each saved page', async () => {
   const after = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   reset([])

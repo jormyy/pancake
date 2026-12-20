@@ -485,7 +485,7 @@ BEGIN
       'running',gen_random_uuid(),now()+interval '5 minutes') RETURNING id INTO second_work;
   SELECT lease_token INTO token_one FROM private.work_items WHERE id=first_work;
   SELECT lease_token INTO token_two FROM private.work_items WHERE id=second_work;
-  -- The first finisher records priced evidence through a real save and outcome but its sibling is still open,
+  -- The first finisher records priced evidence through the guarded save accounting helper and outcome but its sibling is still open,
   -- so no release happens yet.
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
   PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);

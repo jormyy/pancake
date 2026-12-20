@@ -56,6 +56,15 @@ BEGIN
   )
   DELETE FROM private.pick_refresh_runs run WHERE run.ctid IN (SELECT row_id FROM victims);
   GET DIAGNOSTICS run_count=ROW_COUNT;
+  -- Abandoned scan prefixes and their final consumption evidence are bounded by the season's lifetime (cascade)
+  -- and a one-day idle cleanup that never touches a season with an active scan.
+  DELETE FROM private.trade_revaluation_scan_progress progress
+    WHERE progress.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_progress candidate
+      WHERE candidate.updated_at<p_now-interval '1 day'
+        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+          AND item.status IN ('pending','running','failed')
+          AND item.payload->>'seasonId'=candidate.league_season_id::text)
+      ORDER BY candidate.updated_at LIMIT 1000);
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count);
 END;
