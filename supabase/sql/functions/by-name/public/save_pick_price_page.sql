@@ -222,14 +222,7 @@ BEGIN
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
         v_band_basis,
-        (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
-            COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
-          FROM public.draft_picks pick LEFT JOIN LATERAL (
-            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-            WHERE draft_slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
-          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
+        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))
     ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
   ELSE
     -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.

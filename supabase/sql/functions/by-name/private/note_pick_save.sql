@@ -3,7 +3,7 @@ CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
   p_validated_ids uuid[] DEFAULT NULL,
   p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL,
-  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL
+  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL,p_validated_override integer DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
@@ -55,6 +55,7 @@ BEGIN
       changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
+        WHEN p_validated_override IS NOT NULL THEN GREATEST(p_validated_override,0)
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
@@ -72,7 +73,8 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,stage,stage_cursor,updated_at)
     VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
-      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
+      CASE WHEN p_validated_override IS NOT NULL THEN GREATEST(p_validated_override,0)
+        WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,
       CASE WHEN p_stage IN ('current','history') THEN p_stage ELSE NULL END,
       CASE WHEN p_stage='history' THEN p_cursor ELSE NULL END,now());

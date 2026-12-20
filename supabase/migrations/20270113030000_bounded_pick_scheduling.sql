@@ -870,10 +870,14 @@ BEGIN
   IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
     RETURN jsonb_build_object('stale','revision','updated',0,'projected',0,'priced',0);
   END IF;
-  SELECT count(*),private.pick_refresh_membership(p_league_id) INTO team_count,current_membership
-    FROM public.league_members member WHERE member.league_id=p_league_id;
-  IF current_membership IS DISTINCT FROM p_membership THEN
-    RETURN jsonb_build_object('stale','membership','updated',0,'projected',0,'priced',0);
+  SELECT count(*) INTO team_count FROM public.league_members member WHERE member.league_id=p_league_id;
+  -- Modern reads carry the durable league revision, which every effective input trigger advances, so they guard
+  -- membership with that compact revision. Released callers without it keep the full membership digest check.
+  IF p_eligibility_revision IS NULL THEN
+    current_membership:=private.pick_refresh_membership(p_league_id);
+    IF current_membership IS DISTINCT FROM p_membership THEN
+      RETURN jsonb_build_object('stale','membership','updated',0,'projected',0,'priced',0);
+    END IF;
   END IF;
   IF jsonb_typeof(p_projection_rows) IS DISTINCT FROM 'array' OR jsonb_typeof(p_price_rows) IS DISTINCT FROM 'array'
     OR EXISTS(SELECT 1 FROM jsonb_array_elements(p_projection_rows) row
@@ -1061,29 +1065,16 @@ BEGIN
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
         v_band_basis,
-        (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
-            COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
-          FROM public.draft_picks pick LEFT JOIN LATERAL (
-            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-            WHERE draft_slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
-          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))) INTO v_history_current;
+        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))) INTO v_history_current;
   END IF;
-  -- A proven completed pass covers every used real-slot pick, so a source save that skips history credits that
-  -- coverage atomically for this publication instead of leaving the source barrier short of its total.
+  -- A proven completed pass covers every eligible pick, so a source save that skips history credits that
+  -- coverage atomically as a compact count instead of enumerating every historical pick id.
   IF v_history_current THEN
-    validated_ids:=ARRAY(SELECT DISTINCT id FROM (
-      SELECT unnest(COALESCE(validated_ids,'{}'::uuid[])) id
-      UNION SELECT pick.id FROM public.draft_picks pick
-        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-          AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot
-            WHERE draft_slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))) credited);
-    validated:=cardinality(validated_ids);
+    validated:=GREATEST(validated,private.pick_eligible_total(p_league_id));
   END IF;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
-    CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL);
+    CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
+    CASE WHEN v_history_current THEN validated ELSE NULL END);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
@@ -1326,14 +1317,7 @@ BEGIN
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
         v_band_basis,
-        (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
-            COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
-          FROM public.draft_picks pick LEFT JOIN LATERAL (
-            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-            WHERE draft_slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
-          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
+        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))
     ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
   ELSE
     -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.
@@ -2892,7 +2876,7 @@ CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
   p_validated_ids uuid[] DEFAULT NULL,
   p_band_basis text DEFAULT NULL,p_save_kind text DEFAULT NULL,
-  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL
+  p_stage text DEFAULT NULL,p_cursor uuid DEFAULT NULL,p_validated_override integer DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
@@ -2944,6 +2928,7 @@ BEGIN
       changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
+        WHEN p_validated_override IS NOT NULL THEN GREATEST(p_validated_override,0)
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
@@ -2961,7 +2946,8 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,stage,stage_cursor,updated_at)
     VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
-      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
+      CASE WHEN p_validated_override IS NOT NULL THEN GREATEST(p_validated_override,0)
+        WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,
       CASE WHEN p_stage IN ('current','history') THEN p_stage ELSE NULL END,
       CASE WHEN p_stage='history' THEN p_cursor ELSE NULL END,now());
@@ -3996,7 +3982,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
   private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),
   private.invalidate_pick_refresh_coverage(),private.pick_refresh_next_page(text,text,text,integer),
-  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid),
+  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid,integer),
   private.pick_dynasty_values(uuid),private.pick_band_digest(uuid),private.pick_cleanup_gap(uuid),
   private.pick_eligible_total(uuid),private.pick_league_state(text,text,text,uuid),
   private.pick_recovery_allowance(text,text,text,uuid),
