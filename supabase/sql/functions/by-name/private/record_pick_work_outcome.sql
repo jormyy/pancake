@@ -4,7 +4,8 @@
 CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
   p_work_id bigint,p_updated integer,p_bytes integer,p_duration_ms integer,p_cpu_ms integer,
   p_stale text,p_unsupported text,p_error text,p_priced integer DEFAULT 0,p_continued boolean DEFAULT false,
-  p_unsupported_revision bigint DEFAULT NULL
+  p_unsupported_revision bigint DEFAULT NULL,
+  p_reclaimed_token uuid DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
@@ -12,7 +13,14 @@ DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision tex
   v_added_changed bigint:=0; v_added_priced bigint:=0;
   v_d_processed integer:=0; v_d_unchanged integer:=0; v_d_stale integer:=0; v_d_failed integer:=0; v_d_unsupported integer:=0;
 BEGIN
-  IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
+  -- Expiry accounting runs after work_claim locked the expired row under its original lease token; external
+  -- calls must still authenticate a current lease through the header-aware check.
+  IF p_reclaimed_token IS NULL THEN
+    IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
+  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id
+    AND item.status='running' AND item.lease_token=p_reclaimed_token) THEN
+    RETURN;
+  END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') OR item.league_id IS NULL THEN RETURN; END IF;
   UPDATE private.work_items SET pick_metrics_attempt=item.attempts,

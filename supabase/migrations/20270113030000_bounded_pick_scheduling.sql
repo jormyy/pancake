@@ -1507,7 +1507,8 @@ $$;
 CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
   p_work_id bigint,p_updated integer,p_bytes integer,p_duration_ms integer,p_cpu_ms integer,
   p_stale text,p_unsupported text,p_error text,p_priced integer DEFAULT 0,p_continued boolean DEFAULT false,
-  p_unsupported_revision bigint DEFAULT NULL
+  p_unsupported_revision bigint DEFAULT NULL,
+  p_reclaimed_token uuid DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
@@ -1515,7 +1516,14 @@ DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision tex
   v_added_changed bigint:=0; v_added_priced bigint:=0;
   v_d_processed integer:=0; v_d_unchanged integer:=0; v_d_stale integer:=0; v_d_failed integer:=0; v_d_unsupported integer:=0;
 BEGIN
-  IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
+  -- Expiry accounting runs after work_claim locked the expired row under its original lease token; external
+  -- calls must still authenticate a current lease through the header-aware check.
+  IF p_reclaimed_token IS NULL THEN
+    IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
+  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id
+    AND item.status='running' AND item.lease_token=p_reclaimed_token) THEN
+    RETURN;
+  END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') OR item.league_id IS NULL THEN RETURN; END IF;
   UPDATE private.work_items SET pick_metrics_attempt=item.attempts,
@@ -2816,6 +2824,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE; v_skipped bigint[]:=ARRAY[]::bigint[];
+  v_reclaimed bigint[]; v_reclaimed_id bigint; v_superseded boolean;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
@@ -2833,30 +2842,37 @@ BEGIN
         OR (member.kind='trade-revaluation-scan' AND member.payload->>'sourcePublication'='true'))) THEN
       PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     END IF;
-    -- Lock and temporarily extend every expired row in the token group so the lease checks accept lost-attempt
-    -- accounting for each row; rows locked by another transaction are left to that transaction.
+    -- Lock only rows that are actually expired under this token, skipping any another transaction holds. Live
+    -- siblings whose deadline is close are never reclaimed.
+    v_reclaimed:=ARRAY[]::bigint[];
     FOR v_group IN SELECT member.id FROM private.work_items member
       WHERE member.lease_token=v_item.lease_token AND member.status='running' AND member.lease_until<=now()
-      ORDER BY member.id
+      ORDER BY (member.invocation_key IS NOT NULL) DESC,member.id
+      FOR UPDATE SKIP LOCKED
     LOOP
-      PERFORM 1 FROM private.work_items locked WHERE locked.id=v_group.id
-        AND locked.status='running' AND locked.lease_until<=now() FOR UPDATE SKIP LOCKED;
-      IF FOUND THEN
-        UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_group.id;
+      v_reclaimed:=array_append(v_reclaimed,v_group.id);
+    END LOOP;
+    -- Account exactly the locked lost attempts once under the original token before any finish; superseded source
+    -- children stay retired without an outcome, matching owner cleanup.
+    FOREACH v_reclaimed_id IN ARRAY v_reclaimed LOOP
+      SELECT EXISTS(
+        SELECT 1 FROM private.work_items member
+         WHERE member.id=v_reclaimed_id AND member.kind='pick-predictions'
+           AND NULLIF(member.payload->>'sourceVersion','') IS NOT NULL
+           AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+                  AND state.content_sha256=member.payload->>'sourceVersion')
+             OR (NOT (COALESCE(member.payload->>'generation','')='' AND member.league_id IS NULL)
+               AND COALESCE(member.payload->>'generation','')<>private.pick_source_generation()))) INTO v_superseded;
+      IF NOT COALESCE(v_superseded,false) THEN
+        PERFORM private.record_pick_work_outcome(v_reclaimed_id,0,0,0,NULL,NULL,NULL,'Worker lease expired',0,false,NULL,v_item.lease_token);
       END IF;
     END LOOP;
-    -- Account each lost attempt once, then finish keyed owners first so their attached children are closed by the
-    -- ordinary owner cleanup without charging retries twice.
-    FOR v_exp IN SELECT member.id,member.invocation_key FROM private.work_items member
-      WHERE member.lease_token=v_item.lease_token AND member.status='running'
-        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
-      ORDER BY member.id
-    LOOP
-      PERFORM private.record_pick_work_outcome(v_exp.id,0,0,0,NULL,NULL,NULL,'Worker lease expired',0,false);
-    END LOOP;
+    UPDATE private.work_items SET lease_until=now()+interval '1 second'
+      WHERE id=ANY(v_reclaimed);
+    -- Finish keyed owners first so their attached children close through ordinary owner cleanup with backoff and
+    -- terminal failure intact; already finished children in the reclaimed set simply return false.
     FOR v_exp IN SELECT member.id FROM private.work_items member
-      WHERE member.lease_token=v_item.lease_token AND member.status='running'
-        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
+      WHERE member.id=ANY(v_reclaimed)
       ORDER BY (member.invocation_key IS NOT NULL) DESC,member.id
     LOOP
       PERFORM private.work_finish(v_exp.id,v_item.lease_token,'Worker lease expired');
@@ -3339,19 +3355,16 @@ BEGIN
   IF clock_timestamp()-v_started>=interval '2 seconds' THEN RETURN v_count; END IF;
   IF v_level='normal' THEN
     PERFORM private.enqueue_scheduled_work(now());
-    -- Evaluate alerts only after normal admission so a freshly queued root has its bounded startup window.
-    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   ELSE
     IF v_level='paused' THEN
-      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
-      IF NOT FOUND THEN RETURN v_count; END IF;
+      IF NOT FOUND THEN
+        BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+        EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+        RETURN v_count;
+      END IF;
     ELSE
-      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       PERFORM private.enqueue_stats_sync_dispatch(now());
       PERFORM private.enqueue_edge_invocation_reconcile(now());
     END IF;
@@ -3424,7 +3437,12 @@ BEGIN
   END IF;
   IF NOT EXISTS(SELECT 1 FROM private.work_items
     WHERE status IN ('pending','failed') AND due_at<=now()
-      OR status='running' AND lease_until<=now()) THEN RETURN v_count; END IF;
+      OR status='running' AND lease_until<=now()) THEN
+    -- Evaluate alerts only after admission and before returning, so a freshly queued root has its startup window.
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+    RETURN v_count;
+  END IF;
   LOOP
     -- Once a person's write waits on this turn's locks, the turn starts no more items.
     -- Its first item always runs, so every turn makes progress.
@@ -3452,6 +3470,9 @@ BEGIN
     END;
     v_count:=v_count+1;
   END LOOP;
+  -- Alert writes lock refresh run rows; run them only after every claim has taken publication state first.
+  BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   RETURN v_count;
 END;
 $$;
@@ -3756,7 +3777,7 @@ REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_p
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_pick_slot_inputs(uuid,boolean),
   public.complete_pick_prediction_refresh(text,bigint) TO service_role;
 REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),private.ensure_pick_refresh_run(text,text),
-  private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
+  private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint,uuid),
   private.continue_pick_source_completion(text,bigint),private.pick_work_lease_current(bigint,uuid,boolean,boolean),
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
   private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),

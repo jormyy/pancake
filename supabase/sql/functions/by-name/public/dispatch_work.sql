@@ -25,19 +25,16 @@ BEGIN
   IF clock_timestamp()-v_started>=interval '2 seconds' THEN RETURN v_count; END IF;
   IF v_level='normal' THEN
     PERFORM private.enqueue_scheduled_work(now());
-    -- Evaluate alerts only after normal admission so a freshly queued root has its bounded startup window.
-    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   ELSE
     IF v_level='paused' THEN
-      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
-      IF NOT FOUND THEN RETURN v_count; END IF;
+      IF NOT FOUND THEN
+        BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+        EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+        RETURN v_count;
+      END IF;
     ELSE
-      BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
-      EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
       PERFORM private.enqueue_stats_sync_dispatch(now());
       PERFORM private.enqueue_edge_invocation_reconcile(now());
     END IF;
@@ -110,7 +107,12 @@ BEGIN
   END IF;
   IF NOT EXISTS(SELECT 1 FROM private.work_items
     WHERE status IN ('pending','failed') AND due_at<=now()
-      OR status='running' AND lease_until<=now()) THEN RETURN v_count; END IF;
+      OR status='running' AND lease_until<=now()) THEN
+    -- Evaluate alerts only after admission and before returning, so a freshly queued root has its startup window.
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+    RETURN v_count;
+  END IF;
   LOOP
     -- Once a person's write waits on this turn's locks, the turn starts no more items.
     -- Its first item always runs, so every turn makes progress.
@@ -138,6 +140,9 @@ BEGIN
     END;
     v_count:=v_count+1;
   END LOOP;
+  -- Alert writes lock refresh run rows; run them only after every claim has taken publication state first.
+  BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   RETURN v_count;
 END;
 $$;

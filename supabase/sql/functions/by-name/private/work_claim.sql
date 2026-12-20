@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE; v_skipped bigint[]:=ARRAY[]::bigint[];
+  v_reclaimed bigint[]; v_reclaimed_id bigint; v_superseded boolean;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
@@ -22,30 +23,37 @@ BEGIN
         OR (member.kind='trade-revaluation-scan' AND member.payload->>'sourcePublication'='true'))) THEN
       PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     END IF;
-    -- Lock and temporarily extend every expired row in the token group so the lease checks accept lost-attempt
-    -- accounting for each row; rows locked by another transaction are left to that transaction.
+    -- Lock only rows that are actually expired under this token, skipping any another transaction holds. Live
+    -- siblings whose deadline is close are never reclaimed.
+    v_reclaimed:=ARRAY[]::bigint[];
     FOR v_group IN SELECT member.id FROM private.work_items member
       WHERE member.lease_token=v_item.lease_token AND member.status='running' AND member.lease_until<=now()
-      ORDER BY member.id
+      ORDER BY (member.invocation_key IS NOT NULL) DESC,member.id
+      FOR UPDATE SKIP LOCKED
     LOOP
-      PERFORM 1 FROM private.work_items locked WHERE locked.id=v_group.id
-        AND locked.status='running' AND locked.lease_until<=now() FOR UPDATE SKIP LOCKED;
-      IF FOUND THEN
-        UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_group.id;
+      v_reclaimed:=array_append(v_reclaimed,v_group.id);
+    END LOOP;
+    -- Account exactly the locked lost attempts once under the original token before any finish; superseded source
+    -- children stay retired without an outcome, matching owner cleanup.
+    FOREACH v_reclaimed_id IN ARRAY v_reclaimed LOOP
+      SELECT EXISTS(
+        SELECT 1 FROM private.work_items member
+         WHERE member.id=v_reclaimed_id AND member.kind='pick-predictions'
+           AND NULLIF(member.payload->>'sourceVersion','') IS NOT NULL
+           AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+                  AND state.content_sha256=member.payload->>'sourceVersion')
+             OR (NOT (COALESCE(member.payload->>'generation','')='' AND member.league_id IS NULL)
+               AND COALESCE(member.payload->>'generation','')<>private.pick_source_generation()))) INTO v_superseded;
+      IF NOT COALESCE(v_superseded,false) THEN
+        PERFORM private.record_pick_work_outcome(v_reclaimed_id,0,0,0,NULL,NULL,NULL,'Worker lease expired',0,false,NULL,v_item.lease_token);
       END IF;
     END LOOP;
-    -- Account each lost attempt once, then finish keyed owners first so their attached children are closed by the
-    -- ordinary owner cleanup without charging retries twice.
-    FOR v_exp IN SELECT member.id,member.invocation_key FROM private.work_items member
-      WHERE member.lease_token=v_item.lease_token AND member.status='running'
-        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
-      ORDER BY member.id
-    LOOP
-      PERFORM private.record_pick_work_outcome(v_exp.id,0,0,0,NULL,NULL,NULL,'Worker lease expired',0,false);
-    END LOOP;
+    UPDATE private.work_items SET lease_until=now()+interval '1 second'
+      WHERE id=ANY(v_reclaimed);
+    -- Finish keyed owners first so their attached children close through ordinary owner cleanup with backoff and
+    -- terminal failure intact; already finished children in the reclaimed set simply return false.
     FOR v_exp IN SELECT member.id FROM private.work_items member
-      WHERE member.lease_token=v_item.lease_token AND member.status='running'
-        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
+      WHERE member.id=ANY(v_reclaimed)
       ORDER BY (member.invocation_key IS NOT NULL) DESC,member.id
     LOOP
       PERFORM private.work_finish(v_exp.id,v_item.lease_token,'Worker lease expired');

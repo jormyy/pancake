@@ -247,7 +247,7 @@ DROP FUNCTION public.pick_refresh_dashboard();
 DROP FUNCTION public.record_pick_coverage_alerts(timestamptz);
 DROP FUNCTION private.pick_work_lease_current(bigint,uuid,boolean,boolean);
 DROP FUNCTION private.ensure_pick_refresh_run(text,text);
-DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint);
+DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint,uuid);
 DROP FUNCTION private.continue_pick_source_completion(text,bigint);
 DROP FUNCTION private.retain_pick_refresh_runs(timestamptz);
 DROP FUNCTION private.pick_source_generation();
