@@ -152,9 +152,27 @@ BEGIN
             OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
               AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
               AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-                ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))))
+                ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))
+            OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))))
       THEN now() ELSE completed_at END
     WHERE path='daily' AND revision=run_day::text;
+  -- A day that just completed its scan but cannot close (for example an uncleaned removed slot behind a retained
+  -- key) reuses the completed-scan recovery path so it keeps durable runnable work instead of sitting open.
+  IF NOT has_more AND EXISTS(SELECT 1 FROM private.pick_refresh_runs day WHERE day.path='daily'
+    AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL)
+    AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status IN ('pending','running','failed')) THEN
+    PERFORM public.enqueue_pick_slot_projections();
+  END IF;
   SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
     AND item.status='running' ORDER BY item.id DESC LIMIT 1;
   -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other

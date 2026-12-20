@@ -1,6 +1,7 @@
--- Bounded per-league coverage evidence: qualifying picks are round 1-3 picks with a real slot or an unused simulated
--- slot matching the team count, exactly as the released barrier defines them. Eligibility revisions are advanced by
--- write triggers rather than hashing membership here, so this terminal check reads only picks and slots.
+-- Bounded per-league coverage evidence: qualifying picks are round 1-3 picks with a real slot, an unused simulated
+-- slot matching the team count, or a used pick whose removed slot still retains any price field for cleanup.
+-- Eligibility revisions are advanced by write triggers rather than hashing membership here, so this terminal check
+-- reads only picks and slots.
 CREATE OR REPLACE FUNCTION private.pick_source_coverage(p_league_id uuid,p_source text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH eligible AS (

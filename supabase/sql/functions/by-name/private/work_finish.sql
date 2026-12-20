@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false; v_clean boolean:=true;
+DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false; v_clean boolean:=true; v_cleanup boolean:=false;
   v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
@@ -93,14 +93,9 @@ BEGIN
     IF FOUND THEN
       SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
         FROM public.get_dynasty_pick_values(v_item.league_id) INTO v_band_basis;
-    END IF;
-    IF FOUND AND (v_progress.band_basis='reset'
-      OR v_progress.priced_revision_min IS DISTINCT FROM v_progress.priced_revision_max
-      OR (v_progress.priced_revision_min IS NOT NULL AND (
-        v_progress.priced_revision_min IS DISTINCT FROM COALESCE(v_revision,0)
-        OR v_progress.priced_revision_max IS DISTINCT FROM COALESCE(v_revision,0)))
-      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM v_band_basis)
-      OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+      -- Removed-slot cleanup may remain while a live history successor still covers those later pick IDs; only
+      -- terminal coverage or a skipped range needs an immediate restart.
+      SELECT EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
           SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
           WHERE draft_slot.draft_pick_id=pick.id
             AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
@@ -109,7 +104,34 @@ BEGIN
           AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
           OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
           OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
-          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))) THEN
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))
+        AND NOT EXISTS(SELECT 1 FROM private.work_items active
+          WHERE active.kind='pick-slot-projections' AND active.league_id=v_item.league_id
+            AND active.id<>v_item.id AND active.status IN ('pending','running','failed')
+            AND NOT COALESCE((active.payload->>'supersededByReset')::boolean,false)
+            AND active.payload->>'day'=v_item.payload->>'day'
+            AND (active.payload->>'historyStage'='history' OR active.payload ? 'historyAfter')
+            AND NOT EXISTS(SELECT 1 FROM public.draft_picks gap LEFT JOIN LATERAL (
+                SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+                WHERE draft_slot.draft_pick_id=gap.id
+                  AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+                ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+              WHERE gap.league_id=v_item.league_id AND gap.round BETWEEN 1 AND 3 AND gap.is_used
+                AND slot.pick_in_round IS NULL AND gap.id<=COALESCE(NULLIF(active.payload->>'historyAfter','')::uuid,
+                  '00000000-0000-0000-0000-000000000000'::uuid)
+                AND (gap.prediction_source_sha256 IS NOT NULL OR gap.prediction_version IS NOT NULL
+                  OR gap.predicted_trade_value IS NOT NULL OR gap.predicted_value_bands IS NOT NULL
+                  OR gap.predicted_tier_odds IS NOT NULL OR gap.prediction_details IS NOT NULL
+                  OR gap.predicted_at IS NOT NULL)))
+      INTO v_cleanup;
+    END IF;
+    IF FOUND AND (v_progress.band_basis='reset'
+      OR v_progress.priced_revision_min IS DISTINCT FROM v_progress.priced_revision_max
+      OR (v_progress.priced_revision_min IS NOT NULL AND (
+        v_progress.priced_revision_min IS DISTINCT FROM COALESCE(v_revision,0)
+        OR v_progress.priced_revision_max IS DISTINCT FROM COALESCE(v_revision,0)))
+      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM v_band_basis)
+      OR v_cleanup) THEN
       -- Bound recovery attempts per effective basis (band digest and league revision), so a changed floor cannot
       -- consume another basis's attempts and an exhausted basis stays visibly reset instead of passing completion.
       SELECT min(candidate) INTO v_attempt FROM generate_series(1,3) candidate

@@ -53,7 +53,7 @@ BEGIN
         -- current-stage item are carried through later yields so budget deferral does not reset the count.
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF v_stage='history' AND progress.stage='history'
+      ELSIF progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN
@@ -79,7 +79,8 @@ BEGIN
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
         IF v_id IS NOT NULL THEN
-          IF COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+          IF v_stage='history'
+            AND COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
             UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
               WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
                 AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;

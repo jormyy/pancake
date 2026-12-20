@@ -50,7 +50,7 @@ SELECT pg_temp.check_rules(page->>'hasMore'='false' AND page->>'nextCursor'=f.us
   'the history page exposes a stable terminal cursor') FROM scheduling_fixture f,public.get_pick_prediction_page(f.league_id) page;
 
 DO $$
-DECLARE f record; page jsonb; rows jsonb; result jsonb; continuation bigint;
+DECLARE f record; page jsonb; rows jsonb; result jsonb; continuation bigint; old_ts timestamptz;
 BEGIN
   SELECT * INTO f FROM scheduling_fixture;
   page:=public.get_pick_prediction_page(f.league_id);
@@ -66,6 +66,15 @@ BEGIN
   result:=public.save_pick_price_page(f.league_id,rows,(page->>'readAt')::timestamptz,f.source,
     (page->>'membership'),f.work_id);
   PERFORM pg_temp.check_rules(result->>'updated'='0','identical history replay writes nothing');
+  -- Simulate the stored timestamp from an earlier committed transaction: an unchanged replay must preserve it.
+  PERFORM set_config('pancake.pick_slot_refresh',f.league_id::text,true);
+  UPDATE public.draft_picks SET predicted_at=now()-interval '1 day' WHERE id=f.used_pick;
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
+  SELECT predicted_at INTO old_ts FROM public.draft_picks WHERE id=f.used_pick;
+  result:=public.save_pick_price_page(f.league_id,rows,(page->>'readAt')::timestamptz,f.source,
+    (page->>'membership'),f.work_id);
+  PERFORM pg_temp.check_rules(result->>'updated'='0' AND (SELECT predicted_at=old_ts FROM public.draft_picks WHERE id=f.used_pick),
+    'an unchanged history replay in a later transaction preserves its stored timestamp');
   UPDATE private.work_items SET lease_token=gen_random_uuid(),invocation_key='11111111-1111-4111-8111-111111111111'
     WHERE id=f.work_id;
   PERFORM set_config('request.headers','{"x-pancake-work-key":"22222222-2222-4222-8222-222222222222"}',true);
@@ -699,6 +708,115 @@ BEGIN
     AND (SELECT count(DISTINCT id)=before_count FROM unnest(collected) id)
     AND NOT EXISTS(SELECT 1 FROM unnest(eligible) id WHERE id<>ALL(collected)),
     'rotated pages visit every eligible league exactly once across the wrap boundary');
+END;
+$$;
+
+
+DO $$
+DECLARE f record; gap uuid:='20000000-0000-4000-8000-0000000000b1'; cursor uuid:='10000000-0000-4000-8000-000000000001';
+  digest text; rev bigint; leaf bigint; token uuid:=gen_random_uuid(); history_work bigint; day text:='2093-04-01';
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  PERFORM set_config('request.jwt.claim.role','service_role',true);
+  SELECT * INTO f FROM scheduling_fixture;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,used_at,
+    predicted_trade_value,predicted_at,prediction_source_sha256,prediction_version)
+    VALUES(gap,f.league_id,2081,1,f.member_ids[1],f.member_ids[1],true,now(),700,now(),'scheduler-source','slot-sim-v1');
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+    FROM public.get_dynasty_pick_values(f.league_id) INTO digest;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,band_basis,
+    priced_revision_min,priced_revision_max,stage,stage_cursor)
+    VALUES('daily',day,'',f.league_id,true,digest,rev,rev,'history',cursor);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r30-cleanup-leaf',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes') RETURNING id INTO leaf;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status)
+    VALUES('pick-slot-projections','r30-history-next',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text),'pending')
+    RETURNING id INTO history_work;
+  PERFORM private.work_finish(leaf,token);
+  PERFORM pg_temp.check_rules((SELECT status='pending' FROM private.work_items WHERE id=history_work)
+    AND (SELECT band_basis=digest AND stage='history' FROM private.pick_refresh_league_progress
+      WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id),
+    'a live history successor covering the remaining removed slot keeps daily progress running');
+END;
+$$;
+
+DO $$
+DECLARE f record; gap uuid:='20000000-0000-4000-8000-0000000000b1'; day text:='2093-04-02'; root bigint;
+  root_token uuid:=gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM scheduling_fixture;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_started,cursor,scan_complete)
+    VALUES('daily',day,'',true,'ffffffff-ffff-ffff-ffff-ffffffffffff',false);
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    VALUES('daily',day,'',f.league_id,true);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections',day,NULL,jsonb_build_object('day',day,'coordinator',true),
+      'running',root_token,now()+interval '5 minutes') RETURNING id INTO root;
+  PERFORM public.enqueue_pick_slot_projections();
+  PERFORM pg_temp.check_rules((SELECT scan_complete AND completed_at IS NULL FROM private.pick_refresh_runs
+      WHERE path='daily' AND revision=day)
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id=f.league_id AND item.payload->>'day'=day
+      AND item.key LIKE day||':recover:'||f.league_id::text||':%' AND item.status='pending'),
+    'final daily admission cannot close on uncleaned removed slots and keeps bounded recovery runnable');
+END;
+$$;
+
+DO $$
+DECLARE f record; day text:='2093-04-03'; cursor uuid:='30000000-0000-4000-8000-000000000001';
+  current_work bigint; current_token uuid:=gen_random_uuid(); completed_work bigint; returned bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM scheduling_fixture;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor)
+    VALUES('daily',day,'',f.league_id,true,'history',cursor);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r30-current-replay',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',current_token,now()+interval '5 minutes')
+    RETURNING id INTO current_work;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
+    VALUES('pick-slot-projections','r30-history-completed',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text,
+        'historyRetries',7),'succeeded',now())
+    RETURNING id INTO completed_work;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
+  PERFORM pg_temp.check_rules(returned=completed_work
+    AND (SELECT (payload->>'historyRetries')::int=7 FROM private.work_items WHERE id=completed_work)
+    AND (SELECT count(*)=2 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id
+      AND payload->>'day'=day),
+    'a replayed current yield reuses the completed history descendant without spending its retry allowance');
+END;
+$$;
+
+DO $$
+DECLARE f record; gap uuid:='20000000-0000-4000-8000-0000000000c2'; gen text; source text:='legacy-modern-gap';
+BEGIN
+  SELECT * INTO f FROM scheduling_fixture;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,used_at,
+    predicted_trade_value,predicted_at,prediction_source_sha256,prediction_version)
+    VALUES(gap,f.league_id,2082,1,f.member_ids[1],f.member_ids[1],true,now(),700,now(),source,'slot-sim-v1');
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at=now() WHERE id;
+  PERFORM private.start_pick_source_run(source);
+  SELECT run.generation INTO gen FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=source;
+  UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=source;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    VALUES('source',source,gen,f.league_id,true);
+  PERFORM pg_temp.check_rules(NOT public.complete_pick_prediction_refresh(source),
+    'a no-work-id legacy completion cannot bypass modern removed-slot cleanup gaps on an existing run');
+  PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs
+      WHERE path='source' AND revision=source)
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+      AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
+      AND item.status='pending'),
+    'the existing modern run keeps bounded repair work instead of releasing through the legacy path');
 END;
 $$;
 

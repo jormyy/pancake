@@ -129,29 +129,46 @@ BEGIN
       CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_details END AS next_details,
       CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_version END AS next_prediction_version,
       CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_source_sha256 END AS next_source,
-      CASE WHEN price.row->>'priced'='true' THEN now() WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.predicted_at END AS next_predicted_at,
-      price.row->>'priced'='true' AS is_priced
+      price.row->>'priced'='true' AS is_priced,
+      (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) AS is_removed,
+      pick.predicted_tier_odds AS old_tier_odds,pick.predicted_trade_value AS old_value,
+      pick.predicted_value_bands AS old_bands,pick.prediction_details AS old_details,
+      pick.prediction_version AS old_prediction_version,pick.prediction_source_sha256 AS old_source,
+      pick.predicted_at AS old_predicted_at
     FROM price_input price JOIN public.draft_picks pick ON pick.id=price.id AND pick.league_id=p_league_id AND pick.is_used
+  ), prepared AS MATERIALIZED (
+    SELECT calculated.*,
+      CASE WHEN calculated.is_priced THEN
+        CASE WHEN calculated.next_tier_odds IS DISTINCT FROM calculated.old_tier_odds
+          OR calculated.next_value IS DISTINCT FROM calculated.old_value
+          OR calculated.next_bands IS DISTINCT FROM calculated.old_bands
+          OR calculated.next_details IS DISTINCT FROM calculated.old_details
+          OR calculated.next_prediction_version IS DISTINCT FROM calculated.old_prediction_version
+          OR calculated.next_source IS DISTINCT FROM calculated.old_source
+          THEN now() ELSE calculated.old_predicted_at END
+        WHEN p_source_version IS NULL OR calculated.is_removed THEN NULL
+        ELSE calculated.old_predicted_at END AS next_predicted_at
+    FROM calculated
   ), saved AS (
     UPDATE public.draft_picks pick SET
-      predicted_tier_odds=calculated.next_tier_odds,predicted_trade_value=calculated.next_value,
-      predicted_value_bands=calculated.next_bands,prediction_details=calculated.next_details,
-      prediction_version=calculated.next_prediction_version,
-      predicted_at=calculated.next_predicted_at,
-      prediction_source_sha256=calculated.next_source
-    FROM calculated WHERE pick.id=calculated.id AND (
-      pick.predicted_tier_odds IS DISTINCT FROM calculated.next_tier_odds
-      OR pick.predicted_trade_value IS DISTINCT FROM calculated.next_value
-      OR pick.predicted_value_bands IS DISTINCT FROM calculated.next_bands
-      OR pick.prediction_details IS DISTINCT FROM calculated.next_details
-      OR pick.prediction_version IS DISTINCT FROM calculated.next_prediction_version
-      OR pick.prediction_source_sha256 IS DISTINCT FROM calculated.next_source
-      OR pick.predicted_at IS DISTINCT FROM calculated.next_predicted_at)
-    RETURNING pick.id,calculated.is_priced
+      predicted_tier_odds=prepared.next_tier_odds,predicted_trade_value=prepared.next_value,
+      predicted_value_bands=prepared.next_bands,prediction_details=prepared.next_details,
+      prediction_version=prepared.next_prediction_version,
+      predicted_at=prepared.next_predicted_at,
+      prediction_source_sha256=prepared.next_source
+    FROM prepared WHERE pick.id=prepared.id AND (
+      pick.predicted_tier_odds IS DISTINCT FROM prepared.next_tier_odds
+      OR pick.predicted_trade_value IS DISTINCT FROM prepared.next_value
+      OR pick.predicted_value_bands IS DISTINCT FROM prepared.next_bands
+      OR pick.prediction_details IS DISTINCT FROM prepared.next_details
+      OR pick.prediction_version IS DISTINCT FROM prepared.next_prediction_version
+      OR pick.prediction_source_sha256 IS DISTINCT FROM prepared.next_source
+      OR pick.predicted_at IS DISTINCT FROM prepared.next_predicted_at)
+    RETURNING pick.id,prepared.is_priced
   )
   SELECT (SELECT count(*) FROM saved),(SELECT count(*) FILTER (WHERE is_priced) FROM saved),
-    (SELECT count(*) FILTER (WHERE is_priced) FROM calculated),
-    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE is_priced)
+    (SELECT count(*) FILTER (WHERE is_priced) FROM prepared),
+    (SELECT COALESCE(array_agg(id),'{}') FROM prepared WHERE is_priced)
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history');
