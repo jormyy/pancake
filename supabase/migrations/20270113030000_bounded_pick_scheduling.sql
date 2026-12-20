@@ -2931,7 +2931,7 @@ DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generat
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
   v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0);
-  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[]; v_band_changed boolean:=false; v_history_save boolean:=p_save_kind='history'; v_reset_basis boolean:=false;
+  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[]; v_band_changed boolean:=false; v_history_save boolean:=p_save_kind='history'; v_reset_basis boolean:=false; v_advanced boolean:=false;
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -2966,6 +2966,11 @@ BEGIN
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
       v_reset:=true;
     END IF;
+    -- Clear no-progress deferral only when this save advances the verified position or completes a stage.
+    v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false)
+      OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage IS DISTINCT FROM 'history' OR stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
+      OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR v_reset OR stored.terminal_state IS NOT NULL
+        OR p_input_revision > COALESCE(stored.priced_revision_max,0)));
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
@@ -2994,6 +2999,11 @@ BEGIN
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN v_reset_basis THEN NULL WHEN p_input_revision IS NULL THEN stored.priced_revision_max
         WHEN v_reset THEN p_input_revision ELSE GREATEST(COALESCE(stored.priced_revision_max,p_input_revision),p_input_revision) END,
+      defer_stage=CASE WHEN v_advanced THEN NULL ELSE defer_stage END,
+      defer_cursor=CASE WHEN v_advanced THEN NULL ELSE defer_cursor END,
+      defer_count=CASE WHEN v_advanced THEN 0 ELSE defer_count END,
+      defer_until=CASE WHEN v_advanced THEN NULL ELSE defer_until END,
+      defer_exhausted=CASE WHEN v_advanced THEN false ELSE defer_exhausted END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE

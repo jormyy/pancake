@@ -444,6 +444,8 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         prefixBytes = JSON.stringify(projected).length
       } else {
+        // Reserve headroom before the fallback read itself, not only after it returns.
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
         const fallback = await rpc('get_pick_prediction_inputs', {
           p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
         }) as PickPredictionInput | null
@@ -451,7 +453,6 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
           return { updated: 0, projected: 0, priced: 0, bytes: fallback ? JSON.stringify(fallback).length : 0, stale: 'source' }
         }
         validatePricingInput(fallback)
-        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
         const rows = buildPriceRows(fallback)
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
