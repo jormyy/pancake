@@ -13,11 +13,12 @@ BEGIN
   LOOP
     EXIT WHEN progress_count>=20000;
     DELETE FROM private.pick_refresh_league_progress progress
-      WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
+      USING (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
         WHERE candidate.path=v_run.path AND candidate.revision=v_run.revision
           AND candidate.generation<>(SELECT run.generation FROM private.pick_refresh_runs run
             WHERE run.path=v_run.path AND run.revision=v_run.revision)
-        ORDER BY candidate.updated_at,candidate.league_id LIMIT 20000-progress_count);
+        ORDER BY candidate.updated_at,candidate.league_id LIMIT LEAST(5000,20000-progress_count)) victim
+      WHERE progress.ctid=victim.ctid;
     GET DIAGNOSTICS v_deleted=ROW_COUNT;
     progress_count:=progress_count+v_deleted;
   END LOOP;
@@ -32,9 +33,10 @@ BEGIN
   LOOP
     EXIT WHEN progress_count>=20000;
     DELETE FROM private.pick_refresh_league_progress progress
-      WHERE progress.ctid IN (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
+      USING (SELECT candidate.ctid FROM private.pick_refresh_league_progress candidate
         WHERE candidate.path=v_run.path AND candidate.revision=v_run.revision
-        ORDER BY candidate.updated_at,candidate.league_id LIMIT 20000-progress_count);
+        ORDER BY candidate.updated_at,candidate.league_id LIMIT LEAST(5000,20000-progress_count)) victim
+      WHERE progress.ctid=victim.ctid;
     GET DIAGNOSTICS v_deleted=ROW_COUNT;
     progress_count:=progress_count+v_deleted;
   END LOOP;
@@ -59,15 +61,15 @@ BEGIN
   -- Scoped scan revisions for removed or deleted leagues do not accumulate forever; bounded candidates use typed uuid
   -- primary-key lookups instead of scanning every league and season per scope.
   DELETE FROM private.trade_input_revisions revisions
-    WHERE revisions.ctid IN (
-      SELECT candidate.ctid FROM private.trade_input_revisions candidate
+    USING (SELECT candidate.ctid FROM private.trade_input_revisions candidate
       WHERE candidate.scope LIKE 'scan:%'
         AND candidate.scope ~ '^scan:[0-9a-fA-F-]{36}$'
         AND NOT EXISTS(SELECT 1 FROM public.leagues league
           WHERE league.id=substring(candidate.scope FROM 6)::uuid AND league.deleted_at IS NULL)
         AND NOT EXISTS(SELECT 1 FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id
           WHERE season.id=substring(candidate.scope FROM 6)::uuid AND league.deleted_at IS NULL)
-      LIMIT 1000);
+      LIMIT 1000) victim
+    WHERE revisions.ctid=victim.ctid;
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count);
