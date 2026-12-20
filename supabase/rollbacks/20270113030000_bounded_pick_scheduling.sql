@@ -108,10 +108,10 @@ WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4
 ON CONFLICT DO NOTHING;
 DELETE FROM private.retention_status WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors');
+   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions');
 DELETE FROM private.retention_rules WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors');
+   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions');
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;

@@ -1,6 +1,6 @@
 CREATE OR REPLACE FUNCTION private.retain_pick_refresh_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout='100ms' SET statement_timeout='3s' AS $$
-DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint;
+DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0;
 BEGIN
   -- Superseded generation progress is drained first in bounded batches, locking its parent run row before rows;
   -- remaining progress of runs completed more than 90 days ago is drained next under the same locked parent.
@@ -65,7 +65,10 @@ BEGIN
           AND item.status IN ('pending','running','failed')
           AND item.payload->>'seasonId'=candidate.league_season_id::text)
       ORDER BY candidate.updated_at LIMIT 1000);
+  GET DIAGNOSTICS scan_progress_count=ROW_COUNT;
+  -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
-    'private.pick_refresh_league_progress',progress_count);
+    'private.pick_refresh_league_progress',progress_count,
+    'private.trade_revaluation_scan_progress',scan_progress_count);
 END;
 $$;

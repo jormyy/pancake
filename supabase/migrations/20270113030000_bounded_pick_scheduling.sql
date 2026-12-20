@@ -161,7 +161,9 @@ INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_orde
   ('private.pick_refresh_runs','Completed daily and source runs: 90 days; 1000 completed runs per batch','retain_pick_refresh_runs',161),
   ('private.pick_refresh_league_progress','Completed league progress: 90 days; 20000 rows per batch including superseded generations',NULL,162),
   ('private.pick_refresh_league_revisions','Current per-league pricing revision: retained while its league exists',NULL,163),
-  ('private.pick_refresh_scan_cursors','Persistent rotation cursor per refresh path: two rows total',NULL,164)
+  ('private.pick_refresh_scan_cursors','Persistent rotation cursor per refresh path: two rows total',NULL,164),
+  ('private.trade_revaluation_scan_progress','Abandoned scan prefixes: deleted after 1 day idle when no scan is active; otherwise season-lifetime with league_seasons cascade','retain_pick_refresh_runs',165),
+  ('private.trade_revaluation_scan_consumptions','Final scan consumption evidence: retained for the season lifetime and removed with its league_seasons cascade',NULL,166)
 ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule,worker=EXCLUDED.worker,run_order=EXCLUDED.run_order;
 INSERT INTO private.retention_status(relation_name) VALUES
   ('private.pick_refresh_runs')
@@ -4756,7 +4758,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.retain_pick_refresh_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout='100ms' SET statement_timeout='3s' AS $$
-DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint;
+DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0;
 BEGIN
   -- Superseded generation progress is drained first in bounded batches, locking its parent run row before rows;
   -- remaining progress of runs completed more than 90 days ago is drained next under the same locked parent.
@@ -4821,8 +4823,11 @@ BEGIN
           AND item.status IN ('pending','running','failed')
           AND item.payload->>'seasonId'=candidate.league_season_id::text)
       ORDER BY candidate.updated_at LIMIT 1000);
+  GET DIAGNOSTICS scan_progress_count=ROW_COUNT;
+  -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
-    'private.pick_refresh_league_progress',progress_count);
+    'private.pick_refresh_league_progress',progress_count,
+    'private.trade_revaluation_scan_progress',scan_progress_count);
 END;
 $$;
 
