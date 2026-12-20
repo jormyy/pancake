@@ -5,12 +5,17 @@
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
-  v_target record; v_try integer; v_orphan record;
+  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
     AND (item.kind IN ('pick-predictions','pick-source-completion')
-      OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true'))) THEN
+      OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true')))
+    OR EXISTS(SELECT 1 FROM private.work_items child JOIN private.work_items owner ON owner.id=p_id
+      WHERE child.lease_token=owner.lease_token AND child.id<>owner.id AND child.status='running'
+        AND child.invocation_key IS NULL AND owner.invocation_key IS NOT NULL
+        AND (child.kind IN ('pick-predictions','pick-source-completion')
+          OR (child.kind='trade-revaluation-scan' AND child.payload->>'sourcePublication'='true'))) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   UPDATE private.work_items SET
@@ -31,12 +36,27 @@ BEGIN
   -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
   -- the three-attempt limit and backoff, records its outcome and, when exhausted, reconciles source coverage.
   IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
-    FOR v_orphan IN SELECT child.id FROM private.work_items child
+    v_headers:=current_setting('request.headers',true);
+    -- The attached child no longer has a running keyed owner; authenticate its lost attempt as the lease itself,
+    -- then restore request headers for the rest of the finish.
+    PERFORM set_config('request.headers','',true);
+    FOR v_orphan IN SELECT child.id,child.kind,child.league_id,child.payload FROM private.work_items child
       WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running'
       ORDER BY child.id
     LOOP
+      SELECT COALESCE(v_orphan.kind='pick-predictions' AND NULLIF(v_orphan.payload->>'sourceVersion','') IS NOT NULL
+        AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+            AND state.content_sha256=v_orphan.payload->>'sourceVersion')
+          OR (NOT (COALESCE(v_orphan.payload->>'generation','')='' AND v_orphan.league_id IS NULL)
+            AND COALESCE(v_orphan.payload->>'generation','')<>private.pick_source_generation())),false) INTO v_superseded;
+      UPDATE private.work_items SET payload=payload-'ownerInvocation' WHERE id=v_orphan.id;
+      IF NOT v_superseded THEN
+        PERFORM private.record_pick_work_outcome(v_orphan.id,0,0,0,NULL,NULL,NULL,
+          'Owner finished before attached child',0,false);
+      END IF;
       PERFORM private.work_finish(v_orphan.id,p_token,'Owner finished before attached child');
     END LOOP;
+    PERFORM set_config('request.headers',COALESCE(v_headers,''),true);
   END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
@@ -171,7 +191,7 @@ BEGIN
               completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
               last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
               payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
-              WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id AND retired.id<>v_item.id
+              WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id
                 AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
                   AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
                 AND retired.payload->>'day'=v_item.payload->>'day'
@@ -185,7 +205,6 @@ BEGIN
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
       AND run.scan_complete AND run.completed_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-        AND pending.id<>v_item.id
         AND NOT (pending.status='dead' AND pending.last_error='Superseded by pricing basis reset')
         AND pending.status<>'succeeded' AND pending.payload->>'day'=run.revision)
       AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress

@@ -18,6 +18,8 @@ BEGIN
     THEN RETURN false; END IF;
   -- The invoking owner is always the keyed parent; a keyed row presented as the child is a reversed attempt.
   IF item.invocation_key IS NOT NULL THEN RETURN false; END IF;
+  IF NULLIF(item.payload->>'ownerInvocation','') IS NOT NULL AND (v_invocation IS NULL
+    OR item.payload->>'ownerInvocation' IS DISTINCT FROM v_invocation) THEN RETURN false; END IF;
   IF v_invocation IS NULL THEN
     IF parent.invocation_key IS NOT NULL THEN RETURN false; END IF;
     -- An unkeyed sibling sharing a live keyed owner's token is not a genuine legacy pair.

@@ -64,6 +64,8 @@ BEGIN
             AND existing.status IN ('succeeded','pending','running','failed')
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
+            AND existing.payload->>'fromWorkId'=p_work_id::text
+            AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
@@ -93,7 +95,7 @@ BEGIN
   v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
     WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
-  v_payload:=(item.payload-'historyAfter')||jsonb_build_object('fromWorkId',p_work_id,
+  v_payload:=(item.payload-'historyAfter'-'supersededByReset'-'ownerInvocation')||jsonb_build_object('fromWorkId',p_work_id,
     'historyStage',v_effective_stage,'historyRetries',v_retries);
   IF v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN

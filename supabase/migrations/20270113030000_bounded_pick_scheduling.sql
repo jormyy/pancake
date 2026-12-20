@@ -136,6 +136,11 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   -- Modern attached children carry the parent's token without a key of their own, so a missing header cannot
   -- authenticate them; genuine legacy rows have neither an invocation key nor a keyed owner on their token.
+  -- Children attached by the modern batch path carry positive owner identity. After cascading owner deletion no
+  -- keyed owner remains, so absence of an owner can no longer be treated as legacy; marker-less rows keep legacy support.
+  IF v_item.invocation_key IS NULL AND NULLIF(v_item.payload->>'ownerInvocation','') IS NOT NULL THEN
+    IF invocation IS NULL OR v_item.payload->>'ownerInvocation' IS DISTINCT FROM invocation THEN RETURN false; END IF;
+  END IF;
   IF invocation IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items owner WHERE owner.lease_token=v_item.lease_token
       AND owner.invocation_key IS NOT NULL AND owner.status='running' AND owner.lease_until>clock_timestamp()) THEN
@@ -1141,6 +1146,10 @@ BEGIN
   END IF;
   terminal:=NOT p_continued;
   v_success:=p_error IS NULL AND p_stale IS NULL AND p_unsupported IS NULL;
+  -- Match start_pick_source_run's run-before-progress lock order so a standalone outcome cannot deadlock a publication.
+  PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=covered_path AND run.revision=covered_revision
+    AND run.generation=covered_generation FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
   SELECT * INTO stored FROM private.pick_refresh_league_progress
     WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
       AND league_id=item.league_id FOR UPDATE;
@@ -1267,7 +1276,8 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE private.work_items target SET status='running',attempts=target.attempts+1,
     lease_token=parent.lease_token,lease_until=parent.lease_until,invocation_key=NULL,pick_metrics_attempt=NULL,
-    pick_unsupported=false,pick_continued=false,pick_saved=false
+    pick_unsupported=false,pick_continued=false,pick_saved=false,
+    payload=CASE WHEN parent.invocation_key IS NOT NULL THEN target.payload||jsonb_build_object('ownerInvocation',parent.invocation_key) ELSE target.payload-'ownerInvocation' END
     WHERE target.id=item.id AND target.status IN ('pending','failed') RETURNING * INTO item;
   UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=item.kind;
 
@@ -1342,6 +1352,8 @@ BEGIN
             AND existing.status IN ('succeeded','pending','running','failed')
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
+            AND existing.payload->>'fromWorkId'=p_work_id::text
+            AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
@@ -1371,7 +1383,7 @@ BEGIN
   v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
     WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
-  v_payload:=(item.payload-'historyAfter')||jsonb_build_object('fromWorkId',p_work_id,
+  v_payload:=(item.payload-'historyAfter'-'supersededByReset'-'ownerInvocation')||jsonb_build_object('fromWorkId',p_work_id,
     'historyStage',v_effective_stage,'historyRetries',v_retries);
   IF v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN
@@ -1453,6 +1465,8 @@ BEGIN
     THEN RETURN false; END IF;
   -- The invoking owner is always the keyed parent; a keyed row presented as the child is a reversed attempt.
   IF item.invocation_key IS NOT NULL THEN RETURN false; END IF;
+  IF NULLIF(item.payload->>'ownerInvocation','') IS NOT NULL AND (v_invocation IS NULL
+    OR item.payload->>'ownerInvocation' IS DISTINCT FROM v_invocation) THEN RETURN false; END IF;
   IF v_invocation IS NULL THEN
     IF parent.invocation_key IS NOT NULL THEN RETURN false; END IF;
     -- An unkeyed sibling sharing a live keyed owner's token is not a genuine legacy pair.
@@ -1501,6 +1515,8 @@ BEGIN
   IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
     THEN RETURN false; END IF;
   IF item.invocation_key IS NOT NULL THEN RETURN false; END IF;
+  IF NULLIF(item.payload->>'ownerInvocation','') IS NOT NULL AND (v_invocation IS NULL
+    OR item.payload->>'ownerInvocation' IS DISTINCT FROM v_invocation) THEN RETURN false; END IF;
   IF v_invocation IS NULL THEN
     IF parent.invocation_key IS NOT NULL THEN RETURN false; END IF;
     -- An unkeyed sibling sharing a live keyed owner's token is not a genuine legacy pair.
@@ -1526,7 +1542,7 @@ BEGIN
   END IF;
   UPDATE private.work_items SET status='pending',attempts=GREATEST(attempts-1,0),lease_token=NULL,
     lease_until=NULL,invocation_key=NULL,pick_metrics_attempt=NULL,pick_unsupported=false,
-    pick_continued=false,pick_saved=false
+    pick_continued=false,pick_saved=false,payload=payload-'ownerInvocation'
     WHERE id=p_work_id AND status='running' AND lease_token=parent.lease_token;
   RETURN FOUND;
 END;
@@ -2053,8 +2069,9 @@ BEGIN
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
-      unsupported=false,verified_at=NULL,updated_at=now()
-      WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
+      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
+      WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
+        OR stage_cursor IS NOT NULL);
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;
@@ -2329,8 +2346,8 @@ BEGIN
         AND (retired.payload->>'day'=v_revision OR (retired.payload->>'sourceVersion'=v_revision
           AND COALESCE(retired.payload->>'generation','')=v_generation))
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
-    UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('supersededByReset',true)
-      WHERE item.id=p_work_id;
+    UPDATE private.work_items resetting SET payload=resetting.payload||jsonb_build_object('supersededByReset',true)
+      WHERE resetting.id=p_work_id;
   END IF;
 END;
 $$;
@@ -2513,12 +2530,17 @@ $$;
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
-  v_target record; v_try integer; v_orphan record;
+  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
     AND (item.kind IN ('pick-predictions','pick-source-completion')
-      OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true'))) THEN
+      OR (item.kind='trade-revaluation-scan' AND item.payload->>'sourcePublication'='true')))
+    OR EXISTS(SELECT 1 FROM private.work_items child JOIN private.work_items owner ON owner.id=p_id
+      WHERE child.lease_token=owner.lease_token AND child.id<>owner.id AND child.status='running'
+        AND child.invocation_key IS NULL AND owner.invocation_key IS NOT NULL
+        AND (child.kind IN ('pick-predictions','pick-source-completion')
+          OR (child.kind='trade-revaluation-scan' AND child.payload->>'sourcePublication'='true'))) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
   UPDATE private.work_items SET
@@ -2539,12 +2561,27 @@ BEGIN
   -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
   -- the three-attempt limit and backoff, records its outcome and, when exhausted, reconciles source coverage.
   IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
-    FOR v_orphan IN SELECT child.id FROM private.work_items child
+    v_headers:=current_setting('request.headers',true);
+    -- The attached child no longer has a running keyed owner; authenticate its lost attempt as the lease itself,
+    -- then restore request headers for the rest of the finish.
+    PERFORM set_config('request.headers','',true);
+    FOR v_orphan IN SELECT child.id,child.kind,child.league_id,child.payload FROM private.work_items child
       WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running'
       ORDER BY child.id
     LOOP
+      SELECT COALESCE(v_orphan.kind='pick-predictions' AND NULLIF(v_orphan.payload->>'sourceVersion','') IS NOT NULL
+        AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+            AND state.content_sha256=v_orphan.payload->>'sourceVersion')
+          OR (NOT (COALESCE(v_orphan.payload->>'generation','')='' AND v_orphan.league_id IS NULL)
+            AND COALESCE(v_orphan.payload->>'generation','')<>private.pick_source_generation())),false) INTO v_superseded;
+      UPDATE private.work_items SET payload=payload-'ownerInvocation' WHERE id=v_orphan.id;
+      IF NOT v_superseded THEN
+        PERFORM private.record_pick_work_outcome(v_orphan.id,0,0,0,NULL,NULL,NULL,
+          'Owner finished before attached child',0,false);
+      END IF;
       PERFORM private.work_finish(v_orphan.id,p_token,'Owner finished before attached child');
     END LOOP;
+    PERFORM set_config('request.headers',COALESCE(v_headers,''),true);
   END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
@@ -2679,7 +2716,7 @@ BEGIN
               completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
               last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
               payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
-              WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id AND retired.id<>v_item.id
+              WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id
                 AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
                   AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
                 AND retired.payload->>'day'=v_item.payload->>'day'
@@ -2693,7 +2730,6 @@ BEGIN
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
       AND run.scan_complete AND run.completed_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-        AND pending.id<>v_item.id
         AND NOT (pending.status='dead' AND pending.last_error='Superseded by pricing basis reset')
         AND pending.status<>'succeeded' AND pending.payload->>'day'=run.revision)
       AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress

@@ -90,8 +90,9 @@ BEGIN
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
-      unsupported=false,verified_at=NULL,updated_at=now()
-      WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
+      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
+      WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
+        OR stage_cursor IS NOT NULL);
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;

@@ -32,6 +32,10 @@ BEGIN
   END IF;
   terminal:=NOT p_continued;
   v_success:=p_error IS NULL AND p_stale IS NULL AND p_unsupported IS NULL;
+  -- Match start_pick_source_run's run-before-progress lock order so a standalone outcome cannot deadlock a publication.
+  PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=covered_path AND run.revision=covered_revision
+    AND run.generation=covered_generation FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
   SELECT * INTO stored FROM private.pick_refresh_league_progress
     WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
       AND league_id=item.league_id FOR UPDATE;

@@ -23,6 +23,11 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   -- Modern attached children carry the parent's token without a key of their own, so a missing header cannot
   -- authenticate them; genuine legacy rows have neither an invocation key nor a keyed owner on their token.
+  -- Children attached by the modern batch path carry positive owner identity. After cascading owner deletion no
+  -- keyed owner remains, so absence of an owner can no longer be treated as legacy; marker-less rows keep legacy support.
+  IF v_item.invocation_key IS NULL AND NULLIF(v_item.payload->>'ownerInvocation','') IS NOT NULL THEN
+    IF invocation IS NULL OR v_item.payload->>'ownerInvocation' IS DISTINCT FROM invocation THEN RETURN false; END IF;
+  END IF;
   IF invocation IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items owner WHERE owner.lease_token=v_item.lease_token
       AND owner.invocation_key IS NOT NULL AND owner.status='running' AND owner.lease_until>clock_timestamp()) THEN
