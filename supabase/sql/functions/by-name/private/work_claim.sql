@@ -99,7 +99,11 @@ BEGIN
     END IF;
     SELECT locked.* INTO v_locked FROM private.work_items locked WHERE locked.id=v_item.id
       AND locked.status IN ('pending','failed') AND locked.due_at<=now() FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN v_skipped:=array_append(v_skipped,v_item.id); CONTINUE; END IF;
+    IF NOT FOUND THEN
+      v_skipped:=array_append(v_skipped,v_item.id);
+      IF cardinality(v_skipped)>=8 THEN RETURN; END IF;
+      CONTINUE;
+    END IF;
     v_item:=v_locked;
     IF v_item.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
       AND EXISTS(SELECT 1 FROM private.work_items running_pick

@@ -7,7 +7,9 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND NOT (progress.decision='unresolved' AND progress.unsupported)
-      AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3)
+      AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3
+        AND COALESCE(progress.recovery_revision,-1)=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+          WHERE rev.league_id=progress.league_id),0))
       AND (progress.decision IS NULL OR progress.decision='unresolved'
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev

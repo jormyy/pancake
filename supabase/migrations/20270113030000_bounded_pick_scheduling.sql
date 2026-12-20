@@ -214,21 +214,6 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 
--- Canonical SQL source for public.get_dynasty_pick_values.
--- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
--- npm run check:db-function-sources verifies every latest migration function has exact source parity.
-
-CREATE OR REPLACE FUNCTION public.get_dynasty_pick_values(p_league_id uuid)
-RETURNS TABLE(draft_year integer,round integer,tier text,trade_value numeric,source text,fetched_at timestamptz)
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT value.draft_year,value.round,value.tier,value.trade_value,value.source,value.fetched_at
-  FROM private.pick_dynasty_values(p_league_id) value
-  WHERE EXISTS(SELECT 1 FROM public.leagues l JOIN public.league_seasons s ON s.league_id=l.id AND s.is_current
-    WHERE l.id=p_league_id AND (EXISTS(SELECT 1 FROM public.league_members WHERE league_id=l.id AND user_id=auth.uid())
-      OR auth.role()='service_role'));
-$$;
-
-
 -- Role-independent effective dynasty pick values for internal pricing checks. Public access stays behind the
 -- guarded public wrapper, while scheduler and expiry work without JWT claims see the same bands as a worker save.
 CREATE OR REPLACE FUNCTION private.pick_dynasty_values(p_league_id uuid)
@@ -271,6 +256,21 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     ELSE pick.trade_value END,pick.source,pick.fetched_at
   FROM extended pick CROSS JOIN floor CROSS JOIN league
   WHERE pick.draft_year <= league.season_year+league.future_pick_years-1 ORDER BY pick.draft_year,pick.round,pick.tier;
+$$;
+
+
+-- Canonical SQL source for public.get_dynasty_pick_values.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.get_dynasty_pick_values(p_league_id uuid)
+RETURNS TABLE(draft_year integer,round integer,tier text,trade_value numeric,source text,fetched_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT value.draft_year,value.round,value.tier,value.trade_value,value.source,value.fetched_at
+  FROM private.pick_dynasty_values(p_league_id) value
+  WHERE EXISTS(SELECT 1 FROM public.leagues l JOIN public.league_seasons s ON s.league_id=l.id AND s.is_current
+    WHERE l.id=p_league_id AND (EXISTS(SELECT 1 FROM public.league_members WHERE league_id=l.id AND user_id=auth.uid())
+      OR auth.role()='service_role'));
 $$;
 
 
@@ -322,7 +322,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
-  v_missing integer:=0; v_cleanup boolean; v_state text;
+  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -334,6 +334,7 @@ BEGIN
   v_revision:=COALESCE(v_revision,0);
   v_basis:=private.pick_band_digest(p_league_id);
   v_cleanup:=private.pick_cleanup_gap(p_league_id);
+  v_has_picks:=EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3);
   IF p_path='source' THEN
     v_total:=(private.pick_source_coverage(p_league_id,p_revision)->>'total')::int;
     v_missing:=(private.pick_source_coverage(p_league_id,p_revision)->>'missing')::int;
@@ -341,8 +342,9 @@ BEGIN
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;
   IF v_cleanup THEN v_state:='cleanup';
-  ELSIF v_total=0 AND NOT (v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
-    AND v_row.eligibility_revision>=v_revision) THEN v_state:='done';
+  ELSIF v_total=0 AND NOT v_has_picks THEN v_state:='done';
+  ELSIF v_total=0 AND v_row.saved AND v_row.decision IN ('ineligible','priced')
+    AND v_row.band_basis IS NOT NULL AND v_row.band_basis<>'reset' THEN v_state:='done';
   ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF NOT v_row.saved AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
@@ -428,7 +430,9 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND NOT (progress.decision='unresolved' AND progress.unsupported)
-      AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3)
+      AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3
+        AND COALESCE(progress.recovery_revision,-1)=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+          WHERE rev.league_id=progress.league_id),0))
       AND (progress.decision IS NULL OR progress.decision='unresolved'
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
@@ -2577,10 +2581,10 @@ BEGIN
   v_reset:=v_reset AND (v_stage<>'history' OR NOT v_has_current);
   IF v_found THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
-    v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
+    v_band_changed:=COALESCE(stored.band_basis='reset',false) OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
       AND stored.band_basis IS DISTINCT FROM p_band_basis);
-    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
-    IF v_band_changed THEN
+    v_reset_basis:=COALESCE(v_band_changed,false) AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
+    IF COALESCE(v_band_changed,false) THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
       v_reset:=true;
@@ -2743,7 +2747,11 @@ BEGIN
     END IF;
     SELECT locked.* INTO v_locked FROM private.work_items locked WHERE locked.id=v_item.id
       AND locked.status IN ('pending','failed') AND locked.due_at<=now() FOR UPDATE SKIP LOCKED;
-    IF NOT FOUND THEN v_skipped:=array_append(v_skipped,v_item.id); CONTINUE; END IF;
+    IF NOT FOUND THEN
+      v_skipped:=array_append(v_skipped,v_item.id);
+      IF cardinality(v_skipped)>=8 THEN RETURN; END IF;
+      CONTINUE;
+    END IF;
     v_item:=v_locked;
     IF v_item.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
       AND EXISTS(SELECT 1 FROM private.work_items running_pick

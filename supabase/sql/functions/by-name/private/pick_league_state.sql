@@ -3,7 +3,7 @@
 CREATE OR REPLACE FUNCTION private.pick_league_state(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_revision bigint:=0; v_basis text; v_total integer:=0;
-  v_missing integer:=0; v_cleanup boolean; v_state text;
+  v_missing integer:=0; v_cleanup boolean; v_state text; v_has_picks boolean;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -15,6 +15,7 @@ BEGIN
   v_revision:=COALESCE(v_revision,0);
   v_basis:=private.pick_band_digest(p_league_id);
   v_cleanup:=private.pick_cleanup_gap(p_league_id);
+  v_has_picks:=EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3);
   IF p_path='source' THEN
     v_total:=(private.pick_source_coverage(p_league_id,p_revision)->>'total')::int;
     v_missing:=(private.pick_source_coverage(p_league_id,p_revision)->>'missing')::int;
@@ -22,8 +23,9 @@ BEGIN
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;
   IF v_cleanup THEN v_state:='cleanup';
-  ELSIF v_total=0 AND NOT (v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
-    AND v_row.eligibility_revision>=v_revision) THEN v_state:='done';
+  ELSIF v_total=0 AND NOT v_has_picks THEN v_state:='done';
+  ELSIF v_total=0 AND v_row.saved AND v_row.decision IN ('ineligible','priced')
+    AND v_row.band_basis IS NOT NULL AND v_row.band_basis<>'reset' THEN v_state:='done';
   ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF NOT v_row.saved AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
