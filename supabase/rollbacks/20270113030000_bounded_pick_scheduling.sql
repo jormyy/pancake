@@ -93,9 +93,9 @@ WHERE NOT state.needs_root
   AND EXISTS(SELECT 1 FROM public.league_seasons current_season
     WHERE current_season.league_id=season.league_id AND current_season.is_current)
   AND (run.downstream_cursor IS NULL OR season.id>run.downstream_cursor)
-  AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_consumptions consumed
-    WHERE consumed.league_season_id=season.id AND consumed.source_version=state.source_version
-      AND consumed.generation=state.generation)
+  AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+    WHERE scans.league_season_id=season.id AND scans.source_version=state.source_version
+      AND scans.next_change_at>now())
   AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=season.id AND trade.status IN ('pending','accepted'))
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
     AND active.status IN ('pending','running','failed')
@@ -178,10 +178,10 @@ UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,n
 WHERE kind='pick-slot-projections' AND league_id IS NULL AND status IN ('pending','running','failed');
 DELETE FROM private.retention_status WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions','private.trade_revaluation_scan_pages');
+   'private.pick_refresh_scan_cursors');
 DELETE FROM private.retention_rules WHERE relation_name IN
   ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
-   'private.pick_refresh_scan_cursors','private.trade_revaluation_scan_progress','private.trade_revaluation_scan_consumptions','private.trade_revaluation_scan_pages');
+   'private.pick_refresh_scan_cursors');
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;
@@ -441,9 +441,6 @@ ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
 DROP FUNCTION IF EXISTS private.reserve_trade_reanalysis_day(uuid);
 ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_date;
-DROP TABLE IF EXISTS private.trade_revaluation_scan_progress;
-DROP TABLE IF EXISTS private.trade_revaluation_scan_consumptions;
-DROP TABLE IF EXISTS private.trade_revaluation_scan_pages;
 DROP TRIGGER IF EXISTS trade_input_insert ON public.trades;
 DROP TRIGGER IF EXISTS trade_input_update ON public.trades;
 DROP TRIGGER IF EXISTS trade_input_delete ON public.trades;

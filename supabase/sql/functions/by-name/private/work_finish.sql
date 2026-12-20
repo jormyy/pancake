@@ -267,15 +267,13 @@ BEGIN
     AND v_item.payload->>'sourcePublication'='true'
     AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
     IF v_item.status='succeeded' AND NULLIF(v_item.payload->>'nextSeason','') IS NOT NULL
-      AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
-        JOIN private.trade_revaluation_scan_consumptions consumed ON consumed.league_season_id=scans.league_season_id
-          AND consumed.source_version=scans.source_version AND consumed.model_version IS NOT DISTINCT FROM scans.model_version
-          AND consumed.generation=COALESCE(v_item.payload->>'generation','')
-          AND consumed.pass=COALESCE(v_item.payload->>'scanPass','')
-          AND consumed.model_version=COALESCE(NULLIF(v_item.payload->>'scanModel',''),consumed.model_version)
-        WHERE scans.league_season_id=(v_item.payload->>'nextSeason')::uuid
-          AND scans.next_change_at>now()
-          AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid))
+      AND (NOT EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=(v_item.payload->>'nextSeason')::uuid
+          AND trade.status IN ('pending','accepted'))
+        OR EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+          WHERE scans.league_season_id=(v_item.payload->>'nextSeason')::uuid
+            AND scans.next_change_at>now()
+            AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid)
+            AND scans.model_version IS NOT DISTINCT FROM NULLIF(v_item.payload->>'scanModel','')))
       AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
         AND other.id<>v_item.id AND other.payload->>'sourcePublication'='true'
         AND other.payload->>'sourceVersion'=v_item.payload->>'sourceVersion'
@@ -291,13 +289,6 @@ BEGIN
         WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
           AND run.generation=COALESCE(v_item.payload->>'generation','')
           AND (run.downstream_cursor IS NULL OR (v_item.payload->>'nextSeason')::uuid>=run.downstream_cursor);
-    END IF;
-    IF v_item.status='dead' THEN
-      DELETE FROM private.trade_revaluation_scan_progress progress
-        WHERE progress.league_season_id=COALESCE(NULLIF(v_item.payload->>'nextSeason','')::uuid,
-            NULLIF(v_item.payload->>'seasonId','')::uuid)
-          AND progress.generation=COALESCE(v_item.payload->>'generation','')
-          AND progress.pass=COALESCE(v_item.payload->>'scanPass','');
     END IF;
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;

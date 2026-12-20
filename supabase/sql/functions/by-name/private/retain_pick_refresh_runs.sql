@@ -1,6 +1,6 @@
 CREATE OR REPLACE FUNCTION private.retain_pick_refresh_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout='100ms' SET statement_timeout='3s' AS $$
-DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0; scan_pages_count bigint:=0;
+DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint;
 BEGIN
   -- Superseded generation progress is drained first in bounded batches, locking its parent run row before rows;
   -- remaining progress of runs completed more than 90 days ago is drained next under the same locked parent.
@@ -56,26 +56,6 @@ BEGIN
   )
   DELETE FROM private.pick_refresh_runs run WHERE run.ctid IN (SELECT row_id FROM victims);
   GET DIAGNOSTICS run_count=ROW_COUNT;
-  -- Idle cleanup removes only abandoned scan prefixes; season-lifetime consumption rows are excluded here and
-  -- leave through the league_seasons cascade.
-  DELETE FROM private.trade_revaluation_scan_progress progress
-    WHERE progress.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_progress candidate
-      WHERE candidate.updated_at<p_now-interval '1 day'
-        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-          AND item.status IN ('pending','running','failed')
-          AND item.payload->>'seasonId'=candidate.league_season_id::text)
-      ORDER BY candidate.updated_at LIMIT 1000);
-  GET DIAGNOSTICS scan_progress_count=ROW_COUNT;
-  DELETE FROM private.trade_revaluation_scan_pages pages
-    WHERE pages.ctid IN (SELECT candidate.ctid FROM private.trade_revaluation_scan_pages candidate
-      WHERE candidate.created_at<p_now-interval '1 day'
-        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-          AND item.status IN ('pending','running','failed')
-          AND item.payload->>'seasonId'=candidate.league_season_id::text)
-        AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_progress progress
-          WHERE progress.league_season_id=candidate.league_season_id AND progress.updated_at>=p_now-interval '1 day')
-      ORDER BY candidate.created_at LIMIT 1000);
-  GET DIAGNOSTICS scan_pages_count=ROW_COUNT;
   -- Scoped scan revisions for removed or deleted leagues do not accumulate forever.
   DELETE FROM private.trade_input_revisions revisions
     WHERE revisions.scope LIKE 'scan:%'
@@ -85,8 +65,6 @@ BEGIN
         WHERE 'scan:'||season.id::text=revisions.scope AND league.deleted_at IS NULL);
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
-    'private.pick_refresh_league_progress',progress_count,
-    'private.trade_revaluation_scan_progress',scan_progress_count,
-    'private.trade_revaluation_scan_pages',scan_pages_count);
+    'private.pick_refresh_league_progress',progress_count);
 END;
 $$;

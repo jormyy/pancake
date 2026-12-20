@@ -104,18 +104,11 @@ BEGIN
   INSERT INTO auth.refresh_tokens(session_id,user_id,revoked,created_at,updated_at)
     VALUES(v_old_session,f.user_ids[1]::text,false,v_now-interval '91 days',v_now-interval '91 days'),
       (v_live_session,f.user_ids[1]::text,false,v_now,v_now);
-  INSERT INTO private.trade_revaluation_scan_progress(league_season_id,generation,updated_at)
-    VALUES(f.season_id,'stale-fixture',v_now-interval '2 days');
-  INSERT INTO private.trade_revaluation_scan_consumptions(league_season_id,generation,source_version,consumed_at)
-    VALUES(f.season_id,'stale-fixture','fixture',v_now-interval '2 days');
-  INSERT INTO private.trade_revaluation_scan_pages(league_season_id,after_trade,fingerprints,created_at)
-    VALUES(f.season_id,gen_random_uuid(),'{}',v_now-interval '2 days');
 
   -- Partition writes require READ COMMITTED. Keep pg_cron from adding runs between the counts used to verify both prunes.
   LOCK TABLE cron.job_run_details IN SHARE ROW EXCLUSIVE MODE;
   FOR v_entry IN SELECT relation_name FROM private.retention_rules WHERE worker IS NOT NULL
-    OR relation_name IN ('public.fantasypros_projection_rows','private.pick_refresh_league_progress',
-      'private.trade_revaluation_scan_progress','private.trade_revaluation_scan_pages') LOOP
+    OR relation_name IN ('public.fantasypros_projection_rows','private.pick_refresh_league_progress') LOOP
     EXECUTE format('SELECT count(*) FROM %s',v_entry.relation_name::regclass) INTO v_count;
     INSERT INTO retention_counts(relation_name,before_count) VALUES(v_entry.relation_name,v_count);
   END LOOP;
@@ -133,10 +126,6 @@ BEGIN
     AND delivered_at<v_now-interval '60 days'),'notification prune obeys 5000-row budget');
   PERFORM pg_temp.check_rules((SELECT count(*)=5 FROM public.sync_runs WHERE function_name='retention-daily'),
     'success and failure cutoffs preserve exact boundary and unfinished rows');
-  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_progress WHERE league_season_id=f.season_id)
-    AND EXISTS(SELECT 1 FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=f.season_id)
-    AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scan_pages WHERE league_season_id=f.season_id),
-    'stale scan prefix and page evidence are pruned once while season-lifetime consumption survives');
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.sync_runs WHERE id=md5('retention-daily-latest')::uuid),
     'newest finished source outcome survives any age');
   PERFORM pg_temp.check_rules((SELECT status='failed' AND finished_at=v_now FROM public.sync_runs WHERE id=md5('retention-daily-sync-unfinished')::uuid)
