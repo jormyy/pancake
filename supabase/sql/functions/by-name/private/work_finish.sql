@@ -133,6 +133,13 @@ BEGIN
         AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
+  IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' THEN
+    PERFORM private.flush_pick_refresh_recheck('daily',v_item.payload->>'day','');
+  ELSIF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-predictions'
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+    PERFORM private.flush_pick_refresh_recheck('source',v_item.payload->>'sourceVersion',
+      COALESCE(v_item.payload->>'generation',''));
+  END IF;
   IF v_item.kind='trade-estimate' AND v_item.status='dead' THEN
     -- Terminal expiry or attempt exhaustion must not strand later missing trades when the worker never reached its
     -- enqueue step; queue the bounded successor and surface total exhaustion durably.

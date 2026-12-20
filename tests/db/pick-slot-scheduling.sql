@@ -1624,5 +1624,74 @@ BEGIN
     'a soft-deleted source league with seasons is not certified done by the daily removal shortcut');
 END;
 $$;
+DO $$
+DECLARE f record; day text:='2093-07-13'; player uuid:=gen_random_uuid(); coord bigint; coord_token uuid:=gen_random_uuid();
+  seq_before bigint; seq_after bigint; scheduled_after bigint; completed_after timestamptz; successors integer;
+  running_after integer; attempts_after integer; basis_after text; exhausted_after boolean;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  PERFORM set_config('pancake.pick_refresh_totals_wake','',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,2093);
+  PERFORM private.ensure_pick_refresh_run('daily',day);
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,recovery_attempts,recovery_basis,
+    defer_exhausted,defer_count)
+    VALUES('daily',day,'',f.league_id,true,3,day||':gen:7:digest|total|3',true,2);
+  INSERT INTO public.players(id,first_name,last_name) VALUES(player,'Wake','Sequence');
+  -- A running coordinator blocks immediate scheduling; the dirty sequence survives and its finish queues a successor.
+  INSERT INTO private.work_items(kind,key,payload,status,attempts,lease_token,lease_until)
+    VALUES('pick-slot-projections',day||':coordinator-test',jsonb_build_object('day',day,'coordinator',true),
+      'running',1,coord_token,now()+interval '5 minutes') RETURNING id INTO coord;
+  INSERT INTO analytics.player_season_totals(player_id,season_year,games_played) VALUES(player,2093,1);
+  SELECT recheck_seq,recheck_scheduled_seq,completed_at INTO seq_after,scheduled_after,completed_after
+    FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  SELECT count(*) INTO successors FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND status IN ('pending','failed');
+  PERFORM pg_temp.check_rules(seq_after=1 AND scheduled_after=0 AND successors=0,
+    'a totals wake behind a running coordinator leaves the dirty sequence for its finish');
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=coord;
+  -- Exercise work_finish's flush directly through a second coordinator finish below; first verify cap preservation via flush.
+  PERFORM private.flush_pick_refresh_recheck('daily',day,'');
+  SELECT count(*) INTO successors FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND status='pending';
+  SELECT recheck_scheduled_seq,completed_at INTO scheduled_after,completed_after
+    FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  SELECT recovery_attempts,recovery_basis,defer_exhausted INTO attempts_after,basis_after,exhausted_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(successors=1 AND scheduled_after=1 AND attempts_after=3 AND exhausted_after
+    AND basis_after=day||':gen:7:digest|total|3',
+    'flush queues one successor and never resets the three-attempt or nine-total recovery caps');
+  -- A change after the closing reconciliation RPC while its coordinator runs reopens the day; finish queues next.
+  UPDATE private.work_items SET status='dead',completed_at=now() WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND status='pending';
+  UPDATE private.pick_refresh_runs SET completed_at=now() WHERE path='daily' AND revision=day;
+  coord_token:=gen_random_uuid();
+  INSERT INTO private.work_items(kind,key,payload,status,attempts,lease_token,lease_until)
+    VALUES('pick-slot-projections',day||':coordinator-running',jsonb_build_object('day',day,'coordinator',true),
+      'running',1,coord_token,now()+interval '5 minutes') RETURNING id INTO coord;
+  PERFORM set_config('pancake.pick_refresh_totals_wake','',true);
+  UPDATE analytics.player_season_totals SET points=points+1 WHERE player_id=player AND season_year=2093;
+  SELECT completed_at,recheck_seq,recheck_scheduled_seq INTO completed_after,seq_after,scheduled_after
+    FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  PERFORM pg_temp.check_rules(completed_after IS NULL AND seq_after=2 AND scheduled_after=1,
+    'a floor change after the closing reconciliation RPC reopens the day while its coordinator runs');
+  PERFORM private.work_finish(coord,coord_token,NULL);
+  SELECT count(*) INTO successors FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND status='pending';
+  SELECT recheck_scheduled_seq INTO scheduled_after FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  PERFORM pg_temp.check_rules(successors=1 AND scheduled_after=2,
+    'the running coordinator finish schedules the dirty revision successor');
+  UPDATE private.work_items SET status='dead',completed_at=now() WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day AND status='pending';
+  -- Empty statements and updates to non-scoring columns do not advance the sequence.
+  UPDATE private.pick_refresh_runs SET completed_at=NULL WHERE path='daily' AND revision=day;
+  SELECT recheck_seq INTO seq_before FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  PERFORM set_config('pancake.pick_refresh_totals_wake','',true);
+  UPDATE analytics.player_season_totals SET points=points WHERE false;
+  UPDATE analytics.player_season_totals SET minutes_played=minutes_played+1 WHERE player_id=player AND season_year=2093;
+  SELECT recheck_seq INTO seq_after FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  PERFORM pg_temp.check_rules(seq_after=seq_before,
+    'empty and non-scoring season totals statements skip waking pick runs');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

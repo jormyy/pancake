@@ -35,6 +35,8 @@ CREATE TABLE private.pick_refresh_runs (
   rearmed_at timestamptz,
   alert_state text,
   alerted_at timestamptz,
+  recheck_seq bigint NOT NULL DEFAULT 0,
+  recheck_scheduled_seq bigint NOT NULL DEFAULT 0,
   PRIMARY KEY(path,revision)
 );
 ALTER TABLE private.pick_refresh_runs ENABLE ROW LEVEL SECURITY;
@@ -2331,7 +2333,7 @@ BEGIN
     queued=0,processed=0,unchanged=0,stale=0,failed=0,unsupported=0,
     picks_changed=0,priced=0,stages=0,bytes=0,duration_ms=0,cpu_ms=NULL,cpu_unavailable=0,retries=0,
     last_progress_at=now(),created_at=now(),updated_at=now(),completed_at=NULL,rearmed_at=NULL,
-    alert_state=NULL,alerted_at=NULL
+    alert_state=NULL,alerted_at=NULL,recheck_seq=0,recheck_scheduled_seq=0
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
   IF FOUND THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
@@ -2765,7 +2767,7 @@ $$;
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record; v_history_changed boolean:=false;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_league record; v_history_changed boolean:=false;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -2977,32 +2979,12 @@ BEGIN
       UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
         WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
     END IF;
-    -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
-    -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
-    -- Fence source wakeups on the publication state so a concurrent same-digest republication cannot leave a late
-    -- wakeup for an older generation behind; the share lock makes a publication update wait for this commit.
-    SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
-    IF v_source IS NOT NULL THEN
-      FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
-        WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
-          AND run.generation=v_generation
-        LOOP
-        -- Identical payloads coalesce on the active work index while a check is pending, running or backing off.
-        v_recheck:=private.work_enqueue('pick-predictions',
-          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
-          jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
-          NULL);
-      END LOOP;
-    END IF;
-    -- Open daily runs need the same bounded reconciliation when deletion removes their last queued league or a
-    -- corrected input invalidates a decided league after its scan finished.
+    -- Deletion can cascade away the last queued unit, and a corrected input may invalidate evidence after
+    -- drainage. Advance the durable dirty sequence on open runs and flush one bounded coordinator when drained;
+    -- a running coordinator leaves the sequence for its finish to schedule a successor.
+    PERFORM private.wake_pick_refresh_recheck();
     FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
       WHERE run.path='daily' AND run.completed_at IS NULL LOOP
-      PERFORM private.work_enqueue('pick-slot-projections',
-        v_run.revision||':recheck:'||txid_current()::text,now(),
-        jsonb_build_object('day',v_run.revision,'coordinator',true),
-        NULL);
       FOR v_league IN SELECT live.id,COALESCE(rev.revision,0) AS revision FROM public.leagues live
         LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=live.id
         JOIN private.pick_refresh_league_progress progress ON progress.league_id=live.id
@@ -3162,47 +3144,139 @@ END;
 $$;
 
 
--- Bounded wakeup for open pick runs whose player-value inputs moved while no league unit is active. One coalesced
--- coordinator per drained run asks the shared completion rule to notice a new band floor without widening recovery limits.
+-- Schedule one scan coordinator for a run's pending recheck once no league work or coordinator is active for it.
+-- The run row serializes this with wakeups: a change that commits while a coordinator is running leaves the dirty
+-- sequence ahead of the scheduled one so the coordinator's finish queues a successor. Recovery attempts and totals
+-- on league progress are never touched here, so the three-attempt and nine-total caps stay in force.
+CREATE OR REPLACE FUNCTION private.flush_pick_refresh_recheck(p_path text,p_revision text,p_generation text)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_active boolean; v_pending boolean; v_work bigint;
+BEGIN
+  SELECT * INTO v_run FROM private.pick_refresh_runs run
+    WHERE run.path=p_path AND run.revision=p_revision
+      AND (p_path='daily' OR run.generation=COALESCE(p_generation,''))
+    FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  IF p_path='daily' THEN
+    IF v_run.completed_at IS NOT NULL THEN
+      -- A change that lands after the closing reconciliation RPC while its coordinator is still running reopens
+      -- the day; otherwise a completed day is never reopened by this helper.
+      IF v_run.recheck_seq<=v_run.recheck_scheduled_seq
+        OR NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NULL AND item.payload->>'day'=v_run.revision
+          AND item.status IN ('pending','running','failed')) THEN
+        RETURN false;
+      END IF;
+      UPDATE private.pick_refresh_runs SET completed_at=NULL,updated_at=now()
+        WHERE path='daily' AND revision=v_run.revision;
+      v_run.completed_at:=NULL;
+    END IF;
+    SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.payload->>'day'=v_run.revision AND item.status IN ('pending','running','failed')),
+      EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.league_id IS NULL AND item.payload->>'day'=v_run.revision
+        AND item.status IN ('pending','failed'))
+      INTO v_active,v_pending;
+  ELSE
+    IF NOT v_run.scan_complete OR v_run.rearmed_at IS NOT NULL
+      OR v_run.generation IS DISTINCT FROM private.pick_source_generation()
+      OR v_run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id) THEN
+      RETURN false;
+    END IF;
+    SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+        AND item.payload->>'sourceVersion'=v_run.revision
+        AND COALESCE(item.payload->>'generation','')=v_run.generation
+        AND item.status IN ('pending','running','failed')),
+      EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+        AND item.league_id IS NULL AND item.payload->>'sourceVersion'=v_run.revision
+        AND COALESCE(item.payload->>'generation','')=v_run.generation
+        AND item.status IN ('pending','failed'))
+      INTO v_active,v_pending;
+  END IF;
+  IF v_run.recheck_seq<=v_run.recheck_scheduled_seq THEN RETURN false; END IF;
+  IF v_active THEN
+    -- A pending or retrying coordinator already covers every committed change; a running one may have passed its
+    -- read, so leave the dirty sequence for its finish to pick up and schedule a successor.
+    IF v_pending THEN
+      UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=v_run.recheck_seq
+        WHERE path=v_run.path AND revision=v_run.revision;
+    END IF;
+    RETURN false;
+  END IF;
+  IF p_path='daily' THEN
+    v_work:=private.work_enqueue('pick-slot-projections',
+      v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      jsonb_build_object('day',v_run.revision,'coordinator',true,'recheckSeq',v_run.recheck_seq),NULL);
+  ELSE
+    v_work:=private.work_enqueue('pick-predictions',
+      'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
+      jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
+        'recheckSeq',v_run.recheck_seq),NULL);
+  END IF;
+  IF v_work IS NOT NULL THEN
+    UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=v_run.recheck_seq
+      WHERE path=v_run.path AND revision=v_run.revision;
+    RETURN true;
+  END IF;
+  RETURN false;
+END;
+$$;
+
+
+-- Bounded wakeup for open pick runs whose player-value inputs moved. Each wake advances a durable dirty sequence
+-- on the run, then asks the shared flush to queue one coalesced coordinator when no league unit or coordinator is
+-- active. A running coordinator leaves the sequence ahead so its finish schedules a successor without rearming any
+-- league's three-attempt or nine-total recovery caps.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_run record; v_source text; v_generation text;
+DECLARE v_run record;
 BEGIN
-  SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-    INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
-  IF v_source IS NOT NULL THEN
-    FOR v_run IN SELECT run.revision,run.generation FROM private.pick_refresh_runs run
-      WHERE run.path='source' AND run.revision=v_source AND run.generation=v_generation
-        AND run.scan_complete AND run.rearmed_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-          AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=run.revision
-          AND COALESCE(item.payload->>'generation','')=run.generation
-          AND item.status IN ('pending','running','failed'))
-      LOOP
-      PERFORM private.work_enqueue('pick-predictions',
-        'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
-        jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),NULL);
-    END LOOP;
-  END IF;
-  FOR v_run IN SELECT run.revision FROM private.pick_refresh_runs run
-    WHERE run.path='daily' AND run.completed_at IS NULL
-      AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-        AND item.league_id IS NOT NULL AND item.payload->>'day'=run.revision
-        AND item.status IN ('pending','running','failed'))
-    LOOP
-    PERFORM private.work_enqueue('pick-slot-projections',
-      v_run.revision||':recheck:'||txid_current()::text,now(),
-      jsonb_build_object('day',v_run.revision,'coordinator',true),NULL);
+  FOR v_run IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
+    WHERE (run.path='daily' AND (run.completed_at IS NULL
+        OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+          AND item.status IN ('pending','running','failed'))))
+      OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+        AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        AND run.generation=private.pick_source_generation())
+  LOOP
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1
+      WHERE run.path=v_run.path AND run.revision=v_run.revision;
+    PERFORM private.flush_pick_refresh_recheck(v_run.path,v_run.revision,v_run.generation);
   END LOOP;
 END;
 $$;
 
 
--- Season totals drive replacement-player averages and therefore the dynasty pick value floor. Statements that
--- change them wake drained open pick runs; an active league unit rechecks its own band basis on save.
+-- Season totals drive replacement-player averages and therefore the dynasty pick value floor. Only rows whose
+-- scoring inputs changed wake open runs, all changes in one transaction coalesce into one wake, and an active
+-- league unit or coordinator carries the dirty sequence to its finish.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_from_totals()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_effective boolean;
 BEGIN
+  IF TG_OP='INSERT' THEN
+    IF NOT EXISTS(SELECT 1 FROM wake_totals_new) THEN RETURN NULL; END IF;
+  ELSIF TG_OP='DELETE' THEN
+    IF NOT EXISTS(SELECT 1 FROM wake_totals_old) THEN RETURN NULL; END IF;
+  ELSE
+    SELECT EXISTS(SELECT 1 FROM wake_totals_new n FULL JOIN wake_totals_old o USING(player_id,season_year)
+      WHERE n.player_id IS NULL OR o.player_id IS NULL
+        OR n.games_played IS DISTINCT FROM o.games_played OR n.points IS DISTINCT FROM o.points
+        OR n.rebounds IS DISTINCT FROM o.rebounds OR n.assists IS DISTINCT FROM o.assists
+        OR n.steals IS DISTINCT FROM o.steals OR n.blocks IS DISTINCT FROM o.blocks
+        OR n.turnovers IS DISTINCT FROM o.turnovers
+        OR n.three_pointers_made IS DISTINCT FROM o.three_pointers_made
+        OR n.field_goals_made IS DISTINCT FROM o.field_goals_made
+        OR n.field_goals_attempted IS DISTINCT FROM o.field_goals_attempted
+        OR n.free_throws_made IS DISTINCT FROM o.free_throws_made
+        OR n.free_throws_attempted IS DISTINCT FROM o.free_throws_attempted
+        OR n.double_double IS DISTINCT FROM o.double_double
+        OR n.triple_double IS DISTINCT FROM o.triple_double) INTO v_effective;
+    IF NOT v_effective THEN RETURN NULL; END IF;
+  END IF;
+  IF COALESCE(current_setting('pancake.pick_refresh_totals_wake',true),'')='1' THEN RETURN NULL; END IF;
+  PERFORM set_config('pancake.pick_refresh_totals_wake','1',true);
   PERFORM private.wake_pick_refresh_recheck();
   RETURN NULL;
 END;
@@ -3743,6 +3817,13 @@ BEGIN
         AND run.generation=COALESCE(v_item.payload->>'generation','')
         AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+  END IF;
+  IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' THEN
+    PERFORM private.flush_pick_refresh_recheck('daily',v_item.payload->>'day','');
+  ELSIF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-predictions'
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+    PERFORM private.flush_pick_refresh_recheck('source',v_item.payload->>'sourceVersion',
+      COALESCE(v_item.payload->>'generation',''));
   END IF;
   IF v_item.kind='trade-estimate' AND v_item.status='dead' THEN
     -- Terminal expiry or attempt exhaustion must not strand later missing trades when the worker never reached its
@@ -4355,11 +4436,12 @@ CREATE TRIGGER pick_coverage_invalidate_leagues_update AFTER UPDATE ON public.le
 CREATE TRIGGER pick_coverage_invalidate_leagues_delete AFTER DELETE ON public.leagues
   REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
 CREATE TRIGGER pick_coverage_wake_totals_insert AFTER INSERT ON analytics.player_season_totals
-  FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
+  REFERENCING NEW TABLE AS wake_totals_new FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
 CREATE TRIGGER pick_coverage_wake_totals_update AFTER UPDATE ON analytics.player_season_totals
+  REFERENCING OLD TABLE AS wake_totals_old NEW TABLE AS wake_totals_new
   FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
 CREATE TRIGGER pick_coverage_wake_totals_delete AFTER DELETE ON analytics.player_season_totals
-  FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
+  REFERENCING OLD TABLE AS wake_totals_old FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
 REVOKE ALL ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint),
   public.enqueue_pick_prediction_refresh(text),public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.claim_pick_work_batch(bigint),public.continue_pick_history(bigint,uuid,text,text,integer),
@@ -4390,6 +4472,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.pick_eligible_total(uuid),private.pick_league_state(text,text,text,uuid),
   private.pick_recovery_allowance(text,text,text,uuid),
   private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer),
+  private.flush_pick_refresh_recheck(text,text,text),
   private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals()
 FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;

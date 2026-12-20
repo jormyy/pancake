@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record; v_history_changed boolean:=false;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_league record; v_history_changed boolean:=false;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -215,32 +215,12 @@ BEGIN
       UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
         WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
     END IF;
-    -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
-    -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
-    -- Fence source wakeups on the publication state so a concurrent same-digest republication cannot leave a late
-    -- wakeup for an older generation behind; the share lock makes a publication update wait for this commit.
-    SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
-    IF v_source IS NOT NULL THEN
-      FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
-        WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
-          AND run.generation=v_generation
-        LOOP
-        -- Identical payloads coalesce on the active work index while a check is pending, running or backing off.
-        v_recheck:=private.work_enqueue('pick-predictions',
-          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
-          jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
-          NULL);
-      END LOOP;
-    END IF;
-    -- Open daily runs need the same bounded reconciliation when deletion removes their last queued league or a
-    -- corrected input invalidates a decided league after its scan finished.
+    -- Deletion can cascade away the last queued unit, and a corrected input may invalidate evidence after
+    -- drainage. Advance the durable dirty sequence on open runs and flush one bounded coordinator when drained;
+    -- a running coordinator leaves the sequence for its finish to schedule a successor.
+    PERFORM private.wake_pick_refresh_recheck();
     FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
       WHERE run.path='daily' AND run.completed_at IS NULL LOOP
-      PERFORM private.work_enqueue('pick-slot-projections',
-        v_run.revision||':recheck:'||txid_current()::text,now(),
-        jsonb_build_object('day',v_run.revision,'coordinator',true),
-        NULL);
       FOR v_league IN SELECT live.id,COALESCE(rev.revision,0) AS revision FROM public.leagues live
         LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=live.id
         JOIN private.pick_refresh_league_progress progress ON progress.league_id=live.id

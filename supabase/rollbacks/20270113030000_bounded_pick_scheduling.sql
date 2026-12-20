@@ -274,6 +274,7 @@ DROP FUNCTION private.pick_league_state(text,text,text,uuid);
 DROP FUNCTION private.pick_recovery_allowance(text,text,text,uuid);
 DROP FUNCTION private.pick_schedule_recheck(text,text,text,uuid);
 DROP FUNCTION private.pick_reconcile_page(text,text,text,integer);
+DROP FUNCTION private.flush_pick_refresh_recheck(text,text,text);
 DROP FUNCTION private.wake_pick_refresh_recheck();
 DROP FUNCTION private.wake_pick_refresh_from_totals();
 DROP INDEX public.leagues_pick_refresh_scan;

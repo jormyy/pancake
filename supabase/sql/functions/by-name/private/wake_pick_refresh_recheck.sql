@@ -1,34 +1,23 @@
--- Bounded wakeup for open pick runs whose player-value inputs moved while no league unit is active. One coalesced
--- coordinator per drained run asks the shared completion rule to notice a new band floor without widening recovery limits.
+-- Bounded wakeup for open pick runs whose player-value inputs moved. Each wake advances a durable dirty sequence
+-- on the run, then asks the shared flush to queue one coalesced coordinator when no league unit or coordinator is
+-- active. A running coordinator leaves the sequence ahead so its finish schedules a successor without rearming any
+-- league's three-attempt or nine-total recovery caps.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_run record; v_source text; v_generation text;
+DECLARE v_run record;
 BEGIN
-  SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-    INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
-  IF v_source IS NOT NULL THEN
-    FOR v_run IN SELECT run.revision,run.generation FROM private.pick_refresh_runs run
-      WHERE run.path='source' AND run.revision=v_source AND run.generation=v_generation
-        AND run.scan_complete AND run.rearmed_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-          AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=run.revision
-          AND COALESCE(item.payload->>'generation','')=run.generation
-          AND item.status IN ('pending','running','failed'))
-      LOOP
-      PERFORM private.work_enqueue('pick-predictions',
-        'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
-        jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),NULL);
-    END LOOP;
-  END IF;
-  FOR v_run IN SELECT run.revision FROM private.pick_refresh_runs run
-    WHERE run.path='daily' AND run.completed_at IS NULL
-      AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-        AND item.league_id IS NOT NULL AND item.payload->>'day'=run.revision
-        AND item.status IN ('pending','running','failed'))
-    LOOP
-    PERFORM private.work_enqueue('pick-slot-projections',
-      v_run.revision||':recheck:'||txid_current()::text,now(),
-      jsonb_build_object('day',v_run.revision,'coordinator',true),NULL);
+  FOR v_run IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
+    WHERE (run.path='daily' AND (run.completed_at IS NULL
+        OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+          AND item.status IN ('pending','running','failed'))))
+      OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+        AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        AND run.generation=private.pick_source_generation())
+  LOOP
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1
+      WHERE run.path=v_run.path AND run.revision=v_run.revision;
+    PERFORM private.flush_pick_refresh_recheck(v_run.path,v_run.revision,v_run.generation);
   END LOOP;
 END;
 $$;

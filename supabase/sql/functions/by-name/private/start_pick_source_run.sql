@@ -17,7 +17,7 @@ BEGIN
     queued=0,processed=0,unchanged=0,stale=0,failed=0,unsupported=0,
     picks_changed=0,priced=0,stages=0,bytes=0,duration_ms=0,cpu_ms=NULL,cpu_unavailable=0,retries=0,
     last_progress_at=now(),created_at=now(),updated_at=now(),completed_at=NULL,rearmed_at=NULL,
-    alert_state=NULL,alerted_at=NULL
+    alert_state=NULL,alerted_at=NULL,recheck_seq=0,recheck_scheduled_seq=0
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
   IF FOUND THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
