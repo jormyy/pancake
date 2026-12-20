@@ -53,7 +53,7 @@ BEGIN
         -- current-stage item are carried through later yields so budget deferral does not reset the count.
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF v_stage='history' AND progress.stage='history'
+      ELSIF (v_stage='history' OR progress.stage='history') AND progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN

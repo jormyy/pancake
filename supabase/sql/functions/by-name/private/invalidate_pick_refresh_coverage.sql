@@ -93,6 +93,12 @@ BEGIN
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
         OR stage_cursor IS NOT NULL);
+    -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
+    -- establishes the new basis; clear its completed-history proof as well.
+    UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
+      WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL
+      WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;

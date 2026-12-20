@@ -337,7 +337,7 @@ DROP FUNCTION public.get_pick_slot_inputs(uuid);
 CREATE OR REPLACE FUNCTION public.get_pick_slot_inputs(p_league_id uuid, p_include_history boolean DEFAULT true)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $$
 DECLARE league public.leagues%ROWTYPE; season public.league_seasons%ROWTYPE; previous_id uuid; player_ids uuid[];
-  free_agent_ids uuid[]; projection_ids uuid[]; projections jsonb:='{}'; projection_page jsonb; page_offset integer; pricing jsonb;
+  free_agent_ids uuid[]; projection_ids uuid[]; projections jsonb:='{}'; projection_page jsonb; page_offset integer; pricing jsonb; v_history_current boolean:=false;
   today date := (now() AT TIME ZONE 'America/New_York')::date;
 BEGIN
   SELECT * INTO league FROM public.leagues WHERE id=p_league_id AND deleted_at IS NULL;
@@ -371,28 +371,24 @@ BEGIN
   pricing:=private.pick_pricing_inputs(p_league_id,p_scope=>CASE WHEN p_include_history THEN 'all' ELSE 'current' END);
   -- Daily history may be skipped only when the persisted completed-history basis matches every real-slot,
   -- use, team-count, model, season, source and effective-band input that page pricing depends on.
-  DECLARE v_history_basis text;
-  BEGIN
-    SELECT md5(concat_ws(':',pricing->>'sourceVersion',(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
-      'slot-sim-v1',season.season_year,
-      (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
-        FROM public.get_dynasty_pick_values(p_league_id) value),
-      (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
-          COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
-        FROM public.draft_picks pick LEFT JOIN LATERAL (
-          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-          WHERE draft_slot.draft_pick_id=pick.id
-            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
-        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
-      INTO v_history_basis;
-    pricing:=pricing||jsonb_build_object('historyCurrent',NOT p_include_history AND EXISTS(
+  SELECT NOT p_include_history AND EXISTS(
       SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
-        AND mark.history_basis=v_history_basis));
-  END;
+        AND mark.history_basis=md5(concat_ws(':',pricing->>'sourceVersion',
+          (SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),'slot-sim-v1',season.season_year,
+          (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+            FROM public.get_dynasty_pick_values(p_league_id) value),
+          (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
+              COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
+            FROM public.draft_picks pick LEFT JOIN LATERAL (
+              SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+              WHERE draft_slot.draft_pick_id=pick.id
+                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+              ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+            WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used))))
+    INTO v_history_current;
   -- readAt orders projections: save_pick_slot_projections keeps one only while no projection read later is saved.
   RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,'readAt',now(),
-    'pricing',pricing,
+    'pricing',pricing,'historyCurrent',v_history_current,
     'futurePickYears',league.future_pick_years,'snake',league.rookie_draft_order='snake',
     'rosterSize',league.roster_size,'taxiSlots',league.taxi_slots,'taxiMaxSeasons',league.taxi_max_seasons,
     'starters',COALESCE((SELECT sum(slot_count) FROM public.lineup_slot_templates
@@ -883,21 +879,34 @@ BEGIN
   -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
   -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
   -- the digest differ, so the next daily run pages affected history again.
-  IF NOT EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id
+  IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id
     AND pick.round BETWEEN 1 AND 3 AND pick.is_used
     AND pick.id>COALESCE((SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row
       ORDER BY (row->>'id')::uuid DESC LIMIT 1),
-      '00000000-0000-0000-0000-000000000000'::uuid)) AND EXISTS(
+      '00000000-0000-0000-0000-000000000000'::uuid)) THEN
+    -- A partial competing pass cannot leave an older completed proof behind.
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+  ELSIF EXISTS(
       SELECT 1 FROM private.pick_refresh_league_progress progress
       JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
       WHERE progress.league_id=p_league_id AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
         AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END
         AND progress.saved AND progress.band_basis IS DISTINCT FROM 'reset'
-        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max) THEN
+        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max)
+    AND NOT EXISTS(
+      SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+        SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+        WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+        ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+        AND slot.pick_in_round IS NOT NULL
+        AND (pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
+          OR pick.prediction_version IS DISTINCT FROM 'slot-sim-v1')) THEN
     INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis)
     SELECT p_league_id,COALESCE((SELECT mark.read_at FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id),'-infinity'::timestamptz),
-      p_source_version,COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0),0,0,now(),
+      p_source_version,COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0),false,0,now(),
       md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
@@ -1396,7 +1405,7 @@ BEGIN
         -- current-stage item are carried through later yields so budget deferral does not reset the count.
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF v_stage='history' AND progress.stage='history'
+      ELSIF (v_stage='history' OR progress.stage='history') AND progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN
@@ -2125,6 +2134,12 @@ BEGIN
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
         OR stage_cursor IS NOT NULL);
+    -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
+    -- establishes the new basis; clear its completed-history proof as well.
+    UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
+      WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL
+      WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     SELECT state.content_sha256 INTO v_source FROM private.trade_value_sync_state state WHERE state.id;
@@ -2346,11 +2361,7 @@ BEGIN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
       AND stored.band_basis IS DISTINCT FROM p_band_basis);
-    -- A historical page arriving after invalidation reset the league to the current stage cannot replace the
-    -- newer revision's bounds with its own revision; fence it as a basis reset so the day re-prices current
-    -- work and the affected history again.
-    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'))
-      OR (v_history_save AND COALESCE(stored.stage,'current')<>'history');
+    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
     IF v_band_changed THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.

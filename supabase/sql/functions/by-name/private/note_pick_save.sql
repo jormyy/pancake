@@ -35,11 +35,7 @@ BEGIN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     v_band_changed:=stored.band_basis='reset' OR (stored.band_basis IS NOT NULL AND p_band_basis IS NOT NULL
       AND stored.band_basis IS DISTINCT FROM p_band_basis);
-    -- A historical page arriving after invalidation reset the league to the current stage cannot replace the
-    -- newer revision's bounds with its own revision; fence it as a basis reset so the day re-prices current
-    -- work and the affected history again.
-    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'))
-      OR (v_history_save AND COALESCE(stored.stage,'current')<>'history');
+    v_reset_basis:=v_band_changed AND (v_history_save OR (v_path='daily' AND stored.band_basis IS DISTINCT FROM 'reset'));
     IF v_band_changed THEN
       -- A change in effective bands (for example the replacement-player floor) restarts pricing evidence.
       -- History pages cannot clear the reset: only a fresh current save establishes the new basis.
