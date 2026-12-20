@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_league record; v_history_changed boolean:=false;
+DECLARE v_leagues uuid[]; v_history_leagues uuid[]:='{}';
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -162,28 +162,38 @@ BEGIN
     END IF;
   END IF;
   -- Only used-pick, real-slot, team, season and mock-draft changes alter historical pick pricing; forecast-only or
-  -- current-only changes keep completed history evidence reusable.
+  -- current-only changes keep completed history evidence reusable. History invalidation is per league, not a
+  -- statement-wide flag, so one league's used-pick change never discards another league's history proof.
   IF TG_TABLE_NAME='draft_picks' THEN
-    IF TG_OP='INSERT' THEN v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr WHERE nr.is_used);
-    ELSIF TG_OP='DELETE' THEN v_history_changed:=EXISTS(SELECT 1 FROM old_rows old_row WHERE old_row.is_used);
-    ELSE v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
-      WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
-        OR nr.used_at IS DISTINCT FROM old_row.used_at OR nr.season_year IS DISTINCT FROM old_row.season_year
-        OR nr.round IS DISTINCT FROM old_row.round OR nr.league_id IS DISTINCT FROM old_row.league_id
-        OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
-        OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
-        OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
-        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version
-        OR nr.predicted_tier_odds IS DISTINCT FROM old_row.predicted_tier_odds
-        OR nr.predicted_trade_value IS DISTINCT FROM old_row.predicted_trade_value
-        OR nr.predicted_value_bands IS DISTINCT FROM old_row.predicted_value_bands
-        OR nr.prediction_details IS DISTINCT FROM old_row.prediction_details
-        OR nr.prediction_version IS DISTINCT FROM old_row.prediction_version
-        OR nr.predicted_at IS DISTINCT FROM old_row.predicted_at
-        OR nr.prediction_source_sha256 IS DISTINCT FROM old_row.prediction_source_sha256));
+    IF TG_OP='INSERT' THEN
+      SELECT COALESCE(array_agg(DISTINCT nr.league_id),'{}') INTO v_history_leagues FROM new_rows nr
+        WHERE nr.is_used AND nr.league_id IS NOT NULL;
+    ELSIF TG_OP='DELETE' THEN
+      SELECT COALESCE(array_agg(DISTINCT old_row.league_id),'{}') INTO v_history_leagues FROM old_rows old_row
+        WHERE old_row.is_used AND old_row.league_id IS NOT NULL;
+    ELSE
+      SELECT COALESCE(array_agg(DISTINCT change.league_id),'{}') INTO v_history_leagues FROM (
+        SELECT nr.league_id FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
+          WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
+            OR nr.used_at IS DISTINCT FROM old_row.used_at OR nr.season_year IS DISTINCT FROM old_row.season_year
+            OR nr.round IS DISTINCT FROM old_row.round OR nr.league_id IS DISTINCT FROM old_row.league_id
+            OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
+            OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
+            OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
+            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version)
+        UNION
+        SELECT old_row.league_id FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
+          WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
+            OR nr.used_at IS DISTINCT FROM old_row.used_at OR nr.season_year IS DISTINCT FROM old_row.season_year
+            OR nr.round IS DISTINCT FROM old_row.round OR nr.league_id IS DISTINCT FROM old_row.league_id
+            OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
+            OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
+            OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
+            OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version)
+      ) change WHERE change.league_id IS NOT NULL;
     END IF;
   ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
-    v_history_changed:=true;
+    v_history_leagues:=COALESCE(v_leagues,'{}');
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
     -- Serialize with release under the publication state: release holds it FOR UPDATE while collecting late
@@ -195,42 +205,48 @@ BEGIN
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
       SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues) ORDER BY league.id
       ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
-    -- Cascading parent deletion removes that league's progress rows; live leagues keep their membership record and
-    -- only lose the verification decision, so release can see and repair the uncovered gap.
+    -- Only the open daily run and the current publication generation need their evidence rewritten; retained
+    -- superseded generations and completed historical days drain through retention instead of being updated here.
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
-      AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
-    UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
+      AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
+      AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+        AND run.revision=progress.revision
+        AND ((progress.path='daily' AND run.completed_at IS NULL)
+          OR (progress.path='source' AND progress.generation=run.generation
+            AND progress.generation=private.pick_source_generation()
+            AND progress.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))));
+    UPDATE private.pick_refresh_league_progress progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
       defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
-      WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
-        OR stage_cursor IS NOT NULL OR defer_exhausted OR defer_count<>0 OR defer_stage IS NOT NULL);
-    -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
-    -- establishes the new basis; clear its completed-history proof as well.
-    IF v_history_changed THEN
-      UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
-        WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
+      WHERE progress.league_id=ANY(v_leagues) AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run
+        WHERE run.path=progress.path AND run.revision=progress.revision
+          AND ((progress.path='daily' AND run.completed_at IS NULL)
+            OR (progress.path='source' AND progress.generation=run.generation
+              AND progress.generation=private.pick_source_generation()
+              AND progress.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))))
+      AND (progress.decision IS NOT NULL OR progress.stage IS DISTINCT FROM 'current'
+        OR progress.stage_cursor IS NOT NULL OR progress.defer_exhausted OR progress.defer_count<>0
+        OR progress.defer_stage IS NOT NULL);
+    -- Any active pricing evidence for a league whose historical inputs changed is stale until a fresh current save
+    -- establishes the new basis; only those leagues lose their completed-history proof.
+    IF cardinality(v_history_leagues)>0 THEN
+      UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',updated_at=now()
+        WHERE progress.league_id=ANY(v_history_leagues) AND progress.band_basis IS NOT NULL
+          AND progress.band_basis IS DISTINCT FROM 'reset'
+          AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+            AND run.revision=progress.revision
+            AND ((progress.path='daily' AND run.completed_at IS NULL)
+              OR (progress.path='source' AND progress.generation=run.generation
+                AND progress.generation=private.pick_source_generation()
+                AND progress.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))));
       UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
-        WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
+        WHERE league_id=ANY(v_history_leagues) AND history_basis IS NOT NULL;
     END IF;
     -- Deletion can cascade away the last queued unit, and a corrected input may invalidate evidence after
     -- drainage. Advance the durable dirty sequence on open runs and flush one bounded coordinator when drained;
-    -- a running coordinator leaves the sequence for its finish to schedule a successor.
+    -- a running coordinator leaves the sequence for its finish to schedule a successor. No per-league work is
+    -- enqueued synchronously by the trigger.
     PERFORM private.wake_pick_refresh_recheck();
-    FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
-      WHERE run.path='daily' AND run.completed_at IS NULL LOOP
-      FOR v_league IN SELECT live.id,COALESCE(rev.revision,0) AS revision FROM public.leagues live
-        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=live.id
-        JOIN private.pick_refresh_league_progress progress ON progress.league_id=live.id
-          AND progress.path='daily' AND progress.revision=v_run.revision
-        WHERE live.id=ANY(v_leagues)
-          AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-            AND item.league_id=live.id AND item.payload->>'day'=v_run.revision
-            AND item.status IN ('pending','running','failed')) LOOP
-        PERFORM private.work_enqueue('pick-slot-projections',
-          v_run.revision||':recheck:'||v_league.id::text||':'||v_league.revision::text,now(),
-          jsonb_build_object('leagueId',v_league.id,'day',v_run.revision),v_league.id);
-      END LOOP;
-    END LOOP;
   END IF;
   RETURN NULL;
 END;

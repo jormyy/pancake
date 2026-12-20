@@ -556,6 +556,7 @@ DECLARE f record; g record; pick_g uuid; draft_g uuid; gen text; rev_f_before bi
 BEGIN
   SELECT * INTO f FROM scheduling_fixture;
   SELECT * INTO g FROM pg_temp.rules_fixture(2,2093);
+  UPDATE private.trade_value_sync_state SET content_sha256='scope-check' WHERE id;
   gen:=private.pick_source_generation();
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('source','scope-check',gen,true)
@@ -1173,8 +1174,10 @@ BEGIN
   PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
     AND cursor_after IS NULL AND band_after=private.pick_band_digest(f.league_id)
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id IS NULL AND item.payload->>'day'=day AND item.payload->>'coordinator'='true' AND item.status='pending')
+    AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status='pending'),
-    'a genuine current-only input correction resets the current stage, preserves history basis and queues one recheck');
+    'a genuine current-only input correction resets the current stage, preserves history basis and queues one bounded recheck coordinator');
 END;
 $$;
 DO $$
@@ -1747,6 +1750,50 @@ BEGIN
     AND payload->>'sourceVersion'=source AND payload->>'generation'=gen AND status='pending';
   PERFORM pg_temp.check_rules(released=false AND rearmed_after IS NULL AND successors=1,
     'a dirty recheck sequence blocks rearm and queues one successor coordinator');
+END;
+$$;
+DO $$
+DECLARE f record; g record; day text:='2093-07-14'; used_pick uuid:=gen_random_uuid(); current_pick uuid:=gen_random_uuid();
+  pick_f uuid; pick_g uuid; run_exists boolean; coordinators integer; league_units integer;
+  f_band text; g_band text; f_history text; g_history text;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,2093);
+  SELECT * INTO g FROM pg_temp.rules_fixture(2,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used)
+    VALUES(used_pick,f.league_id,2093,1,f.member_ids[1],f.member_ids[1],true),
+      (current_pick,g.league_id,2093,1,g.member_ids[1],g.member_ids[1],false);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,stage,
+    band_basis,priced_revision_min,priced_revision_max,validated)
+    VALUES('daily',day,'',f.league_id,true,'priced','history',private.pick_band_digest(f.league_id),0,0,1),
+      ('daily',day,'',g.league_id,true,'priced','history',private.pick_band_digest(g.league_id),0,0,1);
+  INSERT INTO private.pick_slot_refresh_marks(league_id,read_at,source_version,revision,updated,picks_changed,
+    refreshed_at,history_basis,history_count)
+    VALUES(f.league_id,now(),'src',1,true,1,now(),'basis-f',2),(g.league_id,now(),'src',1,true,1,now(),'basis-g',2);
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-slot-projections' AND league_id IS NULL
+    AND payload->>'day'=day;
+  -- One statement changes a used pick in f (historical) and a current-only slot in g; only f loses history proof.
+  UPDATE public.draft_picks SET
+    used_at=CASE WHEN id=used_pick THEN now() ELSE used_at END,
+    projected_slot=CASE WHEN id=current_pick THEN 1 ELSE projected_slot END,
+    projected_slot_odds=CASE WHEN id=current_pick THEN ARRAY[1,0]::real[] ELSE projected_slot_odds END,
+    slot_projection_version=CASE WHEN id=current_pick THEN 'slot-sim-v1' ELSE slot_projection_version END,
+    slot_projected_at=CASE WHEN id=current_pick THEN now() ELSE slot_projected_at END
+    WHERE id IN (used_pick,current_pick);
+  SELECT band_basis,history_basis INTO f_band,f_history FROM private.pick_refresh_league_progress p
+    JOIN private.pick_slot_refresh_marks m USING(league_id) WHERE p.path='daily' AND p.revision=day AND p.league_id=f.league_id;
+  SELECT band_basis,history_basis INTO g_band,g_history FROM private.pick_refresh_league_progress p
+    JOIN private.pick_slot_refresh_marks m USING(league_id) WHERE p.path='daily' AND p.revision=day AND p.league_id=g.league_id;
+  PERFORM pg_temp.check_rules(f_band='reset' AND f_history IS NULL AND g_band<>'reset' AND g_history='basis-g',
+    'history invalidation and proof clearing apply per affected league, not statement-wide');
+  SELECT count(*) INTO coordinators FROM private.work_items WHERE kind='pick-slot-projections'
+    AND league_id IS NULL AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending';
+  SELECT count(*) INTO league_units FROM private.work_items WHERE kind='pick-slot-projections'
+    AND league_id IS NOT NULL AND payload->>'day'=day AND status IN ('pending','running','failed');
+  PERFORM pg_temp.check_rules(coordinators=1 AND league_units=0,
+    'invalidation wakes one bounded coordinator instead of fanning out per league synchronously');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;
