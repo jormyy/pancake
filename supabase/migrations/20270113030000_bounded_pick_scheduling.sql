@@ -433,7 +433,7 @@ BEGIN
       AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3
         AND COALESCE(progress.recovery_revision,-1)=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))
-      AND (progress.decision IS NULL OR progress.decision='unresolved'
+      AND ((NOT progress.saved AND (progress.decision IS NULL OR progress.decision='unresolved'))
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0)
@@ -2593,9 +2593,7 @@ BEGIN
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
-    UPDATE private.pick_refresh_league_progress SET saved=true,
-      decision=CASE WHEN v_path='daily' AND NOT v_reset_basis AND p_band_basis IS NOT NULL THEN 'priced' ELSE decision END,
-      changed=stored.changed+v_changed_count,
+    UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
@@ -2612,10 +2610,9 @@ BEGIN
   ELSE
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
-    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,decision,changed,priced,validated,
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,updated_at)
-    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,
-      CASE WHEN v_path='daily' AND p_band_basis IS NOT NULL THEN 'priced' END,v_changed_count,v_priced_count,
+    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
       CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,now());
   END IF;
