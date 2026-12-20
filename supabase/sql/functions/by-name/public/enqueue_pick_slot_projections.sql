@@ -38,7 +38,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,GREATEST(64-active-1,0)));
+  available:=GREATEST(0,LEAST(32-path_active,GREATEST(64-active-coord_active-(CASE WHEN coord_active>0 THEN 1 ELSE 0 END),0)));
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP

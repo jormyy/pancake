@@ -26,6 +26,11 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'priced',0);
   END IF;
+  PERFORM 1 FROM private.pick_refresh_runs run JOIN private.work_items item ON item.id=p_work_id
+    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND (item.kind='pick-slot-projections' OR run.generation=COALESCE(item.payload->>'generation',''))
+    FOR UPDATE OF run;
   IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
     OR EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.slot_projected_at>p_read_at) THEN
     RETURN jsonb_build_object('stale','newer-read','updated',0,'priced',0);

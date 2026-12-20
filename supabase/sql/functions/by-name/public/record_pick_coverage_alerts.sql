@@ -4,10 +4,21 @@ CREATE OR REPLACE FUNCTION public.record_pick_coverage_alerts(p_now timestamptz 
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE line record; recorded integer:=0; due_day date; due_at timestamptz; v_zone text; v_offset interval;
 BEGIN
-  FOR line IN SELECT path,revision,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
+  FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
     UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),updated_at=now()
-      WHERE path=line.path AND revision=line.revision AND alert_state IS DISTINCT FROM line.alert;
+      WHERE path=line.path AND revision=line.revision AND generation=line.generation
+        AND alert_state IS DISTINCT FROM line.alert;
     IF FOUND THEN
+      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+        VALUES('pick-coverage-alert','failed',p_now,p_now,0,
+          left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
+      recorded:=recorded+1;
+    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted')
+      AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run
+        JOIN public.sync_runs run_record ON run_record.function_name='pick-coverage-alert'
+          AND run_record.error=left(line.alert||': '||line.path||' pick refresh '||line.revision,4000)
+          AND (run.alerted_at IS NULL OR run_record.started_at>=run.alerted_at)
+        WHERE run.path=line.path AND run.revision=line.revision AND run.generation=line.generation) THEN
       INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
         VALUES('pick-coverage-alert','failed',p_now,p_now,0,
           left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));

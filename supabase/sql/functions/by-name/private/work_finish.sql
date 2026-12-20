@@ -131,7 +131,13 @@ BEGIN
     IF v_item.status='succeeded' AND NULLIF(v_item.payload->>'nextSeason','') IS NOT NULL
       AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
         WHERE scans.league_season_id=(v_item.payload->>'nextSeason')::uuid
-          AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid)) THEN
+          AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid))
+      AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
+        AND other.id<>v_item.id AND other.payload->>'sourcePublication'='true'
+        AND other.payload->>'sourceVersion'=v_item.payload->>'sourceVersion'
+        AND COALESCE(other.payload->>'generation','')=COALESCE(v_item.payload->>'generation','')
+        AND other.payload->>'seasonId'=v_item.payload->>'seasonId'
+        AND other.status IN ('pending','running','failed')) THEN
       UPDATE private.pick_refresh_runs run SET
         downstream_cursor=(v_item.payload->>'nextSeason')::uuid,
         updated_at=now(),last_progress_at=now()
@@ -166,7 +172,7 @@ BEGIN
     FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
       WHERE run.recheck_seq>run.recheck_scheduled_seq
         AND ((run.path='daily' AND run.completed_at IS NULL)
-          OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+          OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
             AND run.generation=private.pick_source_generation()))
     LOOP
       PERFORM private.flush_pick_refresh_recheck(v_target.path,v_target.revision,v_target.generation);

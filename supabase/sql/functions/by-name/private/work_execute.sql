@@ -35,9 +35,10 @@ BEGIN
           v_payload:=v_payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
         END IF;
       ELSE
-        v_payload:=(v_payload-'sourceVersion')||jsonb_build_object('historyStage','current');
         IF v_progress.source_version IS NOT NULL THEN
-          v_payload:=v_payload||jsonb_build_object('sourceVersion',v_progress.source_version);
+          v_payload:=(v_payload-'sourceVersion')||jsonb_build_object('historyStage','current','sourceVersion',v_progress.source_version);
+        ELSE
+          v_payload:=v_payload||jsonb_build_object('historyStage','current');
         END IF;
       END IF;
       UPDATE private.work_items SET payload=v_payload WHERE id=p_id;

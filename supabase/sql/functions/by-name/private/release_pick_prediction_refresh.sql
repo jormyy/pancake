@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
-  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean;
+  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean; v_try integer;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -114,13 +114,19 @@ BEGIN
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
   -- fans out into the paged source completion work so the daily trade analysis is not queued twice.
   IF NOT p_legacy THEN
-    v_enqueued:=private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
-      jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+    FOR v_try IN 1..3 LOOP
+      v_enqueued:=private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation||
+          CASE WHEN v_try=1 THEN '' ELSE ':handoff:'||txid_current()::text||':'||v_try::text END,now(),
+        jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+      EXIT WHEN v_enqueued IS NOT NULL;
+    END LOOP;
     IF v_enqueued IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
       WHERE item.kind='pick-source-completion' AND item.payload->>'sourceVersion'=p_source_version
         AND COALESCE(item.payload->>'generation','')=v_run.generation
         AND item.status IN ('pending','running','failed')) THEN
-      RAISE EXCEPTION 'Source completion handoff is exhausted.' USING ERRCODE='PT409';
+      UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+        WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
+          AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
     END IF;
   END IF;
   RETURN true;

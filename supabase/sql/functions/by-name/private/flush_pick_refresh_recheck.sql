@@ -32,7 +32,7 @@ BEGIN
         AND item.status IN ('pending','failed'))
       INTO v_active,v_pending;
   ELSE
-    IF NOT v_run.scan_complete OR v_run.rearmed_at IS NOT NULL
+    IF v_run.rearmed_at IS NOT NULL
       OR v_run.generation IS DISTINCT FROM private.pick_source_generation()
       OR v_run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id) THEN
       RETURN false;

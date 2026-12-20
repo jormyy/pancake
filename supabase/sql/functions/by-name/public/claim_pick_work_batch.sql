@@ -52,9 +52,10 @@ BEGIN
         item.payload:=item.payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
       END IF;
     ELSE
-      item.payload:=(item.payload-'sourceVersion')||jsonb_build_object('historyStage','current');
       IF v_progress.source_version IS NOT NULL THEN
-        item.payload:=item.payload||jsonb_build_object('sourceVersion',v_progress.source_version);
+        item.payload:=(item.payload-'sourceVersion')||jsonb_build_object('historyStage','current','sourceVersion',v_progress.source_version);
+      ELSE
+        item.payload:=item.payload||jsonb_build_object('historyStage','current');
       END IF;
     END IF;
     UPDATE private.work_items SET payload=item.payload WHERE id=item.id;

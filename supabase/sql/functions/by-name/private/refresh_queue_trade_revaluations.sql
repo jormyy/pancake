@@ -57,11 +57,17 @@ BEGIN
   END IF;
   IF v_busy THEN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
-      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
-        'busyRetry',gen_random_uuid()::text);
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
-    PERFORM private.work_enqueue('trade-revaluation-scan',
-      p_season_id::text||':busy:'||v_generation||':'||gen_random_uuid()::text,now()+interval '1 minute',v_payload,selected_league);
+    -- One bounded retry owner per page: coalesce onto an active retry or advance through at most three attempts.
+    FOR v_try IN 1..3 LOOP
+      v_work:=private.work_enqueue('trade-revaluation-scan',
+        p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text,
+        now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',v_try),selected_league);
+      EXIT WHEN v_work IS NOT NULL OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+        AND item.key=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text
+        AND item.status IN ('pending','running','failed'));
+    END LOOP;
     RETURN jsonb_build_object('queued',0,'busy',true);
   END IF;
   v_fingerprints:=v_accumulated||page_fingerprints;
@@ -76,11 +82,16 @@ BEGIN
   END LOOP;
   IF v_busy THEN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
-      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
-        'busyRetry',gen_random_uuid()::text);
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
-    PERFORM private.work_enqueue('trade-revaluation-scan',
-      p_season_id::text||':busy:'||v_generation||':'||gen_random_uuid()::text,now()+interval '1 minute',v_payload,selected_league);
+    FOR v_try IN 1..3 LOOP
+      v_work:=private.work_enqueue('trade-revaluation-scan',
+        p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text,
+        now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',v_try),selected_league);
+      EXIT WHEN v_work IS NOT NULL OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+        AND item.key=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_after::text,'start')||':'||v_try::text
+        AND item.status IN ('pending','running','failed'));
+    END LOOP;
     RETURN jsonb_build_object('queued',queued,'busy',true);
   END IF;
   IF v_last IS NULL THEN

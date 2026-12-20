@@ -2,16 +2,19 @@
 -- progress record (not queue keys that age out), keyed per effective revision and band basis, capped at three.
 CREATE OR REPLACE FUNCTION private.pick_schedule_recheck(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_stored text;
+DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_stored text; v_expected_source text;
   v_work bigint;
 BEGIN
+  -- Match the stable run-before-progress lock order used by saves and terminal outcomes.
+  PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=p_path AND run.revision=p_revision
+    AND (p_path<>'source' OR run.generation=COALESCE(p_generation,'')) FOR UPDATE;
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
   IF v_state->>'state'='done' AND COALESCE((v_state->>'removed')::boolean,false) THEN
     -- Retire removed league rows with complete terminal evidence so candidate filters no longer select them; a later
     -- restoration or season change makes the removed basis differ from the live digest and schedules them again.
     UPDATE private.pick_refresh_league_progress progress SET decision='ineligible',saved=true,band_basis='removed',
       priced_revision_min=0,priced_revision_max=0,defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,
-      defer_exhausted=false,defer_basis=NULL,updated_at=now()
+      defer_exhausted=false,defer_basis=NULL,recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
     RETURN true;
@@ -23,7 +26,8 @@ BEGIN
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
         priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
-        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
+        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,
+        recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
@@ -51,6 +55,17 @@ BEGIN
       ELSE active.payload->>'day'=p_revision
       END)) THEN
     RETURN false;
+  END IF;
+  IF p_path='daily' THEN
+    SELECT state.content_sha256 INTO v_expected_source FROM private.trade_value_sync_state state WHERE state.id;
+    IF v_expected_source IS NOT NULL THEN
+      UPDATE private.pick_refresh_league_progress progress SET stage='current',stage_cursor=NULL,
+        source_version=NULL,priced_revision_min=NULL,priced_revision_max=NULL,validated=0,validated_ids='{}'::uuid[],
+        decision=NULL,terminal_state=NULL,band_basis='reset',updated_at=now()
+        WHERE progress.path='daily' AND progress.revision=p_revision AND progress.generation=''
+          AND progress.league_id=p_league_id
+          AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_expected_source;
+    END IF;
   END IF;
   v_decision:=private.pick_recovery_allowance(p_path,p_revision,p_generation,p_league_id);
   IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN false; END IF;

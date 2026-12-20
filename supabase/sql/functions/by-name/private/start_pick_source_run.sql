@@ -3,7 +3,7 @@
 -- order while active shared leases drain.
 CREATE OR REPLACE FUNCTION private.start_pick_source_run(p_source_version text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_generation text;
+DECLARE v_generation text; v_generation_changed boolean:=false;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
   IF NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id AND state.content_sha256=p_source_version) THEN
@@ -21,7 +21,8 @@ BEGIN
     reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=0,
     entrant_after=NULL,entrants_complete=false
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
-  IF FOUND THEN
+  v_generation_changed:=FOUND;
+  IF v_generation_changed THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
       lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
     WHERE status IN ('pending','failed')
@@ -56,11 +57,13 @@ BEGIN
   UPDATE private.pick_refresh_runs SET completed_at=COALESCE(completed_at,now()),
     rearmed_at=COALESCE(rearmed_at,now()),scan_complete=true,alert_state='superseded',updated_at=now()
     WHERE path='source' AND revision IS DISTINCT FROM p_source_version AND completed_at IS NULL;
-  -- A new publication can change the source a daily pass must commit; fence every open daily pass and force
-  -- its clean reconciliation to run again against the new expected source without reopening finished days.
-  UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,reconcile_after=NULL,reconcile_dirty=false,
-    reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=recheck_seq+1,updated_at=now()
-    WHERE path='daily' AND completed_at IS NULL;
+  -- A genuine publication generation change can change the source a daily pass must commit; fence open daily
+  -- passes once for that change without erasing clean progress on repeated admissions of the same generation.
+  IF v_generation_changed THEN
+    UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,reconcile_after=NULL,reconcile_dirty=false,
+      reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=recheck_seq+1,updated_at=now()
+      WHERE path='daily' AND completed_at IS NULL;
+  END IF;
   RETURN v_generation;
 END;
 $$;

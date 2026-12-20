@@ -23,6 +23,8 @@ BEGIN
   FOR v_round IN 1..100 LOOP
     SELECT queued.league_id,queued.league_season_id,queued.version INTO scope
     FROM private.screen_refresh_queue queued
+      JOIN public.league_seasons season ON season.id=queued.league_season_id AND season.is_current
+      JOIN public.leagues league ON league.id=season.league_id AND league.deleted_at IS NULL
     WHERE (v_run.downstream_cursor IS NULL OR queued.league_season_id>v_run.downstream_cursor)
       AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=queued.league_season_id
         AND trade.status IN ('pending','accepted'))
@@ -85,7 +87,10 @@ BEGIN
         EXIT WHEN v_scan IS NOT NULL;
       END LOOP;
       IF v_scan IS NULL THEN
-        RAISE EXCEPTION 'Source trade scan handoff is exhausted for season %',scope.league_season_id USING ERRCODE='PT409';
+        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+          WHERE path='source' AND revision=p_source_version AND generation=v_generation
+            AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
+        RETURN;
       END IF;
     END IF;
     -- Reserve the one extra analysis allowance per season and Eastern day atomically across modern, legacy,

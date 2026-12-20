@@ -219,6 +219,12 @@ BEGIN
     COALESCE(bool_or(price_changed AND is_used),false)
     INTO updated,projected,priced,validated,validated_ids,v_history_written FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
+  -- Take the run lock before any progress write, matching outcome and finish order.
+  PERFORM 1 FROM private.pick_refresh_runs run JOIN private.work_items item ON item.id=p_work_id
+    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND (item.kind='pick-slot-projections' OR run.generation=COALESCE(item.payload->>'generation',''))
+    FOR UPDATE OF run;
   -- A legacy full write can rewrite historical prices without a page pass; fence competing open evidence and the
   -- completed-history proof before recording this save.
   IF v_history_written THEN
@@ -266,6 +272,12 @@ BEGIN
         AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
           AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))));
   END IF;
+  -- Take the run lock before any progress write, matching outcome and finish order.
+  PERFORM 1 FROM private.pick_refresh_runs run JOIN private.work_items item ON item.id=p_work_id
+    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND (item.kind='pick-slot-projections' OR run.generation=COALESCE(item.payload->>'generation',''))
+    FOR UPDATE OF run;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
     CASE WHEN v_history_current THEN validated ELSE NULL END,p_source_version);

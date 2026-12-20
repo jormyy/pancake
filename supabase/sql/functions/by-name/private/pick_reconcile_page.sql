@@ -131,7 +131,10 @@ BEGIN
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
         OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted
-        OR progress.recovery_basis IS NOT NULL)) INTO v_dirty_remaining;
+        OR progress.recovery_basis IS NOT NULL)
+      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
+        AND (league.deleted_at IS NULL OR p_path='source'))
+      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_dirty_remaining;
   v_pass_dirty:=v_run.reconcile_dirty OR v_dirty OR v_dirty_remaining;
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_page_count>=v_scan_limit AND v_more THEN

@@ -82,7 +82,7 @@ BEGIN
   IF v_work IS NULL THEN
     UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1
       WHERE path='source' AND revision=v_source AND completed_at IS NULL AND rearmed_at IS NULL;
-    PERFORM private.flush_pick_refresh_recheck();
+    PERFORM private.flush_pick_refresh_recheck('source',v_source,v_generation);
   END IF;
   RETURN jsonb_build_object('players',450,'matched',v_matched,'unmatched',450-v_matched,'picks',18,'derivedPicks',9);
 END;
