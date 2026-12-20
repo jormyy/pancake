@@ -24,6 +24,9 @@ BEGIN
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+      VALUES('daily',run_day::text,'',target,true)
+      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
     work:=private.work_enqueue('pick-slot-projections',target::text||':'||run_day::text,now(),
       jsonb_build_object('leagueId',target,'day',run_day),target);
     IF work IS NOT NULL THEN

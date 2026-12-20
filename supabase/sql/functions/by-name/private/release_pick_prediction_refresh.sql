@@ -42,51 +42,45 @@ BEGIN
       END IF;
     END LOOP;
   ELSE
-    -- Deterministic unsupported evidence at the current eligibility revision blocks the barrier without retrying forever.
-    IF EXISTS(
-      SELECT 1 FROM private.pick_refresh_coverage coverage
-      JOIN public.leagues league ON league.id=coverage.league_id
-      LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
-      WHERE coverage.path='source' AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
-        AND coverage.decision='unresolved' AND coverage.unsupported
-        AND coverage.eligibility_revision=COALESCE(rev.revision,0)
-        AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)) THEN
-      RETURN false;
-    END IF;
     v_seq:=v_run.coverage_seq;
+    -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
+    -- per league input revision so the first 32 places cannot repeat forever.
     FOR target IN
-      SELECT league.id,rev.revision AS league_revision FROM private.pick_refresh_run_leagues scanned
+      SELECT league.id,rev.revision AS league_revision FROM private.pick_refresh_league_progress scanned
       JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+        AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-        AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage WHERE coverage.path='source'
-          AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
-          AND coverage.league_id=league.id AND coverage.decision IN ('priced','ineligible')
-          AND coverage.eligibility_revision=COALESCE(rev.revision,0))
-        AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage WHERE coverage.path='source'
-          AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
-          AND coverage.league_id=league.id AND coverage.decision='unresolved' AND coverage.unsupported
-          AND coverage.eligibility_revision=COALESCE(rev.revision,0))
+        AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+          AND scanned.eligibility_revision=COALESCE(rev.revision,0))
+        AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
+          AND scanned.eligibility_revision=COALESCE(rev.revision,0))
+        AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
       ORDER BY league.id LIMIT 32
     LOOP
-      v_seq:=v_seq+1;
       IF private.work_enqueue('pick-predictions',
-        'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'||v_seq::text,now(),
+        'source:'||p_source_version||':'||v_run.generation||':recover:'||target.id::text||':'||(v_seq+1)::text,now(),
         jsonb_build_object('leagueId',target.id,'sourceVersion',p_source_version,'generation',v_run.generation),target.id) IS NOT NULL THEN
+        v_seq:=v_seq+1;
         UPDATE private.pick_refresh_runs SET coverage_seq=v_seq WHERE path='source' AND revision=p_source_version
           AND generation=v_run.generation;
+        UPDATE private.pick_refresh_league_progress SET
+          recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
+          recovery_revision=COALESCE(target.league_revision,0),updated_at=now()
+          WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
+            AND league_id=target.id;
       END IF;
     END LOOP;
-    IF EXISTS(SELECT 1 FROM private.pick_refresh_run_leagues scanned
+    IF EXISTS(
+      SELECT 1 FROM private.pick_refresh_league_progress scanned
       JOIN public.leagues league ON league.id=scanned.league_id
       LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+        AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-        AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage WHERE coverage.path='source'
-          AND coverage.revision=p_source_version AND coverage.generation=v_run.generation
-          AND coverage.league_id=league.id AND coverage.decision IN ('priced','ineligible')
-          AND coverage.eligibility_revision=COALESCE(rev.revision,0))) THEN
+        AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+          AND scanned.eligibility_revision=COALESCE(rev.revision,0))) THEN
       RETURN false;
     END IF;
   END IF;

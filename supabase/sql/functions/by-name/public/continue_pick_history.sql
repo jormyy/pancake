@@ -1,6 +1,6 @@
 -- Commit the next stage cursor and bounded retry count as a durable distinct unit before the current item succeeds.
--- A self-successor or a retained terminal key falls forward through at most eight recovery identities; a second
--- recovery is always distinct and never raises because its predecessor occupied the same base key.
+-- The bounded predecessor-and-retry identity keeps a second yield at the same stage and cursor distinct from its
+-- predecessor and resolves a retained terminal key through the exact same successor.
 CREATE OR REPLACE FUNCTION public.continue_pick_history(
   p_work_id bigint,p_after uuid,p_source_version text DEFAULT NULL,
   p_stage text DEFAULT 'history',p_retries integer DEFAULT 0
@@ -27,14 +27,30 @@ BEGIN
     ||CASE WHEN v_stage='history' AND p_after IS NOT NULL THEN jsonb_build_object('historyAfter',p_after) ELSE '{}'::jsonb END;
   IF v_stage='current' THEN v_payload:=v_payload-'historyAfter'; END IF;
   IF v_source IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('sourceVersion',v_source); END IF;
+  -- The league progress record is the durable stage position; the successor payload only carries it to the worker.
+  IF v_revision IS NOT NULL AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run
+    WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND run.revision=v_revision
+      AND (item.kind='pick-slot-projections' OR run.generation=v_generation)) THEN
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
+      VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
+        item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
+      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET stage=EXCLUDED.stage,
+        stage_cursor=EXCLUDED.stage_cursor,updated_at=now();
+  END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-    ||v_generation||':'||v_stage||':'||v_after_text;
+    ||v_generation||':'||v_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   SELECT existing.id INTO v_id FROM private.work_items existing
     WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
       AND existing.key=v_key AND existing.status IN ('pending','running','failed')
     ORDER BY existing.id DESC LIMIT 1;
+  IF v_id IS NULL THEN
+    SELECT existing.id INTO v_id FROM private.work_items existing
+      WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
+        AND existing.key=v_key ORDER BY existing.id DESC LIMIT 1;
+  END IF;
   IF v_id IS NULL THEN
     RAISE EXCEPTION 'Pick continuation could not persist a durable successor.' USING ERRCODE='PT409';
   END IF;

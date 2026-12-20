@@ -22,9 +22,9 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       WHEN run.path='source' AND (run.alert_state='superseded'
         OR run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR run.generation IS DISTINCT FROM private.pick_source_generation()) THEN NULL
-      WHEN run.unsupported>0 OR EXISTS(SELECT 1 FROM private.pick_refresh_coverage coverage
-        WHERE coverage.path='source' AND coverage.revision=run.revision AND coverage.generation=run.generation
-          AND coverage.decision='unresolved' AND coverage.unsupported) THEN 'unsupported-coverage'
+      WHEN run.unsupported>0 OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+        WHERE progress.path='source' AND progress.revision=run.revision AND progress.generation=run.generation
+          AND progress.decision='unresolved' AND progress.unsupported) THEN 'unsupported-coverage'
       WHEN run.completed_at IS NULL AND run.created_at<now()-interval '20 hours' THEN 'missed-coverage'
       WHEN run.completed_at IS NULL AND run.last_progress_at<now()-interval '30 minutes' AND NOT EXISTS(
         SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN run.path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END

@@ -112,7 +112,7 @@ END;
 $$;
 
 DO $$
-DECLARE f record; scan jsonb; second bigint; completion_work bigint; completion_items integer; token uuid;
+DECLARE f record; scan jsonb; second bigint; completion_work bigint; completion_items integer; token uuid; rev bigint;
 BEGIN
   SELECT * INTO f FROM scheduling_fixture;
   scan:=public.enqueue_pick_prediction_refresh(f.source);
@@ -139,6 +139,8 @@ BEGIN
   PERFORM pg_temp.check_rules(NOT public.complete_pick_prediction_refresh(f.source,completion_work),
     'a running league unit still blocks the source barrier before its terminal transition');
   PERFORM set_config('request.headers','{}',true);
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM private.note_pick_save(completion_work,f.league_id,rev,0,1,1);
   PERFORM private.work_finish(completion_work,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs
     WHERE path='source' AND revision=f.source),
@@ -379,7 +381,7 @@ END;
 $$;
 
 DO $$
-DECLARE f record; scan jsonb; unit bigint; token uuid; old_unit bigint; run_generation text;
+DECLARE f record; scan jsonb; unit bigint; token uuid; old_unit bigint; run_generation text; rev bigint;
 BEGIN
   SELECT * INTO f FROM scheduling_fixture;
   UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL
@@ -397,6 +399,8 @@ BEGIN
   UPDATE public.draft_picks SET prediction_source_sha256='gen-A' WHERE id=f.used_pick;
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1);
   PERFORM private.work_finish(unit,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='gen-A'),
     'the first publication generation releases its barrier');
@@ -408,6 +412,8 @@ BEGIN
   UPDATE public.draft_picks SET prediction_source_sha256='gen-B' WHERE id=f.used_pick;
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1);
   PERFORM private.work_finish(unit,token);
   UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-predictions' AND payload->>'sourceVersion'='gen-B';
 
@@ -425,7 +431,7 @@ BEGIN
     'the republished scan starts with fresh generation state');
   PERFORM pg_temp.check_rules((SELECT status='dead' FROM private.work_items WHERE id=old_unit),
     'superseded-generation units are retired instead of running against a newer publication');
-  PERFORM pg_temp.check_rules((SELECT count(*)=0 FROM private.pick_refresh_coverage
+  PERFORM pg_temp.check_rules((SELECT count(*)=0 FROM private.pick_refresh_league_progress
     WHERE path='source' AND revision='gen-A' AND generation=run_generation),
     'old-generation coverage evidence is removed when its generation is superseded');
 END;
@@ -433,12 +439,14 @@ $$;
 
 DO $$
 DECLARE f record; first_work bigint; second_work bigint; token_one uuid; token_two uuid; releases bigint; run_generation text;
+  rev bigint;
 BEGIN
+  PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM scheduling_fixture;
   UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL
     WHERE kind IN ('pick-slot-projections','pick-predictions','pick-source-completion','trade-estimate');
   DELETE FROM private.work_items WHERE kind IN ('pick-source-completion','pick-predictions','trade-estimate');
-  DELETE FROM private.pick_refresh_coverage;
+  DELETE FROM private.pick_refresh_league_progress;
   DELETE FROM private.pick_refresh_runs WHERE path='source' AND revision='pair-source';
   UPDATE private.trade_value_sync_state SET content_sha256='pair-source',fetched_at='2095-02-01 00:00:00+00' WHERE id;
   UPDATE public.draft_picks SET prediction_source_sha256='pair-source' WHERE id=f.used_pick;
@@ -455,22 +463,46 @@ BEGIN
       'running',gen_random_uuid(),now()+interval '5 minutes') RETURNING id INTO second_work;
   SELECT lease_token INTO token_one FROM private.work_items WHERE id=first_work;
   SELECT lease_token INTO token_two FROM private.work_items WHERE id=second_work;
-  -- The first finisher records priced evidence but the sibling is still open, so no release happens yet.
+  -- The first finisher records priced evidence through a real save and outcome but its sibling is still open,
+  -- so no release happens yet.
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM private.note_pick_save(first_work,f.league_id,rev,0,1,1);
+  PERFORM private.record_pick_work_outcome(first_work,0,0,10,5,NULL,NULL,NULL,1,false);
   PERFORM private.work_finish(first_work,token_one);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='pair-source'),
     'a finished parent cannot release a source while its final child is still running');
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
     AND revision='pair-source' AND generation=run_generation AND league_id=f.league_id AND decision='priced'),
     'the finished league records durable priced coverage evidence');
+  PERFORM private.record_pick_work_outcome(second_work,0,0,10,5,NULL,NULL,NULL,0,false);
   PERFORM private.work_finish(second_work,token_two);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='pair-source'),
     'the terminal child transition releases the source exactly once');
   SELECT count(*) INTO releases FROM private.work_items WHERE kind='pick-source-completion' AND payload->>'sourceVersion'='pair-source';
   PERFORM pg_temp.check_rules(releases=1,'the parent-child completion race enqueues one downstream completion');
   -- Eligibility changes invalidate that league's coverage evidence.
-  UPDATE public.draft_picks SET predicted_tier_odds=predicted_tier_odds WHERE id=f.used_pick;
-  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
-    AND revision='pair-source' AND league_id=f.league_id),'eligibility changes invalidate stored coverage evidence');
+  UPDATE public.draft_picks SET current_owner_id=f.member_ids[2] WHERE id=f.used_pick;
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
+    AND revision='pair-source' AND league_id=f.league_id AND decision IS NOT NULL),
+    'eligibility changes invalidate stored coverage evidence');
+  -- Finishing an eligible league without committed save evidence stays unresolved rather than pricing itself.
+  DELETE FROM private.work_items WHERE kind IN ('pick-source-completion','trade-estimate');
+  DELETE FROM private.pick_refresh_runs WHERE path='source' AND revision='missing-save';
+  UPDATE private.trade_value_sync_state SET content_sha256='missing-save',fetched_at='2095-02-02 00:00:00+00' WHERE id;
+  UPDATE public.draft_picks SET prediction_source_sha256='missing-save' WHERE id=f.used_pick;
+  PERFORM private.start_pick_source_run('missing-save');
+  SELECT run.generation INTO run_generation FROM private.pick_refresh_runs run WHERE path='source' AND revision='missing-save';
+  UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision='missing-save';
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-predictions','missing-save-leaf',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'sourceVersion','missing-save','generation',run_generation),
+      'running',gen_random_uuid(),now()+interval '5 minutes') RETURNING id INTO first_work;
+  SELECT lease_token INTO token_one FROM private.work_items WHERE id=first_work;
+  PERFORM private.work_finish(first_work,token_one);
+  PERFORM pg_temp.check_rules((SELECT decision='unresolved' FROM private.pick_refresh_league_progress
+    WHERE path='source' AND revision='missing-save' AND generation=run_generation AND league_id=f.league_id)
+    AND (SELECT rearmed_at IS NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='missing-save'),
+    'a completed unit without committed save evidence stays unresolved and does not release');
   -- An unsupported unit leaves unresolved coverage that blocks release instead of succeeding silently.
   DELETE FROM private.work_items WHERE kind IN ('pick-source-completion','trade-estimate');
   DELETE FROM private.pick_refresh_runs WHERE path='source' AND revision='unsupported-gap';
@@ -487,7 +519,7 @@ BEGIN
   UPDATE private.work_items SET pick_unsupported=true WHERE id=first_work;
   SELECT lease_token INTO token_one FROM private.work_items WHERE id=first_work;
   PERFORM private.work_finish(first_work,token_one);
-  PERFORM pg_temp.check_rules((SELECT decision='unresolved' FROM private.pick_refresh_coverage
+  PERFORM pg_temp.check_rules((SELECT decision='unresolved' FROM private.pick_refresh_league_progress
     WHERE path='source' AND revision='unsupported-gap' AND generation=run_generation AND league_id=f.league_id),
     'a league whose eligible picks remain unpriced records unresolved evidence');
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs
@@ -511,42 +543,42 @@ BEGIN
     VALUES(gen_random_uuid(),g.league_id,g.season_id,'snake','completed',false,2) RETURNING id INTO draft_g;
   SELECT revision INTO rev_f_before FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   SELECT revision INTO rev_g_before FROM private.pick_refresh_league_revisions WHERE league_id=g.league_id;
-  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
     VALUES('source','scope-check',gen,f.league_id,'priced','0',0,now()),
       ('source','scope-check',gen,g.league_id,'priced','0',0,now());
   INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
     VALUES(draft_g,1,1,1,g.member_ids[1],pick_g);
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
       AND revision='scope-check' AND league_id=f.league_id)
-    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
-      AND revision='scope-check' AND league_id=g.league_id),
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id AND decision IS NOT NULL),
     'a slot insert invalidates only the affected league through its draft pick');
   PERFORM pg_temp.check_rules((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id)
     IS NOT DISTINCT FROM rev_f_before
     AND (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=g.league_id)>COALESCE(rev_g_before,0),
     'a slot insert advances only the affected league revision');
-  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
-    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  UPDATE private.pick_refresh_league_progress SET decision='priced',eligibility='0',eligibility_revision=0,verified_at=now()
+    WHERE path='source' AND revision='scope-check' AND generation=gen AND league_id=g.league_id;
   UPDATE public.snake_draft_picks SET pick_in_round=1 WHERE draft_id=draft_g;
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
       AND revision='scope-check' AND league_id=f.league_id)
-    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
-      AND revision='scope-check' AND league_id=g.league_id),
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id AND decision IS NOT NULL),
     'a slot update invalidates only the affected league through its draft pick');
-  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
-    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  UPDATE private.pick_refresh_league_progress SET decision='priced',eligibility='0',eligibility_revision=0,verified_at=now()
+    WHERE path='source' AND revision='scope-check' AND generation=gen AND league_id=g.league_id;
   DELETE FROM public.snake_draft_picks WHERE draft_id=draft_g;
-  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
       AND revision='scope-check' AND league_id=f.league_id)
-    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
-      AND revision='scope-check' AND league_id=g.league_id),
+    AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id AND decision IS NOT NULL),
     'a slot delete invalidates only the affected league through its draft pick');
   -- Real versus mock draft eligibility changes also invalidate the league's evidence.
-  INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,eligibility_revision,verified_at)
-    VALUES('source','scope-check',gen,g.league_id,'priced','0',0,now());
+  UPDATE private.pick_refresh_league_progress SET decision='priced',eligibility='0',eligibility_revision=0,verified_at=now()
+    WHERE path='source' AND revision='scope-check' AND generation=gen AND league_id=g.league_id;
   UPDATE public.drafts SET is_mock=true WHERE id=draft_g;
-  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_coverage WHERE path='source'
-      AND revision='scope-check' AND league_id=g.league_id),
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress WHERE path='source'
+      AND revision='scope-check' AND league_id=g.league_id AND decision IS NOT NULL),
     'changing real versus mock draft eligibility invalidates that league evidence');
 END;
 $$;
@@ -636,6 +668,37 @@ BEGIN
     'a legacy root stays valid through its own matching invocation while its source is current');
   PERFORM set_config('request.headers','{}',true);
   DELETE FROM private.work_items WHERE id=root_id;
+END;
+$$;
+
+DO $$
+DECLARE rec record; page jsonb; ids uuid[]; eligible uuid[]; collected uuid[]:=ARRAY[]::uuid[]; pages integer:=0;
+  before_count integer;
+BEGIN
+  FOR i IN 1..3 LOOP
+    SELECT * INTO rec FROM pg_temp.rules_fixture(2,2093);
+    INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+      VALUES(gen_random_uuid(),rec.league_id,2093,1,rec.member_ids[1],rec.member_ids[1]);
+  END LOOP;
+  SELECT array_agg(league.id ORDER BY league.id) INTO eligible FROM public.leagues league
+    WHERE league.deleted_at IS NULL
+      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used);
+  PERFORM pg_temp.check_rules(cardinality(eligible)>=4,'rotation fixture has at least four eligible leagues');
+  PERFORM private.ensure_pick_refresh_run('daily','rotation-test');
+  INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES('daily',eligible[2])
+    ON CONFLICT(path) DO UPDATE SET cursor=EXCLUDED.cursor;
+  before_count:=cardinality(eligible);
+  LOOP
+    page:=private.pick_refresh_next_page('daily','rotation-test','',2);
+    collected:=collected||ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
+    pages:=pages+1;
+    EXIT WHEN NOT (page->>'more')::boolean OR pages>100;
+  END LOOP;
+  PERFORM pg_temp.check_rules(cardinality(collected)=before_count
+    AND (SELECT count(DISTINCT id)=before_count FROM unnest(collected) id)
+    AND NOT EXISTS(SELECT 1 FROM unnest(eligible) id WHERE id<>ALL(collected)),
+    'rotated pages visit every eligible league exactly once across the wrap boundary');
 END;
 $$;
 

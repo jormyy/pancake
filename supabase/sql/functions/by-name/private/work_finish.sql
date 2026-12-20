@@ -57,21 +57,20 @@ BEGIN
         SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
           WHERE league_id=v_item.league_id FOR UPDATE;
         v_selection:=private.pick_source_coverage(v_item.league_id,v_source);
-        INSERT INTO private.pick_refresh_run_leagues(path,revision,generation,league_id)
-          VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id) ON CONFLICT DO NOTHING;
-        v_priced:=EXISTS(SELECT 1 FROM private.pick_refresh_league_work work
-            WHERE work.path='source' AND work.revision=v_source AND work.generation=COALESCE(v_item.payload->>'generation','')
-              AND work.league_id=v_item.league_id AND work.priced_revision_min=v_revision
-              AND work.priced_revision_max=v_revision AND work.validated>0);
-        INSERT INTO private.pick_refresh_coverage(path,revision,generation,league_id,decision,eligibility,
+        v_priced:=EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+            WHERE progress.path='source' AND progress.revision=v_source
+              AND progress.generation=COALESCE(v_item.payload->>'generation','')
+              AND progress.league_id=v_item.league_id AND progress.priced_revision_min=v_revision
+              AND progress.priced_revision_max=v_revision AND progress.validated>0);
+        INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
-        VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,
+        VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,
           CASE WHEN (v_selection->>'total')::int=0 THEN 'ineligible'
             WHEN NOT v_item.pick_unsupported AND (v_selection->>'missing')::int=0 AND v_priced THEN 'priced' ELSE 'unresolved' END,
           v_revision::text,v_revision,v_item.pick_unsupported,now())
-        ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET decision=EXCLUDED.decision,
+        ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true,decision=EXCLUDED.decision,
           eligibility=EXCLUDED.eligibility,eligibility_revision=EXCLUDED.eligibility_revision,
-          unsupported=EXCLUDED.unsupported,verified_at=now();
+          unsupported=EXCLUDED.unsupported,verified_at=now(),updated_at=now();
       END IF;
     END IF;
     -- The terminal transition is the durable point where the once-only source barrier is checked, so the

@@ -28,8 +28,9 @@ BEGIN
   page:=private.pick_refresh_next_page('source',p_source_version,v_generation,available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
-    INSERT INTO private.pick_refresh_run_leagues(path,revision,generation,league_id)
-      VALUES('source',p_source_version,v_generation,target) ON CONFLICT DO NOTHING;
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+      VALUES('source',p_source_version,v_generation,target,true)
+      ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
     work:=private.work_enqueue('pick-predictions','source:'||p_source_version||':'||v_generation||':'||target::text,now(),
       jsonb_build_object('leagueId',target,'sourceVersion',p_source_version,'generation',v_generation),target);
     IF work IS NOT NULL THEN

@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION private.pick_refresh_next_page(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE run private.pick_refresh_runs%ROWTYPE; v_after uuid; v_cursor uuid; v_wrapped boolean;
   v_ids uuid[]; v_more boolean:=false; v_global uuid; v_limit integer:=GREATEST(COALESCE(p_limit,0),0);
-  v_part uuid[]; v_last uuid; v_start uuid; v_exists boolean;
+  v_part uuid[]; v_last uuid; v_start uuid; v_exists boolean; v_high integer; v_low integer;
 BEGIN
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path=p_path AND revision=p_revision FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ids','[]'::jsonb,'more',false); END IF;
@@ -65,26 +65,28 @@ BEGIN
       SELECT id INTO v_last FROM unnest(v_ids) id ORDER BY id DESC LIMIT 1;
       v_cursor:=v_last;
     ELSIF v_after IS NOT NULL THEN
-      v_wrapped:=true;
+      v_wrapped:=true; v_high:=cardinality(v_ids);
       IF p_path='daily' THEN
         SELECT COALESCE(array_agg(page.id ORDER BY page.id),'{}') INTO v_part FROM (
           SELECT league.id FROM public.leagues league WHERE league.deleted_at IS NULL AND league.id<=v_after
             AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
             AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used)
-          ORDER BY league.id LIMIT GREATEST(1,v_limit-cardinality(v_ids)+1)) page;
+          ORDER BY league.id LIMIT GREATEST(1,v_limit-v_high+1)) page;
       ELSE
         SELECT COALESCE(array_agg(page.id ORDER BY page.id),'{}') INTO v_part FROM (
           SELECT league.id FROM public.leagues league WHERE league.deleted_at IS NULL AND league.id<=v_after
             AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id AND season.is_current)
-          ORDER BY league.id LIMIT GREATEST(1,v_limit-cardinality(v_ids)+1)) page;
+          ORDER BY league.id LIMIT GREATEST(1,v_limit-v_high+1)) page;
       END IF;
       v_ids:=v_ids||v_part;
-      IF cardinality(v_ids)>v_limit THEN v_ids:=v_ids[1:v_limit]; v_more:=true; END IF;
-      IF cardinality(v_part)>0 THEN
-        SELECT id INTO v_last FROM unnest(v_ids) id ORDER BY id DESC LIMIT 1;
-        v_cursor:=v_last;
-      ELSE
-        v_cursor:=NULL;
+      v_more:=cardinality(v_ids)>v_limit;
+      IF v_more THEN v_ids:=v_ids[1:v_limit]; END IF;
+      -- Rotated order emits the high segment first, then the low segment, so the resume point is the last
+      -- emitted low id when any low id fits; a full high page leaves the low segment unstarted (NULL seek).
+      v_low:=LEAST(cardinality(v_part),GREATEST(0,v_limit-v_high));
+      IF v_low>0 THEN v_cursor:=v_ids[v_high+v_low];
+      ELSIF cardinality(v_part)>0 THEN v_cursor:=NULL; v_more:=true;
+      ELSE v_cursor:=NULL;
       END IF;
     ELSE
       IF cardinality(v_ids)>0 THEN
@@ -120,7 +122,8 @@ BEGIN
   UPDATE private.pick_refresh_runs SET cursor=v_cursor,scan_after=v_after,scan_wrapped=v_wrapped
     WHERE path=p_path AND revision=p_revision;
   IF cardinality(v_ids)>0 THEN
-    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,v_cursor)
+    SELECT id INTO v_last FROM unnest(v_ids) id ORDER BY id DESC LIMIT 1;
+    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,COALESCE(v_cursor,v_last))
       ON CONFLICT(path) DO UPDATE SET cursor=EXCLUDED.cursor;
   END IF;
   RETURN jsonb_build_object('ids',to_jsonb(COALESCE(v_ids,'{}'::uuid[])),'more',v_more);

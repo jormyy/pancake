@@ -71,8 +71,13 @@ BEGIN
     END IF;
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
-    -- Cascading parent deletion can also remove these evidence rows without a parent league left to revise.
-    DELETE FROM private.pick_refresh_coverage coverage WHERE coverage.league_id=ANY(v_leagues);
+    -- Cascading parent deletion removes that league's progress rows; live leagues keep their membership record and
+    -- only lose the verification decision, so release can see and repair the uncovered gap.
+    DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
+      AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
+    UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
+      unsupported=false,verified_at=NULL,updated_at=now()
+      WHERE league_id=ANY(v_leagues) AND decision IS NOT NULL;
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
       SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues)
       ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;

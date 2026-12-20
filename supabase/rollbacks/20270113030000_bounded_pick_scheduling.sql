@@ -74,9 +74,11 @@ UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,n
   invocation_key=NULL,last_error='Consolidated into legacy trade scan during scheduler rollback'
 WHERE id IN (SELECT id FROM pick_rollback_scans WHERE rn>1);
 DELETE FROM private.retention_status WHERE relation_name IN
-  ('private.pick_refresh_runs','private.pick_refresh_coverage','private.pick_refresh_league_work');
+  ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
+   'private.pick_refresh_scan_cursors');
 DELETE FROM private.retention_rules WHERE relation_name IN
-  ('private.pick_refresh_runs','private.pick_refresh_coverage','private.pick_refresh_league_work');
+  ('private.pick_refresh_runs','private.pick_refresh_league_progress','private.pick_refresh_league_revisions',
+   'private.pick_refresh_scan_cursors');
 DROP TRIGGER pick_coverage_invalidate_picks_insert ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_update ON public.draft_picks;
 DROP TRIGGER pick_coverage_invalidate_picks_delete ON public.draft_picks;
@@ -260,11 +262,9 @@ DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
 DROP INDEX public.league_seasons_pick_refresh_current;
-DROP TABLE private.pick_refresh_run_leagues;
 DROP TABLE private.pick_refresh_scan_cursors;
-DROP TABLE private.pick_refresh_league_work;
 DROP TABLE private.pick_refresh_league_revisions;
-DROP TABLE private.pick_refresh_coverage;
+DROP TABLE private.pick_refresh_league_progress;
 DROP TABLE private.pick_refresh_runs;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;

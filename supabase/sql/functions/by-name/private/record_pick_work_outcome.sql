@@ -6,8 +6,9 @@ CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
   p_stale text,p_unsupported text,p_error text,p_priced integer DEFAULT 0,p_continued boolean DEFAULT false
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
-  terminal boolean; stored private.pick_refresh_league_work%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
-  v_sum_changed bigint:=0; v_sum_priced bigint:=0; v_success boolean;
+  terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
+  v_success boolean; v_new_state text; v_transition boolean:=false;
+  v_added_changed bigint:=0; v_added_priced bigint:=0;
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;
@@ -30,42 +31,51 @@ BEGIN
   END IF;
   terminal:=NOT p_continued;
   v_success:=p_error IS NULL AND p_stale IS NULL AND p_unsupported IS NULL;
-  IF v_success THEN
-    SELECT * INTO stored FROM private.pick_refresh_league_work
-      WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
-        AND league_id=item.league_id FOR UPDATE;
-    IF NOT FOUND THEN
-      -- Legacy direct outcome calls have no committed-save note; record their changed totals once here.
-      INSERT INTO private.pick_refresh_league_work(path,revision,generation,league_id,changed,priced)
-        VALUES(covered_path,covered_revision,covered_generation,item.league_id,
-          GREATEST(COALESCE(p_updated,0),0),GREATEST(COALESCE(p_priced,0),0));
-      v_old_changed:=GREATEST(COALESCE(p_updated,0),0); v_old_state:=NULL;
-      IF terminal THEN
-        UPDATE private.pick_refresh_league_work SET terminal_state='processed',updated_at=now()
-          WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
-            AND league_id=item.league_id;
-      END IF;
-    ELSE
-      v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
-      IF terminal THEN
-        UPDATE private.pick_refresh_league_work SET terminal_state='processed',updated_at=now()
-          WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
-            AND league_id=item.league_id AND terminal_state IS NULL;
-      END IF;
+  SELECT * INTO stored FROM private.pick_refresh_league_progress
+    WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
+      AND league_id=item.league_id FOR UPDATE;
+  IF NOT FOUND THEN
+    -- Legacy direct outcome calls have no committed-save note; record their changed totals once here.
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,changed,priced)
+      VALUES(covered_path,covered_revision,covered_generation,item.league_id,true,
+        CASE WHEN v_success THEN GREATEST(COALESCE(p_updated,0),0) ELSE 0 END,
+        CASE WHEN v_success THEN GREATEST(COALESCE(p_priced,0),0) ELSE 0 END);
+    v_old_changed:=CASE WHEN v_success THEN GREATEST(COALESCE(p_updated,0),0) ELSE 0 END;
+    v_old_state:=NULL; v_added_changed:=v_old_changed;
+    v_added_priced:=CASE WHEN v_success THEN GREATEST(COALESCE(p_priced,0),0) ELSE 0 END;
+  ELSE
+    v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
+    IF v_success AND NOT stored.saved AND (COALESCE(p_updated,0)>0 OR COALESCE(p_priced,0)>0) THEN
+      v_added_changed:=GREATEST(COALESCE(p_updated,0),0); v_added_priced:=GREATEST(COALESCE(p_priced,0),0);
+      UPDATE private.pick_refresh_league_progress SET changed=changed+v_added_changed,
+        priced=priced+v_added_priced,updated_at=now()
+        WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
+          AND league_id=item.league_id;
+      v_old_changed:=stored.changed+v_added_changed;
     END IF;
   END IF;
-  SELECT COALESCE(sum(work.changed),0),COALESCE(sum(work.priced),0) INTO v_sum_changed,v_sum_priced
-    FROM private.pick_refresh_league_work work WHERE work.path=covered_path
-      AND work.revision=covered_revision AND work.generation=covered_generation;
+  IF v_added_changed>0 OR v_added_priced>0 THEN
+    UPDATE private.pick_refresh_runs SET picks_changed=picks_changed+v_added_changed,
+      priced=priced+v_added_priced
+      WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation;
+  END IF;
+  IF terminal THEN
+    v_new_state:=CASE WHEN v_success THEN 'processed' WHEN p_error IS NOT NULL THEN 'failed'
+      WHEN p_stale IS NOT NULL THEN 'stale' WHEN p_unsupported IS NOT NULL THEN 'unsupported' END;
+    IF v_new_state IS NOT NULL AND v_old_state IS DISTINCT FROM v_new_state THEN
+      UPDATE private.pick_refresh_league_progress SET terminal_state=v_new_state,updated_at=now()
+        WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
+          AND league_id=item.league_id;
+      v_transition:=true;
+    END IF;
+  END IF;
   UPDATE private.pick_refresh_runs run SET
     stages=run.stages+1,
-    processed=run.processed+CASE WHEN terminal AND v_success AND v_old_state IS DISTINCT FROM 'processed' THEN 1 ELSE 0 END,
-    unchanged=run.unchanged+CASE WHEN terminal AND v_success AND v_old_state IS DISTINCT FROM 'processed'
-      AND v_old_changed=0 THEN 1 ELSE 0 END,
-    stale=run.stale+CASE WHEN terminal AND p_stale IS NOT NULL THEN 1 ELSE 0 END,
-    failed=run.failed+CASE WHEN terminal AND p_error IS NOT NULL THEN 1 ELSE 0 END,
-    unsupported=run.unsupported+CASE WHEN terminal AND p_unsupported IS NOT NULL THEN 1 ELSE 0 END,
-    picks_changed=v_sum_changed,priced=v_sum_priced,
+    processed=run.processed+CASE WHEN terminal AND v_transition AND v_new_state='processed' THEN 1 ELSE 0 END,
+    unchanged=run.unchanged+CASE WHEN terminal AND v_transition AND v_new_state='processed' AND v_old_changed=0 THEN 1 ELSE 0 END,
+    stale=run.stale+CASE WHEN terminal AND v_transition AND v_new_state='stale' THEN 1 ELSE 0 END,
+    failed=run.failed+CASE WHEN terminal AND v_transition AND v_new_state='failed' THEN 1 ELSE 0 END,
+    unsupported=run.unsupported+CASE WHEN terminal AND v_transition AND v_new_state='unsupported' THEN 1 ELSE 0 END,
     bytes=run.bytes+GREATEST(COALESCE(p_bytes,0),0),
     duration_ms=run.duration_ms+GREATEST(COALESCE(p_duration_ms,0),0),
     cpu_ms=CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN run.cpu_ms ELSE COALESCE(run.cpu_ms,0)+p_cpu_ms END,

@@ -20,8 +20,6 @@ BEGIN
     alert_state=NULL,alerted_at=NULL
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
   IF FOUND THEN
-    DELETE FROM private.pick_refresh_run_leagues WHERE path='source' AND revision=p_source_version
-      AND generation IS DISTINCT FROM v_generation;
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
       lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
     WHERE status IN ('pending','failed')
@@ -33,7 +31,7 @@ BEGIN
           AND COALESCE(payload->>'sourceVersion','')=p_source_version
           AND COALESCE(payload->>'generation','')<>''
           AND payload->>'generation' IS DISTINCT FROM v_generation));
-    DELETE FROM private.pick_refresh_coverage WHERE path='source' AND revision=p_source_version
+    DELETE FROM private.pick_refresh_league_progress WHERE path='source' AND revision=p_source_version
       AND generation IS DISTINCT FROM v_generation;
   END IF;
   UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
