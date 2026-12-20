@@ -1389,5 +1389,59 @@ BEGIN
     'a soft-deleted daily league retires as done instead of remaining a failed first forecast');
 END;
 $$;
+DO $$
+DECLARE f record; day text:='2093-07-06'; work bigint; token uuid:=gen_random_uuid(); digest text; rev bigint; pick_saved_after boolean;
+  count_before integer; count_after integer; history_old timestamptz:='2020-01-01 00:00:00+00'; cursor_old uuid:='30000000-0000-4000-8000-0000000000a1';
+  cursor_new uuid:='30000000-0000-4000-8000-0000000000a2'; progress_at timestamptz; failure_at timestamptz; fail_work bigint; fail_day text:='2093-07-07';
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1]);
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  digest:=private.pick_band_digest(f.league_id);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
+    saved,decision,band_basis,priced_revision_min,priced_revision_max,stage,defer_stage,defer_cursor,defer_count,
+    defer_until,defer_basis)
+    VALUES('daily',day,'',f.league_id,true,true,'priced',digest,rev,rev,'current','current',NULL,2,
+      now()+interval '10 minutes',digest);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','r58-no-progress',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
+    RETURNING id INTO work;
+  PERFORM private.note_pick_save(work,f.league_id,rev,1,0,0,NULL,digest,'current','current',NULL);
+  SELECT pick_saved INTO pick_saved_after FROM private.work_items WHERE id=work;
+  SELECT defer_count INTO count_before FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(NOT pick_saved_after AND count_before=2,
+    'a fresh current-attempt save at the same revision is not verified advancement and keeps the deferral count');
+  UPDATE private.work_items SET payload=payload||jsonb_build_object('historyStage','history','historyAfter',cursor_old::text),
+    pick_saved=false WHERE id=work;
+  UPDATE private.pick_refresh_league_progress SET stage='history',stage_cursor=cursor_old,defer_count=0,defer_stage=NULL,
+    defer_basis=NULL,defer_cursor=NULL,defer_until=NULL WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  UPDATE private.pick_refresh_runs SET last_progress_at=history_old WHERE path='daily' AND revision=day;
+  PERFORM private.note_pick_save(work,f.league_id,rev,0,0,0,NULL,digest,'history','history',cursor_new);
+  PERFORM private.record_pick_work_outcome(work,0,0,0,NULL,NULL,NULL,NULL,0,true);
+  SELECT last_progress_at INTO progress_at FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
+  PERFORM pg_temp.check_rules(progress_at>now()-interval '1 minute',
+    'an unchanged history page that advances the cursor with continuation refreshes the run progress clock');
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',fail_day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  UPDATE private.pick_refresh_runs SET last_progress_at=history_old WHERE path='daily' AND revision=fail_day;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+    VALUES('daily',fail_day,'',f.league_id,true);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
+    VALUES('pick-slot-projections','r58-failure-clock',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',fail_day),'running',gen_random_uuid(),now()+interval '5 minutes',false)
+    RETURNING id INTO fail_work;
+  PERFORM private.record_pick_work_outcome(fail_work,0,0,0,NULL,NULL,NULL,'attempt failed',0,false);
+  SELECT last_progress_at INTO failure_at FROM private.pick_refresh_runs WHERE path='daily' AND revision=fail_day;
+  PERFORM pg_temp.check_rules(failure_at=history_old,
+    'a failed attempt without verified advancement leaves the run progress clock unchanged');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

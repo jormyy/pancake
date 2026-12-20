@@ -1689,8 +1689,8 @@ BEGIN
     cpu_ms=CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN run.cpu_ms ELSE COALESCE(run.cpu_ms,0)+p_cpu_ms END,
     cpu_unavailable=run.cpu_unavailable+CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN 1 ELSE 0 END,
     retries=run.retries+CASE WHEN item.attempts>1 THEN 1 ELSE 0 END,
-    last_progress_at=CASE WHEN COALESCE(p_updated,0)>0 OR COALESCE(p_priced,0)>0
-      OR NOT COALESCE(p_continued,false) THEN now() ELSE run.last_progress_at END,
+    last_progress_at=CASE WHEN item.pick_saved OR (v_success AND NOT COALESCE(p_continued,false))
+      THEN now() ELSE run.last_progress_at END,
     updated_at=now()
     WHERE run.path=covered_path AND run.revision=covered_revision AND run.generation=covered_generation;
 END;
@@ -2987,7 +2987,6 @@ BEGIN
   PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=v_path AND run.revision=v_revision
     AND (v_path<>'source' OR run.generation=v_generation) FOR UPDATE;
   IF NOT FOUND THEN RETURN; END IF;
-  UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id;
   SELECT * INTO stored FROM private.pick_refresh_league_progress
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation FOR UPDATE;
   v_found:=FOUND;
@@ -3013,8 +3012,9 @@ BEGIN
     v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false)
       OR (p_stage='history' AND stored.stage IS DISTINCT FROM 'history')
       OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
-      OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR v_reset OR stored.terminal_state IS NOT NULL
+      OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR stored.terminal_state IS NOT NULL
         OR p_input_revision > COALESCE(stored.priced_revision_max,0)));
+    IF v_advanced THEN UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id; END IF;
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
@@ -3056,6 +3056,7 @@ BEGIN
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
+    UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id;
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
