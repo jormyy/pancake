@@ -1129,7 +1129,7 @@ END;
 $$;
 DO $$
 DECLARE f record; day text:='2093-06-01'; rev_before bigint; rev_after bigint; decision_after text;
-  stage_after text; cursor_after uuid; band_after text; mock_id uuid; current_pick uuid:=gen_random_uuid();
+  stage_after text; cursor_after uuid; band_after text; mock_id uuid; current_pick uuid:=gen_random_uuid(); v_drain integer;
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
@@ -1168,6 +1168,7 @@ BEGIN
     'mock draft and mock slot edits do not invalidate pick coverage');
   UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds='{1,0,0}',slot_projection_version='slot-sim-v1',
     slot_projected_at=now() WHERE id=current_pick;
+  FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
   SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   SELECT decision,stage,stage_cursor,band_basis INTO decision_after,stage_after,cursor_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
@@ -1466,7 +1467,7 @@ END;
 $$;
 DO $$
 DECLARE day text:='2093-07-09'; source text:='totals-wake-source'; gen text; player uuid:=gen_random_uuid();
-  daily_before integer; source_before integer; daily_after integer; source_after integer;
+  daily_before integer; source_before integer; daily_after integer; source_after integer; v_drain integer;
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   INSERT INTO public.players(id,first_name,last_name) VALUES(player,'Wake','Totals');
@@ -1480,6 +1481,7 @@ BEGIN
     AND item.league_id IS NULL AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
     AND item.status IN ('pending','running','failed');
   INSERT INTO analytics.player_season_totals(player_id,season_year,games_played) VALUES(player,2093,1);
+  FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
   SELECT count(*) INTO daily_after FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.payload->>'day'=day AND item.status IN ('pending','running','failed');
   SELECT count(*) INTO source_after FROM private.work_items item WHERE item.kind='pick-predictions'
@@ -1488,6 +1490,7 @@ BEGIN
   PERFORM pg_temp.check_rules(daily_before=0 AND source_before=0 AND daily_after=1 AND source_after=1,
     'a season totals change wakes one coalesced coordinator for each drained open daily and source run');
   UPDATE analytics.player_season_totals SET points=5 WHERE player_id=player AND season_year=2093;
+  FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
   SELECT count(*) INTO daily_after FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.payload->>'day'=day AND item.status IN ('pending','running','failed');
   SELECT count(*) INTO source_after FROM private.work_items item WHERE item.kind='pick-predictions'
@@ -1788,6 +1791,10 @@ BEGIN
     JOIN private.pick_slot_refresh_marks m USING(league_id) WHERE p.path='daily' AND p.revision=day AND p.league_id=g.league_id;
   PERFORM pg_temp.check_rules(f_band='reset' AND f_history IS NULL AND g_band<>'reset' AND g_history='basis-g',
     'history invalidation and proof clearing apply per affected league, not statement-wide');
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections'
+    AND league_id IS NULL AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending'),
+    'foreground invalidation records one durable correction without queueing synchronously');
+  PERFORM private.drain_pick_refresh_recheck(32);
   SELECT count(*) INTO coordinators FROM private.work_items WHERE kind='pick-slot-projections'
     AND league_id IS NULL AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending';
   SELECT count(*) INTO league_units FROM private.work_items WHERE kind='pick-slot-projections'

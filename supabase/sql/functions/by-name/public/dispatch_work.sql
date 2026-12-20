@@ -30,6 +30,7 @@ BEGIN
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
       IF NOT FOUND THEN
+        PERFORM private.drain_pick_refresh_recheck(8);
         BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
         EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
         RETURN v_count;
@@ -109,6 +110,7 @@ BEGIN
     WHERE status IN ('pending','failed') AND due_at<=now()
       OR status='running' AND lease_until<=now()) THEN
     -- Evaluate alerts only after admission and before returning, so a freshly queued root has its startup window.
+    PERFORM private.drain_pick_refresh_recheck(8);
     BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
     EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
     RETURN v_count;
@@ -140,7 +142,8 @@ BEGIN
     END;
     v_count:=v_count+1;
   END LOOP;
-  -- Alert writes lock refresh run rows; run them only after every claim has taken publication state first.
+  -- Drain a bounded group of durable corrections and evaluate alerts after every claim has taken publication state.
+  PERFORM private.drain_pick_refresh_recheck(8);
   BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
   EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   RETURN v_count;

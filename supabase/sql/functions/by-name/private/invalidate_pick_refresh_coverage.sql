@@ -272,13 +272,36 @@ BEGIN
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
       SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues) ORDER BY league.id
       ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
-    -- Restart the entrant pass for the current open source publication so a newly eligible pick behind the
-    -- previous cursor is visited, and take run locks before progress to match saves and outcomes.
-    UPDATE private.pick_refresh_runs SET entrant_after=NULL,entrants_complete=false,updated_at=now()
-      WHERE path='source' AND scan_complete AND rearmed_at IS NULL
-        AND revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
-        AND generation=private.pick_source_generation();
-    PERFORM private.wake_pick_refresh_recheck();
+    -- Record the correction only on runs that hold affected progress or whose source entrant pass must reopen;
+    -- unrelated open days keep their dirty sequence and backoff state untouched. Dispatch drains bounded groups.
+    WITH affected AS (
+      SELECT run.path,run.revision,run.generation
+      FROM private.pick_refresh_runs run
+      WHERE run.coordinator_failures<3
+        AND ((run.path='daily' AND (run.completed_at IS NULL
+            OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+              AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+              AND item.status IN ('pending','running','failed')))
+          AND EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+            WHERE progress.path='daily' AND progress.revision=run.revision AND progress.league_id=ANY(v_leagues)))
+        OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+          AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+          AND run.generation=private.pick_source_generation()
+          AND (run.entrants_complete OR run.entrant_after IS NOT NULL
+            OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+              WHERE progress.path='source' AND progress.revision=run.revision AND progress.generation=run.generation
+                AND progress.league_id=ANY(v_leagues)))))
+    )
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1,
+      completed_at=CASE WHEN run.path='daily' AND run.completed_at IS NOT NULL
+        AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+          AND item.status IN ('pending','running','failed')) THEN NULL ELSE run.completed_at END,
+      entrant_after=CASE WHEN run.path='source' THEN NULL ELSE run.entrant_after END,
+      entrants_complete=CASE WHEN run.path='source' THEN false ELSE run.entrants_complete END,
+      updated_at=now()
+    FROM affected WHERE run.path=affected.path AND run.revision=affected.revision
+      AND run.generation=affected.generation;
     -- Only the open daily run and the current publication generation need their evidence rewritten; retained
     -- superseded generations and completed historical days drain through retention instead of being updated here.
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)

@@ -326,16 +326,8 @@ BEGIN
   END IF;
   -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
-    -- Drain pending retry turns without waiting on runs held elsewhere after this transaction acquired admission.
-    FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
-      WHERE (run.recheck_seq>run.recheck_scheduled_seq OR run.coordinator_retry_pending)
-        AND ((run.path='daily' AND run.completed_at IS NULL)
-          OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
-            AND run.generation=private.pick_source_generation()))
-      FOR UPDATE SKIP LOCKED
-    LOOP
-      PERFORM private.flush_pick_refresh_recheck(v_target.path,v_target.revision,v_target.generation);
-    END LOOP;
+    -- Drain pending retry turns in a bounded nonblocking group without waiting on runs held elsewhere.
+    PERFORM private.drain_pick_refresh_recheck(4);
   END IF;
   IF v_item.kind='trade-estimate' AND v_item.status='dead'
     AND NULLIF(v_item.payload->>'reanalysisVersion','') IS NOT NULL THEN

@@ -147,6 +147,8 @@ CREATE TABLE private.trade_revaluation_scan_consumptions (
 ALTER TABLE private.trade_revaluation_scan_consumptions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.trade_revaluation_scan_consumptions FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX pick_refresh_runs_retention ON private.pick_refresh_runs(completed_at,path,revision) WHERE completed_at IS NOT NULL;
+CREATE INDEX pick_refresh_runs_pending_recheck ON private.pick_refresh_runs(path,revision,generation)
+  WHERE recheck_seq>recheck_scheduled_seq OR coordinator_retry_pending;
 CREATE INDEX leagues_pick_refresh_scan ON public.leagues(id) WHERE deleted_at IS NULL;
 CREATE INDEX draft_picks_pick_refresh_eligible ON public.draft_picks(league_id,id) WHERE NOT is_used;
 CREATE INDEX draft_picks_pick_refresh_history ON public.draft_picks(league_id,id) WHERE is_used AND round BETWEEN 1 AND 3;
@@ -645,17 +647,17 @@ END;
 $$;
 
 
--- Bounded hybrid reconciliation. First page indexed durable-outstanding rows (static missing proof, invalidated
--- basis, deferral exhaustion or recovery cap) in an updated_at order without digest reads or a CASE sort, and
--- requeue them. Clean rows are then walked by indexed league-id cursor in bounded pages to detect band, cleanup
--- or stale-source changes; dirty rows are not checked twice. A run closes only from durable evidence.
+-- Bounded hybrid reconciliation over raw indexed progress pages. Each page examines at most its limit of primary-key
+-- ordered progress rows, advances the cursor through skipped or excluded rows, and evaluates band digests only for
+-- the bounded raw page (exhausted rows never force an unbounded pre-LIMIT scan). A run closes only from durable
+-- evidence covering the current recheck sequence.
 CREATE OR REPLACE FUNCTION private.pick_reconcile_page(p_path text,p_revision text,p_generation text,p_limit integer DEFAULT 32)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
-  v_count integer:=0; v_page_count integer:=0; v_scan_limit integer:=1; v_last uuid;
+  v_count integer:=0; v_batch integer:=0; v_last uuid; v_more_raw boolean:=false;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
-  v_pass_dirty boolean; v_pass_repair boolean; v_more boolean; v_start_seq bigint; v_work bigint;
-  v_dirty_remaining boolean;
+  v_pass_dirty boolean; v_pass_repair boolean; v_start_seq bigint; v_work bigint;
+  v_dirty_remaining boolean:=false;
 BEGIN
   SELECT * INTO v_run FROM private.pick_refresh_runs run
     WHERE run.path=p_path AND run.revision=p_revision
@@ -673,102 +675,61 @@ BEGIN
   ELSIF v_run.reconcile_after IS NULL AND v_run.reconcile_start_seq IS DISTINCT FROM v_run.recheck_seq THEN
     v_start_seq:=v_run.recheck_seq;
   END IF;
-  -- Indexed outstanding page: only static dirty records appear in the partial index; the few recovery-cap rows
-  -- still evaluate digest equality, while ordinary clean rows never enter this query.
-  FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
-    WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted)
-      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
-        AND (league.deleted_at IS NULL OR p_path='source'))
-      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)
-      AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
-        OR (progress.defer_basis IS NOT NULL
-          AND progress.defer_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
-      AND NOT (progress.decision='unresolved' AND progress.unsupported
-        AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
-          WHERE rev.league_id=progress.league_id),0))
-      AND NOT (progress.recovery_basis IS NOT NULL AND COALESCE(progress.decision,'unresolved')='unresolved' AND (
-        (progress.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
-            COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
-              WHERE rev.league_id=progress.league_id),0)::text||':'||private.pick_band_digest(progress.league_id)||'|%'
-          AND COALESCE(NULLIF(split_part(progress.recovery_basis,'|',3),'')::integer,
-            progress.recovery_attempts,0)>=3)
-        OR COALESCE(NULLIF(split_part(progress.recovery_basis,'|',2),'')::integer,0)>=9))
-    ORDER BY progress.updated_at,progress.league_id LIMIT v_limit
-  LOOP
-    PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
-    v_count:=v_count+1;
-  END LOOP;
-  IF v_count>=v_limit THEN
-    IF p_path='daily' THEN
-      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-        AND item.league_id IS NOT NULL AND item.payload->>'day'=p_revision
-        AND item.status IN ('pending','running','failed')) INTO v_has_work;
-    ELSE
-      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
-        AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=p_revision
-        AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'')
-        AND item.status IN ('pending','running','failed')) INTO v_has_work;
-    END IF;
-    IF NOT v_has_work THEN
-      IF p_path='daily' THEN
-        v_work:=private.pick_work_enqueue('pick-slot-projections',
-          p_revision||':reconcile-next:'||txid_current()::text,now(),
-          jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
-      ELSE
-        v_work:=private.pick_work_enqueue('pick-predictions',
-          'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
-          jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
-            'coordinator',true,'reconcileToken',txid_current()::text),NULL);
-      END IF;
-      IF v_work IS NULL THEN
-        UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
-          WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
-      END IF;
-    END IF;
-    RETURN false;
-  END IF;
-  -- Durable evidence: a clean full pass already covers the current recheck sequence.
   IF v_run.reconcile_seq>=v_run.recheck_seq AND v_run.reconcile_after IS NULL THEN RETURN true; END IF;
-  -- Bounded clean scan: only paged rows compute band and cleanup evidence.
-  v_scan_limit:=GREATEST(v_limit-v_count,1);
-  FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
-    WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND (v_run.reconcile_after IS NULL OR progress.league_id>v_run.reconcile_after)
-      AND NOT (
-        ((progress.decision IS NULL OR progress.decision='unresolved') AND progress.recovery_basis IS NULL)
-        OR progress.band_basis IS NULL OR progress.band_basis='reset' OR NOT progress.saved
-        OR progress.defer_exhausted)
-      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
-        AND (league.deleted_at IS NULL OR p_path='source'))
-      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)
-    ORDER BY progress.league_id LIMIT v_scan_limit
+  FOR v_row IN
+    WITH raw AS MATERIALIZED (
+      SELECT progress.* FROM private.pick_refresh_league_progress progress
+      WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
+        AND (v_run.reconcile_after IS NULL OR progress.league_id>v_run.reconcile_after)
+      ORDER BY progress.league_id
+      LIMIT 129
+    )
+    SELECT raw.league_id,
+      (raw.decision IS NULL OR raw.decision='unresolved' OR raw.band_basis IS NULL
+        OR raw.band_basis='reset' OR NOT raw.saved OR raw.defer_exhausted) AS outstanding,
+      CASE WHEN (raw.decision IS NULL OR raw.decision='unresolved' OR raw.band_basis IS NULL
+        OR raw.band_basis='reset' OR NOT raw.saved OR raw.defer_exhausted) THEN
+        EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=raw.league_id
+          AND (league.deleted_at IS NULL OR p_path='source'))
+        AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=raw.league_id)
+        AND (NOT raw.defer_exhausted OR raw.band_basis='reset'
+          OR (raw.defer_basis IS NOT NULL AND raw.defer_basis IS DISTINCT FROM private.pick_band_digest(raw.league_id)))
+        AND NOT (raw.decision='unresolved' AND raw.unsupported
+          AND raw.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+            WHERE rev.league_id=raw.league_id),0))
+        AND NOT (raw.recovery_basis IS NOT NULL AND COALESCE(raw.decision,'unresolved')='unresolved' AND (
+          (raw.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
+              COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+                WHERE rev.league_id=raw.league_id),0)::text||':'||private.pick_band_digest(raw.league_id)||'|%'
+            AND COALESCE(NULLIF(split_part(raw.recovery_basis,'|',3),'')::integer,
+              raw.recovery_attempts,0)>=3)
+          OR COALESCE(NULLIF(split_part(raw.recovery_basis,'|',2),'')::integer,0)>=9))
+      ELSE false END AS actionable
+    FROM raw ORDER BY raw.league_id
   LOOP
-    IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
-      v_dirty:=true;
-      IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN p_path='daily'
-          THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-        AND item.league_id=v_row.league_id AND item.status IN ('pending','running','failed')
-        AND (CASE WHEN p_path='daily' THEN item.payload->>'day'=p_revision
-          ELSE item.payload->>'sourceVersion'=p_revision
-            AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'') END)) THEN
-        v_repair:=true;
+    v_batch:=v_batch+1;
+    IF v_batch>128 THEN v_more_raw:=true; EXIT; END IF;
+    IF v_row.outstanding AND NOT v_row.actionable THEN
+      v_last:=v_row.league_id; CONTINUE;
+    END IF;
+    IF v_count>=v_limit THEN v_more_raw:=true; EXIT; END IF;
+    v_last:=v_row.league_id; v_count:=v_count+1;
+    IF v_row.outstanding THEN
+      PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
+    ELSE
+      IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
+        v_dirty:=true;
+        IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind=CASE WHEN p_path='daily'
+            THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+          AND item.league_id=v_row.league_id AND item.status IN ('pending','running','failed')
+          AND (CASE WHEN p_path='daily' THEN item.payload->>'day'=p_revision
+            ELSE item.payload->>'sourceVersion'=p_revision
+              AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'') END)) THEN
+          v_repair:=true;
+        END IF;
       END IF;
     END IF;
-    v_page_count:=v_page_count+1;
-    v_last:=v_row.league_id;
   END LOOP;
-  SELECT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-    WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND v_last IS NOT NULL AND progress.league_id>v_last
-      AND NOT (
-        ((progress.decision IS NULL OR progress.decision='unresolved') AND progress.recovery_basis IS NULL)
-        OR progress.band_basis IS NULL OR progress.band_basis='reset' OR NOT progress.saved
-        OR progress.defer_exhausted)
-      AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
-        AND (league.deleted_at IS NULL OR p_path='source'))
-      AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_more;
   IF p_path='daily' THEN
     SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id IS NOT NULL AND item.payload->>'day'=p_revision
@@ -788,12 +749,9 @@ BEGIN
       AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_dirty_remaining;
   v_pass_dirty:=v_run.reconcile_dirty OR v_dirty OR v_dirty_remaining;
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
-  IF v_page_count>=v_scan_limit AND v_more THEN
+  IF v_more_raw THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,coordinator_retry_pending=false,
-      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
-      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
-      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
@@ -825,10 +783,7 @@ BEGIN
     RETURN FOUND;
   END IF;
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-    reconcile_start_seq=recheck_seq,coordinator_failures=0,coordinator_retry_pending=false,
-      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
-      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
-      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
+    reconcile_start_seq=recheck_seq,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
@@ -3549,13 +3504,36 @@ BEGIN
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
       SELECT league.id,1 FROM public.leagues league WHERE league.id=ANY(v_leagues) ORDER BY league.id
       ON CONFLICT(league_id) DO UPDATE SET revision=private.pick_refresh_league_revisions.revision+1;
-    -- Restart the entrant pass for the current open source publication so a newly eligible pick behind the
-    -- previous cursor is visited, and take run locks before progress to match saves and outcomes.
-    UPDATE private.pick_refresh_runs SET entrant_after=NULL,entrants_complete=false,updated_at=now()
-      WHERE path='source' AND scan_complete AND rearmed_at IS NULL
-        AND revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
-        AND generation=private.pick_source_generation();
-    PERFORM private.wake_pick_refresh_recheck();
+    -- Record the correction only on runs that hold affected progress or whose source entrant pass must reopen;
+    -- unrelated open days keep their dirty sequence and backoff state untouched. Dispatch drains bounded groups.
+    WITH affected AS (
+      SELECT run.path,run.revision,run.generation
+      FROM private.pick_refresh_runs run
+      WHERE run.coordinator_failures<3
+        AND ((run.path='daily' AND (run.completed_at IS NULL
+            OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+              AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+              AND item.status IN ('pending','running','failed')))
+          AND EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+            WHERE progress.path='daily' AND progress.revision=run.revision AND progress.league_id=ANY(v_leagues)))
+        OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
+          AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+          AND run.generation=private.pick_source_generation()
+          AND (run.entrants_complete OR run.entrant_after IS NOT NULL
+            OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+              WHERE progress.path='source' AND progress.revision=run.revision AND progress.generation=run.generation
+                AND progress.league_id=ANY(v_leagues)))))
+    )
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1,
+      completed_at=CASE WHEN run.path='daily' AND run.completed_at IS NOT NULL
+        AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+          AND item.status IN ('pending','running','failed')) THEN NULL ELSE run.completed_at END,
+      entrant_after=CASE WHEN run.path='source' THEN NULL ELSE run.entrant_after END,
+      entrants_complete=CASE WHEN run.path='source' THEN false ELSE run.entrants_complete END,
+      updated_at=now()
+    FROM affected WHERE run.path=affected.path AND run.revision=affected.revision
+      AND run.generation=affected.generation;
     -- Only the open daily run and the current publication generation need their evidence rewritten; retained
     -- superseded generations and completed historical days drain through retention instead of being updated here.
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
@@ -3826,21 +3804,48 @@ $$;
 -- league's three-attempt or nine-total recovery caps.
 CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_run record;
 BEGIN
-  FOR v_run IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
+  -- Record the durable correction only; dispatch and work finish drain bounded groups outside foreground writes.
+  UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1,
+    completed_at=CASE WHEN run.path='daily' AND run.completed_at IS NOT NULL
+      AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+        AND item.status IN ('pending','running','failed')) THEN NULL ELSE run.completed_at END
     WHERE run.coordinator_failures<3 AND ((run.path='daily' AND (run.completed_at IS NULL
         OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
           AND item.league_id IS NULL AND item.payload->>'day'=run.revision
           AND item.status IN ('pending','running','failed'))))
       OR (run.path='source' AND run.scan_complete AND run.rearmed_at IS NULL
         AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
-        AND run.generation=private.pick_source_generation()))
+        AND run.generation=private.pick_source_generation()));
+END;
+$$;
+
+
+-- Drain a bounded indexed group of durable pick recheck corrections. Each flushed run queues at most one coalesced
+-- coordinator through shared admission, so foreground writes only record corrections and dispatch/work finish
+-- continue the rest on later turns without holding run locks beyond the group.
+CREATE OR REPLACE FUNCTION private.drain_pick_refresh_recheck(p_limit integer DEFAULT 8)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_run record; v_count integer:=0;
+BEGIN
+  FOR v_run IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
+    WHERE (run.recheck_seq>run.recheck_scheduled_seq OR run.coordinator_retry_pending)
+      AND ((run.path='daily' AND (run.completed_at IS NULL
+          OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+            AND item.league_id IS NULL AND item.payload->>'day'=run.revision
+            AND item.status IN ('pending','running','failed'))))
+        OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
+          AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+          AND run.generation=private.pick_source_generation()))
+    ORDER BY run.path,run.revision,run.generation
+    LIMIT LEAST(GREATEST(COALESCE(p_limit,8),1),32)
+    FOR UPDATE SKIP LOCKED
   LOOP
-    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1
-      WHERE run.path=v_run.path AND run.revision=v_run.revision;
     PERFORM private.flush_pick_refresh_recheck(v_run.path,v_run.revision,v_run.generation);
+    v_count:=v_count+1;
   END LOOP;
+  RETURN v_count;
 END;
 $$;
 
@@ -4635,16 +4640,8 @@ BEGIN
   END IF;
   -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
-    -- Drain pending retry turns without waiting on runs held elsewhere after this transaction acquired admission.
-    FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
-      WHERE (run.recheck_seq>run.recheck_scheduled_seq OR run.coordinator_retry_pending)
-        AND ((run.path='daily' AND run.completed_at IS NULL)
-          OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
-            AND run.generation=private.pick_source_generation()))
-      FOR UPDATE SKIP LOCKED
-    LOOP
-      PERFORM private.flush_pick_refresh_recheck(v_target.path,v_target.revision,v_target.generation);
-    END LOOP;
+    -- Drain pending retry turns in a bounded nonblocking group without waiting on runs held elsewhere.
+    PERFORM private.drain_pick_refresh_recheck(4);
   END IF;
   IF v_item.kind='trade-estimate' AND v_item.status='dead'
     AND NULLIF(v_item.payload->>'reanalysisVersion','') IS NOT NULL THEN
@@ -4907,6 +4904,7 @@ BEGIN
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
       IF NOT FOUND THEN
+        PERFORM private.drain_pick_refresh_recheck(8);
         BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
         EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
         RETURN v_count;
@@ -4986,6 +4984,7 @@ BEGIN
     WHERE status IN ('pending','failed') AND due_at<=now()
       OR status='running' AND lease_until<=now()) THEN
     -- Evaluate alerts only after admission and before returning, so a freshly queued root has its startup window.
+    PERFORM private.drain_pick_refresh_recheck(8);
     BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
     EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
     RETURN v_count;
@@ -5017,7 +5016,8 @@ BEGIN
     END;
     v_count:=v_count+1;
   END LOOP;
-  -- Alert writes lock refresh run rows; run them only after every claim has taken publication state first.
+  -- Drain a bounded group of durable corrections and evaluate alerts after every claim has taken publication state.
+  PERFORM private.drain_pick_refresh_recheck(8);
   BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
   EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   RETURN v_count;
@@ -5637,7 +5637,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.pick_recovery_allowance(text,text,text,uuid),
   private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer),
   private.pick_work_enqueue(text,text,timestamptz,jsonb,uuid,bigint),private.flush_pick_refresh_recheck(text,text,text),
-  private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals(),private.reserve_trade_reanalysis_day(uuid),
+  private.wake_pick_refresh_recheck(),private.drain_pick_refresh_recheck(integer),private.wake_pick_refresh_from_totals(),private.reserve_trade_reanalysis_day(uuid),
   private.trade_revaluation_input_versions(uuid),private.trade_revaluation_input_versions(uuid,uuid,uuid,integer),private.refresh_queue_trade_revaluations(uuid,bigint,text,uuid,jsonb)
 FROM PUBLIC,anon,authenticated,service_role;
 -- Ambiguous unlabelled sourcePublication scans from older workers cannot prove which publication finished;
