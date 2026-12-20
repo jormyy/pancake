@@ -152,7 +152,11 @@ WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4
     (progress.league_id IS NOT NULL
       AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done')
     OR (progress.league_id IS NULL AND NOT run.scan_complete
-      AND (run.entrant_after IS NULL OR league.id>run.entrant_after)
+      AND ((NOT run.scan_started)
+        OR (NOT run.scan_wrapped AND ((run.cursor IS NULL OR league.id>COALESCE(run.cursor,run.scan_after))
+          OR league.id<=run.scan_after))
+        OR (run.scan_wrapped AND (run.cursor IS NULL OR league.id>run.cursor)
+          AND (run.scan_after IS NULL OR league.id<=run.scan_after)))
       AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done')
   );
 UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
@@ -390,6 +394,7 @@ $$;
 
 DROP FUNCTION public.get_pick_prediction_page(uuid,uuid,integer);
 DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint,uuid);
+DROP FUNCTION public.get_trade_estimate_reanalysis_batch(text,uuid);
 DROP FUNCTION public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint);
 DROP FUNCTION public.enqueue_pick_prediction_refresh(text);
@@ -755,6 +760,19 @@ BEGIN
     jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','completed',completed,'runVersion',p_run));
   RETURN remaining;
 END;
+$$;
+
+
+-- Canonical SQL source for public.get_trade_estimate_reanalysis_batch.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.get_trade_estimate_reanalysis_batch(p_run text DEFAULT 'onenumber-trade-curve-v6')
+RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT t.id FROM public.trades t
+  WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
+  ORDER BY t.id LIMIT 25;
 $$;
 
 
@@ -1792,8 +1810,8 @@ REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_s
   public.complete_pick_prediction_refresh(text) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid),public.get_pick_slot_inputs(uuid),
   public.complete_pick_prediction_refresh(text) TO service_role;
-REVOKE ALL ON FUNCTION public.queue_trade_estimate_reanalysis(text) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.queue_trade_estimate_reanalysis(text) TO service_role;
+REVOKE ALL ON FUNCTION public.queue_trade_estimate_reanalysis(text),public.get_trade_estimate_reanalysis_batch(text) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.queue_trade_estimate_reanalysis(text),public.get_trade_estimate_reanalysis_batch(text) TO service_role;
 REVOKE ALL ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint) TO service_role;
 REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid),

@@ -91,19 +91,22 @@ export async function revalueTrade(userId: string, memberId: string, tradeId: st
 }
 
 export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_VERSION,
-  targetTradeId: string | null = null, excludeWorkId: number | null = null) {
+  targetTradeId: string | null = null, excludeWorkId: number | null = null,
+  afterTradeId: string | null = null, reanalysisBatch = false) {
   let updated = 0
   let queued = false
   let failure: unknown = null
+  let cursor = afterTradeId
   try {
     let tradeIds: string[] = []
-    if (targetTradeId) tradeIds = [targetTradeId]
+    if (targetTradeId && !reanalysisBatch) tradeIds = [targetTradeId]
     else {
-      const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', { p_run: runVersion })
+      const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', { p_run: runVersion, p_after: afterTradeId })
       if (batch.error) throwDb(batch.error)
       tradeIds = batch.data ?? []
     }
     for (const tradeId of tradeIds) {
+      cursor = tradeId
       const result = await supabase.rpc('get_trade_estimate_reanalysis_inputs', { p_trade_id: tradeId, p_run: runVersion })
       if (result.error) throwDb(result.error)
       if (!result.data) continue
@@ -124,7 +127,7 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
       try {
         const response = await supabase.rpc('queue_trade_estimate_reanalysis', {
           p_run: runVersion, p_exclude_work_id: excludeWorkId,
-          ...(targetTradeId ? { p_after: targetTradeId } : {}),
+          ...(cursor ? { p_after: cursor } : {}),
         })
         if (response.error) throwDb(response.error)
         if (Number(response.data) < 0) {
