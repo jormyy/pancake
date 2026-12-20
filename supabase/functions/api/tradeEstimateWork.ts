@@ -1,5 +1,3 @@
-import { supabase } from '../_shared/supabase.ts'
-import { throwDb } from '../_shared/apiRuntime.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { runEdgeInvocation } from '../_shared/syncRuns.ts'
 import { json, readJsonObject, uuidField } from '../_shared/apiRuntime.ts'
