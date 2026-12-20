@@ -79,9 +79,11 @@ BEGIN
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
         IF v_id IS NOT NULL THEN
-          UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
-            WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
-              AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          IF COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+            UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+              WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+                AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          END IF;
           RETURN v_id;
         END IF;
       END IF;
@@ -128,10 +130,12 @@ BEGIN
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN
-      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
-        WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
-          AND existing.status IN ('pending','running','failed')
-          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      IF COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+        UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+          WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
+            AND existing.status IN ('pending','running','failed')
+            AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      END IF;
       RETURN v_id;
     END IF;
   END IF;
@@ -152,6 +156,8 @@ BEGIN
     IF v_id IS NOT NULL THEN
       UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
         WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+          AND COALESCE(existing.payload->>'historyStage','current')='current'
+          AND COALESCE(existing.payload->>'historyAfter','')=''
           AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
       RETURN v_id;
     END IF;

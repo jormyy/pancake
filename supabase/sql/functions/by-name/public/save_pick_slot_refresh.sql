@@ -219,6 +219,10 @@ BEGIN
   -- completed-history proof before recording this save.
   IF v_history_written THEN
     UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+  END IF;
+  -- Any conflicting write at another effective basis invalidates open pricing evidence on the other path too,
+  -- even when no used pick changed, so current price evidence cannot outlive a floor change and revert.
+  IF v_history_written OR updated>0 OR projected>0 THEN
     UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
       validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
       WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL

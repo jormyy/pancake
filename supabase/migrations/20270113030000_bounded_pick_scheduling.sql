@@ -695,6 +695,10 @@ BEGIN
   -- completed-history proof before recording this save.
   IF v_history_written THEN
     UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+  END IF;
+  -- Any conflicting write at another effective basis invalidates open pricing evidence on the other path too,
+  -- even when no used pick changed, so current price evidence cannot outlive a floor change and revert.
+  IF v_history_written OR updated>0 OR projected>0 THEN
     UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
       validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
       WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL
@@ -937,7 +941,12 @@ BEGIN
               AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
             ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
           WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-            AND slot.pick_in_round IS NOT NULL AND NOT (pick.id=ANY(progress.validated_ids))))
+            AND slot.pick_in_round IS NOT NULL AND NOT (pick.id=ANY(progress.validated_ids))
+            OR pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+              AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+                OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+                OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+                OR pick.predicted_at IS NOT NULL)))
     AND NOT EXISTS(
       SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
         SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
@@ -1477,9 +1486,11 @@ BEGIN
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
         IF v_id IS NOT NULL THEN
-          UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
-            WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
-              AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          IF COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+            UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+              WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+                AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          END IF;
           RETURN v_id;
         END IF;
       END IF;
@@ -1526,10 +1537,12 @@ BEGIN
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN
-      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
-        WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
-          AND existing.status IN ('pending','running','failed')
-          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      IF COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+        UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+          WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
+            AND existing.status IN ('pending','running','failed')
+            AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      END IF;
       RETURN v_id;
     END IF;
   END IF;
@@ -1550,6 +1563,8 @@ BEGIN
     IF v_id IS NOT NULL THEN
       UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
         WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+          AND COALESCE(existing.payload->>'historyStage','current')='current'
+          AND COALESCE(existing.payload->>'historyAfter','')=''
           AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
       RETURN v_id;
     END IF;
