@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false;
+DECLARE v_item private.work_items%ROWTYPE; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
@@ -41,10 +41,10 @@ BEGIN
     v_item.last_error:='Superseded source publication scan';
   END IF;
   IF v_item.kind='pick-predictions' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
-    AND NOT (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL)
     AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
         AND state.content_sha256=v_item.payload->>'sourceVersion')
-      OR COALESCE(v_item.payload->>'generation','')<>private.pick_source_generation()) THEN
+      OR (NOT (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL)
+        AND COALESCE(v_item.payload->>'generation','')<>private.pick_source_generation())) THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error='Superseded source publication generation' WHERE id=v_item.id;
     v_item.status:='dead';
@@ -70,16 +70,21 @@ BEGIN
         SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
           WHERE league_id=v_item.league_id FOR UPDATE;
         v_selection:=private.pick_source_coverage(v_item.league_id,v_source);
-        v_priced:=EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-            WHERE progress.path='source' AND progress.revision=v_source
-              AND progress.generation=COALESCE(v_item.payload->>'generation','')
-              AND progress.league_id=v_item.league_id AND progress.priced_revision_min=v_revision
-              AND progress.priced_revision_max=v_revision
-              AND progress.validated>=(v_selection->>'total')::int);
+        SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+          FROM public.get_dynasty_pick_values(v_item.league_id) INTO v_band_basis;
+        SELECT COALESCE(bool_or(progress.saved AND progress.priced_revision_min=v_revision
+          AND progress.priced_revision_max=v_revision AND progress.band_basis=v_band_basis),false),
+          COALESCE(bool_or(progress.saved AND progress.priced_revision_min=v_revision
+          AND progress.priced_revision_max=v_revision AND progress.band_basis=v_band_basis
+          AND progress.validated>=(v_selection->>'total')::int),false)
+          INTO v_saved,v_priced FROM private.pick_refresh_league_progress progress
+          WHERE progress.path='source' AND progress.revision=v_source
+            AND progress.generation=COALESCE(v_item.payload->>'generation','')
+            AND progress.league_id=v_item.league_id;
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,
-          CASE WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_item.pick_saved THEN 'ineligible'
+          CASE WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_saved THEN 'ineligible'
             WHEN NOT v_item.pick_unsupported AND (v_selection->>'total')::int>0
               AND (v_selection->>'missing')::int=0 AND v_priced THEN 'priced' ELSE 'unresolved' END,
           v_revision::text,v_revision,v_item.pick_unsupported,now())

@@ -140,7 +140,7 @@ BEGIN
     'a running league unit still blocks the source barrier before its terminal transition');
   PERFORM set_config('request.headers','{}',true);
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
-  PERFORM private.note_pick_save(completion_work,f.league_id,rev,0,1,1);
+  PERFORM private.note_pick_save(completion_work,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
   PERFORM private.work_finish(completion_work,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs
     WHERE path='source' AND revision=f.source),
@@ -400,7 +400,7 @@ BEGIN
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
-  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1);
+  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
   PERFORM private.work_finish(unit,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='gen-A'),
     'the first publication generation releases its barrier');
@@ -413,7 +413,7 @@ BEGIN
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
-  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1);
+  PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
   PERFORM private.work_finish(unit,token);
   UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-predictions' AND payload->>'sourceVersion'='gen-B';
 
@@ -466,7 +466,7 @@ BEGIN
   -- The first finisher records priced evidence through a real save and outcome but its sibling is still open,
   -- so no release happens yet.
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
-  PERFORM private.note_pick_save(first_work,f.league_id,rev,0,1,1);
+  PERFORM private.note_pick_save(first_work,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
   PERFORM private.record_pick_work_outcome(first_work,0,0,10,5,NULL,NULL,NULL,1,false);
   PERFORM private.work_finish(first_work,token_one);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='pair-source'),

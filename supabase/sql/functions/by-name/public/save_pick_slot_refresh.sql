@@ -13,7 +13,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer; validated_ids uuid[];
+DECLARE validated integer; validated_ids uuid[]; v_band_basis text;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -214,7 +214,8 @@ BEGIN
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids);
+  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(p_league_id) INTO v_band_basis;
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,

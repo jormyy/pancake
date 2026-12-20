@@ -4,17 +4,21 @@ CREATE OR REPLACE FUNCTION public.defer_pick_batch_item(p_work_id bigint,p_paren
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE; v_invocation text:=nullif(nullif(current_setting('request.headers',true),'')::jsonb->>'x-pancake-work-key',''); v_owner uuid;
 BEGIN
+  -- Publication state is acquired before work lease rows, matching publication and finish lock order.
+  PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
   SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running'
     AND lease_until>clock_timestamp() AND kind IN ('pick-slot-projections','pick-predictions');
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running'
     AND lease_until>clock_timestamp() AND kind IN ('pick-slot-projections','pick-predictions');
   IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
     THEN RETURN false; END IF;
+  IF parent.invocation_key IS NOT NULL AND v_invocation IS NULL THEN RETURN false; END IF;
   IF v_invocation IS NOT NULL THEN
     SELECT owner.lease_token INTO v_owner FROM private.work_items owner
       WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
         AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions');
-    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token
+      OR parent.invocation_key IS DISTINCT FROM v_invocation::uuid THEN RETURN false; END IF;
   END IF;
   IF item.kind='pick-predictions' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL
     AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id

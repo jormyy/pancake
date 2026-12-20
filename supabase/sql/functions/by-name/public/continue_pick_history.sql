@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
-  v_after_text text; v_effective_stage text; v_effective_after uuid; progress private.pick_refresh_league_progress%ROWTYPE;
+  v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -28,6 +28,10 @@ BEGIN
     WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
       AND run.revision=v_revision
       AND (item.kind='pick-slot-projections' OR run.generation=v_generation)) THEN
+    SELECT saved_progress.stage_cursor INTO v_prior_cursor FROM private.pick_refresh_league_progress saved_progress
+      WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
+        AND saved_progress.league_id=item.league_id FOR UPDATE;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
         item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
@@ -70,10 +74,12 @@ BEGIN
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.key=v_key AND existing.status='succeeded'
         AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
-            AND stored.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid
-            AND stored.stage_cursor>COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid))
-          OR (stored.stage IS DISTINCT FROM 'history'
-            AND stored.decision IN ('priced','ineligible')))
+            AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
+            AND stored.stage_cursor>GREATEST(COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid),
+              COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid)))
+          OR (stored.decision IN ('priced','ineligible')
+            AND stored.eligibility_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
+              WHERE league_id=item.league_id),0)))
       ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN

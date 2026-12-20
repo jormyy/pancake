@@ -4,16 +4,17 @@
 
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0;
+DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   -- Reclaim expired leases one row at a time; source work acquires publication state before locking the work row.
   LOOP
     v_expired:=v_expired+1; EXIT WHEN v_expired>500;
     SELECT * INTO v_item FROM private.work_items WHERE status='running' AND lease_until<=now()
-      AND id>v_expired_after ORDER BY lease_until,id LIMIT 1;
+      AND (v_expired_at IS NULL OR (lease_until,id)>(v_expired_at,v_expired_after))
+      ORDER BY lease_until,id LIMIT 1;
     EXIT WHEN NOT FOUND;
-    v_expired_after:=v_item.id;
+    v_expired_after:=v_item.id; v_expired_at:=v_item.lease_until;
     IF v_item.kind IN ('pick-predictions','pick-source-completion')
       OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
       PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
