@@ -83,57 +83,7 @@ BEGIN
       JOIN private.work_items item ON item.kind='trade-revaluation'
         AND item.key=keys.key_name||':'||p_model||':latest' AND item.status='running') INTO v_busy;
   END IF;
-  IF v_busy THEN
-    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt')
-      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
-    IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
-    -- One bounded retry owner per page, excluding the caller's own running retry key: coalesce onto another
-    -- active retry or advance to the next unused attempt, and persist exhaustion instead of reporting success.
-    v_page_key:=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,'')||':'||COALESCE(p_after::text,'start')||':';
-    v_work:=NULL; v_busy_existing:=false;
-    FOR v_try IN 1..3 LOOP
-      SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
-        WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key||v_try::text;
-      IF FOUND THEN
-        IF v_existing_id IS DISTINCT FROM v_caller AND v_existing_status IN ('pending','running','failed') THEN
-          v_busy_existing:=true; EXIT;
-        END IF;
-        CONTINUE;
-      END IF;
-      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key||v_try::text,
-        now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',v_try),selected_league);
-      EXIT WHEN v_work IS NOT NULL;
-    END LOOP;
-    IF v_work IS NULL THEN
-      IF v_busy_existing THEN
-        DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
-        RETURN jsonb_build_object('queued',0,'busy',true);
-      END IF;
-      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-        VALUES('trade-revaluation-scan','failed',now(),now(),0,
-          left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
-      IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
-            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts,
-            'scanExhaustedLease',lease_token::text),
-          last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
-            AND payload->>'seasonId'=p_season_id::text
-            AND lease_token::text=COALESCE(p_context->>'workLease','') AND lease_until>clock_timestamp();
-        GET DIAGNOSTICS v_marked=ROW_COUNT;
-      END IF;
-      IF v_marked>0 AND (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
-        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),
-          alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
-          updated_at=now()
-          WHERE path='source' AND revision=p_context->>'sourceVersion' AND generation=v_generation
-            AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
-      END IF;
-      RETURN jsonb_build_object('queued',queued,'busy',false,'stale',true);
-    END IF;
-    DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
-    RETURN jsonb_build_object('queued',0,'busy',true);
-  END IF;
+  IF NOT v_busy THEN
   v_fingerprints:=v_accumulated||page_fingerprints;
   FOR v_trade_id IN SELECT keys.key_name::uuid FROM jsonb_object_keys(page_fingerprints) AS keys(key_name) ORDER BY keys.key_name LOOP
     IF private.refresh_queue_trade_revaluation(v_trade_id,page_fingerprints->>v_trade_id::text,p_model) THEN
@@ -144,6 +94,7 @@ BEGIN
       EXIT;
     END IF;
   END LOOP;
+  END IF;
   IF v_busy THEN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
