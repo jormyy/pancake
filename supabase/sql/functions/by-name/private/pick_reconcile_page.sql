@@ -31,8 +31,7 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted
-        OR (progress.recovery_basis IS NOT NULL AND COALESCE(progress.decision,'unresolved')='unresolved'))
+        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted)
       AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
         AND (league.deleted_at IS NULL OR p_path='source'))
       AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)
@@ -90,9 +89,10 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (v_run.reconcile_after IS NULL OR progress.league_id>v_run.reconcile_after)
-      AND NOT (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted
-        OR (progress.recovery_basis IS NOT NULL AND COALESCE(progress.decision,'unresolved')='unresolved'))
+      AND NOT (
+        ((progress.decision IS NULL OR progress.decision='unresolved') AND progress.recovery_basis IS NULL)
+        OR progress.band_basis IS NULL OR progress.band_basis='reset' OR NOT progress.saved
+        OR progress.defer_exhausted)
       AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
         AND (league.deleted_at IS NULL OR p_path='source'))
       AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)
@@ -115,9 +115,10 @@ BEGIN
   SELECT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND v_last IS NOT NULL AND progress.league_id>v_last
-      AND NOT (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted
-        OR (progress.recovery_basis IS NOT NULL AND COALESCE(progress.decision,'unresolved')='unresolved'))
+      AND NOT (
+        ((progress.decision IS NULL OR progress.decision='unresolved') AND progress.recovery_basis IS NULL)
+        OR progress.band_basis IS NULL OR progress.band_basis='reset' OR NOT progress.saved
+        OR progress.defer_exhausted)
       AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
         AND (league.deleted_at IS NULL OR p_path='source'))
       AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_more;
@@ -134,8 +135,7 @@ BEGIN
   SELECT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (progress.decision IS NULL OR progress.decision='unresolved' OR progress.band_basis IS NULL
-        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted
-        OR (progress.recovery_basis IS NOT NULL AND COALESCE(progress.decision,'unresolved')='unresolved'))
+        OR progress.band_basis='reset' OR NOT progress.saved OR progress.defer_exhausted)
       AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id
         AND (league.deleted_at IS NULL OR p_path='source'))
       AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=progress.league_id)) INTO v_dirty_remaining;

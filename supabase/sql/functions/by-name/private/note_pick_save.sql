@@ -52,8 +52,8 @@ BEGIN
     v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false) OR v_source_changed
       OR (p_stage='history' AND stored.stage IS DISTINCT FROM 'history')
       OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
-      OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR stored.terminal_state IS NOT NULL
-        OR p_input_revision > COALESCE(stored.priced_revision_max,0)));
+      OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current'
+        OR (p_input_revision IS NOT NULL AND p_input_revision > COALESCE(stored.priced_revision_max,0))));
     IF v_advanced THEN UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id; END IF;
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
@@ -91,7 +91,9 @@ BEGIN
       defer_until=CASE WHEN v_advanced THEN NULL ELSE defer_until END,
       defer_exhausted=CASE WHEN v_advanced THEN false ELSE defer_exhausted END,
       defer_basis=CASE WHEN v_advanced THEN NULL ELSE defer_basis END,
-      recovery_basis=recovery_basis,
+      recovery_basis=CASE WHEN v_advanced AND recovery_basis IS NOT NULL
+        THEN split_part(recovery_basis,'|',1)||'|'||split_part(recovery_basis,'|',2)||'|'||split_part(recovery_basis,'|',3)
+        ELSE recovery_basis END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE

@@ -117,8 +117,7 @@ BEGIN
     cpu_ms=CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN run.cpu_ms ELSE COALESCE(run.cpu_ms,0)+p_cpu_ms END,
     cpu_unavailable=run.cpu_unavailable+CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN 1 ELSE 0 END,
     retries=run.retries+CASE WHEN item.attempts>1 THEN 1 ELSE 0 END,
-    last_progress_at=CASE WHEN item.pick_saved OR (v_success AND NOT COALESCE(p_continued,false))
-      THEN now() ELSE run.last_progress_at END,
+    last_progress_at=CASE WHEN item.pick_saved OR (v_transition AND v_success) THEN now() ELSE run.last_progress_at END,
     updated_at=now()
     WHERE run.path=covered_path AND run.revision=covered_revision AND run.generation=covered_generation;
 END;

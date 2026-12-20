@@ -13,7 +13,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
   v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
-  v_ordinary_until timestamptz; v_digest text; v_prefix_invalid boolean:=false;
+  v_ordinary_until timestamptz; v_digest text; v_prefix_invalid boolean:=false; v_deferred_charge jsonb;
   v_restart_marker text; v_band_digest text;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
@@ -165,7 +165,7 @@ BEGIN
   v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
     WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
-  v_payload:=(item.payload-'historyAfter'-'supersededByReset'-'ownerInvocation')||jsonb_build_object('fromWorkId',p_work_id,
+  v_payload:=(item.payload-'historyAfter'-'supersededByReset'-'ownerInvocation'-'deferredContinuation'-'deferredKey'-'deferredDue'-'deferredLease'-'deferredCharge')||jsonb_build_object('fromWorkId',p_work_id,
     'historyStage',v_effective_stage,'historyRetries',v_retries);
   IF v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN
@@ -328,6 +328,14 @@ BEGIN
   v_run_cursor:=CASE WHEN v_run_stage='history'
     THEN COALESCE(NULLIF(item.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
     ELSE NULL END;
+  -- A repeated call under the same full-window lease reuses its one durable intent instead of charging another
+  -- deferral or nesting the previous continuation payload.
+  IF item.payload->>'deferredLease'=item.lease_token::text AND item.payload->>'deferredKey'=v_key
+    AND item.payload->'deferredContinuation'->>'historyStage'=v_effective_stage
+    AND COALESCE(item.payload->'deferredContinuation'->>'historyAfter','')=COALESCE(v_payload->>'historyAfter','')
+    AND COALESCE(item.payload->'deferredContinuation'->>'sourceVersion','')=COALESCE(v_source,'') THEN
+    RETURN -2;
+  END IF;
   IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
@@ -358,14 +366,22 @@ BEGIN
         AND active.league_id IS NULL AND active.status IN ('pending','running','failed')) THEN 63 ELSE 64 END)
     OR (SELECT count(*) FROM private.work_items active WHERE active.kind=item.kind
         AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32 THEN
+    v_deferred_charge:=CASE WHEN v_charged THEN jsonb_build_object('type','recovered','attempt',v_reopen_attempt,
+        'total',v_reopen_total,'stored',v_reopen_stored,'revision',v_reopen_revision)
+      WHEN v_defer_stored IS NOT NULL THEN jsonb_build_object('type','defer','stored',v_defer_stored)
+      WHEN v_ordinary THEN jsonb_build_object('type','ordinary','stage',v_run_stage,'cursor',v_run_cursor,
+        'count',v_ordinary_count,'until',v_ordinary_until,'basis',v_digest) ELSE NULL END;
     UPDATE private.work_items SET payload=payload||jsonb_build_object('deferredContinuation',v_payload,
       'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,
-      'deferredLease',item.lease_token::text)
+      'deferredLease',item.lease_token::text,'deferredCharge',v_deferred_charge)
       WHERE id=p_work_id;
     v_id:=-2;
   ELSE
     v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id,p_work_id);
   END IF;
+  -- Deferred accounting commits only with a successful handoff in work_finish; a refused transfer preserves the
+  -- budget for the next attempt.
+  IF v_id=-2 THEN RETURN -2; END IF;
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,

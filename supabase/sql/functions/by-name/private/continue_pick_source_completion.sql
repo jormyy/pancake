@@ -68,7 +68,7 @@ BEGIN
         AND COALESCE(item.payload->>'generation','')=v_generation
         AND item.payload->>'seasonId'=scope.league_season_id::text AND item.status='dead';
     IF v_dead>=3 THEN
-      UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+      UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
         WHERE path='source' AND revision=p_source_version AND generation=v_generation
           AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
       RETURN;
@@ -93,7 +93,7 @@ BEGIN
         EXIT WHEN v_scan IS NOT NULL;
       END LOOP;
       IF v_scan IS NULL THEN
-        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_generation
             AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
         RETURN;
@@ -115,7 +115,7 @@ BEGIN
     EXIT WHEN v_resume IS NOT NULL;
   END LOOP;
   IF v_resume IS NULL THEN
-    UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+    UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path='source' AND revision=p_source_version AND generation=v_generation
         AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
   END IF;

@@ -97,9 +97,45 @@ BEGIN
           AND run.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
           AND (v_item.kind='pick-slot-projections' OR run.generation=COALESCE(v_item.payload->>'generation',''))
         FOR UPDATE;
-      v_queued:=private.pick_work_enqueue(v_item.kind,v_item.payload->>'deferredKey',
-        COALESCE((v_item.payload->>'deferredDue')::timestamptz,now()),
-        v_item.payload->'deferredContinuation',v_item.league_id);
+      -- Revalidate the committed stage, cursor and publication before transferring the deferred successor.
+      SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
+        WHERE progress.path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+          AND progress.generation=COALESCE(v_item.payload->>'generation','')
+          AND progress.league_id=v_item.league_id FOR SHARE;
+      IF FOUND AND (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
+          AND COALESCE(v_progress.stage,'current')<>'history')
+        THEN
+        NULL;
+      ELSE
+        v_queued:=private.pick_work_enqueue(v_item.kind,v_item.payload->>'deferredKey',
+          COALESCE((v_item.payload->>'deferredDue')::timestamptz,now()),
+          v_item.payload->'deferredContinuation',v_item.league_id);
+      END IF;
+      IF v_queued IS NOT NULL AND v_queued<>v_item.id AND v_item.payload ? 'deferredCharge' THEN
+        IF v_item.payload->'deferredCharge'->>'type'='recovered' THEN
+          UPDATE private.pick_refresh_league_progress SET recovery_attempts=(v_item.payload->'deferredCharge'->>'attempt')::int,
+            recovery_revision=(v_item.payload->'deferredCharge'->>'revision')::bigint,
+            recovery_basis=v_item.payload->'deferredCharge'->>'stored',updated_at=now()
+            WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+              AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+              AND generation=COALESCE(v_item.payload->>'generation','') AND league_id=v_item.league_id;
+        ELSIF v_item.payload->'deferredCharge'->>'type'='defer' THEN
+          UPDATE private.pick_refresh_league_progress SET recovery_basis=v_item.payload->'deferredCharge'->>'stored',updated_at=now()
+            WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+              AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+              AND generation=COALESCE(v_item.payload->>'generation','') AND league_id=v_item.league_id;
+        ELSIF v_item.payload->'deferredCharge'->>'type'='ordinary' THEN
+          UPDATE private.pick_refresh_league_progress SET defer_stage=v_item.payload->'deferredCharge'->>'stage',
+            defer_cursor=(v_item.payload->'deferredCharge'->>'cursor')::uuid,
+            defer_count=(v_item.payload->'deferredCharge'->>'count')::int,
+            defer_until=(v_item.payload->'deferredCharge'->>'until')::timestamptz,defer_exhausted=false,
+            defer_basis=v_item.payload->'deferredCharge'->>'basis',updated_at=now()
+            WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+              AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+              AND generation=COALESCE(v_item.payload->>'generation','') AND league_id=v_item.league_id;
+        END IF;
+      END IF;
       IF v_queued IS NULL THEN
         UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
           WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
@@ -143,8 +179,9 @@ BEGIN
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true,decision=EXCLUDED.decision,
         eligibility=EXCLUDED.eligibility,eligibility_revision=EXCLUDED.eligibility_revision,
         unsupported=EXCLUDED.unsupported,verified_at=now(),updated_at=now(),
-        recovery_attempts=0,
-        recovery_basis=CASE WHEN pick_refresh_league_progress.recovery_basis IS NOT NULL
+        recovery_attempts=CASE WHEN EXCLUDED.decision='unresolved' THEN pick_refresh_league_progress.recovery_attempts ELSE 0 END,
+        recovery_basis=CASE WHEN EXCLUDED.decision='unresolved' THEN pick_refresh_league_progress.recovery_basis
+          WHEN pick_refresh_league_progress.recovery_basis IS NOT NULL
           THEN split_part(pick_refresh_league_progress.recovery_basis,'|',1)||'|'||
             split_part(pick_refresh_league_progress.recovery_basis,'|',2)||'|0'
           ELSE NULL END;
@@ -186,7 +223,7 @@ BEGIN
   END IF;
   IF v_item.kind='pick-source-completion' AND v_item.status='dead'
     AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
-    UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+    UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
         AND run.generation=COALESCE(v_item.payload->>'generation','')
         AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';

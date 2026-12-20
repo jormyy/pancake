@@ -25,19 +25,22 @@ BEGIN
         END IF;
       END IF;
       IF v_kind.kind='pick-slot-projections' THEN
-        -- Publication state, run, then admission matches publication, recheck and finish lock order.
-        PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
-        PERFORM private.ensure_pick_refresh_run('daily',v_key);
-        PERFORM 1 FROM private.pick_refresh_runs run
-          WHERE run.path='daily' AND run.revision=v_key FOR UPDATE;
-        -- A normal minute tick finds the day already queued or completed; only a genuine admission refusal
-        -- records a retry obligation, never an existing key.
+        -- A normal minute tick finds the day already queued or completed; it must not take publication or run
+        -- locks, so dispatch cannot wait on this tick behind a foreground invalidation.
         IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
           AND item.key=v_key) THEN
-          v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
-          IF v_work IS NULL THEN
-            UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
-              WHERE path='daily' AND revision=v_key;
+          -- Publication state, run, then admission matches publication, recheck and finish lock order.
+          PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+          PERFORM private.ensure_pick_refresh_run('daily',v_key);
+          PERFORM 1 FROM private.pick_refresh_runs run
+            WHERE run.path='daily' AND run.revision=v_key FOR UPDATE;
+          IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+            AND item.key=v_key) THEN
+            v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
+            IF v_work IS NULL THEN
+              UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+                WHERE path='daily' AND revision=v_key;
+            END IF;
           END IF;
         END IF;
       ELSE

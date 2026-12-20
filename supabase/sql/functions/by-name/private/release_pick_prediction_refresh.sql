@@ -104,13 +104,13 @@ BEGIN
   IF v_enqueued<0 THEN
     -- Record exhaustion durably without throwing away work_finish or expiry cleanup; leave the run unrearmed so the
     -- alert stays visible until missing trade targets become runnable again.
-    UPDATE private.pick_refresh_runs SET alert_state='trade-reanalysis-exhausted',alerted_at=now(),updated_at=now()
+    UPDATE private.pick_refresh_runs SET alert_state='trade-reanalysis-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
         AND alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted';
     RETURN false;
   END IF;
   UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_state END,
-    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
+    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),alert_notified_at=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
@@ -126,7 +126,7 @@ BEGIN
       WHERE item.kind='pick-source-completion' AND item.payload->>'sourceVersion'=p_source_version
         AND COALESCE(item.payload->>'generation','')=v_run.generation
         AND item.status IN ('pending','running','failed')) THEN
-      UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+      UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
         WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
           AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
     END IF;
