@@ -7,8 +7,8 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
-        OR (progress.band_basis IS NOT NULL
-          AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
+        OR (progress.defer_basis IS NOT NULL
+          AND progress.defer_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
       AND NOT (progress.decision='unresolved' AND progress.unsupported
         AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))

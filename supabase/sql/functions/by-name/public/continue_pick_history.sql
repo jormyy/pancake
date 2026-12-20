@@ -293,7 +293,7 @@ BEGIN
     END IF;
     IF v_ordinary_count>3 THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
-        defer_count=3,defer_exhausted=true,updated_at=now()
+        defer_count=3,defer_exhausted=true,defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
       RETURN -1;
@@ -314,7 +314,8 @@ BEGIN
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     ELSIF v_ordinary THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
-        defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,updated_at=now()
+        defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,
+        defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;

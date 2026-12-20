@@ -1280,5 +1280,33 @@ BEGIN
     'a committed save clears consecutive deferral state and resumes without backoff');
 END;
 $$;
+DO $$
+DECLARE f record; day text:='2093-07-03'; tag boolean;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
+    band_basis,defer_stage,defer_cursor,defer_count,defer_until,defer_exhausted,defer_basis)
+    VALUES('daily',day,'',f.league_id,true,'stale-saved-basis','current',NULL,3,now()-interval '1 minute',true,
+      private.pick_band_digest(f.league_id));
+  PERFORM private.pick_schedule_recheck('daily',day,'',f.league_id);
+  SELECT defer_exhausted INTO tag FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(tag,
+    'terminal recheck preserves exhaustion when the stop-time basis still matches despite an older saved basis');
+  UPDATE private.pick_refresh_league_progress SET defer_basis='changed-floor-basis'
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM private.pick_schedule_recheck('daily',day,'',f.league_id);
+  SELECT defer_exhausted INTO tag FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(NOT tag,
+    'terminal recheck rearms exhaustion when the effective basis differs from the stop-time basis');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

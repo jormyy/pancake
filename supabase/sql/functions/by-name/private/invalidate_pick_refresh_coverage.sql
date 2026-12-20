@@ -204,7 +204,7 @@ BEGIN
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
-      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
+      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
         OR stage_cursor IS NOT NULL OR defer_exhausted OR defer_count<>0 OR defer_stage IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save

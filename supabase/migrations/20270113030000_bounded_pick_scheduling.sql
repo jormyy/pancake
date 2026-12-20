@@ -71,6 +71,7 @@ CREATE TABLE private.pick_refresh_league_progress (
   defer_count integer NOT NULL DEFAULT 0,
   defer_until timestamptz,
   defer_exhausted boolean NOT NULL DEFAULT false,
+  defer_basis text,
   updated_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY(path,revision,generation,league_id),
   FOREIGN KEY(path,revision) REFERENCES private.pick_refresh_runs(path,revision) ON DELETE CASCADE
@@ -440,7 +441,7 @@ BEGIN
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
         priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
-        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
+        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
@@ -452,12 +453,12 @@ BEGIN
   -- A changed effective band basis (including a floor-only change without a numeric revision bump) rearms a
   -- deferral-exhausted league so corrected inputs become runnable again.
   UPDATE private.pick_refresh_league_progress progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
-    defer_until=NULL,defer_exhausted=false,updated_at=now()
+    defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
       AND progress.defer_exhausted
-      AND (progress.band_basis='reset' OR (progress.band_basis IS NOT NULL
-        AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id)));
+      AND (progress.band_basis='reset' OR (progress.defer_basis IS NOT NULL
+        AND progress.defer_basis IS DISTINCT FROM private.pick_band_digest(p_league_id)));
   IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
     AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
     AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;
@@ -504,8 +505,8 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
-        OR (progress.band_basis IS NOT NULL
-          AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
+        OR (progress.defer_basis IS NOT NULL
+          AND progress.defer_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
       AND NOT (progress.decision='unresolved' AND progress.unsupported
         AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))
@@ -2045,7 +2046,7 @@ BEGIN
     END IF;
     IF v_ordinary_count>3 THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
-        defer_count=3,defer_exhausted=true,updated_at=now()
+        defer_count=3,defer_exhausted=true,defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
       RETURN -1;
@@ -2066,7 +2067,8 @@ BEGIN
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     ELSIF v_ordinary THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
-        defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,updated_at=now()
+        defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,
+        defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;
@@ -2729,7 +2731,7 @@ BEGIN
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
       unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
-      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
+      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,defer_basis=NULL,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
         OR stage_cursor IS NOT NULL OR defer_exhausted OR defer_count<>0 OR defer_stage IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
@@ -3010,6 +3012,7 @@ BEGIN
       defer_count=CASE WHEN v_advanced THEN 0 ELSE defer_count END,
       defer_until=CASE WHEN v_advanced THEN NULL ELSE defer_until END,
       defer_exhausted=CASE WHEN v_advanced THEN false ELSE defer_exhausted END,
+      defer_basis=CASE WHEN v_advanced THEN NULL ELSE defer_basis END,
       recovery_basis=CASE WHEN v_advanced AND recovery_basis IS NOT NULL
         AND array_length(string_to_array(recovery_basis,'|'),1)>3
         THEN split_part(recovery_basis,'|',1)||'|'||split_part(recovery_basis,'|',2)||'|'||split_part(recovery_basis,'|',3)
