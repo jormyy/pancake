@@ -9,5 +9,7 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS 
   WHERE t.status IN('pending','accepted','completed')
     AND (p_after IS NULL OR t.id>p_after)
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
+    AND NOT EXISTS(SELECT 1 FROM private.work_items dead WHERE dead.kind='trade-estimate' AND dead.status='dead'
+      AND dead.payload->>'runVersion'=p_run AND dead.payload->>'targetTradeId'=t.id::text)
   ORDER BY t.id LIMIT 25;
 $$;

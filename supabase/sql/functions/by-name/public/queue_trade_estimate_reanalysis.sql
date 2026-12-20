@@ -11,8 +11,8 @@ BEGIN
   IF v_caller IS NULL THEN
     v_header_key:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-key','');
     IF v_header_key IS NOT NULL THEN
-      SELECT * INTO v_row FROM private.work_items item WHERE item.invocation_key::text=v_header_key OR item.key=v_header_key
-        ORDER BY (item.invocation_key::text=v_header_key) DESC LIMIT 1;
+      SELECT * INTO v_row FROM private.work_items item
+        WHERE item.kind='trade-estimate' AND item.invocation_key::text=v_header_key;
       IF FOUND THEN v_caller:=v_row.id; END IF;
     END IF;
   ELSIF v_caller IS NOT NULL THEN
