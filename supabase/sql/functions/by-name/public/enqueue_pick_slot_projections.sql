@@ -58,10 +58,15 @@ BEGIN
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=run_day::text
                 AND progress.league_id=v_target.league_id;
-            UPDATE private.work_items retired SET status='dead',completed_at=now(),
-              last_error='Superseded by pricing basis reset'
+            UPDATE private.work_items retired SET
+              status=CASE WHEN retired.status='succeeded' THEN retired.status ELSE 'dead' END,
+              completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
+              last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
+              payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
               WHERE retired.kind='pick-slot-projections' AND retired.league_id=v_target.league_id
-                AND retired.status IN ('pending','failed','succeeded') AND retired.payload->>'day'=run_day::text
+                AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
+                  AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
+                AND retired.payload->>'day'=run_day::text
                 AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
           END IF;
         END IF;

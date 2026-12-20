@@ -76,10 +76,15 @@ BEGIN
   IF v_reset_basis THEN
     -- A changed pricing basis makes queued history successors obsolete; the running page converges on one
     -- current-stage successor from the start instead of replaying its old cursor.
-    UPDATE private.work_items retired SET status='dead',completed_at=now(),
-      last_error='Superseded by pricing basis reset'
+    UPDATE private.work_items retired SET
+      status=CASE WHEN retired.status='succeeded' THEN retired.status ELSE 'dead' END,
+      completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
+      last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
+      payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
       WHERE retired.kind=CASE WHEN v_path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-        AND retired.league_id=p_league_id AND retired.id<>p_work_id AND retired.status IN ('pending','failed','succeeded')
+        AND retired.league_id=p_league_id AND retired.id<>p_work_id
+        AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
+          AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
         AND (retired.payload->>'day'=v_revision OR (retired.payload->>'sourceVersion'=v_revision
           AND COALESCE(retired.payload->>'generation','')=v_generation))
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');

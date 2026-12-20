@@ -48,7 +48,6 @@ BEGIN
       IF v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
         AND (COALESCE(v_item.payload->>'generation','')=''
           OR v_item.payload->>'generation'=COALESCE(private.pick_source_generation(),'')) THEN RETURN true; END IF;
-      IF v_item.kind='pick-slot-projections' AND v_item.payload->>'day' IS NOT NULL THEN RETURN true; END IF;
     END IF;
     RETURN false;
   END IF;

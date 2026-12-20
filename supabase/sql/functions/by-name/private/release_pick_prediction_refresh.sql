@@ -100,9 +100,14 @@ BEGIN
           validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
-        UPDATE private.work_items item SET status='dead',completed_at=now(),
-          last_error='Superseded by pricing basis reset'
-          WHERE item.kind='pick-predictions' AND item.league_id=target.id AND item.status IN ('pending','failed','succeeded')
+        UPDATE private.work_items item SET
+          status=CASE WHEN item.status='succeeded' THEN item.status ELSE 'dead' END,
+          completed_at=CASE WHEN item.status='succeeded' THEN item.completed_at ELSE now() END,
+          last_error=CASE WHEN item.status='succeeded' THEN item.last_error ELSE 'Superseded by pricing basis reset' END,
+          payload=CASE WHEN item.status='succeeded' THEN item.payload||jsonb_build_object('supersededByReset',true) ELSE item.payload END
+          WHERE item.kind='pick-predictions' AND item.league_id=target.id
+            AND (item.status IN ('pending','failed') OR (item.status='succeeded'
+              AND NOT COALESCE((item.payload->>'supersededByReset')::boolean,false)))
             AND item.payload->>'sourceVersion'=p_source_version
             AND COALESCE(item.payload->>'generation','')=v_run.generation
             AND COALESCE(item.payload->>'historyStage','')='history';

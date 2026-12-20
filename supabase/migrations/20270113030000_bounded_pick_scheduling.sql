@@ -161,7 +161,6 @@ BEGIN
       IF v_item.kind='pick-predictions' AND v_item.payload->>'sourceVersion'=current_source
         AND (COALESCE(v_item.payload->>'generation','')=''
           OR v_item.payload->>'generation'=COALESCE(private.pick_source_generation(),'')) THEN RETURN true; END IF;
-      IF v_item.kind='pick-slot-projections' AND v_item.payload->>'day' IS NOT NULL THEN RETURN true; END IF;
     END IF;
     RETURN false;
   END IF;
@@ -932,10 +931,15 @@ BEGIN
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=run_day::text
                 AND progress.league_id=v_target.league_id;
-            UPDATE private.work_items retired SET status='dead',completed_at=now(),
-              last_error='Superseded by pricing basis reset'
+            UPDATE private.work_items retired SET
+              status=CASE WHEN retired.status='succeeded' THEN retired.status ELSE 'dead' END,
+              completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
+              last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
+              payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
               WHERE retired.kind='pick-slot-projections' AND retired.league_id=v_target.league_id
-                AND retired.status IN ('pending','failed','succeeded') AND retired.payload->>'day'=run_day::text
+                AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
+                  AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
+                AND retired.payload->>'day'=run_day::text
                 AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
           END IF;
         END IF;
@@ -1328,14 +1332,15 @@ BEGIN
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
       ELSIF v_stage='history' AND progress.stage='history'
-        AND progress.stage_cursor IS NOT NULL
-        AND (progress.stage_cursor>v_requested
-          OR (progress.stage_cursor=v_requested AND v_prior_terminal='processed')) THEN
+        AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
+          OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
+            AND v_prior_terminal='processed')) THEN
         -- A predecessor replayed after its history successor already advanced or completed must not enqueue a
         -- second page at the old cursor before proof is checked.
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
             AND existing.status IN ('succeeded','pending','running','failed')
+            AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =progress.stage_cursor
@@ -1405,6 +1410,7 @@ BEGIN
         AND stored.revision=v_revision AND stored.generation=v_generation
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.key=v_key AND existing.status='succeeded'
+        AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
         AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
             AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
             AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -1743,9 +1749,14 @@ BEGIN
           validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
-        UPDATE private.work_items item SET status='dead',completed_at=now(),
-          last_error='Superseded by pricing basis reset'
-          WHERE item.kind='pick-predictions' AND item.league_id=target.id AND item.status IN ('pending','failed','succeeded')
+        UPDATE private.work_items item SET
+          status=CASE WHEN item.status='succeeded' THEN item.status ELSE 'dead' END,
+          completed_at=CASE WHEN item.status='succeeded' THEN item.completed_at ELSE now() END,
+          last_error=CASE WHEN item.status='succeeded' THEN item.last_error ELSE 'Superseded by pricing basis reset' END,
+          payload=CASE WHEN item.status='succeeded' THEN item.payload||jsonb_build_object('supersededByReset',true) ELSE item.payload END
+          WHERE item.kind='pick-predictions' AND item.league_id=target.id
+            AND (item.status IN ('pending','failed') OR (item.status='succeeded'
+              AND NOT COALESCE((item.payload->>'supersededByReset')::boolean,false)))
             AND item.payload->>'sourceVersion'=p_source_version
             AND COALESCE(item.payload->>'generation','')=v_run.generation
             AND COALESCE(item.payload->>'historyStage','')='history';
@@ -2306,10 +2317,15 @@ BEGIN
   IF v_reset_basis THEN
     -- A changed pricing basis makes queued history successors obsolete; the running page converges on one
     -- current-stage successor from the start instead of replaying its old cursor.
-    UPDATE private.work_items retired SET status='dead',completed_at=now(),
-      last_error='Superseded by pricing basis reset'
+    UPDATE private.work_items retired SET
+      status=CASE WHEN retired.status='succeeded' THEN retired.status ELSE 'dead' END,
+      completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
+      last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
+      payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
       WHERE retired.kind=CASE WHEN v_path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
-        AND retired.league_id=p_league_id AND retired.id<>p_work_id AND retired.status IN ('pending','failed','succeeded')
+        AND retired.league_id=p_league_id AND retired.id<>p_work_id
+        AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
+          AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
         AND (retired.payload->>'day'=v_revision OR (retired.payload->>'sourceVersion'=v_revision
           AND COALESCE(retired.payload->>'generation','')=v_generation))
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
@@ -2520,8 +2536,9 @@ BEGIN
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
   -- headerless against a lease whose owner is gone.
   IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
-    UPDATE private.work_items child SET status=CASE WHEN child.attempts>=3 THEN 'dead' ELSE 'pending' END,
-      due_at=now(),completed_at=CASE WHEN child.attempts>=3 THEN now() ELSE NULL END,
+    UPDATE private.work_items child SET status='failed',
+      attempts=CASE WHEN child.attempts>=3 THEN 2 ELSE child.attempts END,
+      due_at=now(),completed_at=NULL,
       lease_token=NULL,lease_until=NULL,last_error='Owner finished before attached child'
       WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running';
   END IF;
@@ -2590,10 +2607,15 @@ BEGIN
             recovery_revision=COALESCE(v_revision,0),updated_at=now()
             WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
               AND progress.league_id=v_item.league_id;
-          UPDATE private.work_items item SET status='dead',completed_at=now(),
-            last_error='Superseded by pricing basis reset'
+          UPDATE private.work_items item SET
+            status=CASE WHEN item.status='succeeded' THEN item.status ELSE 'dead' END,
+            completed_at=CASE WHEN item.status='succeeded' THEN item.completed_at ELSE now() END,
+            last_error=CASE WHEN item.status='succeeded' THEN item.last_error ELSE 'Superseded by pricing basis reset' END,
+            payload=CASE WHEN item.status='succeeded' THEN item.payload||jsonb_build_object('supersededByReset',true) ELSE item.payload END
             WHERE item.kind='pick-slot-projections' AND item.league_id=v_item.league_id AND item.id<>v_item.id
-              AND item.status IN ('pending','failed','succeeded') AND item.payload->>'day'=v_item.payload->>'day'
+              AND (item.status IN ('pending','failed') OR (item.status='succeeded'
+                AND NOT COALESCE((item.payload->>'supersededByReset')::boolean,false)))
+              AND item.payload->>'day'=v_item.payload->>'day'
               AND (item.payload->>'historyStage'='history' OR item.payload ? 'historyAfter');
         END IF;
       ELSE
@@ -2646,10 +2668,15 @@ BEGIN
               recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
               WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
                 AND progress.league_id=v_target.league_id;
-            UPDATE private.work_items retired SET status='dead',completed_at=now(),
-              last_error='Superseded by pricing basis reset'
+            UPDATE private.work_items retired SET
+              status=CASE WHEN retired.status='succeeded' THEN retired.status ELSE 'dead' END,
+              completed_at=CASE WHEN retired.status='succeeded' THEN retired.completed_at ELSE now() END,
+              last_error=CASE WHEN retired.status='succeeded' THEN retired.last_error ELSE 'Superseded by pricing basis reset' END,
+              payload=CASE WHEN retired.status='succeeded' THEN retired.payload||jsonb_build_object('supersededByReset',true) ELSE retired.payload END
               WHERE retired.kind=v_item.kind AND retired.league_id=v_target.league_id AND retired.id<>v_item.id
-                AND retired.status IN ('pending','failed','succeeded') AND retired.payload->>'day'=v_item.payload->>'day'
+                AND (retired.status IN ('pending','failed') OR (retired.status='succeeded'
+                  AND NOT COALESCE((retired.payload->>'supersededByReset')::boolean,false)))
+                AND retired.payload->>'day'=v_item.payload->>'day'
                 AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
             EXIT;
           END IF;

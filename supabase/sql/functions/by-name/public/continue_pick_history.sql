@@ -54,14 +54,15 @@ BEGIN
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
       ELSIF v_stage='history' AND progress.stage='history'
-        AND progress.stage_cursor IS NOT NULL
-        AND (progress.stage_cursor>v_requested
-          OR (progress.stage_cursor=v_requested AND v_prior_terminal='processed')) THEN
+        AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
+          OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
+            AND v_prior_terminal='processed')) THEN
         -- A predecessor replayed after its history successor already advanced or completed must not enqueue a
         -- second page at the old cursor before proof is checked.
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
             AND existing.status IN ('succeeded','pending','running','failed')
+            AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =progress.stage_cursor
@@ -131,6 +132,7 @@ BEGIN
         AND stored.revision=v_revision AND stored.generation=v_generation
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.key=v_key AND existing.status='succeeded'
+        AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
         AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
             AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
             AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
