@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
-  v_enqueued bigint; v_scope record; v_scan bigint;
+  v_enqueued bigint; v_scope record; v_scan bigint; v_entered integer; v_last uuid; v_more boolean;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -49,18 +49,41 @@ BEGIN
       END IF;
     END LOOP;
   ELSE
-    -- Late eligible entrants behind the completed cursor get a progress row, then the same bounded completion
-    -- rule as daily updates decides whether every league is proven or needs a repair page queued.
-    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
-    SELECT 'source',p_source_version,v_run.generation,league.id,true
-    FROM public.leagues league
-    WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
-      AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
-        WHERE existing.path='source' AND existing.revision=p_source_version
-          AND existing.generation=v_run.generation AND existing.league_id=league.id)
-    ORDER BY league.id LIMIT 1000
-    ON CONFLICT(path,revision,generation,league_id) DO NOTHING;
+    -- Late eligible entrants behind the completed cursor are checked in durable indexed pages; only a complete
+    -- entrant pass advances to the bounded completion rule so a 10,000-league release never scans them all at once.
+    IF NOT v_run.entrants_complete THEN
+      WITH added AS (
+        INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
+        SELECT 'source',p_source_version,v_run.generation,league.id,true
+        FROM public.leagues league
+        WHERE league.id > COALESCE(v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
+          AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
+          AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
+            WHERE existing.path='source' AND existing.revision=p_source_version
+              AND existing.generation=v_run.generation AND existing.league_id=league.id)
+        ORDER BY league.id LIMIT 1000
+        ON CONFLICT(path,revision,generation,league_id) DO NOTHING
+        RETURNING league_id)
+      SELECT (SELECT count(*) FROM added),(SELECT league_id FROM added ORDER BY league_id DESC LIMIT 1)
+        INTO v_entered,v_last;
+      v_last:=COALESCE(v_last,v_run.entrant_after);
+      SELECT EXISTS(SELECT 1 FROM public.leagues league
+        WHERE league.id > COALESCE(v_last,v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
+          AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
+          AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress existing
+            WHERE existing.path='source' AND existing.revision=p_source_version
+              AND existing.generation=v_run.generation AND existing.league_id=league.id)) INTO v_more;
+      IF v_more THEN
+        UPDATE private.pick_refresh_runs SET entrant_after=v_last,recheck_seq=recheck_seq+1,updated_at=now()
+          WHERE path='source' AND revision=p_source_version AND generation=v_run.generation;
+        PERFORM private.flush_pick_refresh_recheck('source',p_source_version,v_run.generation);
+        RETURN false;
+      END IF;
+      UPDATE private.pick_refresh_runs SET entrant_after=v_last,entrants_complete=true,updated_at=now()
+        WHERE path='source' AND revision=p_source_version AND generation=v_run.generation;
+    END IF;
     IF NOT private.pick_reconcile_page('source',p_source_version,v_run.generation,32) THEN
       RETURN false;
     END IF;
