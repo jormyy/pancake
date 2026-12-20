@@ -23,7 +23,8 @@ BEGIN
   IF FOUND THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
     UPDATE private.pick_refresh_league_work SET changed=stored.changed+v_changed_count,
-      priced=stored.priced+v_priced_count,validated=stored.validated+v_validated_count,
+      priced=stored.priced+v_priced_count,
+      validated=CASE WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max

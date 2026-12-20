@@ -42,7 +42,7 @@ BEGIN
     AND ((kind IN ('pick-predictions','pick-source-completion','trade-revaluation-scan')
         AND payload->>'sourceVersion' IS NOT NULL AND payload->>'sourceVersion' IS DISTINCT FROM p_source_version)
       OR (kind='trade-revaluation-scan' AND payload->>'sourcePublication'='true'
-        AND payload->>'sourceVersion' IS DISTINCT FROM p_source_version));
+        AND payload->>'sourceVersion' IS NOT NULL AND payload->>'sourceVersion' IS DISTINCT FROM p_source_version));
   UPDATE private.pick_refresh_runs SET completed_at=COALESCE(completed_at,now()),
     rearmed_at=COALESCE(rearmed_at,now()),scan_complete=true,alert_state='superseded',updated_at=now()
     WHERE path='source' AND revision IS DISTINCT FROM p_source_version AND completed_at IS NULL;

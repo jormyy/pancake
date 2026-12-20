@@ -26,6 +26,17 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
+  IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+    AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+      AND state.content_sha256=v_item.payload->>'sourceVersion'
+      AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      last_error='Superseded source publication scan' WHERE id=v_item.id;
+    v_item.status:='dead';
+    v_item.last_error:='Superseded source publication scan';
+  END IF;
   IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' THEN
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
@@ -72,25 +83,18 @@ BEGIN
   IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
     AND v_item.payload->>'sourcePublication'='true'
     AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
-    IF EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
-      AND state.content_sha256=v_item.payload->>'sourceVersion'
-      AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
-      UPDATE private.pick_refresh_runs run SET
-        downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
-        updated_at=now(),last_progress_at=now()
-        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
-          AND run.generation=COALESCE(v_item.payload->>'generation','')
-          AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
-      PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
-    ELSE
-      UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
-        last_error='Superseded source publication scan' WHERE id=v_item.id;
-    END IF;
+    UPDATE private.pick_refresh_runs run SET
+      downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
+      updated_at=now(),last_progress_at=now()
+      WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+        AND run.generation=COALESCE(v_item.payload->>'generation','')
+        AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
+    PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,
-      v_item.kind||CASE WHEN p_error IS NULL THEN ' completed' ELSE ' failed after three attempts' END,
+      v_item.kind||CASE WHEN v_item.status='succeeded' THEN ' completed' ELSE ' failed after three attempts' END,
       jsonb_build_object('work_id',v_item.id,'kind',v_item.kind,'key',v_item.key,'attempts',v_item.attempts,'error',p_error));
   END IF;
   RETURN true;
