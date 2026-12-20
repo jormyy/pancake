@@ -439,7 +439,8 @@ BEGIN
       SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
-        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),updated_at=now()
+        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
+        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
@@ -448,6 +449,14 @@ BEGIN
     RETURN true;
   END IF;
   IF v_state->>'state'='unsupported' THEN RETURN false; END IF;
+  -- A changed effective band basis (including a floor-only change without a numeric revision bump) rearms a
+  -- deferral-exhausted league so corrected inputs become runnable again.
+  UPDATE private.pick_refresh_league_progress progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
+    defer_until=NULL,defer_exhausted=false,updated_at=now()
+    WHERE progress.path=p_path AND progress.revision=p_revision
+      AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
+      AND progress.defer_exhausted
+      AND (progress.band_basis='reset' OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id));
   IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
     AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
     AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;
@@ -493,7 +502,8 @@ DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_count in
 BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND NOT progress.defer_exhausted
+      AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
+        OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id))
       AND NOT (progress.decision='unresolved' AND progress.unsupported
         AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))
@@ -1795,16 +1805,6 @@ BEGIN
       IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
         v_retries:=0;
       END IF;
-      -- Only a committed non-reset save proves advancement and clears consecutive no-progress deferral state.
-      IF item.pick_saved AND NOT v_basis_reset AND (progress.defer_count<>0
-        OR progress.defer_stage IS NOT NULL OR progress.defer_cursor IS NOT NULL OR progress.defer_exhausted) THEN
-        UPDATE private.pick_refresh_league_progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
-          defer_until=NULL,defer_exhausted=false,updated_at=now()
-          WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-            AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
-        progress.defer_stage:=NULL; progress.defer_cursor:=NULL; progress.defer_count:=0;
-        progress.defer_until:=NULL; progress.defer_exhausted:=false;
-      END IF;
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
@@ -2968,7 +2968,8 @@ BEGIN
     END IF;
     -- Clear no-progress deferral only when this save advances the verified position or completes a stage.
     v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false)
-      OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage IS DISTINCT FROM 'history' OR stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
+      OR (p_stage='history' AND stored.stage IS DISTINCT FROM 'history')
+      OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
       OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR v_reset OR stored.terminal_state IS NOT NULL
         OR p_input_revision > COALESCE(stored.priced_revision_max,0)));
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.

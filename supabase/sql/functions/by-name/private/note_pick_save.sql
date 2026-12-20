@@ -46,7 +46,8 @@ BEGIN
     END IF;
     -- Clear no-progress deferral only when this save advances the verified position or completes a stage.
     v_advanced:=v_reset_basis OR COALESCE(v_band_changed,false)
-      OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage IS DISTINCT FROM 'history' OR stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
+      OR (p_stage='history' AND stored.stage IS DISTINCT FROM 'history')
+      OR (p_stage='history' AND p_cursor IS NOT NULL AND (stored.stage_cursor IS NULL OR p_cursor>stored.stage_cursor))
       OR (p_stage='current' AND (stored.stage IS DISTINCT FROM 'current' OR v_reset OR stored.terminal_state IS NOT NULL
         OR p_input_revision > COALESCE(stored.priced_revision_max,0)));
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.

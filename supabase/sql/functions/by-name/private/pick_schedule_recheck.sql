@@ -11,7 +11,8 @@ BEGIN
       SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
-        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),updated_at=now()
+        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
+        defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
@@ -20,6 +21,14 @@ BEGIN
     RETURN true;
   END IF;
   IF v_state->>'state'='unsupported' THEN RETURN false; END IF;
+  -- A changed effective band basis (including a floor-only change without a numeric revision bump) rearms a
+  -- deferral-exhausted league so corrected inputs become runnable again.
+  UPDATE private.pick_refresh_league_progress progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
+    defer_until=NULL,defer_exhausted=false,updated_at=now()
+    WHERE progress.path=p_path AND progress.revision=p_revision
+      AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
+      AND progress.defer_exhausted
+      AND (progress.band_basis='reset' OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id));
   IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
     AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
     AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;

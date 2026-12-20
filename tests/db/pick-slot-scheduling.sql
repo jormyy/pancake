@@ -1268,8 +1268,9 @@ BEGIN
     VALUES('daily',day,'',f.league_id,true,'current',NULL,2,now()+interval '10 minutes');
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
     VALUES('pick-slot-projections','r46-ordinary-advance',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',true)
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
     RETURNING id INTO work;
+  PERFORM private.note_pick_save(work,f.league_id,NULL,1,0,0,NULL,private.pick_band_digest(f.league_id),'current','current',NULL);
   returned:=public.continue_pick_history(work,NULL,NULL,'current',0);
   SELECT defer_count,defer_stage,defer_exhausted INTO count_after,stage_after,exhausted_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;

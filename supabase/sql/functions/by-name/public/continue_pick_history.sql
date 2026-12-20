@@ -57,16 +57,6 @@ BEGIN
       IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
         v_retries:=0;
       END IF;
-      -- Only a committed non-reset save proves advancement and clears consecutive no-progress deferral state.
-      IF item.pick_saved AND NOT v_basis_reset AND (progress.defer_count<>0
-        OR progress.defer_stage IS NOT NULL OR progress.defer_cursor IS NOT NULL OR progress.defer_exhausted) THEN
-        UPDATE private.pick_refresh_league_progress SET defer_stage=NULL,defer_cursor=NULL,defer_count=0,
-          defer_until=NULL,defer_exhausted=false,updated_at=now()
-          WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-            AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
-        progress.defer_stage:=NULL; progress.defer_cursor:=NULL; progress.defer_count:=0;
-        progress.defer_until:=NULL; progress.defer_exhausted:=false;
-      END IF;
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
