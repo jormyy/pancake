@@ -767,7 +767,7 @@ BEGIN
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_page_count>=v_scan_limit AND v_more THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
@@ -791,12 +791,12 @@ BEGIN
     -- The run row is locked for the whole pass and the starting sequence must still be current, so an
     -- interleaved correction can never be certified by an older prefix.
     UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),updated_at=now()
+      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,updated_at=now()
       WHERE path=p_path AND revision=p_revision AND recheck_seq=v_start_seq;
     RETURN FOUND;
   END IF;
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-    reconcile_start_seq=recheck_seq,updated_at=now()
+    reconcile_start_seq=recheck_seq,coordinator_failures=0,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
@@ -3778,7 +3778,7 @@ BEGIN
         AND run.revision=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         AND run.generation=private.pick_source_generation())
   LOOP
-    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1,coordinator_failures=0
+    UPDATE private.pick_refresh_runs run SET recheck_seq=run.recheck_seq+1
       WHERE run.path=v_run.path AND run.revision=v_run.revision;
     PERFORM private.flush_pick_refresh_recheck(v_run.path,v_run.revision,v_run.generation);
   END LOOP;
@@ -4285,7 +4285,7 @@ BEGIN
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
     AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
-    AND v_item.status='succeeded' THEN
+    AND v_item.status IN ('succeeded','failed','dead') THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
@@ -4373,13 +4373,10 @@ BEGIN
           OR (v_progress.source_version IS NOT NULL
             AND v_progress.source_version IS DISTINCT FROM COALESCE(v_item.payload->'deferredContinuation'->>'sourceVersion',v_progress.source_version))
           OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
-            AND v_progress.defer_basis IS NOT NULL
-            AND v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis')
-          OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
-            AND v_progress.defer_basis IS NULL
-            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1)
+            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
+            AND (v_progress.defer_basis IS NULL
+              OR v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis'))
           OR (v_item.payload->'deferredCharge'->>'type'='recovered'
-            AND v_progress.recovery_basis IS NOT NULL
             AND v_progress.recovery_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'previous')
           OR (v_item.payload->'deferredCharge'->>'type'='defer'
             AND (v_progress.recovery_basis IS NULL
@@ -4388,7 +4385,9 @@ BEGIN
                 IS DISTINCT FROM
                 split_part(v_item.payload->'deferredCharge'->>'stored','|',1)||'|'||
                 split_part(v_item.payload->'deferredCharge'->>'stored','|',2)||'|'||
-                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)))
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)
+              OR COALESCE(NULLIF(split_part(v_progress.recovery_basis,'|',4),'')::integer,0)+1
+                <> COALESCE(NULLIF(split_part(v_item.payload->'deferredCharge'->>'stored','|',4),'')::integer,0)))
         ) THEN
         NULL;
       ELSE
@@ -5359,7 +5358,7 @@ BEGIN
         AND item.key=keys.key_name||':'||p_model||':latest' AND item.status='running') INTO v_busy;
   END IF;
   IF v_busy THEN
-    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
     -- One bounded retry owner per page, excluding the caller's own running retry key: coalesce onto another
@@ -5417,7 +5416,7 @@ BEGIN
     END IF;
   END LOOP;
   IF v_busy THEN
-    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version);
     IF p_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',p_after); END IF;
     v_page_key:=p_season_id::text||':busy:'||v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,'')||':'||COALESCE(p_after::text,'start')||':';
@@ -5475,7 +5474,7 @@ BEGIN
       VALUES(p_season_id,v_generation,p_model,source_version,v_fingerprints,v_last,v_coherent,now())
       ON CONFLICT(league_season_id) DO UPDATE SET generation=EXCLUDED.generation,model_version=EXCLUDED.model_version,source_version=EXCLUDED.source_version,
         fingerprints=EXCLUDED.fingerprints,after_trade=EXCLUDED.after_trade,coherent=EXCLUDED.coherent,updated_at=now();
-    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,'after',v_last);
     FOR v_try IN 1..8 LOOP
       v_work:=private.work_enqueue('trade-revaluation-scan',

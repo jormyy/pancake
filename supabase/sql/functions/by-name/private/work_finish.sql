@@ -35,7 +35,7 @@ BEGIN
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
     AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
-    AND v_item.status='succeeded' THEN
+    AND v_item.status IN ('succeeded','failed','dead') THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
@@ -123,13 +123,10 @@ BEGIN
           OR (v_progress.source_version IS NOT NULL
             AND v_progress.source_version IS DISTINCT FROM COALESCE(v_item.payload->'deferredContinuation'->>'sourceVersion',v_progress.source_version))
           OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
-            AND v_progress.defer_basis IS NOT NULL
-            AND v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis')
-          OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
-            AND v_progress.defer_basis IS NULL
-            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1)
+            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
+            AND (v_progress.defer_basis IS NULL
+              OR v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis'))
           OR (v_item.payload->'deferredCharge'->>'type'='recovered'
-            AND v_progress.recovery_basis IS NOT NULL
             AND v_progress.recovery_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'previous')
           OR (v_item.payload->'deferredCharge'->>'type'='defer'
             AND (v_progress.recovery_basis IS NULL
@@ -138,7 +135,9 @@ BEGIN
                 IS DISTINCT FROM
                 split_part(v_item.payload->'deferredCharge'->>'stored','|',1)||'|'||
                 split_part(v_item.payload->'deferredCharge'->>'stored','|',2)||'|'||
-                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)))
+                split_part(v_item.payload->'deferredCharge'->>'stored','|',3)
+              OR COALESCE(NULLIF(split_part(v_progress.recovery_basis,'|',4),'')::integer,0)+1
+                <> COALESCE(NULLIF(split_part(v_item.payload->'deferredCharge'->>'stored','|',4),'')::integer,0)))
         ) THEN
         NULL;
       ELSE
