@@ -12,43 +12,66 @@ const nativeRuntime: PickWorkerRuntime = {
   cpuUsage: previous => nodeProcess.cpuUsage(previous),
   now: () => performance.now(),
 }
-export type PickWorkerStart = { runtime: PickWorkerRuntime; cpu: PickCpuSample; startedAt: number }
+export type PickWorkerStart = { runtime: PickWorkerRuntime; cpu: PickCpuSample | null; startedAt: number }
 export function startPickWorker(runtime: PickWorkerRuntime = nativeRuntime): PickWorkerStart {
-  return { runtime, cpu: runtime.cpuUsage(), startedAt: runtime.now() }
+  let cpu: PickCpuSample | null = null
+  try { cpu = runtime.cpuUsage() } catch { cpu = null }
+  return { runtime, cpu, startedAt: runtime.now() }
 }
 const emptySummary = (): RefreshSummary => ({ updated: 0, projected: 0, priced: 0, bytes: 0 })
-const cpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime) => {
-  // process.cpuUsage(previous) already returns elapsed CPU; subtracting the baseline again undercounts reused workers.
-  const used = runtime.cpuUsage(start)
-  const micros = used.user + used.system
-  return Number.isFinite(micros) && micros > 0 ? micros / 1000 : null
+const readCpuMs = (start: PickCpuSample, runtime: PickWorkerRuntime): number | null => {
+  try {
+    // process.cpuUsage(previous) already returns elapsed CPU; subtracting the baseline again undercounts reused workers.
+    const used = runtime.cpuUsage(start)
+    if (!used || !Number.isFinite(used.user) || !Number.isFinite(used.system)) return null
+    const micros = used.user + used.system
+    return micros > 0 ? micros / 1000 : null
+  } catch {
+    return null
+  }
 }
 
 // Six is only an admission ceiling. Without a positive, supported CPU reading, admit no additional unit or page.
 export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initial: PickWorkUnit,
   process: (unit: PickWorkUnit, budget: PickWorkBudget) => Promise<RefreshSummary>,
-  runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number, startedCpu?: PickCpuSample): Promise<Totals> {
-  const invocationCpu = startedCpu ?? runtime.cpuUsage()
+  runtime: PickWorkerRuntime = nativeRuntime, startedAt?: number, startedCpu?: PickCpuSample | null): Promise<Totals> {
+  let latched = false
+  let invocationCpu: PickCpuSample | null = startedCpu ?? null
+  if (invocationCpu === null) {
+    try { invocationCpu = runtime.cpuUsage() } catch { latched = true }
+  }
+  if (invocationCpu === null) latched = true
+  if (latched) invocationCpu = null
   const invocationStarted = startedAt ?? runtime.now()
   const totals: Totals = { updated: 0, projected: 0, priced: 0, processed: 0, continued: 0, unsupported: 0, stale: 0 }
-  const cpuAvailable = () => cpuMs(invocationCpu, runtime) !== null
+  const cumulativeCpu = (): number | null => {
+    if (latched || invocationCpu === null) return null
+    const measured = readCpuMs(invocationCpu, runtime)
+    if (measured === null) latched = true
+    return measured
+  }
+  const cpuAvailable = () => cumulativeCpu() !== null
   const elapsed = () => runtime.now() - invocationStarted
   const hasWallHeadroom = () => elapsed() < 9_000
   const withinLimits = () => {
-    const measured = cpuMs(invocationCpu, runtime)
+    const measured = cumulativeCpu()
     return elapsed() < 15_000 && (measured === null || measured < 750)
   }
   const budget: PickWorkBudget = {
     cpuAvailable, hasWallHeadroom, withinLimits,
     canContinue: () => {
-      const measured = cpuMs(invocationCpu, runtime)
+      const measured = cumulativeCpu()
       return measured !== null && measured < 400 && hasWallHeadroom()
     },
   }
   let unit: PickWorkUnit | null = initial
   while (unit) {
     const current = unit
-    const started = runtime.now(), cpu = runtime.cpuUsage()
+    const started = runtime.now()
+    let cpu: PickCpuSample | null = null
+    if (!latched) {
+      try { cpu = runtime.cpuUsage() } catch { latched = true }
+    }
     let summary = emptySummary(), error: unknown = null, unsupported: string | null = null
     try {
       summary = await process(current, budget)
@@ -57,7 +80,8 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
       else error = caught
     }
     const duration_ms = Math.max(0, Math.round(runtime.now() - started))
-    const measuredCpu = cpuMs(cpu, runtime)
+    const measuredCpu = latched || cpu === null ? null : readCpuMs(cpu, runtime)
+    if (measuredCpu === null) latched = true
     const args = {
       p_work_id: current.id, p_updated: summary.updated, p_bytes: summary.bytes,
       p_duration_ms: duration_ms, p_cpu_ms: measuredCpu === null ? null : Math.ceil(measuredCpu),

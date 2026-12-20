@@ -75,6 +75,9 @@ function validatePricingInput(input: PickPredictionInput) {
     || !Number.isInteger(input.futurePickYears) || input.futurePickYears < 0 || input.futurePickYears > 50) {
     throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
   }
+  if (input.picks.length * Math.max(1, input.teamCount) > MAX_SCRATCH_ELEMENTS) {
+    throw new UnsupportedPickLeagueError(`Unsupported pick pricing allocation for league ${input.leagueId}`)
+  }
   let maxRound = 1
   for (const pick of input.picks) {
     if (!pick || typeof pick.id !== 'string' || !Number.isInteger(pick.round) || pick.round < 1 || pick.round > 64
@@ -301,6 +304,8 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
+  // Reserve measured stage headroom before a noninterruptible build or save: a supported reading must pass the
+  // earlier admission cutoff, while unavailable CPU still admits the one-unit fallback inside the absolute limits.
   const canStart = () => within()
   for (;;) {
     if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)

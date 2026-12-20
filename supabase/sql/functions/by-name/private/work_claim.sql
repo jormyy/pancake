@@ -4,10 +4,11 @@
 
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz;
+DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE;
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
-  -- Reclaim expired leases one row at a time; source work acquires publication state before locking the work row.
+  -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
+  -- every expired owner and child is accounted exactly once in either expiry order.
   LOOP
     v_expired:=v_expired+1; EXIT WHEN v_expired>500;
     SELECT * INTO v_item FROM private.work_items WHERE status='running' AND lease_until<=now()
@@ -15,15 +16,40 @@ BEGIN
       ORDER BY lease_until,id LIMIT 1;
     EXIT WHEN NOT FOUND;
     v_expired_after:=v_item.id; v_expired_at:=v_item.lease_until;
-    IF v_item.kind IN ('pick-predictions','pick-source-completion')
-      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
+    IF EXISTS(SELECT 1 FROM private.work_items member WHERE member.lease_token=v_item.lease_token
+      AND member.status='running'
+      AND (member.kind IN ('pick-predictions','pick-source-completion')
+        OR (member.kind='trade-revaluation-scan' AND member.payload->>'sourcePublication'='true'))) THEN
       PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     END IF;
-    SELECT locked.* INTO v_item FROM private.work_items locked WHERE locked.id=v_item.id
-      AND locked.status='running' AND locked.lease_until<=now() FOR UPDATE SKIP LOCKED;
-    CONTINUE WHEN NOT FOUND;
-    UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_item.id;
-    PERFORM private.work_finish(v_item.id,v_item.lease_token,'Worker lease expired');
+    -- Lock and temporarily extend every expired row in the token group so the lease checks accept lost-attempt
+    -- accounting for each row; rows locked by another transaction are left to that transaction.
+    FOR v_group IN SELECT member.id FROM private.work_items member
+      WHERE member.lease_token=v_item.lease_token AND member.status='running' AND member.lease_until<=now()
+      ORDER BY member.id
+    LOOP
+      PERFORM 1 FROM private.work_items locked WHERE locked.id=v_group.id
+        AND locked.status='running' AND locked.lease_until<=now() FOR UPDATE SKIP LOCKED;
+      IF FOUND THEN
+        UPDATE private.work_items SET lease_until=now()+interval '1 second' WHERE id=v_group.id;
+      END IF;
+    END LOOP;
+    -- Account each lost attempt once, then finish keyed owners first so their attached children are closed by the
+    -- ordinary owner cleanup without charging retries twice.
+    FOR v_exp IN SELECT member.id,member.invocation_key FROM private.work_items member
+      WHERE member.lease_token=v_item.lease_token AND member.status='running'
+        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
+      ORDER BY member.id
+    LOOP
+      PERFORM private.record_pick_work_outcome(v_exp.id,0,0,0,NULL,NULL,NULL,'Worker lease expired',0,false);
+    END LOOP;
+    FOR v_exp IN SELECT member.id FROM private.work_items member
+      WHERE member.lease_token=v_item.lease_token AND member.status='running'
+        AND member.lease_until>now() AND member.lease_until<now()+interval '2 seconds'
+      ORDER BY (member.invocation_key IS NOT NULL) DESC,member.id
+    LOOP
+      PERFORM private.work_finish(v_exp.id,v_item.lease_token,'Worker lease expired');
+    END LOOP;
   END LOOP;
   v_budget:=greatest(0,least(p_limit,4-(SELECT count(DISTINCT lease_token)::integer FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())));
   IF v_budget=0 THEN RETURN; END IF;
@@ -55,8 +81,31 @@ BEGIN
           AND running.status='running' AND running.lease_until>clock_timestamp() AND running.league_id IS NOT DISTINCT FROM item.league_id)
         AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_leagues pace WHERE pace.league_id=item.league_id AND pace.next_allowed_at>now())))
     ORDER BY CASE WHEN item.kind='live-poll' THEN 0 ELSE 1 END,priority.background,CASE WHEN priority.background THEN kind.last_claimed_at END NULLS FIRST,item.due_at,item.id
-    LIMIT 1 FOR UPDATE OF item SKIP LOCKED;
+    LIMIT 1;
     EXIT WHEN NOT FOUND;
+    -- Acquire publication state before locking any source work item, then revalidate the candidate under lock.
+    IF v_item.kind IN ('pick-predictions','pick-source-completion')
+      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
+      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+      IF v_item.kind='pick-predictions' AND NOT (COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()
+        AND v_item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
+        OR (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL
+          AND v_item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))) THEN
+        UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+          last_error='Superseded source publication generation' WHERE id=v_item.id AND status IN ('pending','failed');
+        CONTINUE;
+      END IF;
+    END IF;
+    SELECT locked.* INTO v_locked FROM private.work_items locked WHERE locked.id=v_item.id
+      AND locked.status IN ('pending','failed') AND locked.due_at<=now() FOR UPDATE SKIP LOCKED;
+    CONTINUE WHEN NOT FOUND;
+    v_item:=v_locked;
+    IF v_item.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
+      AND EXISTS(SELECT 1 FROM private.work_items running_pick
+        WHERE running_pick.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
+          AND running_pick.status='running' AND running_pick.lease_until>clock_timestamp()) THEN
+      CONTINUE;
+    END IF;
     IF v_item.kind='trade-revaluation' THEN
       IF EXISTS(SELECT 1 FROM private.work_items running WHERE running.kind='trade-revaluation' AND running.status='running'
         AND running.lease_until>clock_timestamp() AND running.league_id IS NOT DISTINCT FROM v_item.league_id) THEN CONTINUE; END IF;
@@ -67,10 +116,6 @@ BEGIN
           WHERE pace.next_allowed_at<=clock_timestamp();
         IF NOT FOUND THEN CONTINUE; END IF;
       END IF;
-    END IF;
-    IF v_item.kind IN ('pick-predictions','pick-source-completion')
-      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
-      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     END IF;
     UPDATE private.work_items item SET status='running',attempts=attempts+1,
       lease_token=gen_random_uuid(),

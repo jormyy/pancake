@@ -1,0 +1,52 @@
+-- Requeue one league for the shared completion rule when proof is absent or stale. Durable attempts live on the
+-- progress record (not queue keys that age out), keyed per effective revision and band basis, capped at three.
+CREATE OR REPLACE FUNCTION private.pick_schedule_recheck(p_path text,p_revision text,p_generation text,p_league_id uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_state jsonb; v_row private.pick_refresh_league_progress%ROWTYPE; v_identity text; v_attempt integer;
+  v_work bigint; v_scope bigint;
+BEGIN
+  v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
+  IF v_state->>'state' IN ('done','unsupported') THEN RETURN (v_state->>'state')='done'; END IF;
+  IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind=CASE WHEN p_path='source' THEN 'pick-predictions' ELSE 'pick-slot-projections' END
+    AND active.league_id=p_league_id AND active.status IN ('pending','running','failed')
+    AND (CASE WHEN p_path='source' THEN active.payload->>'sourceVersion'=p_revision
+        AND COALESCE(active.payload->>'generation','')=COALESCE(p_generation,'')
+      ELSE active.payload->>'day'=p_revision
+      END)) THEN
+    RETURN false;
+  END IF;
+  SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
+    WHERE progress.path=p_path AND progress.revision=p_revision
+      AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN false; END IF;
+  v_identity:=p_revision||':'||COALESCE(p_generation,'')||':'||(v_state->>'revision')||':'||(v_state->>'basis');
+  IF v_row.recovery_revision IS NOT NULL AND v_row.recovery_revision=(v_state->>'revision')::bigint
+    AND v_row.recovery_basis = v_identity THEN
+    v_attempt:=v_row.recovery_attempts+1;
+  ELSE
+    v_attempt:=1;
+  END IF;
+  IF v_attempt>3 THEN
+    UPDATE private.pick_refresh_league_progress SET band_basis='reset',recovery_attempts=3,
+      recovery_revision=(v_state->>'revision')::bigint,recovery_basis=v_identity,updated_at=now()
+      WHERE path=p_path AND revision=p_revision AND generation=COALESCE(p_generation,'') AND league_id=p_league_id;
+    RETURN false;
+  END IF;
+  IF p_path='daily' THEN
+    v_work:=private.work_enqueue('pick-slot-projections',
+      (p_revision)||':recover:'||p_league_id::text||':'||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text,
+      now(),jsonb_build_object('leagueId',p_league_id,'day',p_revision),p_league_id);
+  ELSE
+    v_work:=private.work_enqueue('pick-predictions',
+      'source:'||p_revision||':'||COALESCE(p_generation,'')||':recover:'||p_league_id::text||':'
+        ||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text,
+      now(),jsonb_build_object('leagueId',p_league_id,'sourceVersion',p_revision,
+        'generation',COALESCE(p_generation,'')),p_league_id);
+  END IF;
+  IF v_work IS NULL THEN RETURN false; END IF;
+  UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_attempt,
+    recovery_revision=(v_state->>'revision')::bigint,recovery_basis=v_identity,updated_at=now()
+    WHERE path=p_path AND revision=p_revision AND generation=COALESCE(p_generation,'') AND league_id=p_league_id;
+  RETURN false;
+END;
+$$;

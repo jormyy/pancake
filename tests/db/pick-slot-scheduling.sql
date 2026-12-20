@@ -770,14 +770,20 @@ $$;
 
 DO $$
 DECLARE f record; day text:='2093-04-03'; cursor uuid:='30000000-0000-4000-8000-000000000001';
-  current_work bigint; current_token uuid:=gen_random_uuid(); completed_work bigint; returned bigint;
+  current_work bigint; current_token uuid:=gen_random_uuid(); completed_work bigint; returned bigint; rev bigint;
 BEGIN
   PERFORM set_config('request.headers','{}',true);
-  SELECT * INTO f FROM scheduling_fixture;
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
-  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor)
-    VALUES('daily',day,'',f.league_id,true,'history',cursor);
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,
+    saved,decision,validated,priced_revision_min,priced_revision_max,band_basis)
+    VALUES('daily',day,'',f.league_id,true,'history',cursor,true,'priced',1,rev,rev,
+      private.pick_band_digest(f.league_id));
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r30-current-replay',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',current_token,now()+interval '5 minutes')
@@ -798,14 +804,20 @@ $$;
 
 DO $$
 DECLARE f record; day text:='2093-04-05'; predecessor bigint; completed bigint;
-  predecessor_token uuid:=gen_random_uuid(); returned bigint;
+  predecessor_token uuid:=gen_random_uuid(); returned bigint; rev bigint;
 BEGIN
   PERFORM set_config('request.headers','{}',true);
-  SELECT * INTO f FROM scheduling_fixture;
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
-  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,terminal_state)
-    VALUES('daily',day,'',f.league_id,true,'history',NULL,'processed');
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,terminal_state,
+    saved,decision,validated,priced_revision_min,priced_revision_max,band_basis)
+    VALUES('daily',day,'',f.league_id,true,'history',NULL,'processed',true,'priced',1,rev,rev,
+      private.pick_band_digest(f.league_id));
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r31-current-retry',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','current','historyRetries',1),
@@ -902,6 +914,36 @@ BEGIN
       WHERE path='source' AND revision=source AND generation=gen AND league_id=h.league_id)
     AND (SELECT pick_continued FROM private.work_items WHERE id=leaf),
     'verified same-pass coverage stands as priced even when a continued flag was recorded');
+END;
+$$;
+
+DO $$
+DECLARE f record; day text:='2093-04-06'; cursor uuid:='30000000-0000-4000-8000-000000000009';
+  current_work bigint; current_token uuid:=gen_random_uuid(); completed_work bigint; returned bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor)
+    VALUES('daily',day,'',f.league_id,true,'history',cursor);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r33-current-replay',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',current_token,now()+interval '5 minutes')
+    RETURNING id INTO current_work;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
+    VALUES('pick-slot-projections','r33-history-incomplete',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text,
+        'fromWorkId',current_work::text),'succeeded',now())
+    RETURNING id INTO completed_work;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>completed_work
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.status='pending'
+      AND item.payload->>'historyStage'='history'),
+    'a succeeded successor without completed pricing evidence stays incomplete and gets a runnable continuation');
 END;
 $$;
 

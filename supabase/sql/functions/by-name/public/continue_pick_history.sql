@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
-  v_basis_reset boolean:=false; v_requested uuid; progress private.pick_refresh_league_progress%ROWTYPE;
+  v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -73,8 +73,7 @@ BEGIN
                 -- Strictly later committed progress in this pass, including a successor handed off by an
                 -- intermediate page, proves replay without requiring the immediate predecessor identity.
                 COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
-                OR (existing.payload->>'fromWorkId'=p_work_id::text
-                  AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))))
+                OR existing.payload->>'fromWorkId'=p_work_id::text)))
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -83,12 +82,14 @@ BEGIN
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') ASC,existing.id DESC LIMIT 1;
+        IF v_id IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.id=v_id AND existing.status='succeeded') THEN
+          -- Only completed pricing evidence proves replay; an incomplete or stale successor is never converted
+          -- into processed by returning NULL, and a later retry count does not hide same-pass completion.
+          v_complete:=(private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+            v_revision,v_generation,item.league_id)->>'state'='done');
+          IF v_complete THEN RETURN NULL; ELSE v_id:=NULL; v_incomplete:=true; END IF;
+        END IF;
         IF v_id IS NOT NULL THEN
-          IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.id=v_id AND existing.status='succeeded') THEN
-            -- A completed same-pass descendant needs no worker handoff; NULL distinguishes it from a runnable
-            -- successor so the finishing predecessor cannot overwrite verified coverage with continued work.
-            RETURN NULL;
-          END IF;
           IF v_stage='history'
             AND COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
             UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
@@ -205,10 +206,20 @@ BEGIN
           OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN
-      -- Retained terminal work proves this continuation already completed; the predecessor finishes without a
-      -- runnable handoff so its verified coverage stands.
-      RETURN NULL;
+      -- Retained terminal work proves replay only with completed pricing evidence; a stale or unsupported terminal
+      -- job stays visible instead of turning a replay into processed coverage.
+      IF private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+        v_revision,v_generation,item.league_id)->>'state'='done' THEN
+        RETURN NULL;
+      END IF;
+      v_incomplete:=true;
     END IF;
+  END IF;
+  IF v_incomplete THEN
+    -- An incomplete terminal replay gets one runnable continuation at a fresh bounded key; the shared completion
+    -- rule will keep its repair attempts finite on the progress record.
+    v_key:=v_key||':reopen:'||(COALESCE(progress.recovery_attempts,0)+1)::text;
+    v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   END IF;
   IF v_id IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind

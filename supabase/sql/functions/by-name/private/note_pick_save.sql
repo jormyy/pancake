@@ -17,8 +17,10 @@ BEGIN
   v_revision:=CASE WHEN v_path='daily' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END;
   v_generation:=CASE WHEN v_path='source' THEN COALESCE(item.payload->>'generation','') ELSE '' END;
   IF v_revision IS NULL THEN RETURN; END IF;
-  IF NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=v_path AND run.revision=v_revision
-    AND (v_path<>'source' OR run.generation=v_generation)) THEN RETURN; END IF;
+  -- Run before progress, matching outcome accounting and publication start order.
+  PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=v_path AND run.revision=v_revision
+    AND (v_path<>'source' OR run.generation=v_generation) FOR UPDATE;
+  IF NOT FOUND THEN RETURN; END IF;
   UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id;
   SELECT * INTO stored FROM private.pick_refresh_league_progress
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation FOR UPDATE;
