@@ -456,7 +456,8 @@ BEGIN
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
       AND progress.defer_exhausted
-      AND (progress.band_basis='reset' OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id));
+      AND (progress.band_basis='reset' OR (progress.band_basis IS NOT NULL
+        AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id)));
   IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
     AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
     AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;
@@ -503,7 +504,8 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND (NOT progress.defer_exhausted OR progress.band_basis='reset'
-        OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id))
+        OR (progress.band_basis IS NOT NULL
+          AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(progress.league_id)))
       AND NOT (progress.decision='unresolved' AND progress.unsupported
         AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))
@@ -1672,7 +1674,9 @@ BEGIN
     cpu_ms=CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN run.cpu_ms ELSE COALESCE(run.cpu_ms,0)+p_cpu_ms END,
     cpu_unavailable=run.cpu_unavailable+CASE WHEN p_cpu_ms IS NULL OR p_cpu_ms<=0 THEN 1 ELSE 0 END,
     retries=run.retries+CASE WHEN item.attempts>1 THEN 1 ELSE 0 END,
-    last_progress_at=now(),updated_at=now()
+    last_progress_at=CASE WHEN COALESCE(p_updated,0)>0 OR COALESCE(p_priced,0)>0
+      OR NOT COALESCE(p_continued,false) THEN now() ELSE run.last_progress_at END,
+    updated_at=now()
     WHERE run.path=covered_path AND run.revision=covered_revision AND run.generation=covered_generation;
 END;
 $$;
@@ -2585,6 +2589,7 @@ BEGIN
       IF NOT EXISTS(
         SELECT 1 FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
         WHERE nr.future_pick_years IS DISTINCT FROM orow.future_pick_years
+          OR nr.scoring_settings IS DISTINCT FROM orow.scoring_settings
           OR nr.rookie_draft_order IS DISTINCT FROM orow.rookie_draft_order
           OR nr.roster_size IS DISTINCT FROM orow.roster_size OR nr.taxi_slots IS DISTINCT FROM orow.taxi_slots
           OR nr.taxi_max_seasons IS DISTINCT FROM orow.taxi_max_seasons OR nr.deleted_at IS DISTINCT FROM orow.deleted_at) THEN
@@ -3005,6 +3010,10 @@ BEGIN
       defer_count=CASE WHEN v_advanced THEN 0 ELSE defer_count END,
       defer_until=CASE WHEN v_advanced THEN NULL ELSE defer_until END,
       defer_exhausted=CASE WHEN v_advanced THEN false ELSE defer_exhausted END,
+      recovery_basis=CASE WHEN v_advanced AND recovery_basis IS NOT NULL
+        AND array_length(string_to_array(recovery_basis,'|'),1)>3
+        THEN split_part(recovery_basis,'|',1)||'|'||split_part(recovery_basis,'|',2)||'|'||split_part(recovery_basis,'|',3)
+        ELSE recovery_basis END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE

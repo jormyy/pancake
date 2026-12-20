@@ -64,6 +64,7 @@ BEGIN
       IF NOT EXISTS(
         SELECT 1 FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
         WHERE nr.future_pick_years IS DISTINCT FROM orow.future_pick_years
+          OR nr.scoring_settings IS DISTINCT FROM orow.scoring_settings
           OR nr.rookie_draft_order IS DISTINCT FROM orow.rookie_draft_order
           OR nr.roster_size IS DISTINCT FROM orow.roster_size OR nr.taxi_slots IS DISTINCT FROM orow.taxi_slots
           OR nr.taxi_max_seasons IS DISTINCT FROM orow.taxi_max_seasons OR nr.deleted_at IS DISTINCT FROM orow.deleted_at) THEN

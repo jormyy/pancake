@@ -28,7 +28,8 @@ BEGIN
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
       AND progress.defer_exhausted
-      AND (progress.band_basis='reset' OR progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id));
+      AND (progress.band_basis='reset' OR (progress.band_basis IS NOT NULL
+        AND progress.band_basis IS DISTINCT FROM private.pick_band_digest(p_league_id)));
   IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path=p_path
     AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
     AND progress.league_id=p_league_id AND progress.defer_exhausted) THEN RETURN false; END IF;

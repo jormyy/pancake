@@ -83,6 +83,10 @@ BEGIN
       defer_count=CASE WHEN v_advanced THEN 0 ELSE defer_count END,
       defer_until=CASE WHEN v_advanced THEN NULL ELSE defer_until END,
       defer_exhausted=CASE WHEN v_advanced THEN false ELSE defer_exhausted END,
+      recovery_basis=CASE WHEN v_advanced AND recovery_basis IS NOT NULL
+        AND array_length(string_to_array(recovery_basis,'|'),1)>3
+        THEN split_part(recovery_basis,'|',1)||'|'||split_part(recovery_basis,'|',2)||'|'||split_part(recovery_basis,'|',3)
+        ELSE recovery_basis END,
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
