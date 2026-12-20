@@ -920,6 +920,7 @@ $$;
 DO $$
 DECLARE f record; day text:='2093-04-06'; cursor uuid:='30000000-0000-4000-8000-000000000009';
   current_work bigint; current_token uuid:=gen_random_uuid(); completed_work bigint; returned bigint;
+  attempt_after integer; basis_after text; band_after text;
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
@@ -944,6 +945,49 @@ BEGIN
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.status='pending'
       AND item.payload->>'historyStage'='history'),
     'a succeeded successor without completed pricing evidence stays incomplete and gets a runnable continuation');
+  SELECT recovery_attempts,recovery_basis INTO attempt_after,basis_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(attempt_after=1 AND basis_after LIKE '%|1|1'
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.key LIKE '%:reopen:1:1'),
+    'an incomplete terminal replay charges the durable recovery sequence and keys its successor');
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=returned;
+  UPDATE private.pick_refresh_league_progress SET recovery_attempts=3,
+    recovery_basis=split_part(recovery_basis,'|',1)||'|9|3'
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
+  SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(returned IS NULL AND attempt_after=4 AND basis_after LIKE '%|10|4' AND band_after='reset',
+    'exhausted continuation persists its reset and recovery basis instead of rolling back with an exception');
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-04-07'; token uuid:=gen_random_uuid(); w bigint;
+  decision_after text; unsupported_after boolean; state_after text;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','daily-unsupported-outcome',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes')
+    RETURNING id INTO w;
+  PERFORM private.record_pick_work_outcome(w,0,0,10,5,NULL,'Unsupported league inputs',NULL,0,false);
+  PERFORM private.work_finish(w,token);
+  state_after:=private.pick_league_state('daily',day,'',f.league_id)->>'state';
+  PERFORM pg_temp.check_rules(state_after='unsupported'
+    AND NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id
+      AND payload->>'day'=day AND status IN ('pending','running','failed')),
+    'a deterministic unsupported daily outcome persists its decision and is not requeued');
+  UPDATE public.leagues SET name='Rules fixture changed' WHERE id=f.league_id;
+  SELECT decision,unsupported INTO decision_after,unsupported_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(decision_after IS NULL AND NOT unsupported_after,
+    'an input change clears the revision-bound unsupported decision for retry');
 END;
 $$;
 

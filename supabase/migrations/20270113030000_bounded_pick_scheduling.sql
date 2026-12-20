@@ -1477,7 +1477,7 @@ CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
-  v_success boolean; v_new_state text; v_transition boolean:=false;
+  v_success boolean; v_new_state text; v_transition boolean:=false; v_revision bigint;
   v_added_changed bigint:=0; v_added_priced bigint:=0;
   v_d_processed integer:=0; v_d_unchanged integer:=0; v_d_stale integer:=0; v_d_failed integer:=0; v_d_unsupported integer:=0;
 BEGIN
@@ -1533,6 +1533,17 @@ BEGIN
     UPDATE private.pick_refresh_runs SET picks_changed=picks_changed+v_added_changed,
       priced=priced+v_added_priced
       WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation;
+  END IF;
+  IF p_unsupported IS NOT NULL THEN
+    -- Deterministic unsupported inputs stay bound to the revision they were verified under so reconciliation does
+    -- not requeue them until invalidation clears the decision on an input change.
+    SELECT COALESCE(revision,0) INTO v_revision FROM private.pick_refresh_league_revisions
+      WHERE league_id=item.league_id;
+    v_revision:=COALESCE(v_revision,0);
+    UPDATE private.pick_refresh_league_progress SET decision='unresolved',unsupported=true,
+      eligibility=v_revision::text,eligibility_revision=v_revision,verified_at=now(),updated_at=now()
+      WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
+        AND league_id=item.league_id;
   END IF;
   IF terminal THEN
     v_new_state:=CASE WHEN v_success THEN 'processed' WHEN p_error IS NOT NULL THEN 'failed'
@@ -1652,7 +1663,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
-  v_old_basis text; v_reopen_identity text; v_reopen_total integer; v_reopen_attempt integer;
+  v_old_basis text; v_reopen_identity text; v_reopen_total integer; v_reopen_attempt integer; v_state jsonb;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -1826,77 +1837,80 @@ BEGIN
   END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
     ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
-  v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
-  IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   SELECT existing.id INTO v_id FROM private.work_items existing
     WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
       AND existing.key=v_key AND existing.status IN ('pending','running','failed')
     ORDER BY existing.id DESC LIMIT 1;
-  IF v_id IS NULL THEN
-    -- Retained terminal work is reusable only with strict later cursor movement or completed coverage evidence.
-    SELECT existing.id INTO v_id FROM private.work_items existing
-      JOIN private.pick_refresh_league_progress stored ON stored.league_id=existing.league_id
-        AND stored.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-        AND stored.revision=v_revision AND stored.generation=v_generation
-      WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
-        AND existing.key=v_key AND existing.status='succeeded'
-        AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
-        AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
-            AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
-            AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
-            AND stored.stage_cursor>=COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
-          OR (stored.decision IN ('priced','ineligible')
-            AND stored.eligibility_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
-              WHERE league_id=item.league_id),0))
-          OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
-      ORDER BY existing.id DESC LIMIT 1;
-    IF v_id IS NOT NULL THEN
-      -- Retained terminal work proves replay only with completed pricing evidence; a stale or unsupported terminal
-      -- job stays visible instead of turning a replay into processed coverage.
-      IF private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
-        v_revision,v_generation,item.league_id)->>'state'='done' THEN
-        RETURN NULL;
-      END IF;
-      v_incomplete:=true;
+  IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+  -- Retained terminal work is reusable only with strict later cursor movement or completed coverage evidence.
+  SELECT existing.id INTO v_id FROM private.work_items existing
+    JOIN private.pick_refresh_league_progress stored ON stored.league_id=existing.league_id
+      AND stored.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND stored.revision=v_revision AND stored.generation=v_generation
+    WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
+      AND existing.key=v_key AND existing.status='succeeded'
+      AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
+      AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
+          AND stored.stage_cursor>'00000000-0000-0000-0000-000000000000'::uuid
+          AND stored.stage_cursor>COALESCE(v_prior_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
+          AND stored.stage_cursor>=COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
+        OR (stored.decision IN ('priced','ineligible')
+          AND stored.eligibility_revision=COALESCE((SELECT revision FROM private.pick_refresh_league_revisions
+            WHERE league_id=item.league_id),0))
+        OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
+    ORDER BY existing.id DESC LIMIT 1;
+  IF v_id IS NOT NULL THEN
+    -- Retained terminal work proves replay only with completed pricing evidence; a stale or unsupported terminal
+    -- job stays visible instead of turning a replay into processed coverage.
+    IF private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+      v_revision,v_generation,item.league_id)->>'state'='done' THEN
+      RETURN NULL;
     END IF;
+    v_incomplete:=true;
   END IF;
   IF v_incomplete THEN
-    -- An incomplete terminal replay gets one runnable continuation and is charged to the durable run-scoped
-    -- sequence so retained or pruned queue keys cannot renew its allowance or collide on replay.
+    -- Every incomplete terminal replay, including one found before the ordinary key lookup, is charged to the
+    -- durable run-scoped sequence under the current effective basis before a fresh successor is created.
     SELECT * INTO progress FROM private.pick_refresh_league_progress saved_progress
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
+    v_state:=private.pick_league_state(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+      v_revision,v_generation,item.league_id);
     v_old_basis:=COALESCE(progress.recovery_basis,'');
-    IF v_old_basis LIKE '%|%|%' THEN
-      v_reopen_identity:=split_part(v_old_basis,'|',1);
+    v_reopen_identity:=v_revision||':'||v_generation||':'||(v_state->>'revision')||':'||(v_state->>'basis');
+    IF v_old_basis LIKE v_reopen_identity||'|%' THEN
+      v_reopen_attempt:=COALESCE(progress.recovery_attempts,0)+1;
       v_reopen_total:=COALESCE(NULLIF(split_part(v_old_basis,'|',2),'')::integer,0)+1;
-      v_reopen_attempt:=GREATEST(COALESCE(NULLIF(split_part(v_old_basis,'|',3),'')::integer,0),
-        COALESCE(progress.recovery_attempts,0))+1;
     ELSE
-      v_reopen_identity:='reopen';
-      v_reopen_total:=COALESCE(progress.recovery_attempts,0)+1;
-      v_reopen_attempt:=v_reopen_total;
+      v_reopen_attempt:=1;
+      v_reopen_total:=CASE WHEN v_old_basis LIKE '%|%|%'
+        THEN COALESCE(NULLIF(split_part(v_old_basis,'|',2),'')::integer,0)+1
+        ELSE COALESCE(progress.recovery_attempts,0)+1 END;
     END IF;
     IF v_reopen_attempt>3 OR v_reopen_total>9 THEN
       IF progress.league_id IS NOT NULL THEN
         UPDATE private.pick_refresh_league_progress SET band_basis='reset',
           recovery_attempts=LEAST(GREATEST(v_reopen_attempt,3),9),
+          recovery_revision=COALESCE((v_state->>'revision')::bigint,recovery_revision),
           recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
           WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
             AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
       END IF;
-      RAISE EXCEPTION 'Pick continuation recovery is exhausted.' USING ERRCODE='PT409';
+      -- Return after persisting exhaustion: raising would roll back the durable exhausted state.
+      RETURN NULL;
     END IF;
     IF progress.league_id IS NOT NULL THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
+        recovery_revision=COALESCE((v_state->>'revision')::bigint,recovery_revision),
         recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;
     v_key:=v_key||':reopen:'||v_reopen_total::text||':'||v_reopen_attempt::text;
-    v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   END IF;
+  v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
+  IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   IF v_id IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind
       AND existing.league_id=item.league_id AND existing.id<>p_work_id AND existing.key=v_key AND existing.status='dead') THEN

@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION private.record_pick_work_outcome(
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; covered_path text; covered_revision text; covered_generation text;
   terminal boolean; stored private.pick_refresh_league_progress%ROWTYPE; v_old_changed bigint:=0; v_old_state text;
-  v_success boolean; v_new_state text; v_transition boolean:=false;
+  v_success boolean; v_new_state text; v_transition boolean:=false; v_revision bigint;
   v_added_changed bigint:=0; v_added_priced bigint:=0;
   v_d_processed integer:=0; v_d_unchanged integer:=0; v_d_stale integer:=0; v_d_failed integer:=0; v_d_unsupported integer:=0;
 BEGIN
@@ -63,6 +63,17 @@ BEGIN
     UPDATE private.pick_refresh_runs SET picks_changed=picks_changed+v_added_changed,
       priced=priced+v_added_priced
       WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation;
+  END IF;
+  IF p_unsupported IS NOT NULL THEN
+    -- Deterministic unsupported inputs stay bound to the revision they were verified under so reconciliation does
+    -- not requeue them until invalidation clears the decision on an input change.
+    SELECT COALESCE(revision,0) INTO v_revision FROM private.pick_refresh_league_revisions
+      WHERE league_id=item.league_id;
+    v_revision:=COALESCE(v_revision,0);
+    UPDATE private.pick_refresh_league_progress SET decision='unresolved',unsupported=true,
+      eligibility=v_revision::text,eligibility_revision=v_revision,verified_at=now(),updated_at=now()
+      WHERE path=covered_path AND revision=covered_revision AND generation=covered_generation
+        AND league_id=item.league_id;
   END IF;
   IF terminal THEN
     v_new_state:=CASE WHEN v_success THEN 'processed' WHEN p_error IS NOT NULL THEN 'failed'
