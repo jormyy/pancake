@@ -742,7 +742,7 @@ BEGIN
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes') RETURNING id INTO leaf;
   INSERT INTO private.work_items(kind,key,league_id,payload,status)
     VALUES('pick-slot-projections','r30-history-next',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text),'pending')
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'historyStage','history','historyAfter',cursor::text),'pending')
     RETURNING id INTO history_work;
   PERFORM private.work_finish(leaf,token);
   PERFORM pg_temp.check_rules((SELECT status='pending' FROM private.work_items WHERE id=history_work)
@@ -797,7 +797,7 @@ BEGIN
     RETURNING id INTO current_work;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
     VALUES('pick-slot-projections','r30-history-completed',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'historyStage','history','historyAfter',cursor::text,
         'historyRetries',7),'succeeded',now())
     RETURNING id INTO completed_work;
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
@@ -831,7 +831,7 @@ BEGIN
       'running',predecessor_token,now()+interval '5 minutes') RETURNING id INTO predecessor;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
     VALUES('pick-slot-projections','r31-first-history',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','fromWorkId',predecessor::text,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'historyStage','history','fromWorkId',predecessor::text,
         'historyRetries',0),'succeeded',now()) RETURNING id INTO completed;
   returned:=public.continue_pick_history(predecessor,NULL,NULL,'current',1);
   PERFORM pg_temp.check_rules(returned IS NULL
@@ -944,7 +944,7 @@ BEGIN
     RETURNING id INTO current_work;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
     VALUES('pick-slot-projections','r33-history-incomplete',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'historyStage','history','historyAfter',cursor::text,
         'fromWorkId',current_work::text),'succeeded',now())
     RETURNING id INTO completed_work;
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
@@ -1055,7 +1055,7 @@ BEGIN
       day||'::'||rev::text||':'||digest||'|3|3');
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r43-final-history',f.league_id,
-      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text),
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion',(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id),'historyStage','history','historyAfter',cursor::text),
       'running',current_token,now()+interval '5 minutes') RETURNING id INTO current_work;
   returned:=public.continue_pick_history(current_work,cursor,NULL,'history',0);
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
@@ -1310,7 +1310,7 @@ END;
 $$;
 DO $$
 DECLARE f record; day text:='2093-07-04'; work bigint; returned bigint; count_after integer; basis_after text;
-  source_after text; token uuid:=gen_random_uuid();
+  source_after text; old_history bigint; old_status text; stage_after text; token uuid:=gen_random_uuid();
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
@@ -1322,18 +1322,32 @@ BEGIN
   INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
     defer_stage,defer_cursor,defer_count,defer_until,defer_basis)
     VALUES('daily',day,'',f.league_id,true,'current',NULL,3,now()-interval '1 minute','old-floor-digest');
+  INSERT INTO private.pick_slot_refresh_marks(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
+    VALUES(f.league_id,now(),'saved-source-b',1,true,1,now())
+    ON CONFLICT(league_id) DO UPDATE SET source_version=EXCLUDED.source_version,read_at=EXCLUDED.read_at;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,last_error,pick_saved)
+    VALUES('pick-slot-projections','r56-old-history-a',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion','old-source-a',
+        'historyStage','history','historyAfter','00000000-0000-0000-0000-000000000000'),'failed',
+      'transient worker failure',false)
+    RETURNING id INTO old_history;
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until,pick_saved)
     VALUES('pick-slot-projections','r54-basis-change-stop',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day,'sourceVersion','old-source-a'),'running',token,
       now()+interval '5 minutes',false)
     RETURNING id INTO work;
-  returned:=public.continue_pick_history(work,NULL,'saved-source-b','current',0);
+  UPDATE private.pick_refresh_league_progress SET stage='current',stage_cursor=NULL,band_basis=private.pick_band_digest(f.league_id)
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  returned:=public.continue_pick_history(work,NULL,'caller-read-c','history',0);
   SELECT defer_count,defer_basis INTO count_after,basis_after FROM private.pick_refresh_league_progress
     WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  SELECT item.payload->>'sourceVersion' INTO source_after FROM private.work_items item WHERE item.id=returned;
-  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned>0 AND returned<>work AND count_after=1
-    AND basis_after=private.pick_band_digest(f.league_id) AND source_after='saved-source-b',
-    'a stop on a changed band digest starts a new consecutive count, stores the same digest sample and binds daily handoff to the saved source');
+  SELECT item.payload->>'sourceVersion',item.payload->>'historyStage' INTO source_after,stage_after
+    FROM private.work_items item WHERE item.id=returned;
+  SELECT status INTO old_status FROM private.work_items WHERE id=old_history;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned>0 AND returned<>work
+    AND returned<>old_history AND count_after=1 AND basis_after=private.pick_band_digest(f.league_id)
+    AND source_after='saved-source-b' AND stage_after='history' AND old_status='dead',
+    'a stop on a changed band digest starts a new consecutive count, stores the same digest sample and replaces obsolete daily history work with the committed source');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;

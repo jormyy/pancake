@@ -35,7 +35,8 @@ BEGIN
   -- payload carrying an earlier publication must not override that explicit caller version. Source-path items
   -- keep their immutable publication identity from the payload, so an already-started history pass stays fenced.
   v_source:=CASE WHEN item.kind='pick-slot-projections'
-    THEN COALESCE(p_source_version,item.payload->>'sourceVersion',
+    THEN COALESCE((SELECT mark.source_version FROM private.pick_slot_refresh_marks mark
+        WHERE mark.league_id=item.league_id AND mark.source_version IS NOT NULL),
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
     ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
@@ -91,6 +92,7 @@ BEGIN
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
+                AND (v_source IS NULL OR COALESCE(existing.payload->>'sourceVersion','')=v_source)
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') ASC,existing.id DESC LIMIT 1;
@@ -154,6 +156,7 @@ BEGIN
         AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
           =COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)
         AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
+            AND (v_source IS NULL OR COALESCE(existing.payload->>'sourceVersion','')=v_source)
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
@@ -191,8 +194,17 @@ BEGIN
       RETURN v_id;
     END IF;
   END IF;
-  v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-    ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
+  IF item.kind='pick-slot-projections' AND v_source IS NOT NULL AND NOT v_basis_reset THEN
+    UPDATE private.work_items obsolete SET status='dead',completed_at=now(),
+      lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error='Superseded by saved source version'
+      WHERE obsolete.kind=item.kind AND obsolete.league_id=item.league_id AND obsolete.id<>p_work_id
+        AND obsolete.status IN ('pending','failed') AND obsolete.payload->>'day'=v_revision
+        AND COALESCE(obsolete.payload->>'sourceVersion','') IS DISTINCT FROM v_source
+        AND (obsolete.payload->>'historyStage'='history' OR obsolete.payload ? 'historyAfter');
+  END IF;
+  v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')
+    ||CASE WHEN item.kind='pick-slot-projections' THEN ':'||COALESCE(v_source,'') ELSE '' END
+    ||':'||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
   SELECT existing.id INTO v_id FROM private.work_items existing
     WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
       AND existing.key=v_key AND existing.status IN ('pending','running','failed')
