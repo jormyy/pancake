@@ -298,13 +298,15 @@ async function refreshLeagueSlotProjection(rpc: Rpc, leagueId: string, workId: n
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
+  const canStart = () => within()
   for (;;) {
-    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
+    if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     const input = await rpc('get_pick_slot_inputs', { p_league_id: leagueId, ...(paged ? { p_include_history: false } : {}) }) as PickSlotInput | null
     if (!input || input.teams.length < 2) return { updated: 0, projected: 0, priced: 0, bytes: 0 }
     validateProjectionDimensions(input)
-    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
+    if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
     const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(input)
+    if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.pricing.sourceVersion ?? sourceVersion, retries)
     const saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, input.readAt, workId)
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (!saved.stale) {
@@ -328,8 +330,9 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
   }
   let retries = Math.max(0, Math.trunc(initialRetries))
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
+  const canStart = () => within()
   for (;;) {
-    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
+    if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
     const input = await rpc('get_pick_prediction_inputs', {
       p_league_id: leagueId, ...(paged ? { p_scope: 'current' } : {}),
     }) as PickPredictionInput | null
@@ -337,7 +340,7 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
       return { updated: 0, projected: 0, priced: 0, bytes: input ? JSON.stringify(input).length : 0, stale: 'source' }
     }
     validatePricingInput(input)
-    if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
+    if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
     let saved: RefreshSummary, prefixBytes = JSON.stringify(input).length
     if (refreshMissingOdds && needsSlotOdds(input)) {
       const projected = await rpc('get_pick_slot_inputs', {
@@ -345,8 +348,9 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
       }) as PickSlotInput | null
       if (projected && currentSource(projected.pricing, sourceVersion) && projected.teams.length >= 2) {
         validateProjectionDimensions(projected)
-        if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
         const { projectionRows, priceRows, pricing } = buildDailyPickRefresh(projected)
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, sourceVersion, retries)
         saved = await saveRefresh(rpc, leagueId, true, projectionRows, pricing, priceRows, projected.readAt, workId)
         prefixBytes = JSON.stringify(projected).length
       } else {
@@ -357,12 +361,16 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
           return { updated: 0, projected: 0, priced: 0, bytes: fallback ? JSON.stringify(fallback).length : 0, stale: 'source' }
         }
         validatePricingInput(fallback)
-        if (paged && workId != null && !within()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
-        saved = await saveRefresh(rpc, leagueId, false, [], fallback, buildPriceRows(fallback), fallback.readAt, workId)
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
+        const rows = buildPriceRows(fallback)
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
+        saved = await saveRefresh(rpc, leagueId, false, [], fallback, rows, fallback.readAt, workId)
         prefixBytes = JSON.stringify(fallback).length
       }
     } else {
-      saved = await saveRefresh(rpc, leagueId, false, [], input, buildPriceRows(input), input.readAt, workId)
+      const rows = buildPriceRows(input)
+      if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
+      saved = await saveRefresh(rpc, leagueId, false, [], input, rows, input.readAt, workId)
     }
     if (saved.stale === 'lease') throw new Error('Work lease is no longer current')
     if (!saved.stale) {

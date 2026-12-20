@@ -63,8 +63,9 @@ BEGIN
     -- One extra analysis allowance per season and Eastern day, independent of retry or generation key. A prior
     -- same-day scan that ran or delivered already owns that allowance.
     IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
-      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:%'
-      AND item.status IN ('succeeded','running','failed')) THEN
+      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:'||
+        (now() AT TIME ZONE 'America/New_York')::date::text||'%'
+      AND item.status IN ('succeeded','running','failed','dead')) THEN
       UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
         FROM public.trades trade WHERE trade.id=schedule.trade_id
           AND trade.league_season_id=scope.league_season_id AND trade.status IN ('pending','accepted');

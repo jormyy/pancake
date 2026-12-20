@@ -3,7 +3,7 @@ CREATE OR REPLACE FUNCTION public.finish_pick_batch_item(
   p_stale text DEFAULT NULL,p_unsupported text DEFAULT NULL,p_error text DEFAULT NULL,
   p_priced integer DEFAULT 0,p_continued boolean DEFAULT false
 ) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE;
+DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE; v_invocation text:=nullif(nullif(current_setting('request.headers',true),'')::jsonb->>'x-pancake-work-key',''); v_owner uuid;
 BEGIN
   -- The source publication lock is taken before any work row lock, matching publication and save order.
   IF EXISTS(SELECT 1 FROM private.work_items work WHERE work.id IN (p_work_id,p_parent_work_id)
@@ -14,7 +14,14 @@ BEGIN
     AND kind IN ('pick-slot-projections','pick-predictions');
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
     AND kind IN ('pick-slot-projections','pick-predictions');
-  IF parent.id IS NULL OR item.id IS NULL OR item.lease_token IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+  IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
+    THEN RETURN false; END IF;
+  IF v_invocation IS NOT NULL THEN
+    SELECT owner.lease_token INTO v_owner FROM private.work_items owner
+      WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
+        AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions');
+    IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+  END IF;
   -- Acquire the league revision before progress updates, matching saves and terminal coverage lock order.
   IF item.league_id IS NOT NULL THEN
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(item.league_id,0)

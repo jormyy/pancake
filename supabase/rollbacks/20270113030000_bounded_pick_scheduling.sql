@@ -97,12 +97,9 @@ DROP TRIGGER pick_coverage_invalidate_drafts_delete ON public.drafts;
 DROP TRIGGER pick_coverage_invalidate_roster_insert ON public.roster_players;
 DROP TRIGGER pick_coverage_invalidate_roster_update ON public.roster_players;
 DROP TRIGGER pick_coverage_invalidate_roster_delete ON public.roster_players;
-DROP TRIGGER pick_coverage_invalidate_totals_insert ON analytics.player_season_totals;
-DROP TRIGGER pick_coverage_invalidate_totals_update ON analytics.player_season_totals;
-DROP TRIGGER pick_coverage_invalidate_totals_delete ON analytics.player_season_totals;
-DROP TRIGGER pick_coverage_invalidate_game_stats_insert ON public.player_game_stats;
-DROP TRIGGER pick_coverage_invalidate_game_stats_update ON public.player_game_stats;
-DROP TRIGGER pick_coverage_invalidate_game_stats_delete ON public.player_game_stats;
+DROP TRIGGER pick_coverage_invalidate_leagues_insert ON public.leagues;
+DROP TRIGGER pick_coverage_invalidate_leagues_update ON public.leagues;
+DROP TRIGGER pick_coverage_invalidate_leagues_delete ON public.leagues;
 -- Restore the original dispatcher before dropping the monitoring function it used in the new version.
 -- Canonical SQL source for public.dispatch_work.
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.

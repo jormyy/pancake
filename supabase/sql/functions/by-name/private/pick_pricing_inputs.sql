@@ -1,6 +1,6 @@
 -- Shared pick-pricing read for the daily and source-publication workers.
--- Each distinct draft year and round resolves its nearest bands once for that pair. Historical pages retain only used
--- picks with a real slot; the default keeps the released all-pick result for old workers during the release window.
+-- Each distinct draft year and round resolves its nearest bands once for that pair. Historical pages cover all used
+-- picks, including removed-slot picks that need price cleanup; the default keeps the released all-pick result.
 CREATE OR REPLACE FUNCTION private.pick_pricing_inputs(
   p_league_id uuid,
   p_after uuid DEFAULT NULL,
@@ -83,12 +83,6 @@ BEGIN
       'nextCursor',(SELECT pick.id FROM picks pick ORDER BY pick.id DESC LIMIT 1),
       'hasMore',EXISTS(
         SELECT 1 FROM public.draft_picks pick
-        LEFT JOIN LATERAL (
-          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
-          WHERE draft_slot.draft_pick_id=pick.id
-            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
-          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1
-        ) slot ON true
         WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
           AND pick.id>(SELECT page.id FROM picks page ORDER BY page.id DESC LIMIT 1))
     ) ELSE '{}'::jsonb END FROM season_context context

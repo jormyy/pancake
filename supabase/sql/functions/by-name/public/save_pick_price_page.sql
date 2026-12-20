@@ -117,14 +117,15 @@ BEGIN
       CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_details END AS next_details,
       CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_version END AS next_prediction_version,
       CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_source_sha256 END AS next_source,
-      price.row->>'priced'='true' AS is_priced
+      price.row->>'priced'='true' AS is_priced,
+      (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) AS is_removed
     FROM price_input price JOIN public.draft_picks pick ON pick.id=price.id AND pick.league_id=p_league_id AND pick.is_used
   ), saved AS (
     UPDATE public.draft_picks pick SET
       predicted_tier_odds=calculated.next_tier_odds,predicted_trade_value=calculated.next_value,
       predicted_value_bands=calculated.next_bands,prediction_details=calculated.next_details,
       prediction_version=calculated.next_prediction_version,
-      predicted_at=CASE WHEN calculated.is_priced THEN now() WHEN p_source_version IS NULL THEN NULL ELSE pick.predicted_at END,
+      predicted_at=CASE WHEN calculated.is_priced THEN now() WHEN p_source_version IS NULL OR calculated.is_removed THEN NULL ELSE pick.predicted_at END,
       prediction_source_sha256=calculated.next_source
     FROM calculated WHERE pick.id=calculated.id AND (
       pick.predicted_tier_odds IS DISTINCT FROM calculated.next_tier_odds

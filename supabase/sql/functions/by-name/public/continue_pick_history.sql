@@ -64,16 +64,16 @@ BEGIN
   IF v_id IS NULL THEN
     -- Retained terminal work is reusable only with strict later cursor movement or completed coverage evidence.
     SELECT existing.id INTO v_id FROM private.work_items existing
-      JOIN private.pick_refresh_league_progress progress ON progress.league_id=existing.league_id
-        AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
-        AND progress.revision=v_revision AND progress.generation=v_generation
+      JOIN private.pick_refresh_league_progress stored ON stored.league_id=existing.league_id
+        AND stored.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND stored.revision=v_revision AND stored.generation=v_generation
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.key=v_key AND existing.status='succeeded'
-        AND ((progress.stage='history' AND progress.stage_cursor IS NOT NULL
-            AND progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid
-            AND progress.stage_cursor>COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
-          OR (progress.stage IS DISTINCT FROM 'history'
-            AND (progress.decision IN ('priced','ineligible') OR progress.terminal_state='processed')))
+        AND ((stored.stage='history' AND stored.stage_cursor IS NOT NULL
+            AND stored.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid
+            AND stored.stage_cursor>COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid))
+          OR (stored.stage IS DISTINCT FROM 'history'
+            AND stored.decision IN ('priced','ineligible')))
       ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN

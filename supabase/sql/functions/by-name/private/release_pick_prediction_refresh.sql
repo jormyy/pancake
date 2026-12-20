@@ -37,8 +37,9 @@ BEGIN
           'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
       IF v_scan IS NOT NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
         WHERE item.kind='trade-revaluation-scan' AND item.id<>v_scan
-          AND item.key LIKE v_scope.league_season_id::text||':source:%'
-          AND item.status IN ('succeeded','running','failed')) THEN
+          AND item.key LIKE v_scope.league_season_id::text||':source:'||
+            (now() AT TIME ZONE 'America/New_York')::date::text||'%'
+          AND item.status IN ('succeeded','running','failed','dead')) THEN
         UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
           FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
           AND trade.status IN ('pending','accepted');
@@ -52,7 +53,7 @@ BEGIN
     FROM public.leagues league
     WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
       AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
-    ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
+    ON CONFLICT(path,revision,generation,league_id) DO NOTHING;
     v_seq:=v_run.coverage_seq;
     -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
     -- per league input revision so the first 32 places cannot repeat forever.

@@ -5,7 +5,7 @@ CREATE OR REPLACE FUNCTION private.pick_refresh_next_page(
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE run private.pick_refresh_runs%ROWTYPE; v_after uuid; v_cursor uuid; v_wrapped boolean;
   v_ids uuid[]; v_more boolean:=false; v_global uuid; v_limit integer:=GREATEST(COALESCE(p_limit,0),0);
-  v_part uuid[]; v_last uuid; v_start uuid; v_exists boolean; v_high integer; v_low integer;
+  v_part uuid[]; v_last uuid; v_start uuid; v_exists boolean; v_high integer; v_low integer; v_emitted uuid;
 BEGIN
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path=p_path AND revision=p_revision FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('ids','[]'::jsonb,'more',false); END IF;
@@ -126,8 +126,11 @@ BEGIN
   END IF;
   UPDATE private.pick_refresh_runs SET cursor=v_cursor,scan_after=v_after,scan_wrapped=v_wrapped
     WHERE path=p_path AND revision=p_revision;
-  IF v_cursor IS NOT NULL THEN
-    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,v_cursor)
+  IF cardinality(v_ids)>0 THEN
+    -- The global resume point follows the last emitted id in rotated order, while a wrapped high-only page
+    -- keeps its NULL within-run seek to start the low segment on the next page.
+    v_emitted:=v_ids[cardinality(v_ids)];
+    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,v_emitted)
       ON CONFLICT(path) DO UPDATE SET cursor=EXCLUDED.cursor;
   END IF;
   RETURN jsonb_build_object('ids',to_jsonb(COALESCE(v_ids,'{}'::uuid[])),'more',v_more);

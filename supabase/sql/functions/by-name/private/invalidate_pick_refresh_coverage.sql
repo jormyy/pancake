@@ -59,10 +59,15 @@ BEGIN
             SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
     END IF;
-  ELSIF TG_TABLE_NAME IN ('player_season_totals','player_game_stats') THEN
-    -- Stats affect the five-player band floor in get_dynasty_pick_values for any league with open progress.
-    SELECT array_agg(DISTINCT progress.league_id) INTO v_leagues FROM private.pick_refresh_league_progress progress
-      JOIN public.leagues league ON league.id=progress.league_id;
+  ELSIF TG_TABLE_NAME='leagues' THEN
+    IF TG_OP='INSERT' THEN
+      SELECT array_agg(DISTINCT nr.id) INTO v_leagues FROM new_rows nr;
+    ELSIF TG_OP='DELETE' THEN
+      SELECT array_agg(DISTINCT old_row.id) INTO v_leagues FROM old_rows old_row;
+    ELSE
+      SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
+        SELECT nr.id AS league_id FROM new_rows nr UNION SELECT old_row.id FROM old_rows old_row) affected;
+    END IF;
   ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons','roster_players') THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT nr.league_id) INTO v_leagues FROM new_rows nr WHERE nr.league_id IS NOT NULL;
