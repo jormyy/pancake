@@ -10,6 +10,8 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
   v_decision jsonb; v_charged boolean:=false; v_reopen_total integer; v_reopen_attempt integer;
   v_reopen_stored text; v_reopen_revision bigint;
+  v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
+  v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -236,17 +238,40 @@ BEGIN
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
+    IF FOUND THEN
+      v_stored_total:=COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0);
+      v_same_basis:=progress.recovery_basis IS NOT NULL AND progress.recovery_basis LIKE
+        (CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END)||':'||v_revision||':'
+        ||v_generation||':'||COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+          WHERE rev.league_id=item.league_id),0)::text||':'||private.pick_band_digest(item.league_id)||'|%';
+      v_at_cap:=v_stored_total>=9 OR (v_same_basis
+        AND COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',3),'')::integer,
+          progress.recovery_attempts,0)>=3);
+    END IF;
     IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset)
-      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
-        OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
-      v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
-        v_revision,v_generation,item.league_id);
-      IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN -1; END IF;
-      v_reopen_attempt:=(v_decision->>'attempt')::integer;
-      v_reopen_total:=(v_decision->>'total')::integer;
-      v_reopen_stored:=v_decision->>'stored';
-      v_reopen_revision:=(v_decision->>'revision')::bigint;
-      v_charged:=true;
+      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3 OR v_stored_total>=9) THEN
+      -- A bounded pre-save budget yield on work already admitted as a final recovery keeps its durable
+      -- stage and must not be charged as a new repair or reset the basis. Three deferrals are allowed;
+      -- beyond that the old item fails visibly while the admitted basis proof stays intact.
+      v_same_position:=NOT item.pick_saved AND NOT v_basis_reset AND v_at_cap
+        AND COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
+        AND (CASE WHEN v_effective_stage='history' THEN progress.stage='history'
+          ELSE progress.stage IS NULL OR progress.stage='current' END);
+      IF v_same_position THEN
+        v_defer_count:=COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',4),'')::integer,0);
+        IF v_defer_count>=3 THEN RETURN -1; END IF;
+        v_defer_stored:=split_part(progress.recovery_basis,'|',1)||'|'||split_part(progress.recovery_basis,'|',2)
+          ||'|'||split_part(progress.recovery_basis,'|',3)||'|'||(v_defer_count+1)::text;
+      ELSE
+        v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
+          v_revision,v_generation,item.league_id);
+        IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN -1; END IF;
+        v_reopen_attempt:=(v_decision->>'attempt')::integer;
+        v_reopen_total:=(v_decision->>'total')::integer;
+        v_reopen_stored:=v_decision->>'stored';
+        v_reopen_revision:=(v_decision->>'revision')::bigint;
+        v_charged:=true;
+      END IF;
     END IF;
   END IF;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
@@ -254,6 +279,10 @@ BEGIN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
         recovery_revision=v_reopen_revision,recovery_basis=v_reopen_stored,updated_at=now()
+        WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+    ELSIF v_defer_stored IS NOT NULL THEN
+      UPDATE private.pick_refresh_league_progress SET recovery_basis=v_defer_stored,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;

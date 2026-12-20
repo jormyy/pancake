@@ -9,11 +9,13 @@ BEGIN
       AND NOT (progress.decision='unresolved' AND progress.unsupported
         AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=progress.league_id),0))
-      AND NOT (COALESCE(progress.recovery_attempts,0)>=3
-        AND (progress.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
+      AND NOT (
+        (progress.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
             COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
               WHERE rev.league_id=progress.league_id),0)::text||':'||private.pick_band_digest(progress.league_id)||'|%'
-          OR COALESCE(NULLIF(split_part(progress.recovery_basis,'|',2),'')::integer,0)>=9))
+          AND COALESCE(NULLIF(split_part(progress.recovery_basis,'|',3),'')::integer,
+            progress.recovery_attempts,0)>=3)
+        OR COALESCE(NULLIF(split_part(progress.recovery_basis,'|',2),'')::integer,0)>=9)
       AND (progress.decision IS NULL OR progress.decision='unresolved'
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
