@@ -99,6 +99,7 @@ ALTER TABLE private.work_items ADD COLUMN IF NOT EXISTS pick_unsupported boolean
 ALTER TABLE private.work_items ADD COLUMN IF NOT EXISTS pick_continued boolean NOT NULL DEFAULT false;
 ALTER TABLE private.work_items ADD COLUMN IF NOT EXISTS pick_saved boolean NOT NULL DEFAULT false;
 ALTER TABLE private.pick_slot_refresh_marks ADD COLUMN IF NOT EXISTS history_basis text;
+ALTER TABLE private.pick_slot_refresh_marks ADD COLUMN IF NOT EXISTS history_count integer;
 CREATE INDEX pick_refresh_runs_retention ON private.pick_refresh_runs(completed_at,path,revision) WHERE completed_at IS NOT NULL;
 CREATE INDEX leagues_pick_refresh_scan ON public.leagues(id) WHERE deleted_at IS NULL;
 CREATE INDEX draft_picks_pick_refresh_eligible ON public.draft_picks(league_id,id) WHERE NOT is_used;
@@ -338,12 +339,12 @@ BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id) THEN
     RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
   END IF;
-  IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
-    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
-  END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
   v_basis:=private.pick_band_digest(p_league_id);
+  IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
+    RETURN jsonb_build_object('state','done','basis',v_basis,'revision',v_revision,'total',0,'missing',0,'cleanup',false,'unsupported',false);
+  END IF;
   v_cleanup:=private.pick_cleanup_gap(p_league_id);
   v_has_picks:=EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3);
   IF p_path='source' THEN
@@ -626,6 +627,8 @@ BEGIN
         WHERE revisions.league_id=p_league_id),0),
       'membership',CASE WHEN p_scope='history'
         THEN private.pick_pricing_page_membership(p_league_id,(SELECT COALESCE(array_agg(pick.id),'{}') FROM picks pick))
+        WHEN p_scope='current' THEN 'revision:'||COALESCE((SELECT revisions.revision FROM private.pick_refresh_league_revisions revisions
+          WHERE revisions.league_id=p_league_id),0)::text||':'||(SELECT count(*) FROM members)::text
         ELSE private.pick_refresh_membership(p_league_id) END,
       'futurePickYears',context.future_pick_years,
       'previousStandings',context.previous_id IS NOT NULL AND NOT EXISTS(
@@ -831,7 +834,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
- v_history_written boolean:=false;
+ v_history_written boolean:=false; v_history_count integer:=0;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -1039,7 +1042,7 @@ BEGIN
   -- A legacy full write can rewrite historical prices without a page pass; fence competing open evidence and the
   -- completed-history proof before recording this save.
   IF v_history_written THEN
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   END IF;
   -- Any conflicting write at another effective basis invalidates open pricing evidence on the other path too,
   -- even when no used pick changed, so current price evidence cannot outlive a floor change and revert.
@@ -1060,17 +1063,27 @@ BEGIN
   -- floor change committed after the worker read cannot certify stale historical prices as current.
   IF NOT v_history_written AND EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
     WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
-    SELECT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
-      AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
-        'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
-          ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
-        v_band_basis,
-        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))) INTO v_history_current;
+    SELECT COALESCE(max(mark.history_count),0) INTO v_history_count FROM private.pick_slot_refresh_marks mark
+      WHERE mark.league_id=p_league_id
+        AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+          'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+            ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+          v_band_basis));
+    v_history_current:=v_history_count>0 OR EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
+      WHERE mark.league_id=p_league_id
+        AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+          'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+            ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+          v_band_basis)));
   END IF;
-  -- A proven completed pass covers every eligible pick, so a source save that skips history credits that
-  -- coverage atomically as a compact count instead of enumerating every historical pick id.
+  -- A proven completed history pass credits only the used real-slot picks it actually covered, alongside the current
+  -- rows this save validated; current-only rows never receive historical credit.
   IF v_history_current THEN
-    validated:=GREATEST(validated,private.pick_eligible_total(p_league_id));
+    validated:=validated+GREATEST(0,v_history_count-(SELECT count(*) FROM public.draft_picks pick
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+        AND pick.id=ANY(COALESCE(validated_ids,'{}'::uuid[]))
+        AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))));
   END IF;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
@@ -1278,7 +1291,7 @@ BEGIN
       ORDER BY (row->>'id')::uuid DESC LIMIT 1),
       '00000000-0000-0000-0000-000000000000'::uuid)) THEN
     -- A partial competing pass cannot leave an older completed proof behind.
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   ELSIF EXISTS(
       SELECT 1 FROM private.pick_refresh_league_progress progress
       JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
@@ -1310,18 +1323,20 @@ BEGIN
         AND slot.pick_in_round IS NOT NULL
         AND (pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
           OR pick.prediction_version IS DISTINCT FROM 'slot-sim-v1')) THEN
-    INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis)
+    INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis,history_count)
     SELECT p_league_id,COALESCE((SELECT mark.read_at FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id),'-infinity'::timestamptz),
       p_source_version,COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0),false,0,now(),
       md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
-        v_band_basis,
-        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))
-    ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
+        v_band_basis)),
+      (SELECT count(*) FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3
+        AND pick.is_used AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)))
+    ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis,history_count=EXCLUDED.history_count;
   ELSE
     -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   END IF;
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
@@ -1424,8 +1439,8 @@ BEGIN
           AND other.league_id IS NULL AND other.id<>item.id AND other.status IN ('pending','running','failed')
           AND other.payload->>'day'=item.payload->>'day'
           AND (other.status='running' OR other.id>item.id))
-        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily'
-          AND run.revision=item.payload->>'day' AND run.completed_at IS NULL)
+        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs candidate_run WHERE candidate_run.path='daily'
+          AND candidate_run.revision=item.payload->>'day' AND candidate_run.completed_at IS NULL)
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
@@ -1547,8 +1562,8 @@ BEGIN
   -- calls must still authenticate a current lease through the header-aware check.
   IF p_reclaimed_token IS NULL THEN
     IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
-  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id
-    AND item.status='running' AND item.lease_token=p_reclaimed_token) THEN
+  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items candidate WHERE candidate.id=p_work_id
+    AND candidate.status='running' AND candidate.lease_token=p_reclaimed_token) THEN
     RETURN;
   END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;
@@ -2509,7 +2524,7 @@ $$;
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record; v_history_changed boolean:=false;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -2549,7 +2564,14 @@ BEGIN
           OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
           OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
           OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
-          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id) THEN
+          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+          OR nr.predicted_tier_odds IS DISTINCT FROM orow.predicted_tier_odds
+          OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value
+          OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
+          OR nr.prediction_details IS DISTINCT FROM orow.prediction_details
+          OR nr.prediction_version IS DISTINCT FROM orow.prediction_version
+          OR nr.predicted_at IS DISTINCT FROM orow.predicted_at
+          OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256) THEN
         RETURN NULL;
       END IF;
     ELSIF TG_TABLE_NAME='snake_draft_picks' THEN
@@ -2666,6 +2688,23 @@ BEGIN
         UNION SELECT old_row.league_id FROM old_rows old_row WHERE old_row.league_id IS NOT NULL) affected;
     END IF;
   END IF;
+  -- Only used-pick, real-slot, team, season and mock-draft changes alter historical pick pricing; forecast-only or
+  -- current-only changes keep completed history evidence reusable.
+  IF TG_TABLE_NAME='draft_picks' THEN
+    IF TG_OP='INSERT' THEN v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr WHERE nr.is_used);
+    ELSIF TG_OP='DELETE' THEN v_history_changed:=EXISTS(SELECT 1 FROM old_rows old_row WHERE old_row.is_used);
+    ELSE v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
+      WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
+        OR nr.used_at IS DISTINCT FROM old_row.used_at OR nr.season_year IS DISTINCT FROM old_row.season_year
+        OR nr.round IS DISTINCT FROM old_row.round OR nr.league_id IS DISTINCT FROM old_row.league_id
+        OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
+        OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
+        OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
+        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version));
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
+    v_history_changed:=true;
+  END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
     -- Lock and advance affected league revisions first in stable order, then update progress, matching the
     -- revision-before-progress order used by saves and terminal coverage work.
@@ -2682,16 +2721,18 @@ BEGIN
         OR stage_cursor IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
     -- establishes the new basis; clear its completed-history proof as well.
-    UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
-      WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL
-      WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
+    IF v_history_changed THEN
+      UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
+        WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
+      UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
+        WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
+    END IF;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     -- Fence source wakeups on the publication state so a concurrent same-digest republication cannot leave a late
     -- wakeup for an older generation behind; the share lock makes a publication update wait for this commit.
     SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
     IF v_source IS NOT NULL THEN
       FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL
@@ -2923,8 +2964,13 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,
       decision=CASE WHEN v_reset THEN NULL ELSE decision END,
-      stage=CASE WHEN v_reset THEN 'current' WHEN p_stage IS NOT NULL THEN p_stage ELSE stage END,
-      stage_cursor=CASE WHEN v_reset THEN NULL WHEN p_stage IS NOT NULL THEN p_cursor ELSE stage_cursor END,
+      stage=CASE WHEN p_stage IS NOT NULL THEN p_stage WHEN v_reset THEN 'current' ELSE stage END,
+      stage_cursor=CASE WHEN p_stage='history' THEN
+          CASE WHEN p_cursor IS NULL THEN CASE WHEN stage='history' THEN stage_cursor ELSE NULL END
+            WHEN stage='history' AND stage_cursor IS NOT NULL AND p_cursor<stage_cursor THEN stage_cursor
+            ELSE p_cursor END
+        WHEN p_stage='current' THEN NULL
+        WHEN v_reset THEN NULL ELSE stage_cursor END,
       changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0

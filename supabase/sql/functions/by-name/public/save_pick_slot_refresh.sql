@@ -14,7 +14,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
- v_history_written boolean:=false;
+ v_history_written boolean:=false; v_history_count integer:=0;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -222,7 +222,7 @@ BEGIN
   -- A legacy full write can rewrite historical prices without a page pass; fence competing open evidence and the
   -- completed-history proof before recording this save.
   IF v_history_written THEN
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   END IF;
   -- Any conflicting write at another effective basis invalidates open pricing evidence on the other path too,
   -- even when no used pick changed, so current price evidence cannot outlive a floor change and revert.
@@ -243,17 +243,27 @@ BEGIN
   -- floor change committed after the worker read cannot certify stale historical prices as current.
   IF NOT v_history_written AND EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
     WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
-    SELECT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
-      AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
-        'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
-          ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
-        v_band_basis,
-        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))) INTO v_history_current;
+    SELECT COALESCE(max(mark.history_count),0) INTO v_history_count FROM private.pick_slot_refresh_marks mark
+      WHERE mark.league_id=p_league_id
+        AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+          'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+            ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+          v_band_basis));
+    v_history_current:=v_history_count>0 OR EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
+      WHERE mark.league_id=p_league_id
+        AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+          'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+            ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+          v_band_basis)));
   END IF;
-  -- A proven completed pass covers every eligible pick, so a source save that skips history credits that
-  -- coverage atomically as a compact count instead of enumerating every historical pick id.
+  -- A proven completed history pass credits only the used real-slot picks it actually covered, alongside the current
+  -- rows this save validated; current-only rows never receive historical credit.
   IF v_history_current THEN
-    validated:=GREATEST(validated,private.pick_eligible_total(p_league_id));
+    validated:=validated+GREATEST(0,v_history_count-(SELECT count(*) FROM public.draft_picks pick
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+        AND pick.id=ANY(COALESCE(validated_ids,'{}'::uuid[]))
+        AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))));
   END IF;
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,

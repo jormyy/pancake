@@ -278,6 +278,7 @@ DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
 DROP INDEX public.league_seasons_pick_refresh_current;
 ALTER TABLE private.pick_slot_refresh_marks DROP COLUMN IF EXISTS history_basis;
+ALTER TABLE private.pick_slot_refresh_marks DROP COLUMN IF EXISTS history_count;
 DROP TABLE private.pick_refresh_scan_cursors;
 DROP TABLE private.pick_refresh_league_revisions;
 DROP TABLE private.pick_refresh_league_progress;

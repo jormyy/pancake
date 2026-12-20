@@ -183,7 +183,7 @@ BEGIN
       ORDER BY (row->>'id')::uuid DESC LIMIT 1),
       '00000000-0000-0000-0000-000000000000'::uuid)) THEN
     -- A partial competing pass cannot leave an older completed proof behind.
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   ELSIF EXISTS(
       SELECT 1 FROM private.pick_refresh_league_progress progress
       JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
@@ -215,18 +215,20 @@ BEGIN
         AND slot.pick_in_round IS NOT NULL
         AND (pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
           OR pick.prediction_version IS DISTINCT FROM 'slot-sim-v1')) THEN
-    INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis)
+    INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis,history_count)
     SELECT p_league_id,COALESCE((SELECT mark.read_at FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id),'-infinity'::timestamptz),
       p_source_version,COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0),false,0,now(),
       md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
           ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
-        v_band_basis,
-        COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0)))
-    ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
+        v_band_basis)),
+      (SELECT count(*) FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3
+        AND pick.is_used AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot WHERE draft_slot.draft_pick_id=pick.id
+          AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)))
+    ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis,history_count=EXCLUDED.history_count;
   ELSE
     -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   END IF;
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)

@@ -11,12 +11,12 @@ BEGIN
   IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id) THEN
     RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
   END IF;
-  IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
-    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
-  END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
   v_basis:=private.pick_band_digest(p_league_id);
+  IF p_path='daily' AND (SELECT count(*) FROM public.league_members member WHERE member.league_id=p_league_id)<2 THEN
+    RETURN jsonb_build_object('state','done','basis',v_basis,'revision',v_revision,'total',0,'missing',0,'cleanup',false,'unsupported',false);
+  END IF;
   v_cleanup:=private.pick_cleanup_gap(p_league_id);
   v_has_picks:=EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3);
   IF p_path='source' THEN

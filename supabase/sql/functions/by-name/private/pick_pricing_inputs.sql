@@ -68,6 +68,8 @@ BEGIN
         WHERE revisions.league_id=p_league_id),0),
       'membership',CASE WHEN p_scope='history'
         THEN private.pick_pricing_page_membership(p_league_id,(SELECT COALESCE(array_agg(pick.id),'{}') FROM picks pick))
+        WHEN p_scope='current' THEN 'revision:'||COALESCE((SELECT revisions.revision FROM private.pick_refresh_league_revisions revisions
+          WHERE revisions.league_id=p_league_id),0)::text||':'||(SELECT count(*) FROM members)::text
         ELSE private.pick_refresh_membership(p_league_id) END,
       'futurePickYears',context.future_pick_years,
       'previousStandings',context.previous_id IS NOT NULL AND NOT EXISTS(

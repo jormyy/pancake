@@ -312,7 +312,7 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
   for (;;) {
     // Unavailable CPU permits at most one attempted page; wall headroom and supported CPU limits are
     // checked separately. A spent retry still yields with its count carried.
-    if (!canAttempt()) return await stop(retries)
+    if (!canAttempt() || !canStart()) return await stop(retries)
     attempts += 1
     const input = await rpc('get_pick_prediction_page', {
       p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,

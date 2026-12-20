@@ -17,8 +17,8 @@ BEGIN
   -- calls must still authenticate a current lease through the header-aware check.
   IF p_reclaimed_token IS NULL THEN
     IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN; END IF;
-  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id
-    AND item.status='running' AND item.lease_token=p_reclaimed_token) THEN
+  ELSIF NOT EXISTS(SELECT 1 FROM private.work_items candidate WHERE candidate.id=p_work_id
+    AND candidate.status='running' AND candidate.lease_token=p_reclaimed_token) THEN
     RETURN;
   END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id FOR UPDATE;

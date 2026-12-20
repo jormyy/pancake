@@ -50,8 +50,13 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,
       decision=CASE WHEN v_reset THEN NULL ELSE decision END,
-      stage=CASE WHEN v_reset THEN 'current' WHEN p_stage IS NOT NULL THEN p_stage ELSE stage END,
-      stage_cursor=CASE WHEN v_reset THEN NULL WHEN p_stage IS NOT NULL THEN p_cursor ELSE stage_cursor END,
+      stage=CASE WHEN p_stage IS NOT NULL THEN p_stage WHEN v_reset THEN 'current' ELSE stage END,
+      stage_cursor=CASE WHEN p_stage='history' THEN
+          CASE WHEN p_cursor IS NULL THEN CASE WHEN stage='history' THEN stage_cursor ELSE NULL END
+            WHEN stage='history' AND stage_cursor IS NOT NULL AND p_cursor<stage_cursor THEN stage_cursor
+            ELSE p_cursor END
+        WHEN p_stage='current' THEN NULL
+        WHEN v_reset THEN NULL ELSE stage_cursor END,
       changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0

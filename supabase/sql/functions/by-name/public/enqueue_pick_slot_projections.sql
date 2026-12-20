@@ -81,8 +81,8 @@ BEGIN
           AND other.league_id IS NULL AND other.id<>item.id AND other.status IN ('pending','running','failed')
           AND other.payload->>'day'=item.payload->>'day'
           AND (other.status='running' OR other.id>item.id))
-        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily'
-          AND run.revision=item.payload->>'day' AND run.completed_at IS NULL)
+        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs candidate_run WHERE candidate_run.path='daily'
+          AND candidate_run.revision=item.payload->>'day' AND candidate_run.completed_at IS NULL)
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'

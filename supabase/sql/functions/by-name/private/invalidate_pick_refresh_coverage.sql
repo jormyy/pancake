@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_generation text; v_recheck bigint; v_league record; v_history_changed boolean:=false;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -43,7 +43,14 @@ BEGIN
           OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
           OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
           OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
-          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id) THEN
+          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
+          OR nr.predicted_tier_odds IS DISTINCT FROM orow.predicted_tier_odds
+          OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value
+          OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
+          OR nr.prediction_details IS DISTINCT FROM orow.prediction_details
+          OR nr.prediction_version IS DISTINCT FROM orow.prediction_version
+          OR nr.predicted_at IS DISTINCT FROM orow.predicted_at
+          OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256) THEN
         RETURN NULL;
       END IF;
     ELSIF TG_TABLE_NAME='snake_draft_picks' THEN
@@ -160,6 +167,23 @@ BEGIN
         UNION SELECT old_row.league_id FROM old_rows old_row WHERE old_row.league_id IS NOT NULL) affected;
     END IF;
   END IF;
+  -- Only used-pick, real-slot, team, season and mock-draft changes alter historical pick pricing; forecast-only or
+  -- current-only changes keep completed history evidence reusable.
+  IF TG_TABLE_NAME='draft_picks' THEN
+    IF TG_OP='INSERT' THEN v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr WHERE nr.is_used);
+    ELSIF TG_OP='DELETE' THEN v_history_changed:=EXISTS(SELECT 1 FROM old_rows old_row WHERE old_row.is_used);
+    ELSE v_history_changed:=EXISTS(SELECT 1 FROM new_rows nr JOIN old_rows old_row ON old_row.id=nr.id
+      WHERE (nr.is_used OR old_row.is_used) AND (nr.is_used IS DISTINCT FROM old_row.is_used
+        OR nr.used_at IS DISTINCT FROM old_row.used_at OR nr.season_year IS DISTINCT FROM old_row.season_year
+        OR nr.round IS DISTINCT FROM old_row.round OR nr.league_id IS DISTINCT FROM old_row.league_id
+        OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
+        OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
+        OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
+        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version));
+    END IF;
+  ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
+    v_history_changed:=true;
+  END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
     -- Lock and advance affected league revisions first in stable order, then update progress, matching the
     -- revision-before-progress order used by saves and terminal coverage work.
@@ -176,16 +200,18 @@ BEGIN
         OR stage_cursor IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
     -- establishes the new basis; clear its completed-history proof as well.
-    UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
-      WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
-    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL
-      WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
+    IF v_history_changed THEN
+      UPDATE private.pick_refresh_league_progress SET band_basis='reset',updated_at=now()
+        WHERE league_id=ANY(v_leagues) AND band_basis IS NOT NULL AND band_basis IS DISTINCT FROM 'reset';
+      UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL
+        WHERE league_id=ANY(v_leagues) AND history_basis IS NOT NULL;
+    END IF;
     -- Deletion can cascade away the last queued unit, and a corrected unsupported input may invalidate evidence
     -- after drainage. Persist one coalesced recheck for each open released source run, including behind a running one.
     -- Fence source wakeups on the publication state so a concurrent same-digest republication cannot leave a late
     -- wakeup for an older generation behind; the share lock makes a publication update wait for this commit.
     SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
-      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+      INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
     IF v_source IS NOT NULL THEN
       FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
         WHERE run.path='source' AND run.revision=v_source AND run.scan_complete AND run.rearmed_at IS NULL

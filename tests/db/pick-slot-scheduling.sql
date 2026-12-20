@@ -1116,12 +1116,14 @@ END;
 $$;
 DO $$
 DECLARE f record; day text:='2093-06-01'; rev_before bigint; rev_after bigint; decision_after text;
-  stage_after text; cursor_after uuid; band_after text; mock_id uuid;
+  stage_after text; cursor_after uuid; band_after text; mock_id uuid; current_pick uuid:=gen_random_uuid();
 BEGIN
   PERFORM set_config('request.headers','{}',true);
   SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
   INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
     VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+    VALUES(current_pick,f.league_id,2093,1,f.member_ids[1],f.member_ids[1]);
   INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,stage,
     stage_cursor,band_basis)
     VALUES('daily',day,'',f.league_id,true,'priced','history','30000000-0000-4000-8000-000000000099',
@@ -1151,15 +1153,16 @@ BEGIN
   SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   PERFORM pg_temp.check_rules(rev_after=rev_before,
     'mock draft and mock slot edits do not invalidate pick coverage');
-  UPDATE public.leagues SET future_pick_years=future_pick_years+1 WHERE id=f.league_id;
+  UPDATE public.draft_picks SET projected_slot=1,projected_slot_odds='{1,0,0}',slot_projection_version='slot-sim-v1',
+    slot_projected_at=now() WHERE id=current_pick;
   SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   SELECT decision,stage,stage_cursor,band_basis INTO decision_after,stage_after,cursor_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
-    AND cursor_after IS NULL AND band_after='reset'
+    AND cursor_after IS NULL AND band_after=private.pick_band_digest(f.league_id)
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status='pending'),
-    'a genuine league input correction invalidates retained proof and queues one recheck');
+    'a genuine current-only input correction resets the current stage, preserves history basis and queues one recheck');
 END;
 $$;
 DO $$

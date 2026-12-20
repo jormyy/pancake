@@ -85,7 +85,7 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     if (!latched) {
       try {
         cpu = runtime.cpuUsage()
-        if (!cpu || !Number.isFinite(cpu.user) || !Number.isFinite(cpu.system)) { cpu = null; baselineFailed = true }
+        if (!cpu || !Number.isFinite(cpu.user) || !Number.isFinite(cpu.system)) { cpu = null; baselineFailed = true; latched = true }
       } catch { latched = true; baselineFailed = true }
     }
     // An untouched claimed child cannot be measured for its own stage: return it to due work without running
@@ -130,9 +130,9 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
     totals.unsupported += Number(unsupported !== null)
     totals.stale += Number(summary.stale != null)
     if (current.id === parentWorkId && error) throw error
-    if (totals.processed >= 6 || !budget.canContinue()) break
+    if (totals.processed >= 6 || !canStart() || !budget.canContinue()) break
     const claimed = await rpc('claim_pick_work_batch', { p_work_id: parentWorkId }) as PickWorkUnit | null
-    if (claimed?.id && (!withinLimits() || !budget.canContinue())) {
+    if (claimed?.id && (!canStart() || !withinLimits() || !budget.canContinue())) {
       // A slow claim must not spend an attempt or record a failure: return the untouched child to due work.
       const deferred = await rpc('defer_pick_batch_item', { p_work_id: claimed.id, p_parent_work_id: parentWorkId })
       if (deferred !== true) throw new Error('Pick batch lease is no longer current')
