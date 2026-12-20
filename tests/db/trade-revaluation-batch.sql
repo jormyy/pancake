@@ -56,6 +56,43 @@ BEGIN
     AND NOT has_function_privilege('service_role','private.trade_revaluation_input_versions(uuid)','EXECUTE'),
     'only the private refresh entrypoint can execute the bulk helper');
 END $$;
+DO $$
+DECLARE f record; root_id bigint; token uuid; result jsonb; page2_id bigint; session jsonb;
+  second_id bigint; second_token uuid;
+BEGIN
+  DELETE FROM l4_batch_context;
+  PERFORM pg_temp.l4_batch_fixture(101,false);
+  SELECT * INTO f FROM l4_batch_context;
+  DELETE FROM private.work_items WHERE kind='trade-revaluation-scan' AND league_id=f.league_id;
+  INSERT INTO private.work_items(kind,key,league_id,status,attempts,lease_token,lease_until,payload)
+    VALUES('trade-revaluation-scan',f.season_id::text||':test-root',f.league_id,'running',1,gen_random_uuid(),
+      now()+interval '5 minutes',jsonb_build_object('revaluationScan',true,'leagueId',f.league_id,
+        'seasonId',f.season_id,'version',1,'scanModel','page-model')) RETURNING id,lease_token INTO root_id,token;
+  SELECT payload||jsonb_build_object('workId',root_id,'workLease',token) INTO session FROM private.work_items WHERE id=root_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,1,'page-model',NULL,session);
+  SELECT id INTO page2_id FROM private.work_items WHERE kind='trade-revaluation-scan' AND league_id=f.league_id AND status='pending' ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules((result->>'hasMore')::boolean AND page2_id IS NOT NULL
+    AND EXISTS(SELECT 1 FROM private.work_items WHERE id=root_id AND payload ? 'pageFingerprints')
+    AND (SELECT count(*) FROM jsonb_object_keys((SELECT payload->'pageFingerprints' FROM private.work_items WHERE id=root_id)))=100,
+    '101-trade execute stores a 100-trade page fingerprint and queues page 2');
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=root_id;
+  UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=page2_id;
+  SELECT payload||jsonb_build_object('workId',page2_id,'workLease',lease_token) INTO session FROM private.work_items WHERE id=page2_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,1,'page-model',(session->>'after')::uuid,session);
+  PERFORM pg_temp.check_rules(NOT (result ? 'hasMore') AND (result->>'queued')::int=1
+    AND (SELECT count(*)=101 FROM jsonb_object_keys((SELECT fingerprints FROM private.trade_revaluation_scans WHERE league_season_id=f.season_id))),
+    'the final page finishes the 101-trade scan and writes all fingerprints to the season cache');
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=page2_id;
+  INSERT INTO private.work_items(kind,key,league_id,status,attempts,lease_token,lease_until,payload)
+    VALUES('trade-revaluation-scan',f.season_id::text||':test-root-next-day',f.league_id,'running',1,gen_random_uuid(),
+      now()+interval '5 minutes',jsonb_build_object('revaluationScan',true,'leagueId',f.league_id,
+        'seasonId',f.season_id,'version',2,'scanModel','page-model')) RETURNING id,lease_token INTO second_id,second_token;
+  SELECT payload||jsonb_build_object('workId',second_id,'workLease',second_token) INTO session FROM private.work_items WHERE id=second_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,2,'page-model',NULL,session);
+  PERFORM pg_temp.check_rules((result->>'hasMore')::boolean AND NOT (result ? 'handedOff')
+    AND (SELECT count(*)=100 FROM jsonb_object_keys((SELECT payload->'pageFingerprints' FROM private.work_items WHERE id=second_id))),
+    'a next-day scan with unchanged inputs gets a fresh pass identity instead of reusing the retained page keys');
+END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;
