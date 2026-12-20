@@ -4,7 +4,8 @@
 
 CREATE OR REPLACE FUNCTION private.track_trade_input_revision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE changed boolean; scope_query text; selected_scope text; columns text:=TG_ARGV[0]; local_revision text;
+DECLARE changed boolean; scope_query text; selected_scope text; scope_value text; columns text:=TG_ARGV[0]; local_revision text;
+  scope_prefix text:=CASE WHEN TG_NARGS>=3 AND NULLIF(TG_ARGV[2],'') IS NOT NULL THEN TG_ARGV[2] ELSE '' END;
 BEGIN
   IF TG_LEVEL='ROW' THEN
     IF TG_TABLE_NAME='players' THEN
@@ -50,10 +51,15 @@ BEGIN
     scope_query:=CASE WHEN TG_OP<>'INSERT' THEN format('SELECT %I::text FROM trade_old',TG_ARGV[1]) ELSE '' END
       ||CASE WHEN TG_OP='UPDATE' THEN ' UNION ' ELSE '' END
       ||CASE WHEN TG_OP<>'DELETE' THEN format('SELECT %I::text FROM trade_new',TG_ARGV[1]) ELSE '' END;
+    IF TG_NARGS>=6 THEN
+      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I::text IN (SELECT scope FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL',
+        TG_ARGV[5],TG_ARGV[3],TG_ARGV[4],scope_query,TG_ARGV[5]);
+    END IF;
   END IF;
   FOR selected_scope IN EXECUTE 'SELECT DISTINCT scope FROM ('||scope_query||') AS affected(scope) ORDER BY scope' LOOP
+    scope_value:=scope_prefix||selected_scope;
     INSERT INTO private.trade_input_revisions AS current(source,scope,writer,revision)
-      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,selected_scope,pg_backend_pid(),1)
+      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,scope_value,pg_backend_pid(),1)
       ON CONFLICT(source,scope,writer) DO UPDATE SET revision=current.revision+1;
   END LOOP;
   RETURN NULL;

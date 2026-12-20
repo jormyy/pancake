@@ -155,22 +155,6 @@ CREATE TABLE private.trade_revaluation_scan_pages (
 );
 ALTER TABLE private.trade_revaluation_scan_pages ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON private.trade_revaluation_scan_pages FROM PUBLIC,anon,authenticated,service_role;
-CREATE TABLE private.trade_estimate_reanalysis_cursors (
-  run_version text PRIMARY KEY,
-  after_trade uuid,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-ALTER TABLE private.trade_estimate_reanalysis_cursors ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON private.trade_estimate_reanalysis_cursors FROM PUBLIC,anon,authenticated,service_role;
-CREATE TABLE private.trade_scan_revisions (
-  source text NOT NULL,
-  scope text NOT NULL DEFAULT '',
-  writer integer NOT NULL DEFAULT 0,
-  revision bigint NOT NULL DEFAULT 0,
-  PRIMARY KEY (source,scope,writer)
-);
-ALTER TABLE private.trade_scan_revisions ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON private.trade_scan_revisions FROM PUBLIC,anon,authenticated,service_role;
 CREATE INDEX pick_refresh_runs_retention ON private.pick_refresh_runs(completed_at,path,revision) WHERE completed_at IS NOT NULL;
 CREATE INDEX pick_refresh_runs_pending_recheck ON private.pick_refresh_runs(path,revision,generation)
   WHERE recheck_seq>recheck_scheduled_seq OR coordinator_retry_pending;
@@ -193,9 +177,7 @@ INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_orde
   ('private.pick_refresh_scan_cursors','Persistent rotation cursor per refresh path: two rows total',NULL,164),
   ('private.trade_revaluation_scan_progress','Abandoned scan prefixes: pruned by retain_pick_refresh_runs after 1 day idle when no scan is active; otherwise season-lifetime with league_seasons cascade',NULL,165),
   ('private.trade_revaluation_scan_consumptions','Final scan consumption evidence: retained for the season lifetime and removed with its league_seasons cascade',NULL,166),
-  ('private.trade_revaluation_scan_pages','Bounded per-page scan evidence: removed with its scan prefix, final publication or league_seasons cascade',NULL,167),
-  ('private.trade_estimate_reanalysis_cursors','Resumable reanalysis seek cursor: pruned by retain_pick_refresh_runs after 90 days idle',NULL,168),
-  ('private.trade_scan_revisions','Compact trade scan input revisions: one shared counter per source and scope',NULL,169)
+  ('private.trade_revaluation_scan_pages','Bounded per-page scan evidence: removed with its scan prefix, final publication or league_seasons cascade',NULL,167)
 ON CONFLICT(relation_name) DO UPDATE SET retention_rule=EXCLUDED.retention_rule,worker=EXCLUDED.worker,run_order=EXCLUDED.run_order;
 INSERT INTO private.retention_status(relation_name) VALUES
   ('private.pick_refresh_runs')
@@ -2646,21 +2628,18 @@ END;
 $$;
 
 
-DROP FUNCTION public.queue_trade_estimate_reanalysis(text);
+DROP FUNCTION public.queue_trade_estimate_reanalysis(text,bigint,uuid);
 
--- Queue one missing trade with its own target payload. Active work is returned before recovery allocation; an indexed
--- raw page of trades is examined with one aggregated identity lookup per page (no correlated counts), and a durable
--- cursor resumes after a bounded page so long exhausted prefixes remain reachable and bounded.
-CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6',p_exclude_work_id bigint DEFAULT NULL)
+-- Queue one missing trade with its own target payload, or enqueue one bounded seek continuation for the next raw
+-- page when the current page has no eligible target. Active work is returned before recovery allocation; each
+-- page examines at most 128 indexed trades with one aggregated identity lookup, and work items own the seek.
+CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6',
+  p_exclude_work_id bigint DEFAULT NULL,p_after uuid DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE target uuid; base_key text; payload jsonb; v_id bigint; v_attempt integer; v_recovery integer;
-  v_exhausted boolean:=false; v_active_other boolean; v_after uuid; v_last uuid; v_more boolean:=false;
-  v_page integer:=0; v_missing boolean:=false; v_any_missing boolean:=false; v_run record;
+  v_exhausted boolean:=false; v_active_other boolean; v_after uuid:=p_after; v_last uuid; v_more boolean:=false;
+  v_page integer:=0; v_missing boolean:=false; v_seek_id bigint; v_run record;
 BEGIN
-  SELECT cursor.after_trade INTO v_after FROM private.trade_estimate_reanalysis_cursors cursor
-    WHERE cursor.run_version=p_run FOR UPDATE;
-  -- A still-missing target from the previous bounded page with active work is the idempotent answer; do not skip
-  -- ahead and queue another target while that obligation is live.
   IF v_after IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=v_after AND h.formula_version=p_run)
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
@@ -2676,7 +2655,6 @@ BEGIN
     ), identities AS (
       SELECT (item.payload->>'targetTradeId')::uuid AS target_trade_id,
         count(*) AS attempts,
-        bool_or(item.key<>'reanalysis:'||p_run||':'||(item.payload->>'targetTradeId')) AS recovery_count,
         bool_or(item.status IN ('pending','running','failed')) AS active_any,
         bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id) AS active_other
       FROM private.work_items item JOIN raw ON raw.id=(item.payload->>'targetTradeId')::uuid
@@ -2689,7 +2667,7 @@ BEGIN
     )
     SELECT raw.id,
       NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=raw.id AND h.formula_version=p_run) AS missing,
-      COALESCE((identities.recovery_count)::integer,0) AS attempt_count,
+      COALESCE(identities.attempts,0)::integer AS attempt_count,
       COALESCE(identities.active_any,false) AS active_any,
       COALESCE(identities.active_other,false) AS active_other
     FROM raw LEFT JOIN identities ON identities.target_trade_id=raw.id
@@ -2705,44 +2683,34 @@ BEGIN
       base_key:='reanalysis:'||p_run||':'||v_run.id::text;
       payload:=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,'targetTradeId',v_run.id);
       v_id:=private.work_enqueue('trade-estimate',base_key,now(),payload);
-      IF v_id IS NOT NULL THEN
-        INSERT INTO private.trade_estimate_reanalysis_cursors(run_version,after_trade,updated_at)
-          VALUES(p_run,v_run.id,now()) ON CONFLICT(run_version) DO UPDATE SET after_trade=EXCLUDED.after_trade,updated_at=now();
-        RETURN 1;
-      END IF;
-      IF v_active_other THEN
-        INSERT INTO private.trade_estimate_reanalysis_cursors(run_version,after_trade,updated_at)
-          VALUES(p_run,v_run.id,now()) ON CONFLICT(run_version) DO UPDATE SET after_trade=EXCLUDED.after_trade,updated_at=now();
-        RETURN 1;
-      END IF;
+      IF v_id IS NOT NULL THEN RETURN 1; END IF;
+      IF v_active_other THEN RETURN 1; END IF;
       IF v_attempt>=3 THEN v_exhausted:=true; CONTINUE; END IF;
       FOR v_recovery IN v_attempt+1..3 LOOP
         v_id:=private.work_enqueue('trade-estimate',base_key||':recovery:'||v_recovery::text,now(),
           payload||jsonb_build_object('recoveryAttempt',v_recovery));
-        IF v_id IS NOT NULL THEN
-          INSERT INTO private.trade_estimate_reanalysis_cursors(run_version,after_trade,updated_at)
-            VALUES(p_run,v_run.id,now()) ON CONFLICT(run_version) DO UPDATE SET after_trade=EXCLUDED.after_trade,updated_at=now();
-          RETURN 1;
-        END IF;
+        IF v_id IS NOT NULL THEN RETURN 1; END IF;
         SELECT COALESCE(bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id),false)
           INTO v_active_other
           FROM private.work_items item WHERE item.kind='trade-estimate'
             AND item.key IN (base_key,base_key||':recovery:1',base_key||':recovery:2',base_key||':recovery:3');
-        IF v_active_other THEN
-          INSERT INTO private.trade_estimate_reanalysis_cursors(run_version,after_trade,updated_at)
-            VALUES(p_run,v_run.id,now()) ON CONFLICT(run_version) DO UPDATE SET after_trade=EXCLUDED.after_trade,updated_at=now();
-          RETURN 1;
-        END IF;
+        IF v_active_other THEN RETURN 1; END IF;
       END LOOP;
       v_exhausted:=true;
     END IF;
   END LOOP;
-  IF v_more THEN
-    INSERT INTO private.trade_estimate_reanalysis_cursors(run_version,after_trade,updated_at)
-      VALUES(p_run,v_last,now()) ON CONFLICT(run_version) DO UPDATE SET after_trade=EXCLUDED.after_trade,updated_at=now();
+  IF v_more AND v_last IS NOT NULL THEN
+    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
+      AND item.payload->>'runVersion'=p_run AND item.payload->>'seekAfterTrade'=v_last::text
+      AND item.status IN ('pending','running','failed')) THEN
+      v_seek_id:=private.work_enqueue('trade-estimate',
+        'reanalysis-seek:'||p_run||':'||v_last::text||':'||txid_current()::text,now(),
+        jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
+          'seekAfterTrade',v_last::text));
+      IF v_seek_id IS NULL THEN RETURN -1; END IF;
+    END IF;
     RETURN 0;
   END IF;
-  DELETE FROM private.trade_estimate_reanalysis_cursors WHERE run_version=p_run;
   IF v_missing AND v_page>0 THEN v_exhausted:=true; END IF;
   RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
 END;
@@ -4886,7 +4854,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.retain_pick_refresh_runs(p_now timestamptz DEFAULT now())
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET lock_timeout='100ms' SET statement_timeout='3s' AS $$
-DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0; scan_pages_count bigint:=0; reanalysis_cursor_count bigint:=0;
+DECLARE progress_count bigint:=0; run_count bigint; v_run record; v_deleted bigint; scan_progress_count bigint:=0; scan_pages_count bigint:=0;
 BEGIN
   -- Superseded generation progress is drained first in bounded batches, locking its parent run row before rows;
   -- remaining progress of runs completed more than 90 days ago is drained next under the same locked parent.
@@ -4962,14 +4930,11 @@ BEGIN
           WHERE progress.league_season_id=candidate.league_season_id AND progress.updated_at>=p_now-interval '1 day')
       ORDER BY candidate.created_at LIMIT 1000);
   GET DIAGNOSTICS scan_pages_count=ROW_COUNT;
-  DELETE FROM private.trade_estimate_reanalysis_cursors WHERE updated_at<p_now-interval '90 days';
-  GET DIAGNOSTICS reanalysis_cursor_count=ROW_COUNT;
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count,
     'private.trade_revaluation_scan_progress',scan_progress_count,
-    'private.trade_revaluation_scan_pages',scan_pages_count,
-    'private.trade_estimate_reanalysis_cursors',reanalysis_cursor_count);
+    'private.trade_revaluation_scan_pages',scan_pages_count);
 END;
 $$;
 
@@ -5503,7 +5468,8 @@ $$;
 -- Compact pricing epoch for one season scan. Context, intraday temporal boundaries and recorded input revisions
 -- replace the unbounded open-trade/asset aggregation; triggers on trade, pick, member, balance, league and
 
--- screen inputs advance trade_input_revisions so every page and consumption joins one bounded epoch.
+-- screen inputs advance the existing scoped trade_input_revisions (scan: prefixed scopes for trade tables) so every
+-- page and consumption joins one bounded epoch without changing per-trade fingerprints.
 CREATE OR REPLACE FUNCTION private.trade_revaluation_source_version(p_season_id uuid)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH context AS MATERIALIZED (
@@ -5531,13 +5497,9 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     SELECT jsonb_agg(jsonb_build_array(source,scope,revision) ORDER BY source,scope) AS value FROM (
       SELECT source,scope,sum(revision)+CASE WHEN source='public.players' AND scope=''
         THEN GREATEST(COALESCE(NULLIF(current_setting('pancake.trade_player_revision',true),'')::bigint,0)-1,0) ELSE 0 END AS revision
-      FROM (
-        SELECT source,scope,revision FROM private.trade_input_revisions,context
-          WHERE scope IN ('',context.league_id::text,context.id::text)
-        UNION ALL
-        SELECT source,scope,revision FROM private.trade_scan_revisions,context
-          WHERE scope IN ('',context.league_id::text,context.id::text)
-      ) revisions
+      FROM private.trade_input_revisions,context
+        WHERE scope IN ('',context.league_id::text,context.id::text,
+          'scan:'||context.league_id::text,'scan:'||context.id::text)
       GROUP BY source,scope) source
   )
   SELECT md5(jsonb_build_array('trade-scan-v3',to_jsonb(context),temporal.value,
@@ -5774,64 +5736,97 @@ END;
 $$;
 
 
--- Statement-level revision counter for trade scan inputs that are not part of the per-trade fingerprint cache.
--- Revisions are shared per source/scope with writer 0; the increment serializes only transactions touching the
--- same league or global trade assets, while pages and consumption read one compact epoch.
-CREATE OR REPLACE FUNCTION private.track_trade_scan_revision()
+-- Canonical SQL source for private.track_trade_input_revision.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION private.track_trade_input_revision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE changed boolean; scope_query text; selected_scope text; columns text:=TG_ARGV[0];
+DECLARE changed boolean; scope_query text; selected_scope text; scope_value text; columns text:=TG_ARGV[0]; local_revision text;
+  scope_prefix text:=CASE WHEN TG_NARGS>=3 AND NULLIF(TG_ARGV[2],'') IS NOT NULL THEN TG_ARGV[2] ELSE '' END;
 BEGIN
+  IF TG_LEVEL='ROW' THEN
+    IF TG_TABLE_NAME='players' THEN
+      local_revision:=NULLIF(current_setting('pancake.trade_player_revision',true),'');
+      PERFORM set_config('pancake.trade_player_revision',(COALESCE(local_revision::bigint,0)+1)::text,true);
+      IF local_revision IS NOT NULL THEN RETURN NULL; END IF;
+    END IF;
+    INSERT INTO private.trade_input_revisions AS current(source,scope,writer,revision)
+      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,'',pg_backend_pid(),1)
+      ON CONFLICT(source,scope,writer) DO UPDATE SET revision=current.revision+1;
+    RETURN NULL;
+  END IF;
+  IF TG_TABLE_SCHEMA='analytics' AND pg_trigger_depth()>1 THEN RETURN NULL; END IF;
   IF TG_OP='UPDATE' THEN
     changed:=false;
-    EXECUTE format('SELECT EXISTS(SELECT %s FROM trade_new EXCEPT SELECT %s FROM trade_old) OR EXISTS(SELECT %s FROM trade_old EXCEPT SELECT %s FROM trade_new)',
-      columns,columns,columns,columns) INTO changed;
+    IF TG_TABLE_NAME IN ('player_projections','fantasypros_projection_rows','sleeper_projection_rows') THEN
+      SELECT (SELECT max(fetched_at) FROM trade_new) IS DISTINCT FROM (SELECT max(fetched_at) FROM trade_old) INTO changed;
+    END IF;
+    IF NOT changed THEN
+      IF TG_TABLE_NAME='players' THEN
+        SELECT EXISTS(SELECT id,display_name,first_name,last_name,nba_team,position,eligible_positions,injury_status,years_exp,headshot_url,nba_id FROM trade_new EXCEPT SELECT id,display_name,first_name,last_name,nba_team,position,eligible_positions,injury_status,years_exp,headshot_url,nba_id FROM trade_old)
+          OR EXISTS(SELECT id,display_name,first_name,last_name,nba_team,position,eligible_positions,injury_status,years_exp,headshot_url,nba_id FROM trade_old EXCEPT SELECT id,display_name,first_name,last_name,nba_team,position,eligible_positions,injury_status,years_exp,headshot_url,nba_id FROM trade_new) INTO changed;
+      ELSIF TG_TABLE_NAME='player_game_stats' THEN
+        SELECT EXISTS(SELECT id,game_id,player_id,season_year,minutes_played,points,rebounds,assists,steals,blocks,turnovers,three_pointers_made,field_goals_made,field_goals_attempted,free_throws_made,free_throws_attempted,double_double,triple_double,did_not_play FROM trade_new EXCEPT SELECT id,game_id,player_id,season_year,minutes_played,points,rebounds,assists,steals,blocks,turnovers,three_pointers_made,field_goals_made,field_goals_attempted,free_throws_made,free_throws_attempted,double_double,triple_double,did_not_play FROM trade_old) INTO changed;
+      ELSIF TG_TABLE_NAME='player_projections' THEN
+        SELECT EXISTS(SELECT id,player_id,season_year,week_number,projected_stat_points,projected_rebounds,projected_assists,projected_steals,projected_blocks,projected_three_pointers_made,projected_turnovers,projected_field_goals_made,projected_field_goals_attempted,projected_free_throws_made,projected_free_throws_attempted,projected_double_doubles,projected_triple_doubles,fetched_at FROM trade_new EXCEPT SELECT id,player_id,season_year,week_number,projected_stat_points,projected_rebounds,projected_assists,projected_steals,projected_blocks,projected_three_pointers_made,projected_turnovers,projected_field_goals_made,projected_field_goals_attempted,projected_free_throws_made,projected_free_throws_attempted,projected_double_doubles,projected_triple_doubles,fetched_at FROM trade_old) INTO changed;
+      ELSE
+        EXECUTE format('SELECT EXISTS(SELECT %s FROM trade_new EXCEPT SELECT %s FROM trade_old) OR EXISTS(SELECT %s FROM trade_old EXCEPT SELECT %s FROM trade_new)',
+          columns,columns,columns,columns) INTO changed;
+      END IF;
+    END IF;
     IF NOT changed THEN RETURN NULL; END IF;
   ELSIF TG_OP<>'TRUNCATE' THEN
     EXECUTE format('SELECT EXISTS(SELECT 1 FROM %I)',CASE WHEN TG_OP='DELETE' THEN 'trade_old' ELSE 'trade_new' END) INTO changed;
     IF NOT changed THEN RETURN NULL; END IF;
   END IF;
   IF TG_NARGS<2 OR TG_OP='TRUNCATE' THEN
-    INSERT INTO private.trade_scan_revisions AS current(source,scope,writer,revision)
-      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,'',0,1)
+    INSERT INTO private.trade_input_revisions AS current(source,scope,writer,revision)
+      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,'',pg_backend_pid(),1)
       ON CONFLICT(source,scope,writer) DO UPDATE SET revision=current.revision+1;
     RETURN NULL;
   ELSE
     scope_query:=CASE WHEN TG_OP<>'INSERT' THEN format('SELECT %I::text FROM trade_old',TG_ARGV[1]) ELSE '' END
       ||CASE WHEN TG_OP='UPDATE' THEN ' UNION ' ELSE '' END
       ||CASE WHEN TG_OP<>'DELETE' THEN format('SELECT %I::text FROM trade_new',TG_ARGV[1]) ELSE '' END;
+    IF TG_NARGS>=6 THEN
+      scope_query:=format('SELECT DISTINCT related.%I::text AS scope FROM %s related WHERE related.%I::text IN (SELECT scope FROM (%s) AS affected(scope)) AND related.%I IS NOT NULL',
+        TG_ARGV[5],TG_ARGV[3],TG_ARGV[4],scope_query,TG_ARGV[5]);
+    END IF;
   END IF;
   FOR selected_scope IN EXECUTE 'SELECT DISTINCT scope FROM ('||scope_query||') AS affected(scope) ORDER BY scope' LOOP
-    INSERT INTO private.trade_scan_revisions AS current(source,scope,writer,revision)
-      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,selected_scope,0,1)
+    scope_value:=scope_prefix||selected_scope;
+    INSERT INTO private.trade_input_revisions AS current(source,scope,writer,revision)
+      VALUES(TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,scope_value,pg_backend_pid(),1)
       ON CONFLICT(source,scope,writer) DO UPDATE SET revision=current.revision+1;
   END LOOP;
   RETURN NULL;
 END;
 $$;
-REVOKE ALL ON FUNCTION private.track_trade_scan_revision() FROM PUBLIC,anon,authenticated,service_role;
 
 
 DO $$
 DECLARE target record; arguments text; event_name text; transition text;
 BEGIN
   FOR target IN SELECT * FROM (VALUES
-    ('public.trades','*','league_id'),
-    ('public.trade_items','*',NULL),
-    ('public.draft_picks','id,league_id,season_year,round,current_owner_id,original_owner_id,predicted_trade_value,predicted_value_bands,prediction_version,prediction_source_sha256','league_id'),
-    ('public.snake_draft_picks','id,draft_pick_id,draft_id,pick_in_round,picked_at',NULL),
-    ('public.league_members','id,league_id,user_id,team_name','league_id'),
-    ('public.faab_balances','id,league_id,league_season_id,member_id,balance','league_id'),
-    ('public.leagues','id,roster_size,scoring_settings,faab_starting_budget,future_pick_years,deleted_at','id'),
-    ('public.league_seasons','id,league_id,season_year,is_current','league_id'),
-    ('private.screen_refresh_queue','league_id,league_season_id,averages_initialized','league_id')
-  ) AS targets(relation,columns,scope) LOOP
-    arguments:=quote_literal(target.columns)||CASE WHEN target.scope IS NULL THEN '' ELSE ','||quote_literal(target.scope) END;
+    ('public.trades','*','league_id','scan:',NULL,NULL,NULL),
+    ('public.trade_items','*','trade_id','scan:','public.trades','id','league_id'),
+    ('public.draft_picks','id,league_id,season_year,round,current_owner_id,original_owner_id,predicted_trade_value,predicted_value_bands,prediction_version,prediction_source_sha256','league_id','scan:',NULL,NULL,NULL),
+    ('public.snake_draft_picks','*','draft_id','scan:','public.drafts','id','league_id'),
+    ('public.league_members','id,league_id,user_id,team_name','league_id','scan:',NULL,NULL,NULL),
+    ('public.faab_balances','*','league_id','scan:',NULL,NULL,NULL),
+    ('public.leagues','id,roster_size,scoring_settings,faab_starting_budget,future_pick_years,deleted_at','id','scan:',NULL,NULL,NULL),
+    ('public.league_seasons','id,league_id,season_year,is_current','league_id','scan:',NULL,NULL,NULL),
+    ('private.screen_refresh_queue','league_id,league_season_id,averages_initialized','league_id','scan:',NULL,NULL,NULL)
+  ) AS targets(relation,columns,scope,prefix,join_table,join_key,join_value) LOOP
+    arguments:=quote_literal(target.columns)||','||quote_literal(target.scope)||','||quote_literal(target.prefix)
+      ||CASE WHEN target.join_table IS NULL THEN '' ELSE ','||quote_literal(target.join_table)||','||quote_literal(target.join_key)||','||quote_literal(target.join_value) END;
     FOREACH event_name IN ARRAY ARRAY['INSERT','UPDATE','DELETE','TRUNCATE'] LOOP
       transition:=CASE event_name
         WHEN 'INSERT' THEN 'REFERENCING NEW TABLE AS trade_new'
         WHEN 'UPDATE' THEN 'REFERENCING OLD TABLE AS trade_old NEW TABLE AS trade_new'
         WHEN 'DELETE' THEN 'REFERENCING OLD TABLE AS trade_old' ELSE '' END;
-      EXECUTE format('CREATE TRIGGER %I AFTER %s ON %s %s FOR EACH STATEMENT %s EXECUTE FUNCTION private.track_trade_scan_revision(%s)',
+      EXECUTE format('CREATE TRIGGER %I AFTER %s ON %s %s FOR EACH STATEMENT %s EXECUTE FUNCTION private.track_trade_input_revision(%s)',
         'trade_input_'||lower(event_name),event_name,target.relation,transition,'',arguments);
     END LOOP;
   END LOOP;
@@ -5893,7 +5888,7 @@ REVOKE ALL ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public
   public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.defer_pick_batch_item(bigint,bigint),public.pick_refresh_dashboard(),public.record_pick_coverage_alerts(timestamptz),
   public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint),
-  public.queue_trade_estimate_reanalysis(text,bigint)
+  public.queue_trade_estimate_reanalysis(text,bigint,uuid)
 FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint),
   public.enqueue_pick_prediction_refresh(text),public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
@@ -5901,7 +5896,7 @@ GRANT EXECUTE ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),pub
   public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.defer_pick_batch_item(bigint,bigint),public.pick_refresh_dashboard(),public.record_pick_coverage_alerts(timestamptz),
   public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint),
-  public.queue_trade_estimate_reanalysis(text,bigint) TO service_role;
+  public.queue_trade_estimate_reanalysis(text,bigint,uuid) TO service_role;
 REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_pick_slot_inputs(uuid,boolean),
   public.complete_pick_prediction_refresh(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_pick_slot_inputs(uuid,boolean),

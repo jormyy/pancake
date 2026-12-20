@@ -1,3 +1,5 @@
+import { supabase } from '../_shared/supabase.ts'
+import { throwDb } from '../_shared/apiRuntime.ts'
 import { requireInternalFunctionAuth } from '../_shared/auth.ts'
 import { runEdgeInvocation } from '../_shared/syncRuns.ts'
 import { json, readJsonObject, uuidField } from '../_shared/apiRuntime.ts'
@@ -13,8 +15,16 @@ export async function handleTradeEstimateWork(req: Request): Promise<Response> {
     if (body.reanalysisVersion === TRADE_FORMULA_VERSION) {
       const workKey = req.headers.get('x-pancake-work-id')
       const workId = workKey && /^[1-9]\d*$/.test(workKey) ? Number(workKey) : null
-      return json({ ok: true, ...await reanalyzeTradeEstimates(
-        typeof body.runVersion === 'string' ? body.runVersion : undefined,
+      const runVersion = typeof body.runVersion === 'string' ? body.runVersion : undefined
+      if (typeof body.seekAfterTrade === 'string') {
+        const { data, error } = await supabase.rpc('queue_trade_estimate_reanalysis', {
+          p_run: runVersion ?? 'onenumber-trade-curve-v6', p_exclude_work_id: workId, p_after: body.seekAfterTrade,
+        })
+        if (error) throwDb(error)
+        if (Number(data) < 0) throw new Error('Trade re-analysis recovery is exhausted for every missing target.')
+        return json({ ok: true, queued: Number(data) > 0 })
+      }
+      return json({ ok: true, ...await reanalyzeTradeEstimates(runVersion,
         typeof body.targetTradeId === 'string' ? body.targetTradeId : null, workId) })
     }
     await createSubmittedTradeEstimate(uuidField(body, 'tradeId'))

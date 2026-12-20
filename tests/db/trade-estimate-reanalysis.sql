@@ -184,9 +184,9 @@ BEGIN
   PERFORM pg_temp.check_rules(public.get_trade_estimate_reanalysis_inputs(withdrawn,'eligibility-run') IS NULL
     AND public.save_trade_estimate_reanalysis(withdrawn,'{"teams":[],"assets":[]}'::jsonb,'{"teams":[],"assets":[]}'::jsonb,'eligibility-run') IS NULL,
     'an expired target is also skipped without raising');
-  PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE')
-    AND NOT has_function_privilege('anon','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE')
-    AND has_function_privilege('service_role','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE'),
+  PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','public.queue_trade_estimate_reanalysis(text,bigint,uuid)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.queue_trade_estimate_reanalysis(text,bigint,uuid)','EXECUTE')
+    AND has_function_privilege('service_role','public.queue_trade_estimate_reanalysis(text,bigint,uuid)','EXECUTE'),
     'queue reanalysis is executable only by service_role');
 END;
 $$;

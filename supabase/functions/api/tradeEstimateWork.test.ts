@@ -104,7 +104,7 @@ Deno.test('reanalysis honors a target work item and excludes its running caller'
   assert.equal(batchCalls, batches)
   assert.equal(inputCalls - inputs, 1)
   assert.equal(lastInputTrade, target)
-  assert.deepEqual(lastQueueArgs, { p_run: 'target-run', p_exclude_work_id: 77 })
+  assert.deepEqual(lastQueueArgs, { p_run: 'target-run', p_exclude_work_id: 77, p_after: target })
 })
 
 Deno.test('reanalysis skips withdrawn targets and still queues the next target', async () => {
@@ -118,7 +118,7 @@ Deno.test('reanalysis skips withdrawn targets and still queues the next target',
   assert.equal((await response.json()).updated, 0)
   assert.equal(inputCalls - inputs, 1)
   assert.equal(queueCalls - calls, 1)
-  assert.deepEqual(lastQueueArgs, { p_run: 'withdrawn-run', p_exclude_work_id: 88 })
+  assert.deepEqual(lastQueueArgs, { p_run: 'withdrawn-run', p_exclude_work_id: 88, p_after: target })
   withdrawnTarget = null
 })
 
@@ -143,7 +143,7 @@ Deno.test('reanalysis surfaces durable exhaustion when the queue returns minus o
     body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'exhausted-run', targetTradeId: target }) })),
     /Trade re-analysis recovery is exhausted/)
   assert.equal(queueCalls - calls, 1)
-  assert.deepEqual(lastQueueArgs, { p_run: 'exhausted-run', p_exclude_work_id: 100 })
+  assert.deepEqual(lastQueueArgs, { p_run: 'exhausted-run', p_exclude_work_id: 100, p_after: target })
   queueExhausted = false
 })
 

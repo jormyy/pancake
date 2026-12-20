@@ -124,6 +124,7 @@ export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_V
       try {
         const response = await supabase.rpc('queue_trade_estimate_reanalysis', {
           p_run: runVersion, p_exclude_work_id: excludeWorkId,
+          ...(targetTradeId ? { p_after: targetTradeId } : {}),
         })
         if (response.error) throwDb(response.error)
         if (Number(response.data) < 0) {

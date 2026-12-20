@@ -1,7 +1,8 @@
 -- Compact pricing epoch for one season scan. Context, intraday temporal boundaries and recorded input revisions
 -- replace the unbounded open-trade/asset aggregation; triggers on trade, pick, member, balance, league and
 
--- screen inputs advance trade_input_revisions so every page and consumption joins one bounded epoch.
+-- screen inputs advance the existing scoped trade_input_revisions (scan: prefixed scopes for trade tables) so every
+-- page and consumption joins one bounded epoch without changing per-trade fingerprints.
 CREATE OR REPLACE FUNCTION private.trade_revaluation_source_version(p_season_id uuid)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH context AS MATERIALIZED (
@@ -29,13 +30,9 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     SELECT jsonb_agg(jsonb_build_array(source,scope,revision) ORDER BY source,scope) AS value FROM (
       SELECT source,scope,sum(revision)+CASE WHEN source='public.players' AND scope=''
         THEN GREATEST(COALESCE(NULLIF(current_setting('pancake.trade_player_revision',true),'')::bigint,0)-1,0) ELSE 0 END AS revision
-      FROM (
-        SELECT source,scope,revision FROM private.trade_input_revisions,context
-          WHERE scope IN ('',context.league_id::text,context.id::text)
-        UNION ALL
-        SELECT source,scope,revision FROM private.trade_scan_revisions,context
-          WHERE scope IN ('',context.league_id::text,context.id::text)
-      ) revisions
+      FROM private.trade_input_revisions,context
+        WHERE scope IN ('',context.league_id::text,context.id::text,
+          'scan:'||context.league_id::text,'scan:'||context.id::text)
       GROUP BY source,scope) source
   )
   SELECT md5(jsonb_build_array('trade-scan-v3',to_jsonb(context),temporal.value,
