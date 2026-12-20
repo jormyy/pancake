@@ -1016,7 +1016,7 @@ BEGIN
   INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
     recovery_attempts,recovery_basis,updated_at)
     VALUES('daily',day,'',blocked.league_id,true,1,
-      'daily:'||day||':'||blocked_rev::text||':'||private.pick_band_digest(blocked.league_id)||'|9|1',
+      day||'::'||blocked_rev::text||':'||private.pick_band_digest(blocked.league_id)||'|9|1',
       now()-interval '2 hours'),
       ('daily',day,'',gap.league_id,true,0,NULL,now());
   PERFORM private.pick_reconcile_page('daily',day,'',1);
@@ -1045,7 +1045,7 @@ BEGIN
   INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,
     band_basis,recovery_attempts,recovery_basis)
     VALUES('daily',day,'',f.league_id,true,'history',cursor,digest,3,
-      'daily:'||day||':'||rev::text||':'||digest||'|9|3');
+      day||'::'||rev::text||':'||digest||'|3|3');
   INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
     VALUES('pick-slot-projections','r43-final-history',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','historyAfter',cursor::text),
@@ -1054,10 +1054,10 @@ BEGIN
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>current_work AND attempt_after=3
-    AND basis_after LIKE '%|9|3|1' AND band_after=digest
+    AND basis_after LIKE '%|3|3|1' AND band_after=digest
     AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.status='pending'
       AND item.payload->>'historyStage'='history'),
-    'a pre-save budget yield on the next history item of a final recovery preserves its basis and stage');
+    'a pre-save budget yield on the next history item of a third same-basis recovery preserves its basis and stage');
   first_id:=returned;
   FOR round IN 1..3 LOOP
     UPDATE private.work_items SET status='succeeded',lease_token=NULL,lease_until=NULL,completed_at=now()
@@ -1069,11 +1069,42 @@ BEGIN
   END LOOP;
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=3 AND basis_after LIKE '%|9|3|3'
+  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=3 AND basis_after LIKE '%|3|3|3'
     AND band_after=digest AND current_work<>first_id
     AND (SELECT count(*)=1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status IN ('pending','running','failed')),
-    'the pre-save deferral bound stops without resetting the admitted basis proof');
+    'the pre-save deferral bound stops without resetting the admitted third-attempt basis proof');
+END;
+$$;
+DO $$
+DECLARE f record; day text:='2093-04-09'; current_work bigint; current_token uuid:=gen_random_uuid();
+  returned bigint; attempt_after integer; basis_after text; band_after text; digest text; rev bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,
+    projected_slot,projected_slot_odds,slot_projection_version,slot_projected_at)
+    VALUES(gen_random_uuid(),f.league_id,2093,1,f.member_ids[1],f.member_ids[1],1,ARRAY[1,0,0]::real[],'slot-sim-v1',now());
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  SELECT private.pick_band_digest(f.league_id) INTO digest;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,
+    band_basis,recovery_attempts,recovery_basis)
+    VALUES('daily',day,'',f.league_id,true,digest,2,
+      day||'::'||rev::text||':'||digest||'|9|2');
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r43-final-current',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',current_token,now()+interval '5 minutes')
+    RETURNING id INTO current_work;
+  returned:=public.continue_pick_history(current_work,NULL,NULL,'current',0);
+  SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
+    FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(returned IS NOT NULL AND returned<>current_work AND attempt_after=2
+    AND basis_after LIKE '%|9|2|1' AND band_after=digest
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=returned AND item.status='pending'
+      AND item.payload->>'historyStage'='current'),
+    'a pre-save budget yield on a current item with ninth-total second-basis recovery preserves its basis and stage');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;

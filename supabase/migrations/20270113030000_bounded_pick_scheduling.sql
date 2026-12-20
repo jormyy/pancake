@@ -1929,8 +1929,7 @@ BEGIN
     IF FOUND THEN
       v_stored_total:=COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0);
       v_same_basis:=progress.recovery_basis IS NOT NULL AND progress.recovery_basis LIKE
-        (CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END)||':'||v_revision||':'
-        ||v_generation||':'||COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+        v_revision||':'||v_generation||':'||COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
           WHERE rev.league_id=item.league_id),0)::text||':'||private.pick_band_digest(item.league_id)||'|%';
       v_at_cap:=v_stored_total>=9 OR (v_same_basis
         AND COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',3),'')::integer,
