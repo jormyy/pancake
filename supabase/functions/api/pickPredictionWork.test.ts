@@ -318,7 +318,6 @@ Deno.test('a daily history continuation carries its source and resumes under its
   assert.equal(outcomes[0].p_stale, 'source')
 })
 
-// the real API router routes each worker URL to its handler without direct-wrapper substitution.
 Deno.test('the real API router routes both pick worker URLs', async () => {
   const { handleApiRoute: route } = await import('./router.ts')
   reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])

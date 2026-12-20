@@ -17,7 +17,7 @@ const measuredRuntime: PickWorkerRuntime = {
 const unavailableRuntime: PickWorkerRuntime = { cpuUsage: () => ({ user: 0, system: 0 }), now: () => 0 }
 const cpuUnavailableBudget: PickWorkBudget = { canContinue: () => false, cpuAvailable: () => false, hasWallHeadroom: () => true }
 
-// PANC-61 part 2: an already-spent invocation must persist its history cursor before reading or pricing another page.
+// An already-spent invocation must persist its history cursor before reading or pricing another page.
 Deno.test('history publishes a continuation before reading when its invocation has no budget', async () => {
   const calls: { name: string; args: Record<string, unknown> }[] = []
   const result = await repriceLeagueHistory(async (name, args = {}) => {
@@ -29,7 +29,7 @@ Deno.test('history publishes a continuation before reading when its invocation h
   assert.deepEqual(calls, [{ name: 'continue_pick_history', args: { p_work_id: 42, p_after: null, p_source_version: 'source-a', p_stage: 'history', p_retries: 0 } }])
 })
 
-// PANC-61 part 2: six small units are a ceiling, and every child finishes under the parent's queue lease.
+// Six small units are a ceiling, and every child finishes under the parent's queue lease.
 Deno.test('bounded batches stop after six units and finish every attached item', async () => {
   let next = 43
   const calls: string[] = []
@@ -79,7 +79,7 @@ Deno.test('a reused CPU baseline uses the native delta and the 400 ms cutoff', a
   assert.equal(outcomes[1].p_cpu_ms, 1)
 })
 
-// PANC-67's approved fallback: the known zero-returning clock cannot budget another league or measure CPU.
+// A known zero-returning clock cannot budget another league or measure CPU.
 Deno.test('unavailable CPU records null and stops before claiming another league', async () => {
   const outcomes: Record<string, unknown>[] = []
   let claims = 0
@@ -98,7 +98,7 @@ Deno.test('unavailable CPU records null and stops before claiming another league
   assert.equal(outcomes[0].p_cpu_ms, null)
 })
 
-// PANC-61 part 2: an unsupported dimension is recorded against only its own unit; ordinary failures still propagate.
+// An unsupported dimension is recorded against only its own unit; ordinary failures still propagate.
 Deno.test('an unsupported unit does not prevent the next queued unit or get reported as a lease failure', async () => {
   const outcomes: Record<string, unknown>[] = []
   let claimed = false
@@ -125,7 +125,7 @@ Deno.test('an unsupported unit does not prevent the next queued unit or get repo
   assert.equal(outcomes[1].p_unsupported, null)
 })
 
-// PANC-67's fallback prices one existing history page, then durably stops instead of trusting the zero clock.
+// The fallback prices one existing history page, then durably stops instead of trusting the zero clock.
 Deno.test('unavailable CPU allows one 128-pick history stage before continuation', async () => {
   const source = JSON.parse(Deno.readTextFileSync(new URL('../../../tests/fixtures/pick-slot-input.json', import.meta.url)))
   const after = source.picks[0].id as string
@@ -207,7 +207,7 @@ Deno.test('unavailable history retries carry their spent count across yields', a
   }, league, 'fixture', 42, null, cpuUnavailableBudget, 2), /Historical pick prices stayed stale/)
 })
 
-// PANC-67 approved fallback: cold and reused daily/source invocations both stop after one unit with NULL CPU.
+// Cold and reused daily/source invocations both stop after one unit with NULL CPU.
 Deno.test('unavailable CPU fallback covers cold and reused daily and source invocations', async () => {
   for (const kind of ['pick-slot-projections', 'pick-predictions'] as const) {
     for (let invocation = 0; invocation < 2; invocation++) {
@@ -238,7 +238,7 @@ Deno.test('unavailable CPU fallback covers cold and reused daily and source invo
 
 // work admitted before the ceiling is rechecked after a slow claim; the untouched child returns to
 // due work without spending an attempt or recording a failure.
-Deno.test('a slow claim past the approved wall ceiling defers the claimed child without charging failure', async () => {
+Deno.test('a slow claim past the wall ceiling defers the claimed child without charging failure', async () => {
   let calls = 0
   let now = 0
   const runtime: PickWorkerRuntime = { cpuUsage: previous => previous ? { user: 500, system: 0 } : { user: 1_000, system: 0 }, now: () => now }

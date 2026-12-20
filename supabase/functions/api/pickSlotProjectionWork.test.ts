@@ -120,7 +120,6 @@ Deno.test('a daily history continuation resumes under its carried source', async
   historyPage = null
 })
 
-// the real API router routes the daily slot worker URL to its handler.
 Deno.test('the real API router routes the daily slot worker URL', async () => {
   const { handleApiRoute: route } = await import('./router.ts')
   calls.length = 0

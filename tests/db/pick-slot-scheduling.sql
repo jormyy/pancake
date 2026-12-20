@@ -1,7 +1,7 @@
 BEGIN;
 \ir rules-support.sql
 SELECT set_config('request.jwt.claim.role','service_role',true);
--- Approved PANC-61 part 2: indexed admission and completion, bounded history writes, and one shared background lease.
+-- Indexed admission and completion, bounded history writes, and one shared background lease.
 CREATE TEMP TABLE scheduling_fixture AS SELECT f.*,ARRAY[]::uuid[] AS pick_ids,NULL::uuid AS used_pick,NULL::bigint AS work_id,
   'scheduler-source'::text AS source FROM pg_temp.rules_fixture(3,2093) f;
 DO $$
