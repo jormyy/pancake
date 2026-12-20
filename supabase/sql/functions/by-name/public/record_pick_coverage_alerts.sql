@@ -4,17 +4,20 @@ CREATE OR REPLACE FUNCTION public.record_pick_coverage_alerts(p_now timestamptz 
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE line record; recorded integer:=0; due_day date; due_at timestamptz; v_zone text; v_offset interval;
 BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0));
+  -- Never wait behind dispatch holding run rows: a concurrent poll skips and retries on the next minute tick.
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0)) THEN RETURN 0; END IF;
   FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
     UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
       WHERE path=line.path AND revision=line.revision AND generation=line.generation
-        AND alert_state IS DISTINCT FROM line.alert;
+        AND alert_state IS DISTINCT FROM line.alert
+        AND NOT (COALESCE(alert_state,'') IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
+          AND line.alert NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted'));
     IF FOUND THEN
       INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
         VALUES('pick-coverage-alert','failed',p_now,p_now,0,
           left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
       recorded:=recorded+1;
-    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted') THEN
+    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
       UPDATE private.pick_refresh_runs SET alert_notified_at=now(),updated_at=now()
         WHERE path=line.path AND revision=line.revision AND generation=line.generation
           AND alert_state=line.alert AND alert_notified_at IS NULL;
@@ -31,7 +34,7 @@ BEGIN
   -- owning workflow clears them.
   UPDATE private.pick_refresh_runs run SET alert_state=NULL,alerted_at=NULL,alert_notified_at=NULL,updated_at=now()
     WHERE run.alert_state IS NOT NULL
-      AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted')
+      AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
       AND (run.completed_at IS NOT NULL
         OR EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
           WHERE current_line.path=run.path AND current_line.revision=run.revision

@@ -57,9 +57,9 @@ BEGIN
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
     coordinator_retry_pending=CASE WHEN new_units>0 THEN false ELSE coordinator_retry_pending END,
-    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='daily' AND revision=run_day::text;
   -- When the scan is complete and no league unit remains, apply the shared completion rule before closing the day.
@@ -67,9 +67,9 @@ BEGIN
     AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status IN ('pending','running','failed')) THEN
     IF private.pick_reconcile_page('daily',run_day::text,'',32) THEN
       UPDATE private.pick_refresh_runs day SET completed_at=now(),coordinator_failures=0,coordinator_retry_pending=false,
-        alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+        alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+        alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
         updated_at=now()
         WHERE day.path='daily' AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL;
     END IF;

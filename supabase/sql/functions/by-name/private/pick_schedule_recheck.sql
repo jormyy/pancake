@@ -3,7 +3,7 @@
 CREATE OR REPLACE FUNCTION private.pick_schedule_recheck(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_stored text; v_expected_source text;
-  v_work bigint;
+  v_work bigint; v_old_terminal text; v_old_changed bigint;
 BEGIN
   -- Match the stable run-before-progress lock order used by saves and terminal outcomes.
   PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=p_path AND run.revision=p_revision
@@ -67,12 +67,30 @@ BEGIN
   IF p_path='daily' THEN
     SELECT state.content_sha256 INTO v_expected_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_expected_source IS NOT NULL THEN
-      UPDATE private.pick_refresh_league_progress progress SET stage='current',stage_cursor=NULL,
-        source_version=NULL,priced_revision_min=NULL,priced_revision_max=NULL,validated=0,validated_ids='{}'::uuid[],
-        decision=NULL,terminal_state=NULL,band_basis='reset',updated_at=now()
+      SELECT progress.terminal_state,progress.changed INTO v_old_terminal,v_old_changed
+        FROM private.pick_refresh_league_progress progress
         WHERE progress.path='daily' AND progress.revision=p_revision AND progress.generation=''
           AND progress.league_id=p_league_id
-          AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_expected_source;
+          AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_expected_source
+        FOR UPDATE;
+      IF FOUND THEN
+        IF v_old_terminal IS NOT NULL THEN
+          -- Reverse the prior terminal contribution atomically before clearing it so one league is never counted twice.
+          UPDATE private.pick_refresh_runs run SET
+            processed=run.processed-CASE WHEN v_old_terminal='processed' THEN 1 ELSE 0 END,
+            unchanged=run.unchanged-CASE WHEN v_old_terminal='processed' AND v_old_changed=0 THEN 1 ELSE 0 END,
+            stale=run.stale-CASE WHEN v_old_terminal='stale' THEN 1 ELSE 0 END,
+            failed=run.failed-CASE WHEN v_old_terminal='failed' THEN 1 ELSE 0 END,
+            unsupported=run.unsupported-CASE WHEN v_old_terminal='unsupported' THEN 1 ELSE 0 END,
+            updated_at=now()
+            WHERE run.path='daily' AND run.revision=p_revision AND run.generation='';
+        END IF;
+        UPDATE private.pick_refresh_league_progress progress SET stage='current',stage_cursor=NULL,
+          source_version=NULL,priced_revision_min=NULL,priced_revision_max=NULL,validated=0,validated_ids='{}'::uuid[],
+          decision=NULL,terminal_state=NULL,band_basis='reset',updated_at=now()
+          WHERE progress.path='daily' AND progress.revision=p_revision AND progress.generation=''
+            AND progress.league_id=p_league_id;
+      END IF;
     END IF;
   END IF;
   v_decision:=private.pick_recovery_allowance(p_path,p_revision,p_generation,p_league_id);

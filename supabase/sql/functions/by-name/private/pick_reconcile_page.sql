@@ -143,7 +143,10 @@ BEGIN
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_page_count>=v_scan_limit AND v_more THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
@@ -167,12 +170,18 @@ BEGIN
     -- The run row is locked for the whole pass and the starting sequence must still be current, so an
     -- interleaved correction can never be certified by an older prefix.
     UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path=p_path AND revision=p_revision AND recheck_seq=v_start_seq;
     RETURN FOUND;
   END IF;
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-    reconcile_start_seq=recheck_seq,coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+    reconcile_start_seq=recheck_seq,coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN

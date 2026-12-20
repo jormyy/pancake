@@ -525,7 +525,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.pick_schedule_recheck(p_path text,p_revision text,p_generation text,p_league_id uuid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_state jsonb; v_decision jsonb; v_attempt integer; v_total integer; v_stored text; v_expected_source text;
-  v_work bigint;
+  v_work bigint; v_old_terminal text; v_old_changed bigint;
 BEGIN
   -- Match the stable run-before-progress lock order used by saves and terminal outcomes.
   PERFORM 1 FROM private.pick_refresh_runs run WHERE run.path=p_path AND run.revision=p_revision
@@ -589,12 +589,30 @@ BEGIN
   IF p_path='daily' THEN
     SELECT state.content_sha256 INTO v_expected_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_expected_source IS NOT NULL THEN
-      UPDATE private.pick_refresh_league_progress progress SET stage='current',stage_cursor=NULL,
-        source_version=NULL,priced_revision_min=NULL,priced_revision_max=NULL,validated=0,validated_ids='{}'::uuid[],
-        decision=NULL,terminal_state=NULL,band_basis='reset',updated_at=now()
+      SELECT progress.terminal_state,progress.changed INTO v_old_terminal,v_old_changed
+        FROM private.pick_refresh_league_progress progress
         WHERE progress.path='daily' AND progress.revision=p_revision AND progress.generation=''
           AND progress.league_id=p_league_id
-          AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_expected_source;
+          AND progress.source_version IS NOT NULL AND progress.source_version IS DISTINCT FROM v_expected_source
+        FOR UPDATE;
+      IF FOUND THEN
+        IF v_old_terminal IS NOT NULL THEN
+          -- Reverse the prior terminal contribution atomically before clearing it so one league is never counted twice.
+          UPDATE private.pick_refresh_runs run SET
+            processed=run.processed-CASE WHEN v_old_terminal='processed' THEN 1 ELSE 0 END,
+            unchanged=run.unchanged-CASE WHEN v_old_terminal='processed' AND v_old_changed=0 THEN 1 ELSE 0 END,
+            stale=run.stale-CASE WHEN v_old_terminal='stale' THEN 1 ELSE 0 END,
+            failed=run.failed-CASE WHEN v_old_terminal='failed' THEN 1 ELSE 0 END,
+            unsupported=run.unsupported-CASE WHEN v_old_terminal='unsupported' THEN 1 ELSE 0 END,
+            updated_at=now()
+            WHERE run.path='daily' AND run.revision=p_revision AND run.generation='';
+        END IF;
+        UPDATE private.pick_refresh_league_progress progress SET stage='current',stage_cursor=NULL,
+          source_version=NULL,priced_revision_min=NULL,priced_revision_max=NULL,validated=0,validated_ids='{}'::uuid[],
+          decision=NULL,terminal_state=NULL,band_basis='reset',updated_at=now()
+          WHERE progress.path='daily' AND progress.revision=p_revision AND progress.generation=''
+            AND progress.league_id=p_league_id;
+      END IF;
     END IF;
   END IF;
   v_decision:=private.pick_recovery_allowance(p_path,p_revision,p_generation,p_league_id);
@@ -768,7 +786,10 @@ BEGIN
   v_pass_repair:=v_run.reconcile_repair OR v_repair;
   IF v_page_count>=v_scan_limit AND v_more THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
-      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+      reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
@@ -792,12 +813,18 @@ BEGIN
     -- The run row is locked for the whole pass and the starting sequence must still be current, so an
     -- interleaved correction can never be certified by an older prefix.
     UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
       WHERE path=p_path AND revision=p_revision AND recheck_seq=v_start_seq;
     RETURN FOUND;
   END IF;
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-    reconcile_start_seq=recheck_seq,coordinator_failures=0,coordinator_retry_pending=false,updated_at=now()
+    reconcile_start_seq=recheck_seq,coordinator_failures=0,coordinator_retry_pending=false,
+      alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+      alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
@@ -1735,9 +1762,9 @@ BEGIN
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     coordinator_failures=CASE WHEN new_units>0 THEN 0 ELSE coordinator_failures END,
     coordinator_retry_pending=CASE WHEN new_units>0 THEN false ELSE coordinator_retry_pending END,
-    alert_state=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-    alerted_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-    alert_notified_at=CASE WHEN new_units>0 AND alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+    alert_state=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+    alerted_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+    alert_notified_at=CASE WHEN new_units>0 AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='daily' AND revision=run_day::text;
   -- When the scan is complete and no league unit remains, apply the shared completion rule before closing the day.
@@ -1745,9 +1772,9 @@ BEGIN
     AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status IN ('pending','running','failed')) THEN
     IF private.pick_reconcile_page('daily',run_day::text,'',32) THEN
       UPDATE private.pick_refresh_runs day SET completed_at=now(),coordinator_failures=0,coordinator_retry_pending=false,
-        alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
-        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
-        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
+        alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+        alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,
         updated_at=now()
         WHERE day.path='daily' AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL;
     END IF;
@@ -4549,11 +4576,11 @@ BEGIN
     UPDATE private.pick_refresh_runs run SET
       coordinator_failures=run.coordinator_failures+1,
       coordinator_retry_pending=CASE WHEN run.coordinator_failures<2 THEN true ELSE false END,
-      alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
-        THEN 'source-completion-exhausted' ELSE run.alert_state END,
-      alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+      alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
+        THEN 'coordinator-exhausted' ELSE run.alert_state END,
+      alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
         THEN now() ELSE run.alerted_at END,
-      alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+      alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
         THEN NULL ELSE run.alert_notified_at END,
       updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
@@ -4628,7 +4655,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       WHEN run.path='source' AND (run.alert_state='superseded'
         OR run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR run.generation IS DISTINCT FROM private.pick_source_generation()) THEN NULL
-      WHEN run.alert_state IN ('trade-reanalysis-exhausted','source-completion-exhausted') THEN run.alert_state
+      WHEN run.alert_state IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN run.alert_state
       WHEN run.completed_at IS NOT NULL THEN NULL
       WHEN EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
         WHERE progress.path=run.path AND progress.revision=run.revision AND progress.generation=run.generation
@@ -4666,17 +4693,20 @@ CREATE OR REPLACE FUNCTION public.record_pick_coverage_alerts(p_now timestamptz 
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE line record; recorded integer:=0; due_day date; due_at timestamptz; v_zone text; v_offset interval;
 BEGIN
-  PERFORM pg_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0));
+  -- Never wait behind dispatch holding run rows: a concurrent poll skips and retries on the next minute tick.
+  IF NOT pg_try_advisory_xact_lock(hashtextextended('private.record_pick_coverage_alerts',0)) THEN RETURN 0; END IF;
   FOR line IN SELECT path,revision,generation,alert FROM public.pick_refresh_dashboard() WHERE alert IS NOT NULL LOOP
     UPDATE private.pick_refresh_runs SET alert_state=line.alert,alerted_at=now(),alert_notified_at=now(),updated_at=now()
       WHERE path=line.path AND revision=line.revision AND generation=line.generation
-        AND alert_state IS DISTINCT FROM line.alert;
+        AND alert_state IS DISTINCT FROM line.alert
+        AND NOT (COALESCE(alert_state,'') IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
+          AND line.alert NOT IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted'));
     IF FOUND THEN
       INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
         VALUES('pick-coverage-alert','failed',p_now,p_now,0,
           left(line.alert||': '||line.path||' pick refresh '||line.revision,4000));
       recorded:=recorded+1;
-    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted') THEN
+    ELSIF line.alert IN ('trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted') THEN
       UPDATE private.pick_refresh_runs SET alert_notified_at=now(),updated_at=now()
         WHERE path=line.path AND revision=line.revision AND generation=line.generation
           AND alert_state=line.alert AND alert_notified_at IS NULL;
@@ -4693,7 +4723,7 @@ BEGIN
   -- owning workflow clears them.
   UPDATE private.pick_refresh_runs run SET alert_state=NULL,alerted_at=NULL,alert_notified_at=NULL,updated_at=now()
     WHERE run.alert_state IS NOT NULL
-      AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted')
+      AND run.alert_state NOT IN ('superseded','trade-reanalysis-exhausted','source-completion-exhausted','coordinator-exhausted')
       AND (run.completed_at IS NOT NULL
         OR EXISTS(SELECT 1 FROM public.pick_refresh_dashboard() current_line
           WHERE current_line.path=run.path AND current_line.revision=run.revision
@@ -5068,14 +5098,14 @@ BEGIN
         -- A normal minute tick finds the day already queued or completed; it must not take publication or run
         -- locks, so dispatch cannot wait on this tick behind a foreground invalidation.
         IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-          AND item.key=v_key) THEN
+          AND (item.key=v_key OR (item.payload->>'day'=v_key AND item.status IN ('pending','running','failed')))) THEN
           -- Publication state, run, then admission matches publication, recheck and finish lock order.
           PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
           PERFORM private.ensure_pick_refresh_run('daily',v_key);
           PERFORM 1 FROM private.pick_refresh_runs run
             WHERE run.path='daily' AND run.revision=v_key FOR UPDATE;
           IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
-            AND item.key=v_key) THEN
+            AND (item.key=v_key OR (item.payload->>'day'=v_key AND item.status IN ('pending','running','failed')))) THEN
             v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
             IF v_work IS NULL THEN
               UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()

@@ -286,11 +286,11 @@ BEGIN
     UPDATE private.pick_refresh_runs run SET
       coordinator_failures=run.coordinator_failures+1,
       coordinator_retry_pending=CASE WHEN run.coordinator_failures<2 THEN true ELSE false END,
-      alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
-        THEN 'source-completion-exhausted' ELSE run.alert_state END,
-      alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+      alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
+        THEN 'coordinator-exhausted' ELSE run.alert_state END,
+      alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
         THEN now() ELSE run.alerted_at END,
-      alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
+      alert_notified_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'coordinator-exhausted'
         THEN NULL ELSE run.alert_notified_at END,
       updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
