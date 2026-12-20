@@ -115,12 +115,21 @@ BEGIN
   PERFORM pg_temp.check_rules((result->>'restarted')::boolean AND EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-revaluation-scan'
     AND league_id=f.league_id AND status='pending' AND key LIKE '%:restart:%'),
     'changed inputs before page 2 restart cleanly under a new pass instead of delivering the stale page');
-  DECLARE v_before text:=private.trade_revaluation_source_version(f.season_id); other record; v_after text;
+  DECLARE v_before text:=private.trade_revaluation_source_version(f.season_id); other record; v_after text; mock_pick uuid; mock_draft uuid;
   BEGIN
     SELECT * INTO other FROM pg_temp.rules_fixture(2,9650);
     UPDATE public.leagues SET scoring_settings='{"points":9}' WHERE id=other.league_id;
     v_after:=private.trade_revaluation_source_version(f.season_id);
     PERFORM pg_temp.check_rules(v_after=v_before,'unrelated league writes leave this season source version unchanged');
+    SELECT id INTO mock_pick FROM public.draft_picks WHERE league_id=f.league_id ORDER BY id LIMIT 1;
+    v_before:=private.trade_revaluation_source_version(f.season_id);
+    INSERT INTO public.drafts(id,league_id,league_season_id,draft_type,status,is_mock,rounds)
+      VALUES(gen_random_uuid(),f.league_id,f.season_id,'snake','completed',true,2) RETURNING id INTO mock_draft;
+    INSERT INTO public.snake_draft_picks(draft_id,overall_pick,round,pick_in_round,member_id,draft_pick_id)
+      VALUES(mock_draft,1,1,1,f.member_ids[1],mock_pick);
+    UPDATE public.snake_draft_picks SET pick_in_round=2 WHERE draft_id=mock_draft;
+    v_after:=private.trade_revaluation_source_version(f.season_id);
+    PERFORM pg_temp.check_rules(v_after=v_before,'mock draft writes leave this season source version unchanged');
   END;
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
