@@ -6,6 +6,7 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
+  v_live_revision bigint; v_live_digest text;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
   v_decision jsonb; v_charged boolean:=false; v_reopen_total integer; v_reopen_attempt integer;
@@ -333,9 +334,15 @@ BEGIN
   IF item.payload->>'deferredLease'=item.lease_token::text AND item.payload->>'deferredKey'=v_key
     AND item.payload->'deferredContinuation'->>'historyStage'=v_effective_stage
     AND COALESCE(item.payload->'deferredContinuation'->>'historyAfter','')=COALESCE(v_payload->>'historyAfter','')
-    AND COALESCE(item.payload->'deferredContinuation'->>'sourceVersion','')=COALESCE(v_source,'') THEN
+    AND COALESCE(item.payload->'deferredContinuation'->>'sourceVersion','')=COALESCE(v_source,'')
+    AND COALESCE((item.payload->>'deferredRevision')::bigint,-1)=COALESCE((SELECT rev.revision
+      FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=item.league_id),0)
+    AND item.payload->>'deferredDigest'=private.pick_band_digest(item.league_id) THEN
     RETURN -2;
   END IF;
+  v_live_revision:=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+    WHERE rev.league_id=item.league_id),0);
+  v_live_digest:=private.pick_band_digest(item.league_id);
   IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
@@ -373,7 +380,8 @@ BEGIN
         'count',v_ordinary_count,'until',v_ordinary_until,'basis',v_digest) ELSE NULL END;
     UPDATE private.work_items SET payload=payload||jsonb_build_object('deferredContinuation',v_payload,
       'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,
-      'deferredLease',item.lease_token::text,'deferredCharge',v_deferred_charge)
+      'deferredLease',item.lease_token::text,'deferredCharge',v_deferred_charge,
+      'deferredRevision',v_live_revision,'deferredDigest',v_live_digest)
       WHERE id=p_work_id;
     v_id:=-2;
   ELSE

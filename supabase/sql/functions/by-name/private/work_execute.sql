@@ -21,7 +21,7 @@ BEGIN
     v_payload:=(v_payload-'inputs')||'{"latestInputs":true}'::jsonb;
   END IF;
   IF v_item.kind='trade-revaluation-scan' THEN
-    v_payload:=v_payload||jsonb_build_object('workId',p_id);
+    v_payload:=v_payload||jsonb_build_object('workId',p_id,'workLease',v_item.lease_token::text);
   END IF;
   IF v_item.kind IN ('pick-slot-projections','pick-predictions') AND v_item.league_id IS NOT NULL THEN
     -- Resume owners from the durable per-league progress record rather than a stale queued payload cursor.

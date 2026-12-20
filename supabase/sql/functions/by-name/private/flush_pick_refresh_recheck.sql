@@ -47,13 +47,13 @@ BEGIN
         AND item.status IN ('pending','failed'))
       INTO v_active,v_pending;
   END IF;
-  IF v_run.recheck_seq<=v_run.recheck_scheduled_seq THEN RETURN false; END IF;
+  IF v_run.recheck_seq<=v_run.recheck_scheduled_seq AND NOT v_run.coordinator_retry_pending THEN RETURN false; END IF;
   IF v_active THEN
     -- A pending or retrying coordinator already covers every committed change; a running one may have passed its
     -- read, so leave the dirty sequence for its finish to pick up and schedule a successor.
     IF v_pending THEN
-      UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=v_run.recheck_seq
-        WHERE path=v_run.path AND revision=v_run.revision;
+      UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),
+        coordinator_retry_pending=false WHERE path=v_run.path AND revision=v_run.revision;
     END IF;
     RETURN false;
   END IF;
@@ -70,8 +70,8 @@ BEGIN
         'recheckSeq',v_run.recheck_seq),NULL);
   END IF;
   IF v_work IS NOT NULL THEN
-    UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=v_run.recheck_seq
-      WHERE path=v_run.path AND revision=v_run.revision;
+    UPDATE private.pick_refresh_runs SET recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),
+      coordinator_retry_pending=false WHERE path=v_run.path AND revision=v_run.revision;
     RETURN true;
   END IF;
   RETURN false;

@@ -35,6 +35,7 @@ BEGIN
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
     AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
+    AND v_item.payload->>'scanExhaustedLease'=p_token::text
     AND v_item.status IN ('succeeded','failed','dead') THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
@@ -122,6 +123,9 @@ BEGIN
             AND COALESCE(v_progress.stage,'current')='history')
           OR (v_progress.source_version IS NOT NULL
             AND v_progress.source_version IS DISTINCT FROM COALESCE(v_item.payload->'deferredContinuation'->>'sourceVersion',v_progress.source_version))
+          OR COALESCE((v_item.payload->>'deferredRevision')::bigint,-1)<>COALESCE((SELECT rev.revision
+            FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=v_progress.league_id),0)
+          OR v_item.payload->>'deferredDigest' IS DISTINCT FROM private.pick_band_digest(v_progress.league_id)
           OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
             AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
             AND (v_progress.defer_basis IS NULL
@@ -222,7 +226,7 @@ BEGIN
     IF v_item.league_id IS NULL AND v_item.status='dead' THEN
       UPDATE private.pick_refresh_runs run SET
         coordinator_failures=run.coordinator_failures+1,
-        recheck_seq=CASE WHEN run.coordinator_failures<2 THEN run.recheck_seq+1 ELSE run.recheck_seq END,
+        coordinator_retry_pending=CASE WHEN run.coordinator_failures<2 THEN true ELSE false END,
         alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
           THEN 'source-completion-exhausted' ELSE run.alert_state END,
         alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
@@ -281,7 +285,7 @@ BEGIN
   IF v_item.status='dead' AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NULL THEN
     UPDATE private.pick_refresh_runs run SET
       coordinator_failures=run.coordinator_failures+1,
-      recheck_seq=CASE WHEN run.coordinator_failures<2 THEN run.recheck_seq+1 ELSE run.recheck_seq END,
+      coordinator_retry_pending=CASE WHEN run.coordinator_failures<2 THEN true ELSE false END,
       alert_state=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
         THEN 'source-completion-exhausted' ELSE run.alert_state END,
       alerted_at=CASE WHEN run.coordinator_failures>=2 AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted'
