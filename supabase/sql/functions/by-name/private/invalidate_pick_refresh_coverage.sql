@@ -43,14 +43,7 @@ BEGIN
           OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
           OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
           OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
-          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
-          OR nr.predicted_tier_odds IS DISTINCT FROM orow.predicted_tier_odds
-          OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value
-          OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
-          OR nr.prediction_details IS DISTINCT FROM orow.prediction_details
-          OR nr.prediction_version IS DISTINCT FROM orow.prediction_version
-          OR nr.predicted_at IS DISTINCT FROM orow.predicted_at
-          OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256) THEN
+          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id) THEN
         RETURN NULL;
       END IF;
     ELSIF TG_TABLE_NAME='snake_draft_picks' THEN
@@ -193,6 +186,10 @@ BEGIN
     v_history_changed:=true;
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
+    -- Serialize with release under the publication state: release holds it FOR UPDATE while collecting late
+    -- entrants and rearming, so an invalidation either commits before release gathers entrants or runs after the
+    -- rearm instead of interleaving with a missing progress row. Same lock order as saves and work finish.
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
     -- Lock and advance affected league revisions first in stable order, then update progress, matching the
     -- revision-before-progress order used by saves and terminal coverage work.
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)

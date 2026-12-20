@@ -2403,7 +2403,7 @@ $$;
 -- Release trade re-analysis once per completed publication, only after the indexed scan, every league unit and all
 -- current per-league coverage evidence are done. The run row makes the release once-only; each recoverable gap
 -- gets its own bounded sequence key so a second invalidation has a runnable idempotent successor.
-CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false)
+CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
   v_enqueued bigint; v_scope record; v_scan bigint;
@@ -2422,7 +2422,10 @@ BEGIN
   END IF;
   IF v_run.rearmed_at IS NOT NULL THEN RETURN true; END IF;
   IF NOT v_run.scan_complete THEN RETURN false; END IF;
-  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NOT NULL
+  -- League units and any other coordinator for the run block release; the coordinator calling this release is
+  -- excluded so its own running row does not deadlock the handoff.
+  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+    AND item.id IS DISTINCT FROM p_exclude_work_id
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -2463,6 +2466,19 @@ BEGIN
     IF NOT private.pick_reconcile_page('source',p_source_version,v_run.generation,32) THEN
       RETURN false;
     END IF;
+  END IF;
+  -- A wake that landed during reconciliation or left a pending coordinator must be served before rearming;
+  -- otherwise it would be ignored once rearmed_at is final. Flush schedules one when drained and the active check
+  -- rejects rearming while any other unit or coordinator remains.
+  PERFORM private.flush_pick_refresh_recheck('source',p_source_version,v_run.generation);
+  SELECT * INTO v_run FROM private.pick_refresh_runs WHERE path='source' AND revision=p_source_version
+    AND generation=v_generation FOR UPDATE;
+  IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
+    OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+      AND item.id IS DISTINCT FROM p_exclude_work_id
+      AND item.payload->>'sourceVersion'=p_source_version
+      AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
+    RETURN false;
   END IF;
   v_enqueued:=public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
   IF v_enqueued<0 THEN
@@ -2532,14 +2548,14 @@ BEGIN
             AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=pick.league_id)))) THEN
         RAISE EXCEPTION 'Every league pick must refresh before trade re-analysis.' USING ERRCODE='40001';
       END IF;
-      RETURN private.release_pick_prediction_refresh(p_source_version,true);
+      RETURN private.release_pick_prediction_refresh(p_source_version,true,p_work_id);
     END IF;
   END IF;
   SELECT * INTO v_run FROM private.pick_refresh_runs WHERE path='source' AND revision=p_source_version FOR UPDATE;
   IF NOT FOUND OR v_run.generation IS DISTINCT FROM private.pick_source_generation() THEN
     RETURN false;
   END IF;
-  RETURN private.release_pick_prediction_refresh(p_source_version,false);
+  RETURN private.release_pick_prediction_refresh(p_source_version,false,p_work_id);
 END;
 $$;
 
@@ -2807,14 +2823,7 @@ BEGIN
           OR nr.projected_slot_odds IS DISTINCT FROM orow.projected_slot_odds
           OR nr.slot_projected_at IS DISTINCT FROM orow.slot_projected_at
           OR nr.slot_projection_version IS DISTINCT FROM orow.slot_projection_version
-          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id
-          OR nr.predicted_tier_odds IS DISTINCT FROM orow.predicted_tier_odds
-          OR nr.predicted_trade_value IS DISTINCT FROM orow.predicted_trade_value
-          OR nr.predicted_value_bands IS DISTINCT FROM orow.predicted_value_bands
-          OR nr.prediction_details IS DISTINCT FROM orow.prediction_details
-          OR nr.prediction_version IS DISTINCT FROM orow.prediction_version
-          OR nr.predicted_at IS DISTINCT FROM orow.predicted_at
-          OR nr.prediction_source_sha256 IS DISTINCT FROM orow.prediction_source_sha256) THEN
+          OR nr.used_at IS DISTINCT FROM orow.used_at OR nr.rookie_draft_id IS DISTINCT FROM orow.rookie_draft_id) THEN
         RETURN NULL;
       END IF;
     ELSIF TG_TABLE_NAME='snake_draft_picks' THEN
@@ -2957,6 +2966,10 @@ BEGIN
     v_history_changed:=true;
   END IF;
   IF v_leagues IS NOT NULL AND cardinality(v_leagues)>0 THEN
+    -- Serialize with release under the publication state: release holds it FOR UPDATE while collecting late
+    -- entrants and rearming, so an invalidation either commits before release gathers entrants or runs after the
+    -- rearm instead of interleaving with a missing progress row. Same lock order as saves and work finish.
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
     -- Lock and advance affected league revisions first in stable order, then update progress, matching the
     -- revision-before-progress order used by saves and terminal coverage work.
     INSERT INTO private.pick_refresh_league_revisions(league_id,revision)
@@ -3804,7 +3817,7 @@ BEGIN
         unsupported=EXCLUDED.unsupported,verified_at=now(),updated_at=now();
     END IF;
     IF v_source IS NOT NULL AND v_item.status IN ('succeeded','dead') THEN
-      PERFORM private.release_pick_prediction_refresh(v_source,false);
+      PERFORM private.release_pick_prediction_refresh(v_source,false,v_item.id);
     END IF;
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
@@ -4465,7 +4478,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint,uuid),
   private.continue_pick_source_completion(text,bigint),private.pick_work_lease_current(bigint,uuid,boolean,boolean),
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
-  private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),
+  private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean,bigint),
   private.invalidate_pick_refresh_coverage(),private.pick_refresh_next_page(text,text,text,integer),
   private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid,integer,text),
   private.pick_dynasty_values(uuid),private.pick_band_digest(uuid),private.pick_cleanup_gap(uuid),

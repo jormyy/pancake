@@ -149,7 +149,9 @@ BEGIN
     'a running league unit still blocks the source barrier before its terminal transition');
   PERFORM set_config('request.headers','{}',true);
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(completion_work,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.work_finish(completion_work,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs
     WHERE path='source' AND revision=f.source),
@@ -416,7 +418,9 @@ BEGIN
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.work_finish(unit,token);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NOT NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='gen-A'),
     'the first publication generation releases its barrier');
@@ -429,7 +433,9 @@ BEGIN
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=unit;
   SELECT lease_token INTO token FROM private.work_items WHERE id=unit;
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(unit,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.work_finish(unit,token);
   UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-predictions' AND payload->>'sourceVersion'='gen-B';
 
@@ -482,7 +488,9 @@ BEGIN
   -- The first finisher records priced evidence through a real save and outcome but its sibling is still open,
   -- so no release happens yet.
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(first_work,f.league_id,rev,0,1,1,NULL::uuid[],(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(f.league_id)));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.record_pick_work_outcome(first_work,0,0,10,5,NULL,NULL,NULL,1,false);
   PERFORM private.work_finish(first_work,token_one);
   PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs WHERE path='source' AND revision='pair-source'),
@@ -916,7 +924,9 @@ BEGIN
   SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=h.league_id),0) INTO rev;
   SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
     FROM public.get_dynasty_pick_values(h.league_id) INTO digest;
+  PERFORM set_config('pancake.pick_slot_refresh',(h.league_id)::text,true);
   PERFORM private.note_pick_save(leaf,h.league_id,rev,0,1,1,ARRAY[pick],digest,'current');
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.record_pick_work_outcome(leaf,0,0,10,5,NULL,NULL,NULL,1,true);
   PERFORM private.work_finish(leaf,token);
   PERFORM pg_temp.check_rules((SELECT decision='priced' FROM private.pick_refresh_league_progress
@@ -1272,7 +1282,9 @@ BEGIN
     VALUES('pick-slot-projections','r46-ordinary-advance',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
     RETURNING id INTO work;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work,f.league_id,NULL,1,0,0,NULL,private.pick_band_digest(f.league_id),'current','current',NULL,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   returned:=public.continue_pick_history(work,NULL,NULL,'current',0);
   SELECT defer_count,defer_stage,defer_exhausted INTO count_after,stage_after,exhausted_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
@@ -1413,7 +1425,9 @@ BEGIN
     VALUES('pick-slot-projections','r58-no-progress',f.league_id,
       jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes',false)
     RETURNING id INTO work;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work,f.league_id,rev,1,0,0,NULL,digest,'current','current',NULL,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   SELECT pick_saved INTO pick_saved_after FROM private.work_items WHERE id=work;
   SELECT defer_count INTO count_before FROM private.pick_refresh_league_progress
     WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
@@ -1424,7 +1438,9 @@ BEGIN
   UPDATE private.pick_refresh_league_progress SET stage='history',stage_cursor=cursor_old,defer_count=0,defer_stage=NULL,
     defer_basis=NULL,defer_cursor=NULL,defer_until=NULL WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   UPDATE private.pick_refresh_runs SET last_progress_at=history_old WHERE path='daily' AND revision=day;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work,f.league_id,rev,0,0,0,NULL,digest,'history','history',cursor_new,NULL,(SELECT content_sha256 FROM private.trade_value_sync_state WHERE id));
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.record_pick_work_outcome(work,0,0,0,NULL,NULL,NULL,NULL,0,true);
   SELECT last_progress_at INTO progress_at FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
   PERFORM pg_temp.check_rules(progress_at>now()-interval '1 minute',
@@ -1521,8 +1537,12 @@ BEGIN
   INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until,pick_saved)
     VALUES('pick-slot-projections','prefix-a',f.league_id,jsonb_build_object('leagueId',f.league_id,'day',day),
       'running',1,token,now()+interval '5 minutes',false) RETURNING id INTO work_a;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work_a,f.league_id,rev,1,2,1,ARRAY[pick1],digest,'current','history',NULL,NULL,'prefix-source-a');
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work_a,f.league_id,rev,0,1,1,ARRAY[pick2],digest,'history','history',cursor_a,NULL,'prefix-source-a');
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   UPDATE private.work_items SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,last_error='ack lost' WHERE id=work_a;
   INSERT INTO private.work_items(kind,key,league_id,payload,status)
     VALUES('pick-slot-projections','prefix-old-history',f.league_id,
@@ -1531,7 +1551,9 @@ BEGIN
   INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until,pick_saved)
     VALUES('pick-slot-projections','prefix-b',f.league_id,jsonb_build_object('leagueId',f.league_id,'day',day),
       'running',1,gen_random_uuid(),now()+interval '5 minutes',false) RETURNING id INTO work_b;
+  PERFORM set_config('pancake.pick_slot_refresh',(f.league_id)::text,true);
   PERFORM private.note_pick_save(work_b,f.league_id,rev,2,1,1,ARRAY[pick2],digest,'current','history',NULL,NULL,'prefix-source-b');
+  PERFORM set_config('pancake.pick_slot_refresh','',true);
   SELECT source_version,stage_cursor,validated,validated_ids INTO source_after,cursor_after,validated_after,ids_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   SELECT status INTO old_status FROM private.work_items WHERE id=old_history;
@@ -1691,6 +1713,40 @@ BEGIN
   SELECT recheck_seq INTO seq_after FROM private.pick_refresh_runs WHERE path='daily' AND revision=day;
   PERFORM pg_temp.check_rules(seq_after=seq_before,
     'empty and non-scoring season totals statements skip waking pick runs');
+END;
+$$;
+DO $$
+DECLARE f record; source text:='release-fence-source'; gen text; work bigint; token uuid:=gen_random_uuid();
+  released boolean; rearmed_after timestamptz; successors integer; rev bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,2093);
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at=now() WHERE id;
+  gen:=private.start_pick_source_run(source);
+  UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=source AND generation=gen;
+  UPDATE public.draft_picks SET prediction_source_sha256=source WHERE league_id=f.league_id;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,saved,band_basis,
+    priced_revision_min,priced_revision_max,validated)
+    SELECT 'source',source,gen,f.league_id,true,'priced',true,private.pick_band_digest(f.league_id),rev,rev,9999;
+  -- A pending coordinator for the generation blocks rearm even with no league units active.
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,attempts,lease_token,lease_until)
+    VALUES('pick-predictions','source:'||source||':'||gen||':fence',NULL,
+      jsonb_build_object('sourceVersion',source,'generation',gen,'coordinator',true),
+      'running',1,token,now()+interval '5 minutes') RETURNING id INTO work;
+  released:=private.release_pick_prediction_refresh(source,true,NULL);
+  SELECT rearmed_at INTO rearmed_after FROM private.pick_refresh_runs WHERE path='source' AND revision=source;
+  PERFORM pg_temp.check_rules(released=false AND rearmed_after IS NULL,
+    'a pending or running coordinator for the generation blocks source rearm');
+  -- Finishing that coordinator with a dirty recheck sequence leaves the run unrearmed and schedules a successor.
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=work;
+  UPDATE private.pick_refresh_runs SET recheck_seq=1,recheck_scheduled_seq=0 WHERE path='source' AND revision=source;
+  released:=private.release_pick_prediction_refresh(source,true,work);
+  SELECT rearmed_at INTO rearmed_after FROM private.pick_refresh_runs WHERE path='source' AND revision=source;
+  SELECT count(*) INTO successors FROM private.work_items WHERE kind='pick-predictions' AND league_id IS NULL
+    AND payload->>'sourceVersion'=source AND payload->>'generation'=gen AND status='pending';
+  PERFORM pg_temp.check_rules(released=false AND rearmed_after IS NULL AND successors=1,
+    'a dirty recheck sequence blocks rearm and queues one successor coordinator');
 END;
 $$;
 SELECT count(*) AS checks_passed FROM rules_checks;

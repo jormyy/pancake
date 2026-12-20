@@ -1,7 +1,7 @@
 -- Release trade re-analysis once per completed publication, only after the indexed scan, every league unit and all
 -- current per-league coverage evidence are done. The run row makes the release once-only; each recoverable gap
 -- gets its own bounded sequence key so a second invalidation has a runnable idempotent successor.
-CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false)
+CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_version text,p_legacy boolean DEFAULT false,p_exclude_work_id bigint DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
   v_enqueued bigint; v_scope record; v_scan bigint;
@@ -20,7 +20,10 @@ BEGIN
   END IF;
   IF v_run.rearmed_at IS NOT NULL THEN RETURN true; END IF;
   IF NOT v_run.scan_complete THEN RETURN false; END IF;
-  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NOT NULL
+  -- League units and any other coordinator for the run block release; the coordinator calling this release is
+  -- excluded so its own running row does not deadlock the handoff.
+  IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+    AND item.id IS DISTINCT FROM p_exclude_work_id
     AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
     RETURN false;
@@ -61,6 +64,19 @@ BEGIN
     IF NOT private.pick_reconcile_page('source',p_source_version,v_run.generation,32) THEN
       RETURN false;
     END IF;
+  END IF;
+  -- A wake that landed during reconciliation or left a pending coordinator must be served before rearming;
+  -- otherwise it would be ignored once rearmed_at is final. Flush schedules one when drained and the active check
+  -- rejects rearming while any other unit or coordinator remains.
+  PERFORM private.flush_pick_refresh_recheck('source',p_source_version,v_run.generation);
+  SELECT * INTO v_run FROM private.pick_refresh_runs WHERE path='source' AND revision=p_source_version
+    AND generation=v_generation FOR UPDATE;
+  IF NOT FOUND OR v_run.recheck_seq>v_run.recheck_scheduled_seq
+    OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+      AND item.id IS DISTINCT FROM p_exclude_work_id
+      AND item.payload->>'sourceVersion'=p_source_version
+      AND COALESCE(item.payload->>'generation','')=v_run.generation AND item.status IN ('pending','running','failed')) THEN
+    RETURN false;
   END IF;
   v_enqueued:=public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
   IF v_enqueued<0 THEN

@@ -119,7 +119,7 @@ BEGIN
         unsupported=EXCLUDED.unsupported,verified_at=now(),updated_at=now();
     END IF;
     IF v_source IS NOT NULL AND v_item.status IN ('succeeded','dead') THEN
-      PERFORM private.release_pick_prediction_refresh(v_source,false);
+      PERFORM private.release_pick_prediction_refresh(v_source,false,v_item.id);
     END IF;
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'

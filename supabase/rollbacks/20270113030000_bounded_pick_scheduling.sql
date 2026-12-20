@@ -258,7 +258,7 @@ DROP FUNCTION private.pick_source_generation();
 DROP FUNCTION private.pick_pricing_page_membership(uuid,uuid[]);
 DROP FUNCTION private.start_pick_source_run(text);
 DROP FUNCTION private.pick_source_coverage(uuid,text);
-DROP FUNCTION private.release_pick_prediction_refresh(text,boolean);
+DROP FUNCTION private.release_pick_prediction_refresh(text,boolean,bigint);
 DROP FUNCTION private.invalidate_pick_refresh_coverage();
 DROP FUNCTION private.pick_refresh_next_page(text,text,text,integer);
 DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[],text,text,text,uuid,integer,text);

@@ -34,13 +34,13 @@ BEGIN
             AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=pick.league_id)))) THEN
         RAISE EXCEPTION 'Every league pick must refresh before trade re-analysis.' USING ERRCODE='40001';
       END IF;
-      RETURN private.release_pick_prediction_refresh(p_source_version,true);
+      RETURN private.release_pick_prediction_refresh(p_source_version,true,p_work_id);
     END IF;
   END IF;
   SELECT * INTO v_run FROM private.pick_refresh_runs WHERE path='source' AND revision=p_source_version FOR UPDATE;
   IF NOT FOUND OR v_run.generation IS DISTINCT FROM private.pick_source_generation() THEN
     RETURN false;
   END IF;
-  RETURN private.release_pick_prediction_refresh(p_source_version,false);
+  RETURN private.release_pick_prediction_refresh(p_source_version,false,p_work_id);
 END;
 $$;
