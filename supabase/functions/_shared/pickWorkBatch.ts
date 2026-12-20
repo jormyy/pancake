@@ -49,11 +49,13 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
   if (latched) invocationCpu = null
   const invocationStarted = startedAt ?? runtime.now()
   const totals: Totals = { updated: 0, projected: 0, priced: 0, processed: 0, continued: 0, unsupported: 0, stale: 0 }
+  let measuredAvailable = false
   const cumulativeCpu = (): number | null => {
     if (latched || invocationCpu == null) return null
     const baseline = invocationCpu
     const measured = readCpuMs(baseline, runtime)
-    if (measured === null) latched = true
+    if (measured === null) { latched = true; return null }
+    measuredAvailable = true
     return measured
   }
   const cpuAvailable = () => cumulativeCpu() !== null
@@ -67,6 +69,7 @@ export async function runBoundedPickBatch(rpc: Rpc, parentWorkId: number, initia
   // admitting a noninterruptible build. Unavailable CPU still permits the single one-unit fallback page.
   const canStart = () => {
     const measured = cumulativeCpu()
+    if (latched && measuredAvailable) return false
     return elapsed() < 7_000 && (measured === null || measured < 550)
   }
   const budget: PickWorkBudget = {

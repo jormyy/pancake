@@ -318,6 +318,7 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
       p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,
     }) as PickPredictionInput
     validatePricingInput(input)
+    if (!canStart()) return await stop(retries)
     const priceRows = buildPriceRows(input)
     if (!canStart() || !within() || (budget.cpuAvailable() && !budget.canContinue())) return await stop(retries)
     bytes += JSON.stringify(input).length
@@ -451,12 +452,14 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
         }
         validatePricingInput(fallback)
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
+        if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
         const rows = buildPriceRows(fallback)
         if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, fallback.sourceVersion ?? sourceVersion, retries)
         saved = await saveRefresh(rpc, leagueId, false, [], fallback, rows, fallback.readAt, workId)
         prefixBytes = JSON.stringify(fallback).length
       }
     } else {
+      if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
       const rows = buildPriceRows(input)
       if (paged && workId != null && !canStart()) return await yieldCurrentStage(rpc, workId, input.sourceVersion ?? sourceVersion, retries)
       saved = await saveRefresh(rpc, leagueId, false, [], input, rows, input.readAt, workId)

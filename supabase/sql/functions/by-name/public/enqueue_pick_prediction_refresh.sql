@@ -63,10 +63,10 @@ BEGIN
               AND other.payload->>'sourceVersion'=p_source_version
               AND COALESCE(other.payload->>'generation','')=v_generation
               AND (other.status='running' OR other.id>item.id)))
-          OR NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source'
-            AND run.revision=item.payload->>'sourceVersion'
-            AND run.generation=COALESCE(item.payload->>'generation','')
-            AND run.completed_at IS NULL))
+          OR NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs candidate_run WHERE candidate_run.path='source'
+            AND candidate_run.revision=item.payload->>'sourceVersion'
+            AND candidate_run.generation=COALESCE(item.payload->>'generation','')
+            AND candidate_run.completed_at IS NULL))
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'

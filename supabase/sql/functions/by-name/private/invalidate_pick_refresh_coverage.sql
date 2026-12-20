@@ -179,7 +179,14 @@ BEGIN
         OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
         OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
         OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
-        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version));
+        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version
+        OR nr.predicted_tier_odds IS DISTINCT FROM old_row.predicted_tier_odds
+        OR nr.predicted_trade_value IS DISTINCT FROM old_row.predicted_trade_value
+        OR nr.predicted_value_bands IS DISTINCT FROM old_row.predicted_value_bands
+        OR nr.prediction_details IS DISTINCT FROM old_row.prediction_details
+        OR nr.prediction_version IS DISTINCT FROM old_row.prediction_version
+        OR nr.predicted_at IS DISTINCT FROM old_row.predicted_at
+        OR nr.prediction_source_sha256 IS DISTINCT FROM old_row.prediction_source_sha256));
     END IF;
   ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
     v_history_changed:=true;
@@ -195,9 +202,10 @@ BEGIN
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
-      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
+      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
+      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
-        OR stage_cursor IS NOT NULL);
+        OR stage_cursor IS NOT NULL OR defer_exhausted OR defer_count<>0 OR defer_stage IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
     -- establishes the new basis; clear its completed-history proof as well.
     IF v_history_changed THEN

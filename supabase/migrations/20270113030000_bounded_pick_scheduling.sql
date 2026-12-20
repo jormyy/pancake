@@ -1521,10 +1521,10 @@ BEGIN
               AND other.payload->>'sourceVersion'=p_source_version
               AND COALESCE(other.payload->>'generation','')=v_generation
               AND (other.status='running' OR other.id>item.id)))
-          OR NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source'
-            AND run.revision=item.payload->>'sourceVersion'
-            AND run.generation=COALESCE(item.payload->>'generation','')
-            AND run.completed_at IS NULL))
+          OR NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs candidate_run WHERE candidate_run.path='source'
+            AND candidate_run.revision=item.payload->>'sourceVersion'
+            AND candidate_run.generation=COALESCE(item.payload->>'generation','')
+            AND candidate_run.completed_at IS NULL))
       ORDER BY item.id LIMIT coord_active-15);
   END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
@@ -2700,7 +2700,14 @@ BEGIN
         OR nr.projected_slot IS DISTINCT FROM old_row.projected_slot
         OR nr.projected_slot_odds IS DISTINCT FROM old_row.projected_slot_odds
         OR nr.slot_projected_at IS DISTINCT FROM old_row.slot_projected_at
-        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version));
+        OR nr.slot_projection_version IS DISTINCT FROM old_row.slot_projection_version
+        OR nr.predicted_tier_odds IS DISTINCT FROM old_row.predicted_tier_odds
+        OR nr.predicted_trade_value IS DISTINCT FROM old_row.predicted_trade_value
+        OR nr.predicted_value_bands IS DISTINCT FROM old_row.predicted_value_bands
+        OR nr.prediction_details IS DISTINCT FROM old_row.prediction_details
+        OR nr.prediction_version IS DISTINCT FROM old_row.prediction_version
+        OR nr.predicted_at IS DISTINCT FROM old_row.predicted_at
+        OR nr.prediction_source_sha256 IS DISTINCT FROM old_row.prediction_source_sha256));
     END IF;
   ELSIF TG_TABLE_NAME IN ('league_members','league_seasons','snake_draft_picks','drafts') THEN
     v_history_changed:=true;
@@ -2716,9 +2723,10 @@ BEGIN
     DELETE FROM private.pick_refresh_league_progress progress WHERE progress.league_id=ANY(v_leagues)
       AND NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id);
     UPDATE private.pick_refresh_league_progress SET decision=NULL,eligibility=NULL,eligibility_revision=0,
-      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,updated_at=now()
+      unsupported=false,verified_at=NULL,stage='current',stage_cursor=NULL,
+      defer_stage=NULL,defer_cursor=NULL,defer_count=0,defer_until=NULL,defer_exhausted=false,updated_at=now()
       WHERE league_id=ANY(v_leagues) AND (decision IS NOT NULL OR stage IS DISTINCT FROM 'current'
-        OR stage_cursor IS NOT NULL);
+        OR stage_cursor IS NOT NULL OR defer_exhausted OR defer_count<>0 OR defer_stage IS NOT NULL);
     -- Any open or completed pricing evidence for the changed league is stale until a fresh current save
     -- establishes the new basis; clear its completed-history proof as well.
     IF v_history_changed THEN
@@ -2964,8 +2972,10 @@ BEGIN
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,
       decision=CASE WHEN v_reset THEN NULL ELSE decision END,
-      stage=CASE WHEN p_stage IS NOT NULL THEN p_stage WHEN v_reset THEN 'current' ELSE stage END,
-      stage_cursor=CASE WHEN p_stage='history' THEN
+      stage=CASE WHEN v_reset_basis OR COALESCE(v_band_changed,false) THEN 'current'
+        WHEN p_stage IS NOT NULL THEN p_stage WHEN v_reset THEN 'current' ELSE stage END,
+      stage_cursor=CASE WHEN v_reset_basis OR COALESCE(v_band_changed,false) THEN NULL
+        WHEN p_stage='history' THEN
           CASE WHEN p_cursor IS NULL THEN CASE WHEN stage='history' THEN stage_cursor ELSE NULL END
             WHEN stage='history' AND stage_cursor IS NOT NULL AND p_cursor<stage_cursor THEN stage_cursor
             ELSE p_cursor END
