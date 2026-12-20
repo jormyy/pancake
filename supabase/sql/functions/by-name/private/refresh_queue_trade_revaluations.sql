@@ -12,6 +12,14 @@ DECLARE queued integer:=0; selected_league uuid; source_version text; page_finge
   v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
   v_busy_existing boolean:=false; v_page_key text; v_marked integer:=0;
 BEGIN
+  -- A queued worker must present its own live lease before any scan mutation; legacy direct callers have no workId.
+  IF v_caller IS NOT NULL THEN
+    PERFORM 1 FROM private.work_items item WHERE item.id=v_caller AND item.kind='trade-revaluation-scan'
+      AND item.status='running' AND item.lease_until>clock_timestamp()
+      AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+      AND item.payload->>'seasonId'=p_season_id::text FOR UPDATE;
+    IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+  END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('private.trade_revaluation_scan:'||p_season_id::text,0));
   PERFORM private.compact_trade_input_revisions();
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
@@ -119,27 +127,8 @@ BEGIN
         DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
         RETURN jsonb_build_object('queued',queued,'busy',true);
       END IF;
-      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-        VALUES('trade-revaluation-scan','failed',now(),now(),0,
-          left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
-      IF v_caller IS NOT NULL THEN
-        UPDATE private.work_items SET payload=payload||jsonb_build_object('scanExhausted',true,
-            'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',attempts,
-            'scanExhaustedLease',lease_token::text),
-          last_error='Trade revaluation scan retry capacity is exhausted'
-          WHERE id=v_caller AND kind='trade-revaluation-scan' AND status='running'
-            AND payload->>'seasonId'=p_season_id::text
-            AND lease_token::text=COALESCE(p_context->>'workLease','') AND lease_until>clock_timestamp();
-        GET DIAGNOSTICS v_marked=ROW_COUNT;
-      END IF;
-      IF v_marked>0 AND (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
-        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),
-          alert_notified_at=CASE WHEN alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
-          updated_at=now()
-          WHERE path='source' AND revision=p_context->>'sourceVersion' AND generation=v_generation
-            AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
-      END IF;
-      RETURN jsonb_build_object('queued',queued,'busy',false,'stale',true);
+      RAISE EXCEPTION 'trade-revaluation-scan-exhausted: season % has no retry capacity',p_season_id
+        USING ERRCODE='PT409';
     END IF;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',queued,'busy',true);

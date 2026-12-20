@@ -32,6 +32,21 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  IF v_item.kind='trade-revaluation-scan' AND p_error LIKE 'trade-revaluation-scan-exhausted:%' THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),last_error=left(p_error,4000)
+      WHERE id=v_item.id;
+    v_item.status:='dead'; v_scan_exhausted:=true;
+    INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+      VALUES('trade-revaluation-scan','failed',now(),now(),0,left(p_error,4000));
+    IF v_item.payload->>'sourcePublication'='true' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+      UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),
+        alert_notified_at=CASE WHEN run.alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE run.alert_notified_at END,
+        updated_at=now()
+        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
+    END IF;
+  END IF;
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
     AND COALESCE((v_item.payload->>'scanExhaustedAttempt')::integer,-1)=v_item.attempts
@@ -126,6 +141,8 @@ BEGIN
           OR COALESCE((v_item.payload->>'deferredRevision')::bigint,-1)<>COALESCE((SELECT rev.revision
             FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=v_progress.league_id),0)
           OR v_item.payload->>'deferredDigest' IS DISTINCT FROM private.pick_band_digest(v_progress.league_id)
+          OR v_item.payload->>'deferredSource' IS DISTINCT FROM (SELECT state.content_sha256
+            FROM private.trade_value_sync_state state WHERE state.id)
           OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
             AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
             AND (v_progress.defer_basis IS NULL
@@ -306,7 +323,7 @@ BEGIN
   -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
     FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
-      WHERE run.recheck_seq>run.recheck_scheduled_seq
+      WHERE (run.recheck_seq>run.recheck_scheduled_seq OR run.coordinator_retry_pending)
         AND ((run.path='daily' AND run.completed_at IS NULL)
           OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
             AND run.generation=private.pick_source_generation()))

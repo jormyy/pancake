@@ -6,7 +6,7 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
-  v_live_revision bigint; v_live_digest text;
+  v_live_revision bigint; v_live_digest text; v_live_source text;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
   v_decision jsonb; v_charged boolean:=false; v_reopen_total integer; v_reopen_attempt integer;
@@ -337,18 +337,21 @@ BEGIN
     AND COALESCE(item.payload->'deferredContinuation'->>'sourceVersion','')=COALESCE(v_source,'')
     AND COALESCE((item.payload->>'deferredRevision')::bigint,-1)=COALESCE((SELECT rev.revision
       FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=item.league_id),0)
-    AND item.payload->>'deferredDigest'=private.pick_band_digest(item.league_id) THEN
+    AND item.payload->>'deferredDigest'=private.pick_band_digest(item.league_id)
+    AND item.payload->>'deferredSource' IS NOT DISTINCT FROM (SELECT state.content_sha256
+      FROM private.trade_value_sync_state state WHERE state.id) THEN
     RETURN -2;
   END IF;
   v_live_revision:=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
     WHERE rev.league_id=item.league_id),0);
   v_live_digest:=private.pick_band_digest(item.league_id);
+  SELECT state.content_sha256 INTO v_live_source FROM private.trade_value_sync_state state WHERE state.id;
   IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_prefix_invalid AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
     -- Compare one digest sample against the basis stored at the previous stop; a changed floor starts a new
     -- consecutive-stop count and stores this same sample, so three stops on A plus one on B cannot exhaust B.
-    v_digest:=private.pick_band_digest(item.league_id);
+    v_digest:=v_live_digest;
     IF progress.defer_stage IS NOT DISTINCT FROM v_run_stage AND progress.defer_cursor IS NOT DISTINCT FROM v_run_cursor
       AND progress.defer_basis IS NOT DISTINCT FROM v_digest THEN
       v_ordinary_count:=COALESCE(progress.defer_count,0)+1;
@@ -381,7 +384,7 @@ BEGIN
     UPDATE private.work_items SET payload=payload||jsonb_build_object('deferredContinuation',v_payload,
       'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,
       'deferredLease',item.lease_token::text,'deferredCharge',v_deferred_charge,
-      'deferredRevision',v_live_revision,'deferredDigest',v_live_digest)
+      'deferredRevision',v_live_revision,'deferredDigest',v_live_digest,'deferredSource',v_live_source)
       WHERE id=p_work_id;
     v_id:=-2;
   ELSE
