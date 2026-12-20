@@ -143,5 +143,58 @@ BEGIN
     'anonymous callers cannot queue or page reanalysis');
 END;
 $$;
+DO $$
+DECLARE f record; v uuid; ids uuid[]:='{}'; run text:='poison-wrap-run'; earlier uuid; poison uuid; healthy uuid;
+  dead_id bigint; q bigint; pending_id bigint; listed uuid[];
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9597);
+  FOR n IN 1..3 LOOP
+    v:=gen_random_uuid(); ids:=array_append(ids,v);
+    INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+      VALUES(v,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'pending');
+    INSERT INTO public.trade_items(trade_id,from_member_id,to_member_id,faab_amount,side)
+      VALUES(v,f.member_ids[1],f.member_ids[2],10,'proposer');
+    INSERT INTO public.trade_participants(trade_id,member_id,sort_order,is_initiator)
+      VALUES(v,f.member_ids[1],0,true),(v,f.member_ids[2],1,false);
+  END LOOP;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot)
+    SELECT id,run,'{}' FROM public.trades WHERE status IN('pending','accepted','completed') ON CONFLICT DO NOTHING;
+  DELETE FROM public.trade_estimate_history WHERE formula_version=run AND trade_id=ANY(ids);
+  SELECT array_agg(x ORDER BY x) INTO ids FROM unnest(ids) x;
+  earlier:=ids[1]; poison:=ids[2]; healthy:=ids[3];
+  INSERT INTO private.work_items(kind,key,status,attempts,completed_at,payload)
+    VALUES('trade-estimate','reanalysis:'||run||':dead','dead',3,now(),
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',run,
+        'targetTradeId',poison,'afterTradeId',earlier,'reanalysisBatch',true)) RETURNING id INTO dead_id;
+  q:=public.queue_trade_estimate_reanalysis(run,dead_id);
+  SELECT id,(payload->>'afterTradeId')::uuid INTO pending_id,v FROM private.work_items
+    WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules(q=1 AND v=poison AND (SELECT payload->>'targetTradeId'=healthy::text FROM private.work_items WHERE id=pending_id)
+    AND (SELECT (payload->>'targetTradeId')::uuid=poison FROM private.work_items WHERE id=dead_id),
+    'a dead batch keeps its poison target recorded and queues the healthy later target');
+  q:=public.queue_trade_estimate_reanalysis(run,NULL);
+  PERFORM pg_temp.check_rules(q=1 AND (SELECT count(*)=1 FROM private.work_items WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run),
+    'a concurrent queue call coalesces onto the active continuation');
+  SELECT array_agg(x) INTO listed FROM public.get_trade_estimate_reanalysis_batch(run,NULL) x;
+  PERFORM pg_temp.check_rules(healthy=ANY(listed) AND NOT poison=ANY(listed),
+    'batch selection skips the recorded poison target and keeps the healthy target');
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(healthy,run,'{}') ON CONFLICT DO NOTHING;
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE id=pending_id;
+  q:=public.queue_trade_estimate_reanalysis(run,NULL);
+  PERFORM pg_temp.check_rules(q=1 AND EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-estimate' AND status='pending'
+    AND payload->>'runVersion'=run AND (payload->>'targetTradeId')::uuid=earlier),
+    'after the later tail finishes, wrap reaches the healthy earlier target without re-entering the poison target');
+  PERFORM pg_temp.check_rules(NOT poison=ANY(SELECT x FROM public.get_trade_estimate_reanalysis_batch(run,NULL) x),
+    'the poison target never returns to a later batch');
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(earlier,run,'{}') ON CONFLICT DO NOTHING;
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run;
+  q:=public.queue_trade_estimate_reanalysis(run,NULL);
+  PERFORM pg_temp.check_rules(q=-1 AND NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run),
+    'with only the recorded dead target remaining, queue reports exhaustion instead of requeueing it');
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(poison,run,'{}') ON CONFLICT DO NOTHING;
+  q:=public.queue_trade_estimate_reanalysis(run,NULL);
+  PERFORM pg_temp.check_rules(q=0,'a concurrently resolved last target reports complete rather than exhaustion');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;
