@@ -35,7 +35,7 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
       VALUES('source',p_source_version,v_generation,target,true)
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
-    work:=private.work_enqueue('pick-predictions','source:'||p_source_version||':'||v_generation||':'||target::text,now(),
+    work:=private.pick_work_enqueue('pick-predictions','source:'||p_source_version||':'||v_generation||':'||target::text,now(),
       jsonb_build_object('leagueId',target,'sourceVersion',p_source_version,'generation',v_generation),target);
     IF work IS NOT NULL THEN
       new_units:=new_units+1;
@@ -74,7 +74,7 @@ BEGIN
     AND COALESCE(item.payload->>'generation','')=v_generation) THEN
     SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NULL
       AND item.status='running' ORDER BY item.id DESC LIMIT 1;
-    PERFORM private.work_enqueue('pick-predictions',
+    PERFORM private.pick_work_enqueue('pick-predictions',
       'source:'||p_source_version||':'||v_generation||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'coordinator',true,

@@ -45,7 +45,7 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
       VALUES('daily',run_day::text,'',target,true)
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
-    work:=private.work_enqueue('pick-slot-projections',target::text||':'||run_day::text,now(),
+    work:=private.pick_work_enqueue('pick-slot-projections',target::text||':'||run_day::text,now(),
       jsonb_build_object('leagueId',target,'day',run_day),target);
     IF work IS NOT NULL THEN
       new_units:=new_units+1;
@@ -88,7 +88,7 @@ BEGIN
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.status IN ('pending','running','failed') AND item.payload->>'day'=run_day::text
     AND COALESCE(item.id,0)<>COALESCE(parent,0)) THEN
-    PERFORM private.work_enqueue('pick-slot-projections',
+    PERFORM private.pick_work_enqueue('pick-slot-projections',
       run_day::text||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('day',run_day,'coordinator',true,'fromWorkId',COALESCE(parent,0),'after',run.scan_after));

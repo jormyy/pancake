@@ -58,11 +58,11 @@ BEGIN
   v_total:=(v_decision->>'total')::integer;
   v_stored:=v_decision->>'stored';
   IF p_path='daily' THEN
-    v_work:=private.work_enqueue('pick-slot-projections',
+    v_work:=private.pick_work_enqueue('pick-slot-projections',
       (p_revision)||':recover:'||p_league_id::text||':'||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text||':'||v_total::text,
       now(),jsonb_build_object('leagueId',p_league_id,'day',p_revision),p_league_id);
   ELSE
-    v_work:=private.work_enqueue('pick-predictions',
+    v_work:=private.pick_work_enqueue('pick-predictions',
       'source:'||p_revision||':'||COALESCE(p_generation,'')||':recover:'||p_league_id::text||':'
         ||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text||':'||v_total::text,
       now(),jsonb_build_object('leagueId',p_league_id,'sourceVersion',p_revision,

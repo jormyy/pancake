@@ -1796,5 +1796,58 @@ BEGIN
     'invalidation wakes one bounded coordinator instead of fanning out per league synchronously');
 END;
 $$;
+DO $$
+DECLARE f record; day text:='2093-07-15'; i integer; allowed integer:=0; refused integer:=0; coord bigint;
+  blocked boolean; active_after integer;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,2093);
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL
+    WHERE kind IN ('pick-slot-projections','pick-predictions');
+  DELETE FROM private.work_items WHERE kind IN ('pick-slot-projections','pick-predictions');
+  PERFORM private.ensure_pick_refresh_run('daily',day);
+  FOR i IN 1..32 LOOP
+    IF private.pick_work_enqueue('pick-slot-projections','sat-d-'||i,now(),
+      jsonb_build_object('day',day,'i',i),f.league_id) IS NOT NULL THEN allowed:=allowed+1; END IF;
+  END LOOP;
+  FOR i IN 1..32 LOOP
+    IF private.pick_work_enqueue('pick-predictions','sat-s-'||i,now(),
+      jsonb_build_object('sourceVersion','sat-source','generation','g','i',i),f.league_id) IS NOT NULL THEN allowed:=allowed+1; END IF;
+  END LOOP;
+  PERFORM pg_temp.check_rules(allowed=64,
+    'the shared active pick window admits exactly 64 leaf units across both paths');
+  blocked:=private.pick_work_enqueue('pick-slot-projections','sat-over',now(),
+    jsonb_build_object('day',day,'i',999),f.league_id) IS NULL;
+  coord:=private.pick_work_enqueue('pick-predictions','sat-coord-over',now(),
+    jsonb_build_object('sourceVersion','sat-source','generation','g','coordinator',true,'i',999),NULL);
+  SELECT count(*) INTO active_after FROM private.work_items WHERE kind IN ('pick-slot-projections','pick-predictions')
+    AND status IN ('pending','running','failed');
+  PERFORM pg_temp.check_rules(blocked AND coord IS NULL AND active_after=64,
+    'a full shared window refuses leaf, coordinator and publication-style enqueue instead of oversubscribing');
+  -- Coordinator share and per-path share: clear leaves, allow only 16 coordinators, then 32 leaves on one path
+  -- while the other path remains admissible.
+  UPDATE private.work_items SET status='dead',completed_at=now() WHERE kind IN ('pick-slot-projections','pick-predictions');
+  allowed:=0;
+  FOR i IN 1..17 LOOP
+    IF private.pick_work_enqueue('pick-predictions','sat-c-'||i,now(),
+      jsonb_build_object('sourceVersion','sat-source','generation','g','coordinator',true,'i',i),NULL) IS NOT NULL THEN
+      allowed:=allowed+1;
+    END IF;
+  END LOOP;
+  PERFORM pg_temp.check_rules(allowed=16,
+    'the coordinator reserved share admits at most 16 active coordinators');
+  allowed:=0;
+  FOR i IN 1..33 LOOP
+    IF private.pick_work_enqueue('pick-slot-projections','sat-path-d-'||i,now(),
+      jsonb_build_object('day',day,'j',i),f.league_id) IS NOT NULL THEN allowed:=allowed+1; END IF;
+  END LOOP;
+  coord:=private.pick_work_enqueue('pick-predictions','sat-path-s',now(),
+    jsonb_build_object('sourceVersion','sat-source','generation','g','other',1),f.league_id);
+  SELECT count(*) INTO active_after FROM private.work_items WHERE kind='pick-slot-projections'
+    AND league_id IS NOT NULL AND status IN ('pending','running','failed');
+  PERFORM pg_temp.check_rules(allowed=32 AND active_after=32 AND coord IS NOT NULL,
+    'a full per-path window refuses further units on that path while leaving the other path admissible');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

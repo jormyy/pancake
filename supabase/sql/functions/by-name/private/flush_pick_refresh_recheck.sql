@@ -58,11 +58,11 @@ BEGIN
     RETURN false;
   END IF;
   IF p_path='daily' THEN
-    v_work:=private.work_enqueue('pick-slot-projections',
+    v_work:=private.pick_work_enqueue('pick-slot-projections',
       v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
       jsonb_build_object('day',v_run.revision,'coordinator',true,'recheckSeq',v_run.recheck_seq),NULL);
   ELSE
-    v_work:=private.work_enqueue('pick-predictions',
+    v_work:=private.pick_work_enqueue('pick-predictions',
       'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
       jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
         'recheckSeq',v_run.recheck_seq),NULL);

@@ -57,11 +57,11 @@ BEGIN
     END IF;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
-        PERFORM private.work_enqueue('pick-slot-projections',
+        PERFORM private.pick_work_enqueue('pick-slot-projections',
           p_revision||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
       ELSE
-        PERFORM private.work_enqueue('pick-predictions',
+        PERFORM private.pick_work_enqueue('pick-predictions',
           'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
             'coordinator',true,'reconcileToken',txid_current()::text),NULL);

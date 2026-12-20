@@ -198,6 +198,37 @@ END;
 $$;
 
 
+-- Shared admission for every pick queue producer. Under one transaction advisory lock the active pick window holds
+-- at most 64 items in total, at most 32 leaf units per path, and at most 16 coordinators, so scans, cadence,
+-- publication, wake/retry, invalidation, reconciliation and continuations cannot oversubscribe it or starve leaves.
+CREATE OR REPLACE FUNCTION private.pick_work_enqueue(p_kind text,p_key text,p_due_at timestamptz,p_payload jsonb,p_league_id uuid)
+RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_leaf_total integer; v_coord_total integer; v_path_total integer; v_id bigint;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
+  IF EXISTS(SELECT 1 FROM private.work_kinds WHERE kind=p_kind AND retired_at IS NOT NULL) THEN RETURN NULL; END IF;
+  IF EXISTS(SELECT 1 FROM private.work_items WHERE kind=p_kind AND key=p_key) THEN RETURN NULL; END IF;
+  IF EXISTS(SELECT 1 FROM private.work_items WHERE kind=p_kind AND status IN ('pending','running','failed')
+    AND md5(payload::text)=md5(p_payload::text)) THEN RETURN NULL; END IF;
+  SELECT count(*) FILTER (WHERE item.league_id IS NOT NULL),
+    count(*) FILTER (WHERE item.league_id IS NULL),
+    count(*) FILTER (WHERE item.league_id IS NOT NULL AND item.kind=p_kind)
+    INTO v_leaf_total,v_coord_total,v_path_total
+    FROM private.work_items item
+    WHERE item.kind IN ('pick-slot-projections','pick-predictions')
+      AND item.status IN ('pending','running','failed');
+  IF v_leaf_total+v_coord_total>=64 THEN RETURN NULL; END IF;
+  IF p_league_id IS NOT NULL THEN
+    IF v_path_total>=32 THEN RETURN NULL; END IF;
+  ELSIF v_coord_total>=16 THEN
+    RETURN NULL;
+  END IF;
+  v_id:=private.work_enqueue(p_kind,p_key,p_due_at,p_payload,p_league_id);
+  RETURN v_id;
+END;
+$$;
+
+
 -- A publication generation distinguishes a new publication of the same content digest from duplicate delivery.
 CREATE OR REPLACE FUNCTION private.pick_source_generation()
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
@@ -506,11 +537,11 @@ BEGIN
   v_total:=(v_decision->>'total')::integer;
   v_stored:=v_decision->>'stored';
   IF p_path='daily' THEN
-    v_work:=private.work_enqueue('pick-slot-projections',
+    v_work:=private.pick_work_enqueue('pick-slot-projections',
       (p_revision)||':recover:'||p_league_id::text||':'||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text||':'||v_total::text,
       now(),jsonb_build_object('leagueId',p_league_id,'day',p_revision),p_league_id);
   ELSE
-    v_work:=private.work_enqueue('pick-predictions',
+    v_work:=private.pick_work_enqueue('pick-predictions',
       'source:'||p_revision||':'||COALESCE(p_generation,'')||':recover:'||p_league_id::text||':'
         ||(v_state->>'revision')||':'||(v_state->>'basis')||':'||v_attempt::text||':'||v_total::text,
       now(),jsonb_build_object('leagueId',p_league_id,'sourceVersion',p_revision,
@@ -585,11 +616,11 @@ BEGIN
     END IF;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
-        PERFORM private.work_enqueue('pick-slot-projections',
+        PERFORM private.pick_work_enqueue('pick-slot-projections',
           p_revision||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
       ELSE
-        PERFORM private.work_enqueue('pick-predictions',
+        PERFORM private.pick_work_enqueue('pick-predictions',
           'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
             'coordinator',true,'reconcileToken',txid_current()::text),NULL);
@@ -1458,7 +1489,7 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
       VALUES('daily',run_day::text,'',target,true)
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
-    work:=private.work_enqueue('pick-slot-projections',target::text||':'||run_day::text,now(),
+    work:=private.pick_work_enqueue('pick-slot-projections',target::text||':'||run_day::text,now(),
       jsonb_build_object('leagueId',target,'day',run_day),target);
     IF work IS NOT NULL THEN
       new_units:=new_units+1;
@@ -1501,7 +1532,7 @@ BEGIN
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.status IN ('pending','running','failed') AND item.payload->>'day'=run_day::text
     AND COALESCE(item.id,0)<>COALESCE(parent,0)) THEN
-    PERFORM private.work_enqueue('pick-slot-projections',
+    PERFORM private.pick_work_enqueue('pick-slot-projections',
       run_day::text||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('day',run_day,'coordinator',true,'fromWorkId',COALESCE(parent,0),'after',run.scan_after));
@@ -1548,7 +1579,7 @@ BEGIN
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned)
       VALUES('source',p_source_version,v_generation,target,true)
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
-    work:=private.work_enqueue('pick-predictions','source:'||p_source_version||':'||v_generation||':'||target::text,now(),
+    work:=private.pick_work_enqueue('pick-predictions','source:'||p_source_version||':'||v_generation||':'||target::text,now(),
       jsonb_build_object('leagueId',target,'sourceVersion',p_source_version,'generation',v_generation),target);
     IF work IS NOT NULL THEN
       new_units:=new_units+1;
@@ -1587,7 +1618,7 @@ BEGIN
     AND COALESCE(item.payload->>'generation','')=v_generation) THEN
     SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-predictions' AND item.league_id IS NULL
       AND item.status='running' ORDER BY item.id DESC LIMIT 1;
-    PERFORM private.work_enqueue('pick-predictions',
+    PERFORM private.pick_work_enqueue('pick-predictions',
       'source:'||p_source_version||':'||v_generation||':coordinator:'||(run.continuation_seq+1)::text,
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'coordinator',true,
@@ -2130,7 +2161,7 @@ BEGIN
     v_ordinary_until:=now()+CASE v_ordinary_count WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes'
       ELSE interval '15 minutes' END;
   END IF;
-  v_id:=private.work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id);
+  v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN
     IF v_charged THEN
       UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
@@ -3233,11 +3264,11 @@ BEGIN
     RETURN false;
   END IF;
   IF p_path='daily' THEN
-    v_work:=private.work_enqueue('pick-slot-projections',
+    v_work:=private.pick_work_enqueue('pick-slot-projections',
       v_run.revision||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
       jsonb_build_object('day',v_run.revision,'coordinator',true,'recheckSeq',v_run.recheck_seq),NULL);
   ELSE
-    v_work:=private.work_enqueue('pick-predictions',
+    v_work:=private.pick_work_enqueue('pick-predictions',
       'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text||':'||v_run.recheck_seq::text,now(),
       jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true,
         'recheckSeq',v_run.recheck_seq),NULL);
@@ -4262,7 +4293,7 @@ BEGIN
   INSERT INTO public.league_change_hints AS stored(league_id,topic,revision,scopes,details)
     SELECT id,'resources',1,NULL,NULL FROM public.leagues WHERE deleted_at IS NULL
     ON CONFLICT(league_id,topic) DO UPDATE SET revision=stored.revision+1,scopes=NULL,details=NULL,updated_at=clock_timestamp();
-  PERFORM private.work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
+  PERFORM private.pick_work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
     jsonb_build_object('sourceVersion',v_source,'generation',v_generation));
   RETURN jsonb_build_object('players',450,'matched',v_matched,'unmatched',450-v_matched,'picks',18,'derivedPicks',9);
 END;
@@ -4501,7 +4532,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.pick_eligible_total(uuid),private.pick_league_state(text,text,text,uuid),
   private.pick_recovery_allowance(text,text,text,uuid),
   private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer),
-  private.flush_pick_refresh_recheck(text,text,text),
+  private.pick_work_enqueue(text,text,timestamptz,jsonb,uuid),private.flush_pick_refresh_recheck(text,text,text),
   private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals()
 FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;
