@@ -18,8 +18,13 @@ BEGIN
     THEN RETURN false; END IF;
   -- The invoking owner is always the keyed parent; a keyed row presented as the child is a reversed attempt.
   IF item.invocation_key IS NOT NULL THEN RETURN false; END IF;
-  IF parent.invocation_key IS NOT NULL AND v_invocation IS NULL THEN RETURN false; END IF;
-  IF v_invocation IS NOT NULL THEN
+  IF v_invocation IS NULL THEN
+    IF parent.invocation_key IS NOT NULL THEN RETURN false; END IF;
+    -- An unkeyed sibling sharing a live keyed owner's token is not a genuine legacy pair.
+    IF EXISTS(SELECT 1 FROM private.work_items owner WHERE owner.lease_token=parent.lease_token
+      AND owner.invocation_key IS NOT NULL AND owner.status='running'
+      AND owner.lease_until>clock_timestamp()) THEN RETURN false; END IF;
+  ELSE
     SELECT owner.lease_token INTO v_owner FROM private.work_items owner
       WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
         AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions')

@@ -113,6 +113,8 @@ BEGIN
         WHERE rev.league_id=scanned.league_id
           AND scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
           AND scanned.recovery_attempts>=3 AND scanned.recovery_revision=COALESCE(rev.revision,0)
+          AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
+            AND scanned.eligibility_revision=COALESCE(rev.revision,0))
           AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
             AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id)));
@@ -123,6 +125,8 @@ BEGIN
         WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
           AND scanned.scanned AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
           AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
+          AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
+            AND scanned.eligibility_revision=COALESCE(rev.revision,0))
           AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
             AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id)))) THEN

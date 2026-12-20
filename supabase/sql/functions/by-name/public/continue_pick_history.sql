@@ -7,7 +7,7 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
-  v_basis_reset boolean:=false; v_requested uuid; v_reset_seq bigint; progress private.pick_refresh_league_progress%ROWTYPE;
+  v_basis_reset boolean:=false; v_requested uuid; progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -49,20 +49,26 @@ BEGIN
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
-        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL; v_retries:=0;
-      ELSIF v_stage='history' AND v_prior_terminal='processed' AND progress.stage='history'
-        AND progress.stage_cursor IS NOT NULL AND progress.stage_cursor>v_requested THEN
+        -- The first restart after a basis reset drops history and starts current from scratch; retries on a
+        -- current-stage item are carried through later yields so budget deferral does not reset the count.
+        IF v_stage='history' THEN v_retries:=0; END IF;
+        v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
+      ELSIF v_stage='history' AND progress.stage='history'
+        AND progress.stage_cursor IS NOT NULL
+        AND (progress.stage_cursor>v_requested
+          OR (progress.stage_cursor=v_requested AND v_prior_terminal='processed')) THEN
         -- A predecessor replayed after its history successor already advanced or completed must not enqueue a
         -- second page at the old cursor before proof is checked.
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
-            AND existing.status='succeeded' AND existing.payload->>'historyStage'='history'
+            AND existing.status IN ('succeeded','pending','running','failed')
+            AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =progress.stage_cursor
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
-          ORDER BY existing.id DESC LIMIT 1;
+          ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
         RETURN COALESCE(v_id,p_work_id);
       END IF;
     END IF;
@@ -96,26 +102,21 @@ BEGIN
   -- A basis reset creates one stable current-stage successor, independent of which stale history page happens
   -- to yield; ordinary pages keep the exact predecessor identity and effective retry count.
   IF v_basis_reset THEN
+    -- A fresh recovery item (from finish or release) carries no historyStage and is the one shared current
+    -- successor for this reset; reuse it instead of creating a second differently shaped item.
     SELECT existing.id INTO v_id FROM private.work_items existing
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.status IN ('pending','running','failed')
-        AND COALESCE(existing.payload->>'historyStage','')='current'
-        AND NOT (existing.payload ? 'historyAfter')
+        AND (existing.payload->>'historyStage'='current'
+          OR (NOT (existing.payload ? 'historyStage') AND NOT (existing.payload ? 'historyAfter')))
         AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN RETURN v_id; END IF;
-    SELECT count(*)+1 INTO v_reset_seq FROM private.work_items existing
-      WHERE existing.kind=item.kind AND existing.league_id=item.league_id
-        AND existing.key LIKE 'pick-cont-reset:'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-          ||v_generation||':%';
-    v_key:='pick-cont-reset:'||item.league_id::text||':'||COALESCE(v_revision,'')||':'||v_generation||':'
-      ||v_reset_seq::text;
-  ELSE
-    v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-      ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
   END IF;
+  v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
+    ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   SELECT existing.id INTO v_id FROM private.work_items existing

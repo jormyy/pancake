@@ -31,13 +31,21 @@ BEGIN
     RETURN false;
   END IF;
   SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id;
-  RETURN (v_item.league_id IS NULL OR p_league_id IS NULL OR v_item.league_id=p_league_id)
-    AND (NOT p_require_matching_league OR v_item.league_id=p_league_id)
-    AND (v_item.kind<>'pick-predictions' OR (
-      v_item.payload->>'sourceVersion'=current_source AND (
-        (COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()
-          AND (v_item.league_id IS NULL OR p_league_id IS NULL OR v_item.league_id=p_league_id))
+  -- A save must name its league; a coordinator or legacy root cannot satisfy a league-bound save.
+  IF p_league_id IS NULL THEN
+    IF p_require_matching_league THEN RETURN false; END IF;
+    IF v_item.kind='pick-slot-projections' THEN RETURN true; END IF;
+    RETURN COALESCE(v_item.payload->>'sourceVersion'=current_source
+      AND (COALESCE(v_item.payload->>'generation','')=COALESCE(private.pick_source_generation(),'')
         OR (COALESCE(v_item.payload->>'generation','')='' AND v_item.league_id IS NULL
-          AND invocation IS NOT NULL AND v_item.invocation_key=invocation::uuid))));
+          AND invocation IS NOT NULL AND v_item.invocation_key=invocation::uuid)),false);
+  END IF;
+  IF v_item.league_id IS NULL OR v_item.league_id IS DISTINCT FROM p_league_id THEN RETURN false; END IF;
+  IF v_item.kind='pick-slot-projections' THEN
+    RETURN true;
+  END IF;
+  RETURN COALESCE(v_item.payload->>'sourceVersion'=current_source
+    AND COALESCE(v_item.payload->>'generation','')=COALESCE(private.pick_source_generation(),'')
+    AND v_item.league_id=p_league_id,false);
 END;
 $$;

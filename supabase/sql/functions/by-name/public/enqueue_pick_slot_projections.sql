@@ -5,6 +5,7 @@ CREATE OR REPLACE FUNCTION public.enqueue_pick_slot_projections()
 RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE run_day date; target uuid; new_units integer := 0; active integer; path_active integer; coord_active integer; available integer;
   parent bigint; work bigint; has_more boolean; page jsonb; targets uuid[]; run private.pick_refresh_runs%ROWTYPE;
+  v_target record; v_try integer;
 BEGIN
   SELECT COALESCE(item.payload->>'day',CASE WHEN item.key~'^[0-9]{4}-[0-9]{2}-[0-9]{2}$' THEN item.key END)::date INTO run_day
     FROM private.work_items item
@@ -18,6 +19,54 @@ BEGIN
   IF run.scan_complete THEN
     -- A deletion or corrected input can invalidate a day after its scan finished. Re-enter here as a bounded
     -- coordinator reconciliation so the open day can complete once no unfinished unit or stale basis remains.
+    IF run.completed_at IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+      AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text AND item.status<>'succeeded'
+      AND NOT (item.status='dead' AND item.last_error='Superseded by pricing basis reset')) THEN
+      FOR v_target IN
+        SELECT progress.league_id,COALESCE(rev.revision,0) AS league_revision,digest.bands
+        FROM private.pick_refresh_league_progress progress
+        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=progress.league_id
+        CROSS JOIN LATERAL (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+          ORDER BY draft_year,round,tier),'')) AS bands FROM public.get_dynasty_pick_values(progress.league_id)) digest
+        WHERE progress.path='daily' AND progress.revision=run_day::text
+          AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
+          AND (progress.band_basis='reset'
+            OR (progress.priced_revision_min IS NOT NULL AND (
+              progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
+            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands))
+          AND (SELECT count(*) FROM private.work_items prior WHERE prior.kind='pick-slot-projections'
+            AND prior.league_id=progress.league_id AND prior.payload->>'day'=run_day::text
+            AND prior.key LIKE run_day::text||':recover:'||progress.league_id::text||':'
+              ||COALESCE(rev.revision,0)::text||':'||digest.bands||':%')<3
+        ORDER BY progress.league_id LIMIT 1
+      LOOP
+        SELECT min(candidate) INTO v_try FROM generate_series(1,3) candidate
+          WHERE NOT EXISTS(SELECT 1 FROM private.work_items prior WHERE prior.kind='pick-slot-projections'
+            AND prior.league_id=v_target.league_id AND prior.payload->>'day'=run_day::text
+            AND prior.key=run_day::text||':recover:'||v_target.league_id::text||':'
+              ||v_target.league_revision::text||':'||v_target.bands||':'||candidate::text);
+        IF v_try IS NOT NULL THEN
+          work:=private.work_enqueue('pick-slot-projections',run_day::text||':recover:'||v_target.league_id::text||':'
+            ||v_target.league_revision::text||':'||v_target.bands||':'||v_try::text,now(),
+            jsonb_build_object('leagueId',v_target.league_id,'day',run_day),v_target.league_id);
+          IF work IS NOT NULL THEN
+            UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+              decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,validated=0,
+              validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,
+              recovery_attempts=v_try,recovery_revision=v_target.league_revision,updated_at=now()
+              WHERE progress.path='daily' AND progress.revision=run_day::text
+                AND progress.league_id=v_target.league_id;
+            UPDATE private.work_items retired SET status='dead',completed_at=now(),
+              last_error='Superseded by pricing basis reset'
+              WHERE retired.kind='pick-slot-projections' AND retired.league_id=v_target.league_id
+                AND retired.status IN ('pending','failed') AND retired.payload->>'day'=run_day::text
+                AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
+          END IF;
+        END IF;
+      END LOOP;
+    END IF;
     UPDATE private.pick_refresh_runs day SET completed_at=now(),updated_at=now()
       WHERE day.path='daily' AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL
         AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
@@ -30,7 +79,11 @@ BEGIN
               OR (progress.priced_revision_min IS NOT NULL AND (
                 progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
                 OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
-                OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))));
+                OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
+              OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
+                AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
+                AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))));
     RETURN 0;
   END IF;
   -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
@@ -70,7 +123,11 @@ BEGIN
             OR (progress.priced_revision_min IS NOT NULL AND (
               progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
-              OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))))
+              OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
+            OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
+              AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
+              AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
+                ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))))
       THEN now() ELSE completed_at END
     WHERE path='daily' AND revision=run_day::text;
   SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
