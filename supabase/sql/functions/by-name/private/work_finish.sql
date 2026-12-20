@@ -58,15 +58,26 @@ BEGIN
     SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
       WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day' AND progress.league_id=v_item.league_id
       FOR UPDATE;
-    IF FOUND AND (v_progress.band_basis='reset' OR v_progress.priced_revision_min IS DISTINCT FROM v_progress.priced_revision_max
-      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(
-        concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
-        FROM public.get_dynasty_pick_values(v_item.league_id)))) THEN
-      v_attempt:=CASE WHEN v_progress.recovery_revision=COALESCE(v_revision,0)
-        THEN v_progress.recovery_attempts+1 ELSE 1 END;
+    IF FOUND THEN
+      SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+        FROM public.get_dynasty_pick_values(v_item.league_id) INTO v_band_basis;
+    END IF;
+    IF FOUND AND (v_progress.band_basis='reset'
+      OR v_progress.priced_revision_min IS DISTINCT FROM v_progress.priced_revision_max
+      OR (v_progress.priced_revision_min IS NOT NULL AND (
+        v_progress.priced_revision_min IS DISTINCT FROM COALESCE(v_revision,0)
+        OR v_progress.priced_revision_max IS DISTINCT FROM COALESCE(v_revision,0)))
+      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM v_band_basis)) THEN
+      -- Bound recovery attempts per effective basis (band digest and league revision), so a changed floor cannot
+      -- consume another basis's attempts and an exhausted basis stays visibly reset instead of passing completion.
+      SELECT count(*)+1 INTO v_attempt FROM private.work_items prior
+        WHERE prior.kind='pick-slot-projections' AND prior.league_id=v_item.league_id
+          AND prior.payload->>'day'=v_item.payload->>'day'
+          AND prior.key LIKE (v_item.payload->>'day')||':recover:'||v_item.league_id::text||':'
+            ||COALESCE(v_revision,0)::text||':'||COALESCE(v_band_basis,'reset')||':%';
       IF v_attempt<=3 THEN
         v_scope:=private.work_enqueue('pick-slot-projections',(v_item.payload->>'day')||':recover:'||v_item.league_id::text||
-          ':'||COALESCE(v_revision,0)::text||':'||v_attempt::text,now(),
+          ':'||COALESCE(v_revision,0)::text||':'||COALESCE(v_band_basis,'reset')||':'||v_attempt::text,now(),
           jsonb_build_object('leagueId',v_item.league_id,'day',v_item.payload->>'day'),v_item.league_id);
         IF v_scope IS NOT NULL THEN
           UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
@@ -81,19 +92,31 @@ BEGIN
               AND item.status IN ('pending','failed') AND item.payload->>'day'=v_item.payload->>'day'
               AND (item.payload->>'historyStage'='history' OR item.payload ? 'historyAfter');
         END IF;
+      ELSE
+        UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          updated_at=now()
+          WHERE progress.path='daily' AND progress.revision=v_item.payload->>'day'
+            AND progress.league_id=v_item.league_id;
       END IF;
     END IF;
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
       WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
       AND run.scan_complete AND run.completed_at IS NULL
       AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-        AND pending.id<>v_item.id AND pending.status<>'succeeded'
-        AND pending.payload->>'day'=run.revision)
+        AND pending.id<>v_item.id
+        AND NOT (pending.status='dead' AND pending.last_error='Superseded by pricing basis reset')
+        AND pending.status<>'succeeded' AND pending.payload->>'day'=run.revision)
       AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=progress.league_id
         WHERE progress.path='daily' AND progress.revision=run.revision
-          AND (progress.band_basis='reset' OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max));
+          AND (progress.band_basis='reset'
+            OR (progress.priced_revision_min IS NOT NULL AND (
+              progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))));
   END IF;
-  IF v_item.kind='pick-predictions' AND NOT v_item.pick_continued THEN
+  IF v_item.kind='pick-predictions' THEN
     v_source:=v_item.payload->>'sourceVersion';
     IF v_item.status='succeeded' AND v_item.league_id IS NOT NULL AND v_source IS NOT NULL AND EXISTS(
       SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=v_source

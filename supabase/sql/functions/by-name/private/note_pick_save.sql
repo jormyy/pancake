@@ -73,5 +73,16 @@ BEGIN
     unchanged=unchanged-CASE WHEN v_old_state='processed' AND v_old_changed=0 AND v_changed_count>0 THEN 1 ELSE 0 END,
     updated_at=now()
   WHERE path=v_path AND revision=v_revision AND (v_path<>'source' OR generation=v_generation);
+  IF v_reset_basis THEN
+    -- A changed pricing basis makes queued history successors obsolete; the running page converges on one
+    -- current-stage successor from the start instead of replaying its old cursor.
+    UPDATE private.work_items item SET status='dead',completed_at=now(),
+      last_error='Superseded by pricing basis reset'
+      WHERE item.kind=CASE WHEN v_path='daily' THEN 'pick-slot-projections' ELSE 'pick-predictions' END
+        AND item.league_id=p_league_id AND item.id<>p_work_id AND item.status IN ('pending','failed')
+        AND (item.payload->>'day'=v_revision OR (item.payload->>'sourceVersion'=v_revision
+          AND COALESCE(item.payload->>'generation','')=v_generation))
+        AND (item.payload->>'historyStage'='history' OR item.payload ? 'historyAfter');
+  END IF;
 END;
 $$;

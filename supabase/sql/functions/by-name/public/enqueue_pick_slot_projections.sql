@@ -15,7 +15,24 @@ BEGIN
   run_day:=COALESCE(run_day,(now() AT TIME ZONE 'America/New_York')::date);
   PERFORM private.ensure_pick_refresh_run('daily',run_day::text);
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path='daily' AND revision=run_day::text FOR UPDATE;
-  IF run.scan_complete THEN RETURN 0; END IF;
+  IF run.scan_complete THEN
+    -- A deletion or corrected input can invalidate a day after its scan finished. Re-enter here as a bounded
+    -- coordinator reconciliation so the open day can complete once no unfinished unit or stale basis remains.
+    UPDATE private.pick_refresh_runs day SET completed_at=now(),updated_at=now()
+      WHERE day.path='daily' AND day.revision=run_day::text AND day.scan_complete AND day.completed_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+          AND item.league_id IS NOT NULL AND item.payload->>'day'=day.revision AND item.status<>'succeeded'
+          AND NOT (item.status='dead' AND item.last_error='Superseded by pricing basis reset'))
+        AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+          LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=progress.league_id
+          WHERE progress.path='daily' AND progress.revision=day.revision
+            AND (progress.band_basis='reset'
+              OR (progress.priced_revision_min IS NOT NULL AND (
+                progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
+                OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
+                OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))));
+    RETURN 0;
+  END IF;
   -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
   -- consume every league slot; league leaves keep their full 32-unit path capacity.
   SELECT count(*) FILTER (WHERE item.league_id IS NOT NULL),
@@ -41,9 +58,20 @@ BEGIN
   has_more:=(page->>'more')::boolean;
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END,
-    completed_at=CASE WHEN completed_at IS NULL AND NOT has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item
-      WHERE item.kind='pick-slot-projections' AND item.league_id IS NOT NULL AND item.status<>'succeeded'
-        AND item.payload->>'day'=run_day::text) THEN now() ELSE completed_at END
+    completed_at=CASE WHEN completed_at IS NULL AND NOT has_more
+      AND NOT EXISTS(SELECT 1 FROM private.work_items item
+        WHERE item.kind='pick-slot-projections' AND item.league_id IS NOT NULL AND item.payload->>'day'=run_day::text
+          AND item.status<>'succeeded'
+          AND NOT (item.status='dead' AND item.last_error='Superseded by pricing basis reset'))
+      AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=progress.league_id
+        WHERE progress.path='daily' AND progress.revision=run_day::text
+          AND (progress.band_basis='reset'
+            OR (progress.priced_revision_min IS NOT NULL AND (
+              progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
+              OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))))
+      THEN now() ELSE completed_at END
     WHERE path='daily' AND revision=run_day::text;
   SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
     AND item.status='running' ORDER BY item.id DESC LIMIT 1;

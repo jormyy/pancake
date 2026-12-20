@@ -5,6 +5,7 @@ CREATE OR REPLACE FUNCTION private.release_pick_prediction_refresh(p_source_vers
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_generation text:=private.pick_source_generation();
   v_enqueued bigint; target record; v_seq bigint; v_revision bigint; v_scope record; v_scan bigint;
+  v_repair_enqueued boolean:=false;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state WHERE id AND content_sha256=p_source_version FOR UPDATE;
   IF NOT FOUND THEN RETURN false; END IF;
@@ -78,10 +79,11 @@ BEGIN
         v_seq:=v_seq+1;
         UPDATE private.pick_refresh_runs SET coverage_seq=v_seq WHERE path='source' AND revision=p_source_version
           AND generation=v_run.generation;
+        v_repair_enqueued:=true;
         UPDATE private.pick_refresh_league_progress SET
           recovery_attempts=CASE WHEN recovery_revision=COALESCE(target.league_revision,0) THEN recovery_attempts+1 ELSE 1 END,
           recovery_revision=COALESCE(target.league_revision,0),band_basis='reset',stage='current',stage_cursor=NULL,
-          decision=NULL,eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
+          decision='unresolved',eligibility=NULL,eligibility_revision=0,unsupported=false,verified_at=NULL,
           validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
           WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
             AND league_id=target.id;
@@ -103,6 +105,34 @@ BEGIN
         AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
           AND scanned.eligibility_revision=COALESCE(rev.revision,0)
           AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))) THEN
+      -- Keep exhausted stale bases visibly reset instead of letting a later finish or dashboard mistake them for
+      -- current coverage; if no repair was queued this pass, wake a bounded coordinator to re-evaluate drift.
+      UPDATE private.pick_refresh_league_progress scanned SET band_basis='reset',stage='current',stage_cursor=NULL,
+        updated_at=now()
+        FROM private.pick_refresh_league_revisions rev
+        WHERE rev.league_id=scanned.league_id
+          AND scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+          AND scanned.recovery_attempts>=3 AND scanned.recovery_revision=COALESCE(rev.revision,0)
+          AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+            AND scanned.eligibility_revision=COALESCE(rev.revision,0)
+            AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id)));
+      IF NOT v_repair_enqueued AND EXISTS(
+        SELECT 1 FROM private.pick_refresh_league_progress scanned
+        JOIN public.leagues league ON league.id=scanned.league_id
+        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=league.id
+        WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
+          AND scanned.scanned AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
+          AND NOT (scanned.recovery_revision=COALESCE(rev.revision,0) AND scanned.recovery_attempts>=3)
+          AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+            AND scanned.eligibility_revision=COALESCE(rev.revision,0)
+            AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id)))) THEN
+        UPDATE private.pick_refresh_runs SET coverage_seq=coverage_seq+1
+          WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
+          RETURNING coverage_seq INTO v_seq;
+        PERFORM private.work_enqueue('pick-predictions',
+          'source:'||p_source_version||':'||v_run.generation||':recheck:release:'||COALESCE(v_seq,0)::text,now(),
+          jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation,'coordinator',true),NULL);
+      END IF;
       RETURN false;
     END IF;
   END IF;

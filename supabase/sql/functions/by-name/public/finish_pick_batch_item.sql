@@ -16,11 +16,14 @@ BEGIN
     AND kind IN ('pick-slot-projections','pick-predictions') FOR UPDATE;
   IF parent.id IS NULL OR item.id IS NULL OR item.id=parent.id OR item.lease_token IS DISTINCT FROM parent.lease_token
     THEN RETURN false; END IF;
+  -- The invoking owner is always the keyed parent; a keyed row presented as the child is a reversed attempt.
+  IF item.invocation_key IS NOT NULL THEN RETURN false; END IF;
   IF parent.invocation_key IS NOT NULL AND v_invocation IS NULL THEN RETURN false; END IF;
   IF v_invocation IS NOT NULL THEN
     SELECT owner.lease_token INTO v_owner FROM private.work_items owner
       WHERE owner.invocation_key=v_invocation::uuid AND owner.status='running'
-        AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions');
+        AND owner.lease_until>clock_timestamp() AND owner.kind IN ('pick-slot-projections','pick-predictions')
+      FOR SHARE;
     IF NOT FOUND OR v_owner IS DISTINCT FROM parent.lease_token
       OR parent.invocation_key IS DISTINCT FROM v_invocation::uuid THEN RETURN false; END IF;
   END IF;

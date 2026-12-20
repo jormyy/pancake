@@ -6,14 +6,23 @@ CREATE OR REPLACE FUNCTION public.continue_pick_history(
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
-  v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; progress private.pick_refresh_league_progress%ROWTYPE;
+  v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
+  v_basis_reset boolean:=false; v_requested uuid; v_reset_seq bigint; progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
   END IF;
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
     AND kind IN ('pick-slot-projections','pick-predictions') AND league_id IS NOT NULL;
-  IF NOT FOUND OR NOT private.pick_work_lease_current(p_work_id,item.league_id,true) THEN
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
+  END IF;
+  IF item.kind='pick-predictions' THEN
+    -- Serialize successor creation with publication and retirement so a stale generation cannot insert work
+    -- after its replacement committed; state is always locked before work rows.
+    PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR UPDATE;
+  END IF;
+  IF NOT private.pick_work_lease_current(p_work_id,item.league_id,true) THEN
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
   v_source:=COALESCE(item.payload->>'sourceVersion',p_source_version,
@@ -23,6 +32,7 @@ BEGIN
   v_generation:=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
   v_effective_stage:=v_stage;
   v_effective_after:=CASE WHEN v_stage='history' THEN p_after ELSE NULL END;
+  v_requested:=COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid);
   -- The league progress record is the durable stage position; its locked value is the one carried to the worker.
   IF v_revision IS NOT NULL AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run
     WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
@@ -34,19 +44,37 @@ BEGIN
         AND saved_progress.league_id=item.league_id FOR UPDATE;
     IF FOUND THEN
       v_prior_cursor:=progress.stage_cursor;
+      v_prior_terminal:=progress.terminal_state;
+      v_basis_reset:=progress.band_basis='reset';
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
-      -- pricing basis; it yields a current-stage repair from the start instead.
-      IF progress.band_basis='reset' AND v_stage='history' THEN
+      -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
+      IF v_basis_reset THEN
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL; v_retries:=0;
+      ELSIF v_stage='history' AND v_prior_terminal='processed' AND progress.stage='history'
+        AND progress.stage_cursor IS NOT NULL AND progress.stage_cursor>v_requested THEN
+        -- A predecessor replayed after its history successor already advanced or completed must not enqueue a
+        -- second page at the old cursor before proof is checked.
+        SELECT existing.id INTO v_id FROM private.work_items existing
+          WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
+            AND existing.status='succeeded' AND existing.payload->>'historyStage'='history'
+            AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
+              =progress.stage_cursor
+            AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
+              OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
+                AND COALESCE(existing.payload->>'generation','')=v_generation)
+          ORDER BY existing.id DESC LIMIT 1;
+        RETURN COALESCE(v_id,p_work_id);
       END IF;
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
         item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET
-        stage=CASE WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
+        stage=CASE WHEN pick_refresh_league_progress.band_basis='reset' THEN 'current'
+          WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
           THEN 'history' ELSE EXCLUDED.stage END,
-        stage_cursor=CASE WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='history'
+        stage_cursor=CASE WHEN pick_refresh_league_progress.band_basis='reset' THEN NULL
+          WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='history'
           THEN GREATEST(COALESCE(pick_refresh_league_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid),
             COALESCE(EXCLUDED.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid))
           WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
@@ -65,8 +93,29 @@ BEGIN
     v_payload:=v_payload||jsonb_build_object('historyAfter',v_effective_after);
   END IF;
   IF v_source IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('sourceVersion',v_source); END IF;
-  v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-    ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
+  -- A basis reset creates one stable current-stage successor, independent of which stale history page happens
+  -- to yield; ordinary pages keep the exact predecessor identity and effective retry count.
+  IF v_basis_reset THEN
+    SELECT existing.id INTO v_id FROM private.work_items existing
+      WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
+        AND existing.status IN ('pending','running','failed')
+        AND COALESCE(existing.payload->>'historyStage','')='current'
+        AND NOT (existing.payload ? 'historyAfter')
+        AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
+          OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
+            AND COALESCE(existing.payload->>'generation','')=v_generation)
+      ORDER BY existing.id DESC LIMIT 1;
+    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+    SELECT count(*)+1 INTO v_reset_seq FROM private.work_items existing
+      WHERE existing.kind=item.kind AND existing.league_id=item.league_id
+        AND existing.key LIKE 'pick-cont-reset:'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
+          ||v_generation||':%';
+    v_key:='pick-cont-reset:'||item.league_id::text||':'||COALESCE(v_revision,'')||':'||v_generation||':'
+      ||v_reset_seq::text;
+  ELSE
+    v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
+      ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
+  END IF;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   SELECT existing.id INTO v_id FROM private.work_items existing

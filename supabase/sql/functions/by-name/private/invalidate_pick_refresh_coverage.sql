@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_recheck bigint;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_recheck bigint; v_league record;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -109,6 +109,27 @@ BEGIN
           NULL);
       END LOOP;
     END IF;
+    -- Open daily runs need the same bounded reconciliation when deletion removes their last queued league or a
+    -- corrected input invalidates a decided league after its scan finished.
+    FOR v_run IN SELECT run.* FROM private.pick_refresh_runs run
+      WHERE run.path='daily' AND run.completed_at IS NULL LOOP
+      PERFORM private.work_enqueue('pick-slot-projections',
+        v_run.revision||':recheck:'||txid_current()::text,now(),
+        jsonb_build_object('day',v_run.revision,'coordinator',true,'reconcileToken',txid_current()::text),
+        NULL);
+      FOR v_league IN SELECT live.id,COALESCE(rev.revision,0) AS revision FROM public.leagues live
+        LEFT JOIN private.pick_refresh_league_revisions rev ON rev.league_id=live.id
+        JOIN private.pick_refresh_league_progress progress ON progress.league_id=live.id
+          AND progress.path='daily' AND progress.revision=v_run.revision
+        WHERE live.id=ANY(v_leagues)
+          AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+            AND item.league_id=live.id AND item.payload->>'day'=v_run.revision
+            AND item.status IN ('pending','running','failed')) LOOP
+        PERFORM private.work_enqueue('pick-slot-projections',
+          v_run.revision||':recheck:'||v_league.id::text||':'||v_league.revision::text,now(),
+          jsonb_build_object('leagueId',v_league.id,'day',v_run.revision),v_league.id);
+      END LOOP;
+    END LOOP;
   END IF;
   RETURN NULL;
 END;
