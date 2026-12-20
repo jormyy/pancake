@@ -5,10 +5,22 @@ CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_leagues uuid[];
 BEGIN
-  -- The atomic pricing saves set this flag while writing only derived draft-pick columns; those outputs are not pricing inputs.
+  -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
+  -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
   IF TG_TABLE_NAME='draft_picks' AND TG_OP='UPDATE'
     AND NULLIF(current_setting('pancake.pick_slot_refresh',true),'') IS NOT NULL THEN
-    RETURN NULL;
+    IF NOT EXISTS (
+      SELECT 1
+      FROM new_rows nr JOIN old_rows orow ON orow.id=nr.id
+      WHERE nr.league_id IS DISTINCT FROM current_setting('pancake.pick_slot_refresh',true)::uuid
+        OR (to_jsonb(orow) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
+              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
+          IS DISTINCT FROM
+           (to_jsonb(nr) - ARRAY['predicted_tier_odds','predicted_trade_value','predicted_value_bands',
+              'prediction_details','prediction_version','predicted_at','prediction_source_sha256'])
+    ) THEN
+      RETURN NULL;
+    END IF;
   END IF;
   IF TG_TABLE_NAME='snake_draft_picks' THEN
     IF TG_OP='INSERT' THEN
