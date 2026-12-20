@@ -4,7 +4,7 @@
 -- evidence covering the current recheck sequence.
 CREATE OR REPLACE FUNCTION private.pick_reconcile_page(p_path text,p_revision text,p_generation text,p_limit integer DEFAULT 32)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
+DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_high_water uuid;
   v_count integer:=0; v_batch integer:=0; v_last uuid; v_more_raw boolean:=false;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
   v_pass_dirty boolean; v_pass_repair boolean; v_start_seq bigint; v_work bigint;
@@ -26,6 +26,7 @@ BEGIN
     v_start_seq:=v_run.recheck_seq;
   END IF;
   IF v_run.reconcile_seq>=v_run.recheck_seq AND v_run.reconcile_after IS NULL THEN RETURN true; END IF;
+  v_high_water:=v_run.reconcile_high_water;
   FOR v_row IN
     WITH raw AS MATERIALIZED (
       SELECT progress.* FROM private.pick_refresh_league_progress progress
@@ -84,9 +85,11 @@ BEGIN
   IF v_more_raw THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
       reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,
-      coordinator_failures=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN 0 ELSE coordinator_failures END,
-      coordinator_retry_pending=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN false ELSE coordinator_retry_pending END,
-      alert_state=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      reconcile_high_water=CASE WHEN reconcile_high_water IS NULL OR v_last>reconcile_high_water THEN v_last ELSE reconcile_high_water END,
+      coordinator_failures=CASE WHEN v_high_water IS NOT NULL AND v_last>v_high_water THEN 0 ELSE coordinator_failures END,
+      coordinator_retry_pending=CASE WHEN v_pass_repair AND v_has_work THEN true
+        WHEN v_high_water IS NOT NULL AND v_last>v_high_water THEN false ELSE coordinator_retry_pending END,
+      alert_state=CASE WHEN v_high_water IS NOT NULL AND v_last>v_high_water AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
       updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
@@ -111,7 +114,7 @@ BEGIN
     -- The run row is locked for the whole pass and the starting sequence must still be current, so an
     -- interleaved correction can never be certified by an older prefix.
     UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
+      reconcile_high_water=NULL,reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
       alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
       alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
       alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
@@ -121,6 +124,10 @@ BEGIN
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
     reconcile_start_seq=recheck_seq,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
+  IF v_pass_repair AND v_has_work THEN
+    UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
+      WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
+  END IF;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
       v_work:=private.pick_work_enqueue('pick-slot-projections',

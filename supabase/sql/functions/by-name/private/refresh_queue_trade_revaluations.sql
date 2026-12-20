@@ -34,20 +34,37 @@ BEGIN
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
   source_version:=private.trade_revaluation_source_version(p_season_id);
   v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,''));
+  -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
+  IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'parentWorkId'-'pageFingerprints'-'pageAfter')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
+        'scanPass',v_pass,'scanModel',p_model,'restartPass',v_pass);
+    FOR v_try IN 1..4 LOOP
+      v_page_key:=p_season_id::text||':restart:'||v_pass||CASE WHEN v_try=1 THEN '' ELSE ':'||v_try::text END;
+      SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+      IF FOUND THEN
+        IF v_existing_status IN ('pending','running','failed') THEN
+          RETURN jsonb_build_object('queued',0,'restarted',true);
+        END IF;
+        CONTINUE;
+      END IF;
+      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
+      IF v_work IS NOT NULL THEN RETURN jsonb_build_object('queued',0,'restarted',true); END IF;
+    END LOOP;
+    RAISE EXCEPTION 'Trade revaluation scan restart is exhausted.' USING ERRCODE='PT409';
+  END IF;
   IF v_caller IS NOT NULL THEN
     UPDATE private.work_items SET payload=payload||jsonb_build_object('scanPass',v_pass)
       ||CASE WHEN p_model IS NOT NULL THEN jsonb_build_object('scanModel',p_model) ELSE '{}'::jsonb END
       WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass
         OR (p_model IS NOT NULL AND payload->>'scanModel' IS DISTINCT FROM p_model));
   END IF;
-  IF v_after IS NOT NULL AND v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass THEN
-    RETURN jsonb_build_object('queued',0,'busy',false,'stale',true);
-  END IF;
-  -- A parent retrying after its committed handoff recognizes the pending/running child and finishes successfully.
-  IF v_caller IS NOT NULL AND v_after IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items child
+  -- A parent retrying after its committed handoff recognizes its pending, running or succeeded child, on any page.
+  IF v_caller IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items child
     WHERE child.kind='trade-revaluation-scan' AND child.id IS DISTINCT FROM v_caller
       AND child.payload->>'seasonId'=p_season_id::text AND child.payload->>'scanPass'=v_pass
-      AND child.payload->>'parentWorkId'=v_caller::text AND child.status IN ('pending','running','failed')) THEN
+      AND child.payload->>'parentWorkId'=v_caller::text AND child.status IN ('pending','running','failed','succeeded')) THEN
     RETURN jsonb_build_object('queued',0,'handedOff',true);
   END IF;
   SELECT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
@@ -133,6 +150,27 @@ BEGIN
     IF FOUND THEN
       IF v_existing_status IN ('pending','running','failed') THEN
         RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+      ELSIF v_existing_status='succeeded' THEN
+        RETURN jsonb_build_object('queued',queued,'handedOff',true);
+      ELSE
+        v_work:=NULL;
+        FOR v_try IN 1..3 LOOP
+          v_page_key:=(p_season_id::text||':page:'||v_pass||':'||v_last::text)||':recover:'||v_try::text;
+          SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+            WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+          IF FOUND THEN
+            IF v_existing_status IN ('pending','running','failed') THEN
+              RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+            ELSIF v_existing_status='succeeded' THEN
+              RETURN jsonb_build_object('queued',queued,'handedOff',true);
+            END IF;
+            CONTINUE;
+          END IF;
+          v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),
+            v_payload||jsonb_build_object('recoveryAttempt',v_try),selected_league);
+          EXIT WHEN v_work IS NOT NULL;
+        END LOOP;
+        IF v_work IS NULL THEN RAISE EXCEPTION 'Trade revaluation scan continuation is exhausted.' USING ERRCODE='PT409'; END IF;
       END IF;
     ELSE
       v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
@@ -145,7 +183,7 @@ BEGIN
     SELECT item.payload->'pageFingerprints' AS page_fingerprints
     FROM private.work_items item WHERE item.kind='trade-revaluation-scan' AND item.id IS DISTINCT FROM v_caller
       AND item.payload->>'seasonId'=p_season_id::text AND item.payload->>'scanPass'=v_pass
-      AND item.payload ? 'pageFingerprints'
+      AND item.status<>'dead' AND item.payload ? 'pageFingerprints'
     UNION ALL SELECT page_fingerprints
   ) page CROSS JOIN LATERAL jsonb_each_text(page.page_fingerprints) AS entry(key,value);
   IF p_model IS NOT NULL THEN

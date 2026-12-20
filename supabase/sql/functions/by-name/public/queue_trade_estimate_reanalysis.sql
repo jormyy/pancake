@@ -72,7 +72,7 @@ BEGIN
       IF v_id IS NOT NULL THEN RETURN 1; END IF;
       IF v_active_other THEN RETURN 1; END IF;
       IF v_attempt>=3 THEN v_exhausted:=true; CONTINUE; END IF;
-      FOR v_recovery IN v_attempt+1..3 LOOP
+      FOR v_recovery IN 1..3 LOOP
         v_id:=private.work_enqueue('trade-estimate',base_key||':recovery:'||v_recovery::text,now(),
           payload||jsonb_build_object('recoveryAttempt',v_recovery));
         IF v_id IS NOT NULL THEN RETURN 1; END IF;
@@ -91,7 +91,14 @@ BEGIN
       WHERE item.kind='trade-estimate' AND item.key=v_seek_key;
     IF FOUND THEN
       IF v_seek_status IN ('pending','running','failed') THEN RETURN 1; END IF;
-      RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
+      -- A completed or dead continuation is reusable by a later run; keeping its deterministic key supports
+      -- released workers while reactivation lets new trades beyond earlier pages make progress.
+      UPDATE private.work_items SET status='pending',attempts=0,lease_token=NULL,lease_until=NULL,
+        invocation_key=NULL,last_error=NULL,due_at=now(),completed_at=NULL,
+        payload=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
+          'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted)
+        WHERE id=v_seek_id AND status IN ('succeeded','dead');
+      RETURN 1;
     END IF;
     v_seek_id:=private.work_enqueue('trade-estimate',v_seek_key,now(),
       jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,

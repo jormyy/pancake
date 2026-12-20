@@ -41,6 +41,7 @@ CREATE TABLE private.pick_refresh_runs (
   recheck_seq bigint NOT NULL DEFAULT 0,
   recheck_scheduled_seq bigint NOT NULL DEFAULT 0,
   reconcile_after uuid,
+  reconcile_high_water uuid,
   reconcile_dirty boolean NOT NULL DEFAULT false,
   reconcile_repair boolean NOT NULL DEFAULT false,
   reconcile_seq bigint NOT NULL DEFAULT -1,
@@ -137,10 +138,12 @@ CREATE INDEX work_items_pick_daily_open ON private.work_items((payload->>'day'),
   WHERE kind='pick-slot-projections' AND league_id IS NOT NULL AND status<>'succeeded';
 CREATE INDEX work_items_trade_estimate_target ON private.work_items((payload->>'runVersion'),(payload->>'targetTradeId'),status)
   WHERE kind='trade-estimate';
-CREATE INDEX work_items_trade_estimate_seek ON private.work_items((payload->>'runVersion'),(payload->>'seekAfterTrade'))
-  WHERE kind='trade-estimate' AND payload ? 'seekAfterTrade';
 CREATE INDEX trades_trade_estimate_reanalysis ON public.trades(id)
   WHERE status IN ('pending','accepted','completed');
+CREATE INDEX trades_trade_revaluation_open ON public.trades(league_id,league_season_id,id)
+  WHERE status IN ('pending','accepted');
+CREATE INDEX work_items_trade_scan_pass ON private.work_items((payload->>'seasonId'),(payload->>'scanPass'))
+  WHERE kind='trade-revaluation-scan';
 CREATE INDEX league_seasons_pick_refresh_current ON public.league_seasons(league_id) WHERE is_current;
 INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_order) VALUES
   ('private.pick_refresh_runs','Completed daily and source runs: 90 days; 1000 completed runs per batch','retain_pick_refresh_runs',161),
@@ -632,7 +635,7 @@ $$;
 -- evidence covering the current recheck sequence.
 CREATE OR REPLACE FUNCTION private.pick_reconcile_page(p_path text,p_revision text,p_generation text,p_limit integer DEFAULT 32)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
+DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_high_water uuid;
   v_count integer:=0; v_batch integer:=0; v_last uuid; v_more_raw boolean:=false;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
   v_pass_dirty boolean; v_pass_repair boolean; v_start_seq bigint; v_work bigint;
@@ -654,6 +657,7 @@ BEGIN
     v_start_seq:=v_run.recheck_seq;
   END IF;
   IF v_run.reconcile_seq>=v_run.recheck_seq AND v_run.reconcile_after IS NULL THEN RETURN true; END IF;
+  v_high_water:=v_run.reconcile_high_water;
   FOR v_row IN
     WITH raw AS MATERIALIZED (
       SELECT progress.* FROM private.pick_refresh_league_progress progress
@@ -712,9 +716,11 @@ BEGIN
   IF v_more_raw THEN
     UPDATE private.pick_refresh_runs SET reconcile_after=v_last,reconcile_dirty=v_pass_dirty,
       reconcile_repair=v_pass_repair,reconcile_start_seq=v_start_seq,
-      coordinator_failures=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN 0 ELSE coordinator_failures END,
-      coordinator_retry_pending=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after THEN false ELSE coordinator_retry_pending END,
-      alert_state=CASE WHEN v_run.reconcile_after IS NOT NULL AND v_last IS DISTINCT FROM v_run.reconcile_after AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
+      reconcile_high_water=CASE WHEN reconcile_high_water IS NULL OR v_last>reconcile_high_water THEN v_last ELSE reconcile_high_water END,
+      coordinator_failures=CASE WHEN v_high_water IS NOT NULL AND v_last>v_high_water THEN 0 ELSE coordinator_failures END,
+      coordinator_retry_pending=CASE WHEN v_pass_repair AND v_has_work THEN true
+        WHEN v_high_water IS NOT NULL AND v_last>v_high_water THEN false ELSE coordinator_retry_pending END,
+      alert_state=CASE WHEN v_high_water IS NOT NULL AND v_last>v_high_water AND alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
       updated_at=now()
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
@@ -739,7 +745,7 @@ BEGIN
     -- The run row is locked for the whole pass and the starting sequence must still be current, so an
     -- interleaved correction can never be certified by an older prefix.
     UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
-      reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
+      reconcile_high_water=NULL,reconcile_seq=v_run.recheck_seq,recheck_scheduled_seq=GREATEST(recheck_scheduled_seq,v_run.recheck_seq),coordinator_failures=0,coordinator_retry_pending=false,
       alert_state=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_state END,
       alerted_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alerted_at END,
       alert_notified_at=CASE WHEN alert_state='coordinator-exhausted' THEN NULL ELSE alert_notified_at END,updated_at=now()
@@ -749,6 +755,10 @@ BEGIN
   UPDATE private.pick_refresh_runs SET reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,
     reconcile_start_seq=recheck_seq,updated_at=now()
     WHERE path=p_path AND revision=p_revision;
+  IF v_pass_repair AND v_has_work THEN
+    UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
+      WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
+  END IF;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
       v_work:=private.pick_work_enqueue('pick-slot-projections',
@@ -2095,9 +2105,16 @@ BEGIN
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
     ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
-  -- A repeated stop must not rebuild a deferred intent from an older mark after a newer equal-band publication
-  -- replaced it; once a deferred intent exists, the live publication is authoritative for the daily source.
-  IF item.kind='pick-slot-projections' AND item.payload ? 'deferredContinuation' THEN
+  -- Before creating or reusing a deferred intent, fence daily work against the live publication: an equal-band
+  -- replacement must never charge or carry an older committed mark's source.
+  IF item.kind='pick-slot-projections' AND (
+      item.payload ? 'deferredContinuation'
+      OR (SELECT count(*) FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
+            AND active.status IN ('pending','running','failed'))
+        >=(CASE WHEN EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
+            AND active.league_id IS NULL AND active.status IN ('pending','running','failed')) THEN 63 ELSE 64 END)
+      OR (SELECT count(*) FROM private.work_items active WHERE active.kind='pick-slot-projections'
+            AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32) THEN
     SELECT state.content_sha256 INTO v_live_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_live_source IS NOT NULL AND v_source IS DISTINCT FROM v_live_source THEN v_source:=v_live_source; END IF;
   END IF;
@@ -2128,7 +2145,7 @@ BEGIN
         IF progress.restart_basis IS DISTINCT FROM v_restart_marker THEN
           v_prefix_invalid:=true;
           UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
-            validated=0,validated_ids='{}'::uuid[],restart_basis=v_restart_marker,updated_at=now()
+            validated=0,validated_ids='{}'::uuid[],source_version=v_source,restart_basis=v_restart_marker,updated_at=now()
             WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
               AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
           progress.restart_basis:=v_restart_marker;
@@ -2664,7 +2681,7 @@ BEGIN
       IF v_id IS NOT NULL THEN RETURN 1; END IF;
       IF v_active_other THEN RETURN 1; END IF;
       IF v_attempt>=3 THEN v_exhausted:=true; CONTINUE; END IF;
-      FOR v_recovery IN v_attempt+1..3 LOOP
+      FOR v_recovery IN 1..3 LOOP
         v_id:=private.work_enqueue('trade-estimate',base_key||':recovery:'||v_recovery::text,now(),
           payload||jsonb_build_object('recoveryAttempt',v_recovery));
         IF v_id IS NOT NULL THEN RETURN 1; END IF;
@@ -2683,7 +2700,14 @@ BEGIN
       WHERE item.kind='trade-estimate' AND item.key=v_seek_key;
     IF FOUND THEN
       IF v_seek_status IN ('pending','running','failed') THEN RETURN 1; END IF;
-      RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
+      -- A completed or dead continuation is reusable by a later run; keeping its deterministic key supports
+      -- released workers while reactivation lets new trades beyond earlier pages make progress.
+      UPDATE private.work_items SET status='pending',attempts=0,lease_token=NULL,lease_until=NULL,
+        invocation_key=NULL,last_error=NULL,due_at=now(),completed_at=NULL,
+        payload=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
+          'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted)
+        WHERE id=v_seek_id AND status IN ('succeeded','dead');
+      RETURN 1;
     END IF;
     v_seek_id:=private.work_enqueue('trade-estimate',v_seek_key,now(),
       jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
@@ -4875,13 +4899,18 @@ BEGIN
   )
   DELETE FROM private.pick_refresh_runs run WHERE run.ctid IN (SELECT row_id FROM victims);
   GET DIAGNOSTICS run_count=ROW_COUNT;
-  -- Scoped scan revisions for removed or deleted leagues do not accumulate forever.
+  -- Scoped scan revisions for removed or deleted leagues do not accumulate forever; bounded candidates use typed uuid
+  -- primary-key lookups instead of scanning every league and season per scope.
   DELETE FROM private.trade_input_revisions revisions
-    WHERE revisions.scope LIKE 'scan:%'
-      AND NOT EXISTS(SELECT 1 FROM public.leagues league
-        WHERE 'scan:'||league.id::text=revisions.scope AND league.deleted_at IS NULL)
-      AND NOT EXISTS(SELECT 1 FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id
-        WHERE 'scan:'||season.id::text=revisions.scope AND league.deleted_at IS NULL);
+    WHERE revisions.ctid IN (
+      SELECT candidate.ctid FROM private.trade_input_revisions candidate
+      WHERE candidate.scope LIKE 'scan:%'
+        AND candidate.scope ~ '^scan:[0-9a-fA-F-]{36}$'
+        AND NOT EXISTS(SELECT 1 FROM public.leagues league
+          WHERE league.id=substring(candidate.scope FROM 6)::uuid AND league.deleted_at IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM public.league_seasons season JOIN public.leagues league ON league.id=season.league_id
+          WHERE season.id=substring(candidate.scope FROM 6)::uuid AND league.deleted_at IS NULL)
+      LIMIT 1000);
   -- Consumption rows are season-lifetime evidence and leave only through the league_seasons cascade.
   RETURN jsonb_build_object('private.pick_refresh_runs',run_count,
     'private.pick_refresh_league_progress',progress_count);
@@ -5498,20 +5527,37 @@ BEGIN
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
   source_version:=private.trade_revaluation_source_version(p_season_id);
   v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,''));
+  -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
+  IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'parentWorkId'-'pageFingerprints'-'pageAfter')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
+        'scanPass',v_pass,'scanModel',p_model,'restartPass',v_pass);
+    FOR v_try IN 1..4 LOOP
+      v_page_key:=p_season_id::text||':restart:'||v_pass||CASE WHEN v_try=1 THEN '' ELSE ':'||v_try::text END;
+      SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+      IF FOUND THEN
+        IF v_existing_status IN ('pending','running','failed') THEN
+          RETURN jsonb_build_object('queued',0,'restarted',true);
+        END IF;
+        CONTINUE;
+      END IF;
+      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
+      IF v_work IS NOT NULL THEN RETURN jsonb_build_object('queued',0,'restarted',true); END IF;
+    END LOOP;
+    RAISE EXCEPTION 'Trade revaluation scan restart is exhausted.' USING ERRCODE='PT409';
+  END IF;
   IF v_caller IS NOT NULL THEN
     UPDATE private.work_items SET payload=payload||jsonb_build_object('scanPass',v_pass)
       ||CASE WHEN p_model IS NOT NULL THEN jsonb_build_object('scanModel',p_model) ELSE '{}'::jsonb END
       WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass
         OR (p_model IS NOT NULL AND payload->>'scanModel' IS DISTINCT FROM p_model));
   END IF;
-  IF v_after IS NOT NULL AND v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass THEN
-    RETURN jsonb_build_object('queued',0,'busy',false,'stale',true);
-  END IF;
-  -- A parent retrying after its committed handoff recognizes the pending/running child and finishes successfully.
-  IF v_caller IS NOT NULL AND v_after IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items child
+  -- A parent retrying after its committed handoff recognizes its pending, running or succeeded child, on any page.
+  IF v_caller IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items child
     WHERE child.kind='trade-revaluation-scan' AND child.id IS DISTINCT FROM v_caller
       AND child.payload->>'seasonId'=p_season_id::text AND child.payload->>'scanPass'=v_pass
-      AND child.payload->>'parentWorkId'=v_caller::text AND child.status IN ('pending','running','failed')) THEN
+      AND child.payload->>'parentWorkId'=v_caller::text AND child.status IN ('pending','running','failed','succeeded')) THEN
     RETURN jsonb_build_object('queued',0,'handedOff',true);
   END IF;
   SELECT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
@@ -5597,6 +5643,27 @@ BEGIN
     IF FOUND THEN
       IF v_existing_status IN ('pending','running','failed') THEN
         RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+      ELSIF v_existing_status='succeeded' THEN
+        RETURN jsonb_build_object('queued',queued,'handedOff',true);
+      ELSE
+        v_work:=NULL;
+        FOR v_try IN 1..3 LOOP
+          v_page_key:=(p_season_id::text||':page:'||v_pass||':'||v_last::text)||':recover:'||v_try::text;
+          SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+            WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+          IF FOUND THEN
+            IF v_existing_status IN ('pending','running','failed') THEN
+              RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+            ELSIF v_existing_status='succeeded' THEN
+              RETURN jsonb_build_object('queued',queued,'handedOff',true);
+            END IF;
+            CONTINUE;
+          END IF;
+          v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),
+            v_payload||jsonb_build_object('recoveryAttempt',v_try),selected_league);
+          EXIT WHEN v_work IS NOT NULL;
+        END LOOP;
+        IF v_work IS NULL THEN RAISE EXCEPTION 'Trade revaluation scan continuation is exhausted.' USING ERRCODE='PT409'; END IF;
       END IF;
     ELSE
       v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
@@ -5609,7 +5676,7 @@ BEGIN
     SELECT item.payload->'pageFingerprints' AS page_fingerprints
     FROM private.work_items item WHERE item.kind='trade-revaluation-scan' AND item.id IS DISTINCT FROM v_caller
       AND item.payload->>'seasonId'=p_season_id::text AND item.payload->>'scanPass'=v_pass
-      AND item.payload ? 'pageFingerprints'
+      AND item.status<>'dead' AND item.payload ? 'pageFingerprints'
     UNION ALL SELECT page_fingerprints
   ) page CROSS JOIN LATERAL jsonb_each_text(page.page_fingerprints) AS entry(key,value);
   IF p_model IS NOT NULL THEN

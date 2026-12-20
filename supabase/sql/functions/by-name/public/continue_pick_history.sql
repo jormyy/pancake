@@ -42,9 +42,16 @@ BEGIN
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id))
     ELSE COALESCE(item.payload->>'sourceVersion',p_source_version,
       (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)) END;
-  -- A repeated stop must not rebuild a deferred intent from an older mark after a newer equal-band publication
-  -- replaced it; once a deferred intent exists, the live publication is authoritative for the daily source.
-  IF item.kind='pick-slot-projections' AND item.payload ? 'deferredContinuation' THEN
+  -- Before creating or reusing a deferred intent, fence daily work against the live publication: an equal-band
+  -- replacement must never charge or carry an older committed mark's source.
+  IF item.kind='pick-slot-projections' AND (
+      item.payload ? 'deferredContinuation'
+      OR (SELECT count(*) FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
+            AND active.status IN ('pending','running','failed'))
+        >=(CASE WHEN EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
+            AND active.league_id IS NULL AND active.status IN ('pending','running','failed')) THEN 63 ELSE 64 END)
+      OR (SELECT count(*) FROM private.work_items active WHERE active.kind='pick-slot-projections'
+            AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32) THEN
     SELECT state.content_sha256 INTO v_live_source FROM private.trade_value_sync_state state WHERE state.id;
     IF v_live_source IS NOT NULL AND v_source IS DISTINCT FROM v_live_source THEN v_source:=v_live_source; END IF;
   END IF;
@@ -75,7 +82,7 @@ BEGIN
         IF progress.restart_basis IS DISTINCT FROM v_restart_marker THEN
           v_prefix_invalid:=true;
           UPDATE private.pick_refresh_league_progress saved_progress SET stage='current',stage_cursor=NULL,
-            validated=0,validated_ids='{}'::uuid[],restart_basis=v_restart_marker,updated_at=now()
+            validated=0,validated_ids='{}'::uuid[],source_version=v_source,restart_basis=v_restart_marker,updated_at=now()
             WHERE saved_progress.path='daily' AND saved_progress.revision=v_revision
               AND saved_progress.generation=v_generation AND saved_progress.league_id=item.league_id;
           progress.restart_basis:=v_restart_marker;

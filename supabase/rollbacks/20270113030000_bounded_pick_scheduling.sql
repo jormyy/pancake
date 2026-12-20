@@ -71,7 +71,8 @@ WITH publication_seasons AS (
 SELECT item.id,item.payload->>'seasonId' AS season_id,
   row_number() OVER (PARTITION BY item.payload->>'seasonId' ORDER BY item.id) AS rn
 FROM private.work_items item JOIN publication_seasons pub ON pub.season_id=item.payload->>'seasonId'
-WHERE item.kind='trade-revaluation-scan' AND item.status IN ('pending','running','failed');
+WHERE item.kind='trade-revaluation-scan' AND item.status IN ('pending','running','failed')
+  AND (item.payload->>'sourcePublication'='true' OR item.status='running' OR item.due_at<=now());
 UPDATE private.work_items item SET
   payload=item.payload-'sourcePublication'-'sourceVersion'-'generation'-'after',
   status='pending',due_at=now(),attempts=0,lease_token=NULL,lease_until=NULL,invocation_key=NULL,completed_at=NULL,last_error=NULL
@@ -94,11 +95,13 @@ WHERE NOT state.needs_root
     WHERE current_season.league_id=season.league_id AND current_season.is_current)
   AND (run.downstream_cursor IS NULL OR season.id>run.downstream_cursor)
   AND NOT EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
-    WHERE scans.league_season_id=season.id AND scans.source_version=state.source_version
+    WHERE scans.league_season_id=season.id
+      AND scans.source_version=private.trade_revaluation_source_version(season.id)
       AND scans.next_change_at>now())
   AND EXISTS(SELECT 1 FROM public.trades trade WHERE trade.league_season_id=season.id AND trade.status IN ('pending','accepted'))
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
     AND active.status IN ('pending','running','failed')
+    AND (active.status='running' OR active.due_at<=now())
     AND active.payload->>'seasonId'=season.id::text)
 ORDER BY season.id,queued.version;
 UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
@@ -116,7 +119,9 @@ FROM pick_rollback_owed_scans owed
 WHERE NOT EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='trade-revaluation-scan'
   AND existing.key=owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text)
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
-    AND active.status IN ('pending','running','failed') AND active.payload->>'seasonId'=owed.season_id::text)
+    AND active.status IN ('pending','running','failed')
+    AND (active.status='running' OR active.due_at<=now())
+    AND active.payload->>'seasonId'=owed.season_id::text)
 ON CONFLICT DO NOTHING;
 INSERT INTO private.work_items(kind,key,payload,league_id,due_at)
 SELECT 'trade-revaluation-scan',owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text||
@@ -127,7 +132,9 @@ FROM pick_rollback_owed_scans owed
 WHERE EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind='trade-revaluation-scan'
     AND existing.key=owed.season_id::text||':source:'||(now() AT TIME ZONE 'America/New_York')::date::text)
   AND NOT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
-    AND active.status IN ('pending','running','failed') AND active.payload->>'seasonId'=owed.season_id::text)
+    AND active.status IN ('pending','running','failed')
+    AND (active.status='running' OR active.due_at<=now())
+    AND active.payload->>'seasonId'=owed.season_id::text)
 ON CONFLICT DO NOTHING;
 -- Reconstruct each open daily day, including its originally scheduled day, only for leagues whose durable progress
 -- is incomplete or absent; completed leagues stay done, and retained terminal keys receive one runnable attempt.
@@ -139,11 +146,7 @@ WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4
   AND run.revision<=(now() AT TIME ZONE 'America/New_York')::date::text
   AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
   AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used)
-  AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
-    WHERE progress.path='daily' AND progress.revision=run.revision AND progress.league_id=league.id
-      AND progress.decision IS NOT NULL AND progress.decision<>'unresolved'
-      AND progress.band_basis IS NOT NULL AND progress.band_basis<>'reset'
-      AND progress.saved AND NOT progress.defer_exhausted);
+  AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done';
 UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
   lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error=NULL,
   payload=jsonb_build_object('leagueId',owed.league_id,'day',owed.day)
@@ -428,6 +431,9 @@ DROP INDEX private.work_items_pick_active;
 DROP INDEX private.work_items_pick_source_open;
 DROP INDEX private.work_items_pick_daily_open;
 DROP INDEX private.work_items_trade_estimate_target;
+DROP INDEX public.trades_trade_estimate_reanalysis;
+DROP INDEX public.trades_trade_revaluation_open;
+DROP INDEX private.work_items_trade_scan_pass;
 DROP INDEX public.league_seasons_pick_refresh_current;
 ALTER TABLE private.pick_slot_refresh_marks DROP COLUMN IF EXISTS history_basis;
 ALTER TABLE private.pick_slot_refresh_marks DROP COLUMN IF EXISTS history_count;
@@ -439,6 +445,11 @@ ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_metrics_attempt;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_unsupported;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_continued;
 ALTER TABLE private.work_items DROP COLUMN IF EXISTS pick_saved;
+-- Restore each owed season's daily analysis allowance before the tracking column is removed.
+UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
+FROM public.trades trade
+WHERE trade.id=schedule.trade_id AND trade.status IN ('pending','accepted')
+  AND trade.league_season_id IN (SELECT season_id FROM pick_rollback_owed_scans);
 DROP FUNCTION IF EXISTS private.reserve_trade_reanalysis_day(uuid);
 ALTER TABLE private.screen_refresh_queue DROP COLUMN IF EXISTS source_analysis_date;
 DROP TRIGGER IF EXISTS trade_input_insert ON public.trades;
