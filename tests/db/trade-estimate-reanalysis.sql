@@ -228,6 +228,14 @@ BEGIN
   INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(ids[3],run,'{}') ON CONFLICT DO NOTHING;
   PERFORM pg_temp.check_rules(public.queue_trade_estimate_reanalysis(run,NULL)=-1,
     'the recorded mid-batch poison target is the remaining exhausted gap');
+  INSERT INTO private.work_items(kind,key,status,attempts,lease_token,lease_until,payload)
+    VALUES('trade-estimate','reanalysis:'||run||':callback','running',3,gen_random_uuid(),now()+interval '5 minutes',
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',run,
+        'targetTradeId',ids[2],'afterTradeId',ids[1],'reanalysisBatch',true)) RETURNING id,lease_token INTO dead_id,v;
+  PERFORM private.work_finish(dead_id,v,'worker failed');
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.sync_runs WHERE function_name='trade-estimate-reanalysis'
+    AND status='failed' AND error LIKE 'trade-reanalysis-exhausted:%'),
+    'an actual terminal work_finish callback writes the durable exhaustion alert');
 END;
 $$;
 DO $$

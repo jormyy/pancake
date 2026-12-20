@@ -11,6 +11,7 @@ let quoteFailures: string[] = []
 const reanalysisIds = Array.from({ length: 27 }, (_, index) => `44444444-4444-4444-8444-${String(index).padStart(12, '0')}`)
 const reanalyzed = new Set<string>()
 let batchCalls = 0
+let lastBatchArgs: Record<string, unknown> | null = null
 let lastQueueArgs: Record<string, unknown> | null = null
 let lastInputTrade: string | null = null
 let queueCalls = 0
@@ -22,7 +23,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (path === '/rest/v1/trade_estimates') return Response.json({ quote_id: attached ? trade : null })
   if (path === '/rest/v1/trades') return Response.json({ proposer_member_id: member })
   if (path === '/rest/v1/league_members') return Response.json({ user_id: member })
-  if (path.endsWith('/get_trade_estimate_reanalysis_batch')) { batchCalls++; return Response.json(reanalysisIds.filter(id => !reanalyzed.has(id)).slice(0, 25)) }
+  if (path.endsWith('/get_trade_estimate_reanalysis_batch')) { batchCalls++; lastBatchArgs = await req.json(); return Response.json(reanalysisIds.filter(id => !reanalyzed.has(id)).slice(0, 25)) }
   if (path.endsWith('/queue_trade_estimate_reanalysis')) {
     queueCalls++
     lastQueueArgs = await req.json()
@@ -105,6 +106,23 @@ Deno.test('reanalysis honors a target work item and excludes its running caller'
   assert.equal(inputCalls - inputs, 1)
   assert.equal(lastInputTrade, target)
   assert.deepEqual(lastQueueArgs, { p_run: 'target-run', p_exclude_work_id: 77, p_after: target })
+})
+
+Deno.test('reanalysis batch forwards its cursor and ignores a stale single target', async () => {
+  const target = '12121212-1212-4212-8212-121212121212'
+  const cursor = '13131313-1313-4313-8313-131313131313'
+  const calls = queueCalls, inputs = inputCalls
+  const response = await handleTradeEstimateWork(new Request('http://localhost/trades/estimate-work', { method: 'POST',
+    headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json', 'x-pancake-work-id': '120' },
+    body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'batch-cursor-run',
+      targetTradeId: target, afterTradeId: cursor, reanalysisBatch: true }) }))
+  assert.equal(response.status, 200)
+  assert.deepEqual(await response.json(), { ok: true, updated: 0, queued: false })
+  assert.equal(inputCalls, inputs)
+  assert.equal(queueCalls - calls, 1)
+  assert.deepEqual(lastBatchArgs, { p_run: 'batch-cursor-run', p_after: cursor })
+  assert.equal(lastQueueArgs?.p_run, 'batch-cursor-run')
+  assert.equal(lastQueueArgs?.p_exclude_work_id, 120)
 })
 
 Deno.test('reanalysis skips withdrawn targets and still queues the next target', async () => {
