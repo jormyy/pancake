@@ -957,15 +957,15 @@ BEGIN
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=4 AND basis_after LIKE '%|10|4' AND band_after='reset',
-    'exhausted continuation persists its reset and recovery basis instead of rolling back with an exception');
+  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=3 AND basis_after LIKE '%|9|3' AND band_after='reset',
+    'exhausted continuation persists its reset without advancing the denied sequence');
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
   SELECT recovery_attempts,recovery_basis,band_basis INTO attempt_after,basis_after,band_after
     FROM private.pick_refresh_league_progress WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=5 AND basis_after LIKE '%|11|5' AND band_after='reset'
+  PERFORM pg_temp.check_rules(returned=-1 AND attempt_after=3 AND basis_after LIKE '%|9|3' AND band_after='reset'
     AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id=f.league_id AND item.id<>current_work AND item.status IN ('pending','running','failed')),
-    'replaying after exhaustion stays exhausted through the reset branch without enqueuing work');
+    'replaying after exhaustion is idempotent through the reset branch without enqueuing work');
 END;
 $$;
 DO $$

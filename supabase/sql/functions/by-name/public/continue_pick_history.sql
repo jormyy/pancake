@@ -236,11 +236,17 @@ BEGIN
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
-    IF FOUND AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
-      OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
+    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset)
+      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
+        OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
       v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
         v_revision,v_generation,item.league_id);
-      IF COALESCE((v_decision->>'exhausted')::boolean,false) THEN RETURN -1; END IF;
+      IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN -1; END IF;
+      v_reopen_attempt:=(v_decision->>'attempt')::integer;
+      v_reopen_total:=(v_decision->>'total')::integer;
+      v_reopen_stored:=v_decision->>'stored';
+      v_reopen_revision:=(v_decision->>'revision')::bigint;
+      v_charged:=true;
     END IF;
   END IF;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);

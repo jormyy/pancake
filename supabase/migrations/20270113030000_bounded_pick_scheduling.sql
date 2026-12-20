@@ -366,14 +366,15 @@ END;
 $$;
 
 
--- Shared durable recovery allowance for continuation and reconciliation. It locks the progress row, persists
--- exhaustion under the current effective basis and run-scoped sequence, and returns the next charge for the
--- caller to record only after a runnable successor is created.
+-- Shared durable recovery allowance for continuation and reconciliation. It locks the progress row, checks the
+-- effective-basis attempt and run-scoped sequence, and returns the next charge for the caller to record only after
+-- a runnable successor is created. Denials are idempotent and never advance the sequence.
 CREATE OR REPLACE FUNCTION private.pick_recovery_allowance(
   p_path text,p_revision text,p_generation text,p_league_id uuid
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row private.pick_refresh_league_progress%ROWTYPE; v_state jsonb; v_identity text;
-  v_attempt integer; v_total integer; v_stored text; v_revision bigint;
+  v_attempt integer; v_total integer; v_stored text; v_revision bigint; v_same boolean;
+  v_stored_attempt integer; v_stored_total integer;
 BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
@@ -382,26 +383,32 @@ BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,COALESCE(p_generation,''),p_league_id);
   v_revision:=COALESCE((v_state->>'revision')::bigint,v_row.recovery_revision);
   v_identity:=p_revision||':'||COALESCE(p_generation,'')||':'||(v_state->>'revision')||':'||(v_state->>'basis');
-  IF COALESCE(v_row.recovery_basis,'') LIKE v_identity||'|%' THEN
-    v_attempt:=v_row.recovery_attempts+1;
-    v_total:=COALESCE(NULLIF(split_part(v_row.recovery_basis,'|',2),'')::integer,0)+1;
+  v_same:=COALESCE(v_row.recovery_basis,'') LIKE v_identity||'|%';
+  IF v_same THEN
+    v_stored_total:=COALESCE(NULLIF(split_part(v_row.recovery_basis,'|',2),'')::integer,0);
+    v_stored_attempt:=COALESCE(NULLIF(split_part(v_row.recovery_basis,'|',3),'')::integer,v_row.recovery_attempts);
   ELSE
-    v_attempt:=1;
-    v_total:=CASE WHEN COALESCE(v_row.recovery_basis,'') LIKE '%|%|%'
-      THEN COALESCE(NULLIF(split_part(v_row.recovery_basis,'|',2),'')::integer,0)+1
-      ELSE COALESCE(v_row.recovery_attempts,0)+1 END;
+    v_stored_total:=COALESCE(NULLIF(split_part(COALESCE(v_row.recovery_basis,''),'|',2),'')::integer,
+      v_row.recovery_attempts,0);
+    v_stored_attempt:=0;
+  END IF;
+  IF (v_same AND v_stored_attempt>=3) OR v_stored_total>=9 THEN
+    IF v_row.band_basis IS DISTINCT FROM 'reset' OR v_row.recovery_revision IS DISTINCT FROM v_revision THEN
+      UPDATE private.pick_refresh_league_progress SET band_basis='reset',recovery_revision=v_revision,updated_at=now()
+        WHERE path=p_path AND revision=p_revision AND generation=COALESCE(p_generation,'') AND league_id=p_league_id;
+    END IF;
+    RETURN jsonb_build_object('found',true,'allowed',false,'exhausted',true,'duplicate',true,
+      'attempt',v_stored_attempt,'total',v_stored_total,'stored',v_row.recovery_basis,
+      'revision',v_revision,'identity',v_identity);
+  END IF;
+  IF v_same THEN
+    v_attempt:=v_stored_attempt+1; v_total:=v_stored_total+1;
+  ELSE
+    v_attempt:=1; v_total:=v_stored_total+1;
   END IF;
   v_stored:=v_identity||'|'||v_total||'|'||v_attempt;
-  IF v_attempt>3 OR v_total>9 THEN
-    UPDATE private.pick_refresh_league_progress SET band_basis='reset',
-      recovery_attempts=LEAST(GREATEST(v_attempt,3),9),recovery_revision=v_revision,
-      recovery_basis=v_stored,updated_at=now()
-      WHERE path=p_path AND revision=p_revision AND generation=COALESCE(p_generation,'') AND league_id=p_league_id;
-    RETURN jsonb_build_object('found',true,'allowed',false,'exhausted',true,'attempt',v_attempt,'total',v_total,
-      'identity',v_identity,'stored',v_stored,'revision',v_revision);
-  END IF;
-  RETURN jsonb_build_object('found',true,'allowed',true,'exhausted',false,'attempt',v_attempt,'total',v_total,
-    'identity',v_identity,'stored',v_stored,'revision',v_revision);
+  RETURN jsonb_build_object('found',true,'allowed',true,'exhausted',false,'duplicate',false,
+    'attempt',v_attempt,'total',v_total,'identity',v_identity,'stored',v_stored,'revision',v_revision);
 END;
 $$;
 
@@ -470,7 +477,9 @@ DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_count in
 BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
-      AND NOT (progress.decision='unresolved' AND progress.unsupported)
+      AND NOT (progress.decision='unresolved' AND progress.unsupported
+        AND progress.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
+          WHERE rev.league_id=progress.league_id),0))
       AND NOT (COALESCE(progress.recovery_attempts,0)>=3
         AND (progress.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
             COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
@@ -1490,8 +1499,6 @@ END;
 $$;
 
 
-DROP FUNCTION private.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
-
 -- Record one outcome per queue attempt. Duplicate delivery and retries never inflate totals; committed save
 -- changes are preserved across later errors; unchanged counts only a league's terminal transition from zero changes,
 -- and a no-op final page leaves the league's changed total intact.
@@ -1608,8 +1615,6 @@ BEGIN
 END;
 $$;
 
-
-DROP FUNCTION public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 
 CREATE OR REPLACE FUNCTION public.record_pick_work_outcome(
   p_work_id bigint,p_updated integer,p_bytes integer,p_duration_ms integer,p_cpu_ms integer,
@@ -1917,11 +1922,17 @@ BEGIN
       WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
         AND saved_progress.league_id=item.league_id FOR UPDATE;
-    IF FOUND AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
-      OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
+    IF FOUND AND NOT (item.pick_saved AND NOT v_basis_reset)
+      AND (v_basis_reset OR COALESCE(progress.recovery_attempts,0)>=3
+        OR COALESCE(NULLIF(split_part(COALESCE(progress.recovery_basis,''),'|',2),'')::integer,0)>=9) THEN
       v_decision:=private.pick_recovery_allowance(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,
         v_revision,v_generation,item.league_id);
-      IF COALESCE((v_decision->>'exhausted')::boolean,false) THEN RETURN -1; END IF;
+      IF NOT COALESCE((v_decision->>'allowed')::boolean,false) THEN RETURN -1; END IF;
+      v_reopen_attempt:=(v_decision->>'attempt')::integer;
+      v_reopen_total:=(v_decision->>'total')::integer;
+      v_reopen_stored:=v_decision->>'stored';
+      v_reopen_revision:=(v_decision->>'revision')::bigint;
+      v_charged:=true;
     END IF;
   END IF;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
@@ -1945,8 +1956,6 @@ BEGIN
 END;
 $$;
 
-
-DROP FUNCTION public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean);
 
 CREATE OR REPLACE FUNCTION public.finish_pick_batch_item(
   p_work_id bigint,p_parent_work_id bigint,p_updated integer,p_bytes integer,p_duration_ms integer,p_cpu_ms integer,
