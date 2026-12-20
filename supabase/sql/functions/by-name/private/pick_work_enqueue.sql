@@ -22,7 +22,7 @@ BEGIN
       WHERE item.kind IN ('pick-slot-projections','pick-predictions')
         AND item.status IN ('pending','running','failed');
     IF p_league_id IS NOT NULL THEN
-      IF v_path_total>=32 OR v_leaf_total+v_coord_total>=(CASE WHEN v_coord_total>0 THEN 63 ELSE 64 END) THEN v_blocked:=true; END IF;
+      IF v_path_total>=32 OR v_leaf_total+v_coord_total>=(CASE WHEN v_coord_total>0 AND p_releasing_work_id IS NULL THEN 63 ELSE 64 END) THEN v_blocked:=true; END IF;
     ELSIF v_leaf_total+v_coord_total>=64 OR v_coord_total>=16 THEN
       v_blocked:=true;
     END IF;

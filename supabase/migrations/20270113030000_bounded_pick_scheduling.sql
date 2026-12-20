@@ -259,7 +259,7 @@ BEGIN
       WHERE item.kind IN ('pick-slot-projections','pick-predictions')
         AND item.status IN ('pending','running','failed');
     IF p_league_id IS NOT NULL THEN
-      IF v_path_total>=32 OR v_leaf_total+v_coord_total>=(CASE WHEN v_coord_total>0 THEN 63 ELSE 64 END) THEN v_blocked:=true; END IF;
+      IF v_path_total>=32 OR v_leaf_total+v_coord_total>=(CASE WHEN v_coord_total>0 AND p_releasing_work_id IS NULL THEN 63 ELSE 64 END) THEN v_blocked:=true; END IF;
     ELSIF v_leaf_total+v_coord_total>=64 OR v_coord_total>=16 THEN
       v_blocked:=true;
     END IF;
@@ -4338,14 +4338,25 @@ BEGIN
           AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
           AND progress.generation=COALESCE(v_item.payload->>'generation','')
           AND progress.league_id=v_item.league_id FOR SHARE;
-      IF FOUND AND (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
-          AND COALESCE(v_progress.stage,'current')<>'history')
-        THEN
+      IF FOUND AND (
+          (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
+            AND (COALESCE(v_progress.stage,'current')<>'history'
+              OR COALESCE(v_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)::text
+                <> COALESCE(NULLIF(v_item.payload->'deferredContinuation'->>'historyAfter',''),
+                  '00000000-0000-0000-0000-000000000000')))
+          OR (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')<>'history'
+            AND COALESCE(v_progress.stage,'current')='history')
+          OR (v_item.kind='pick-predictions' AND v_progress.source_version IS NOT NULL
+            AND v_progress.source_version IS DISTINCT FROM COALESCE(v_item.payload->'deferredContinuation'->>'sourceVersion',v_progress.source_version))
+          OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
+            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
+            AND v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis')
+        ) THEN
         NULL;
       ELSE
         v_queued:=private.pick_work_enqueue(v_item.kind,v_item.payload->>'deferredKey',
           COALESCE((v_item.payload->>'deferredDue')::timestamptz,now()),
-          v_item.payload->'deferredContinuation',v_item.league_id);
+          v_item.payload->'deferredContinuation',v_item.league_id,v_item.id);
       END IF;
       IF v_queued IS NOT NULL AND v_queued<>v_item.id AND v_item.payload ? 'deferredCharge' THEN
         IF v_item.payload->'deferredCharge'->>'type'='recovered' THEN
@@ -4421,6 +4432,11 @@ BEGIN
             split_part(pick_refresh_league_progress.recovery_basis,'|',2)||'|0'
           ELSE NULL END;
     END IF;
+    IF v_item.league_id IS NULL AND v_item.status='dead' THEN
+      UPDATE private.pick_refresh_runs run SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE run.path='source' AND run.revision=COALESCE(v_source,'') AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND run.scan_complete=false AND run.rearmed_at IS NULL;
+    END IF;
     IF v_source IS NOT NULL AND v_item.status IN ('succeeded','dead') THEN
       PERFORM private.release_pick_prediction_refresh(v_source,false,v_item.id);
     END IF;
@@ -4443,6 +4459,9 @@ BEGIN
         AND other.status IN ('pending','running','failed')) THEN
       UPDATE private.pick_refresh_runs run SET
         downstream_cursor=(v_item.payload->>'nextSeason')::uuid,
+        alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
+        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
         updated_at=now(),last_progress_at=now()
         WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
           AND run.generation=COALESCE(v_item.payload->>'generation','')
@@ -5220,7 +5239,7 @@ BEGIN
   IF v_after IS NULL AND EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
     AND active.status IN ('pending','running','failed') AND active.id IS DISTINCT FROM v_caller
     AND active.payload->>'seasonId'=p_season_id::text
-    AND (active.status='running' OR active.payload->>'sourcePublication'='true' OR v_found)) THEN
+    AND (active.status='running' OR active.payload->>'sourcePublication'='true')) THEN
     IF v_found OR (p_context->>'sourcePublication')='true' THEN
       RAISE EXCEPTION 'Another trade revaluation scan owns the season.' USING ERRCODE='PT409';
     END IF;
@@ -5307,7 +5326,17 @@ BEGIN
       INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
-      RETURN jsonb_build_object('queued',queued,'busy',true,'exhausted',true);
+      IF v_caller IS NOT NULL THEN
+        UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+          lease_token=NULL,lease_until=NULL,last_error='Trade revaluation scan retry capacity is exhausted'
+          WHERE id=v_caller AND status='running';
+      END IF;
+      IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
+        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+          WHERE path='source' AND revision=p_context->>'sourceVersion' AND generation=v_generation
+            AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
+      END IF;
+      RETURN jsonb_build_object('queued',queued,'busy',false,'failed',true);
     END IF;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',0,'busy',true);
@@ -5349,7 +5378,17 @@ BEGIN
       INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
         VALUES('trade-revaluation-scan','failed',now(),now(),0,
           left('trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity',4000));
-      RETURN jsonb_build_object('queued',queued,'busy',true,'exhausted',true);
+      IF v_caller IS NOT NULL THEN
+        UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+          lease_token=NULL,lease_until=NULL,last_error='Trade revaluation scan retry capacity is exhausted'
+          WHERE id=v_caller AND status='running';
+      END IF;
+      IF (p_context->>'sourcePublication')='true' AND NULLIF(p_context->>'sourceVersion','') IS NOT NULL THEN
+        UPDATE private.pick_refresh_runs SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
+          WHERE path='source' AND revision=p_context->>'sourceVersion' AND generation=v_generation
+            AND alert_state IS DISTINCT FROM 'source-completion-exhausted';
+      END IF;
+      RETURN jsonb_build_object('queued',queued,'busy',false,'failed',true);
     END IF;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',queued,'busy',true);
@@ -5495,15 +5534,46 @@ BEGIN
     INSERT INTO private.pick_refresh_runs(path,revision,generation)
       VALUES('source',current_source,current_generation)
       ON CONFLICT(path,revision) DO NOTHING;
-    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+      AND item.league_id IS NULL AND item.payload->>'sourceVersion'=current_source
+      AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed')) THEN
+      -- Adopt the released generation-less root so both Edge bundles can finish it; the run row and lease
+      -- checks keep it bound to the current generation without adding a second all-league root.
+      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('generation',current_generation,
+          'sourceVersion',current_source,'coordinator',true)
+        WHERE item.kind='pick-predictions' AND item.league_id IS NULL
+          AND item.payload->>'sourceVersion'=current_source
+          AND NULLIF(item.payload->>'generation','') IS NULL AND item.status IN ('pending','running','failed');
+    ELSIF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
       AND item.payload->>'sourceVersion'=current_source
       AND COALESCE(item.payload->>'generation','')=current_generation
       AND item.status IN ('pending','running','failed')) THEN
-      PERFORM private.work_enqueue('pick-predictions',
+      IF private.pick_work_enqueue('pick-predictions',
         'source:'||current_source||':'||current_generation||':upgrade-verify',now(),
-        jsonb_build_object('sourceVersion',current_source,'generation',current_generation,'coordinator',true),NULL::uuid);
+        jsonb_build_object('sourceVersion',current_source,'generation',current_generation,'coordinator',true),NULL::uuid) IS NULL THEN
+        UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+          WHERE path='source' AND revision=current_source AND generation=current_generation;
+      END IF;
     END IF;
   END IF;
+END $$;
+-- Retained bare day keys from the released coordinator already carry leaves; create their daily run and a bounded
+-- adoption coordinator so first saves are not dropped and finish can close the day.
+DO $$
+DECLARE day_row record;
+BEGIN
+  FOR day_row IN SELECT DISTINCT item.key FROM private.work_items item
+    WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
+      AND item.key ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND item.status IN ('pending','running','failed')
+      AND NOT EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily' AND run.revision=item.key)
+  LOOP
+    INSERT INTO private.pick_refresh_runs(path,revision,generation) VALUES('daily',day_row.key,'');
+    IF private.pick_work_enqueue('pick-slot-projections',day_row.key||':upgrade-adopt',now(),
+      jsonb_build_object('day',day_row.key,'coordinator',true),NULL::uuid) IS NULL THEN
+      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE path='daily' AND revision=day_row.key;
+    END IF;
+  END LOOP;
 END $$;
 UPDATE private.work_items item SET status='dead',completed_at=now(),lease_token=NULL,lease_until=NULL,invocation_key=NULL,
     last_error='Ambiguous unlabelled source publication scan retired at upgrade'

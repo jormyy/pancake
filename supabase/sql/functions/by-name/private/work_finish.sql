@@ -103,14 +103,25 @@ BEGIN
           AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
           AND progress.generation=COALESCE(v_item.payload->>'generation','')
           AND progress.league_id=v_item.league_id FOR SHARE;
-      IF FOUND AND (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
-          AND COALESCE(v_progress.stage,'current')<>'history')
-        THEN
+      IF FOUND AND (
+          (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')='history'
+            AND (COALESCE(v_progress.stage,'current')<>'history'
+              OR COALESCE(v_progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)::text
+                <> COALESCE(NULLIF(v_item.payload->'deferredContinuation'->>'historyAfter',''),
+                  '00000000-0000-0000-0000-000000000000')))
+          OR (COALESCE(v_item.payload->'deferredContinuation'->>'historyStage','current')<>'history'
+            AND COALESCE(v_progress.stage,'current')='history')
+          OR (v_item.kind='pick-predictions' AND v_progress.source_version IS NOT NULL
+            AND v_progress.source_version IS DISTINCT FROM COALESCE(v_item.payload->'deferredContinuation'->>'sourceVersion',v_progress.source_version))
+          OR (v_item.payload->'deferredCharge'->>'type'='ordinary'
+            AND COALESCE((v_item.payload->'deferredCharge'->>'count')::integer,0)>1
+            AND v_progress.defer_basis IS DISTINCT FROM v_item.payload->'deferredCharge'->>'basis')
+        ) THEN
         NULL;
       ELSE
         v_queued:=private.pick_work_enqueue(v_item.kind,v_item.payload->>'deferredKey',
           COALESCE((v_item.payload->>'deferredDue')::timestamptz,now()),
-          v_item.payload->'deferredContinuation',v_item.league_id);
+          v_item.payload->'deferredContinuation',v_item.league_id,v_item.id);
       END IF;
       IF v_queued IS NOT NULL AND v_queued<>v_item.id AND v_item.payload ? 'deferredCharge' THEN
         IF v_item.payload->'deferredCharge'->>'type'='recovered' THEN
@@ -186,6 +197,11 @@ BEGIN
             split_part(pick_refresh_league_progress.recovery_basis,'|',2)||'|0'
           ELSE NULL END;
     END IF;
+    IF v_item.league_id IS NULL AND v_item.status='dead' THEN
+      UPDATE private.pick_refresh_runs run SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE run.path='source' AND run.revision=COALESCE(v_source,'') AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND run.scan_complete=false AND run.rearmed_at IS NULL;
+    END IF;
     IF v_source IS NOT NULL AND v_item.status IN ('succeeded','dead') THEN
       PERFORM private.release_pick_prediction_refresh(v_source,false,v_item.id);
     END IF;
@@ -208,6 +224,9 @@ BEGIN
         AND other.status IN ('pending','running','failed')) THEN
       UPDATE private.pick_refresh_runs run SET
         downstream_cursor=(v_item.payload->>'nextSeason')::uuid,
+        alert_state=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_state END,
+        alerted_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alerted_at END,
+        alert_notified_at=CASE WHEN alert_state='source-completion-exhausted' THEN NULL ELSE alert_notified_at END,
         updated_at=now(),last_progress_at=now()
         WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
           AND run.generation=COALESCE(v_item.payload->>'generation','')
