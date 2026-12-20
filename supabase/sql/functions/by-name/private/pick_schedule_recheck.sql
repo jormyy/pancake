@@ -11,8 +11,7 @@ BEGIN
       SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
-        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
-        recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
+        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'

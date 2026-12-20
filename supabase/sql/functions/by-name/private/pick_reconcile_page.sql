@@ -2,7 +2,7 @@
 -- Returns true only when no actionable unfinished record remains, using indexed decision/state rows not full scans.
 CREATE OR REPLACE FUNCTION private.pick_reconcile_page(p_path text,p_revision text,p_generation text,p_limit integer DEFAULT 32)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
+DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_count integer:=0; v_done boolean; v_has_work boolean;
 BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
@@ -26,10 +26,38 @@ BEGIN
       progress.updated_at,progress.league_id LIMIT v_limit
   LOOP
     PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
+    v_count:=v_count+1;
   END LOOP;
-  RETURN NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+  v_done:=NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND private.pick_league_state(p_path,p_revision,p_generation,progress.league_id)->>'state'<>'done'
       LIMIT 1);
+  -- A full page can retire already verified rows without reaching a later gap. When no active league unit will
+  -- call back, persist one bounded next reconciliation pass so the remaining page is examined and closes the run.
+  IF NOT v_done AND v_count>=v_limit THEN
+    IF p_path='daily' THEN
+      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.league_id IS NOT NULL AND item.payload->>'day'=p_revision
+        AND item.status IN ('pending','running','failed')) INTO v_has_work;
+    ELSE
+      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+        AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=p_revision
+        AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'')
+        AND item.status IN ('pending','running','failed')) INTO v_has_work;
+    END IF;
+    IF NOT v_has_work THEN
+      IF p_path='daily' THEN
+        PERFORM private.work_enqueue('pick-slot-projections',
+          p_revision||':reconcile-next:'||txid_current()::text,now(),
+          jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      ELSE
+        PERFORM private.work_enqueue('pick-predictions',
+          'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
+          jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
+            'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      END IF;
+    END IF;
+  END IF;
+  RETURN v_done;
 END;
 $$;

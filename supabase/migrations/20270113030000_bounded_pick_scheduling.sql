@@ -380,8 +380,7 @@ BEGIN
       SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
-        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
-        recovery_attempts=0,recovery_revision=NULL,recovery_basis=NULL,updated_at=now()
+        priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),updated_at=now()
       WHERE progress.path=p_path AND progress.revision=p_revision
         AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id
         AND (progress.decision IS NULL OR progress.decision='unresolved'
@@ -445,7 +444,7 @@ $$;
 -- Returns true only when no actionable unfinished record remains, using indexed decision/state rows not full scans.
 CREATE OR REPLACE FUNCTION private.pick_reconcile_page(p_path text,p_revision text,p_generation text,p_limit integer DEFAULT 32)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
+DECLARE v_row record; v_limit integer:=LEAST(GREATEST(p_limit,1),64); v_count integer:=0; v_done boolean; v_has_work boolean;
 BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
@@ -469,11 +468,39 @@ BEGIN
       progress.updated_at,progress.league_id LIMIT v_limit
   LOOP
     PERFORM private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id);
+    v_count:=v_count+1;
   END LOOP;
-  RETURN NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
+  v_done:=NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND private.pick_league_state(p_path,p_revision,p_generation,progress.league_id)->>'state'<>'done'
       LIMIT 1);
+  -- A full page can retire already verified rows without reaching a later gap. When no active league unit will
+  -- call back, persist one bounded next reconciliation pass so the remaining page is examined and closes the run.
+  IF NOT v_done AND v_count>=v_limit THEN
+    IF p_path='daily' THEN
+      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.league_id IS NOT NULL AND item.payload->>'day'=p_revision
+        AND item.status IN ('pending','running','failed')) INTO v_has_work;
+    ELSE
+      SELECT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+        AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=p_revision
+        AND COALESCE(item.payload->>'generation','')=COALESCE(p_generation,'')
+        AND item.status IN ('pending','running','failed')) INTO v_has_work;
+    END IF;
+    IF NOT v_has_work THEN
+      IF p_path='daily' THEN
+        PERFORM private.work_enqueue('pick-slot-projections',
+          p_revision||':reconcile-next:'||txid_current()::text,now(),
+          jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      ELSE
+        PERFORM private.work_enqueue('pick-predictions',
+          'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
+          jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
+            'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      END IF;
+    END IF;
+  END IF;
+  RETURN v_done;
 END;
 $$;
 
@@ -1625,6 +1652,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
   v_after_text text; v_effective_stage text; v_effective_after uuid; v_prior_cursor uuid; v_prior_terminal text;
   v_basis_reset boolean:=false; v_requested uuid; v_complete boolean; v_incomplete boolean:=false; progress private.pick_refresh_league_progress%ROWTYPE;
+  v_old_basis text; v_reopen_identity text; v_reopen_total integer; v_reopen_attempt integer;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -1833,9 +1861,40 @@ BEGIN
     END IF;
   END IF;
   IF v_incomplete THEN
-    -- An incomplete terminal replay gets one runnable continuation at a fresh bounded key; the shared completion
-    -- rule will keep its repair attempts finite on the progress record.
-    v_key:=v_key||':reopen:'||(COALESCE(progress.recovery_attempts,0)+1)::text;
+    -- An incomplete terminal replay gets one runnable continuation and is charged to the durable run-scoped
+    -- sequence so retained or pruned queue keys cannot renew its allowance or collide on replay.
+    SELECT * INTO progress FROM private.pick_refresh_league_progress saved_progress
+      WHERE saved_progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND saved_progress.revision=v_revision AND saved_progress.generation=v_generation
+        AND saved_progress.league_id=item.league_id FOR UPDATE;
+    v_old_basis:=COALESCE(progress.recovery_basis,'');
+    IF v_old_basis LIKE '%|%|%' THEN
+      v_reopen_identity:=split_part(v_old_basis,'|',1);
+      v_reopen_total:=COALESCE(NULLIF(split_part(v_old_basis,'|',2),'')::integer,0)+1;
+      v_reopen_attempt:=GREATEST(COALESCE(NULLIF(split_part(v_old_basis,'|',3),'')::integer,0),
+        COALESCE(progress.recovery_attempts,0))+1;
+    ELSE
+      v_reopen_identity:='reopen';
+      v_reopen_total:=COALESCE(progress.recovery_attempts,0)+1;
+      v_reopen_attempt:=v_reopen_total;
+    END IF;
+    IF v_reopen_attempt>3 OR v_reopen_total>9 THEN
+      IF progress.league_id IS NOT NULL THEN
+        UPDATE private.pick_refresh_league_progress SET band_basis='reset',
+          recovery_attempts=LEAST(GREATEST(v_reopen_attempt,3),9),
+          recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
+          WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+            AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+      END IF;
+      RAISE EXCEPTION 'Pick continuation recovery is exhausted.' USING ERRCODE='PT409';
+    END IF;
+    IF progress.league_id IS NOT NULL THEN
+      UPDATE private.pick_refresh_league_progress SET recovery_attempts=v_reopen_attempt,
+        recovery_basis=v_reopen_identity||'|'||v_reopen_total||'|'||v_reopen_attempt,updated_at=now()
+        WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
+    END IF;
+    v_key:=v_key||':reopen:'||v_reopen_total::text||':'||v_reopen_attempt::text;
     v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   END IF;
   IF v_id IS NULL THEN
@@ -2620,7 +2679,9 @@ BEGIN
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,
-      decision=CASE WHEN v_reset THEN NULL ELSE decision END,changed=stored.changed+v_changed_count,
+      decision=CASE WHEN v_reset THEN NULL ELSE decision END,
+      stage=CASE WHEN v_reset THEN 'current' ELSE stage END,
+      stage_cursor=CASE WHEN v_reset THEN NULL ELSE stage_cursor END,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
