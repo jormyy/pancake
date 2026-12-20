@@ -8,8 +8,10 @@ BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
-  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id) THEN
-    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
+  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NULL)
+    OR (p_path='daily' AND NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)) THEN
+    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,
+      'unsupported',false,'removed',true,'projectionOnly',false);
   END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
@@ -40,12 +42,14 @@ BEGIN
     v_state:=CASE WHEN NOT v_row.saved THEN 'missing' ELSE 'stale' END;
   ELSIF NOT v_row.saved THEN v_state:='missing';
   ELSIF v_total=0 THEN v_state:='done';
+  ELSIF p_path='daily' AND v_row.decision='projection-only' THEN v_state:='done';
   ELSIF v_missing=0 AND v_row.validated>=v_total THEN v_state:='done';
   ELSE v_state:='pending';
   END IF;
   RETURN jsonb_build_object('state',v_state,'basis',v_basis,'revision',v_revision,'total',v_total,
     'missing',v_missing,'cleanup',v_cleanup,'unsupported',v_row.unsupported,
     'decision',v_row.decision,'saved',v_row.saved,'validated',v_row.validated,
-    'band_basis',v_row.band_basis);
+    'band_basis',v_row.band_basis,'removed',false,
+    'projectionOnly',(p_path='daily' AND v_row.decision='projection-only'));
 END;
 $$;

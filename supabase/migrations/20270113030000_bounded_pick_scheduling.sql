@@ -47,7 +47,7 @@ CREATE TABLE private.pick_refresh_league_progress (
   generation text NOT NULL DEFAULT '',
   league_id uuid NOT NULL,
   scanned boolean NOT NULL DEFAULT true,
-  decision text CHECK(decision IS NULL OR decision IN ('priced','ineligible','unresolved')),
+  decision text CHECK(decision IS NULL OR decision IN ('priced','ineligible','unresolved','projection-only')),
   eligibility text,
   eligibility_revision bigint NOT NULL DEFAULT 0,
   unsupported boolean NOT NULL DEFAULT false,
@@ -337,8 +337,10 @@ BEGIN
   SELECT * INTO v_row FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision
       AND progress.generation=COALESCE(p_generation,'') AND progress.league_id=p_league_id;
-  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id) THEN
-    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,'unsupported',false);
+  IF NOT EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=p_league_id AND league.deleted_at IS NULL)
+    OR (p_path='daily' AND NOT EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=p_league_id)) THEN
+    RETURN jsonb_build_object('state','done','basis',NULL,'revision',NULL,'total',0,'missing',0,'cleanup',false,
+      'unsupported',false,'removed',true,'projectionOnly',false);
   END IF;
   SELECT COALESCE(rev.revision,0) INTO v_revision FROM private.pick_refresh_league_revisions rev WHERE rev.league_id=p_league_id;
   v_revision:=COALESCE(v_revision,0);
@@ -369,13 +371,15 @@ BEGIN
     v_state:=CASE WHEN NOT v_row.saved THEN 'missing' ELSE 'stale' END;
   ELSIF NOT v_row.saved THEN v_state:='missing';
   ELSIF v_total=0 THEN v_state:='done';
+  ELSIF p_path='daily' AND v_row.decision='projection-only' THEN v_state:='done';
   ELSIF v_missing=0 AND v_row.validated>=v_total THEN v_state:='done';
   ELSE v_state:='pending';
   END IF;
   RETURN jsonb_build_object('state',v_state,'basis',v_basis,'revision',v_revision,'total',v_total,
     'missing',v_missing,'cleanup',v_cleanup,'unsupported',v_row.unsupported,
     'decision',v_row.decision,'saved',v_row.saved,'validated',v_row.validated,
-    'band_basis',v_row.band_basis);
+    'band_basis',v_row.band_basis,'removed',false,
+    'projectionOnly',(p_path='daily' AND v_row.decision='projection-only'));
 END;
 $$;
 
@@ -437,7 +441,8 @@ BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
   IF v_state->>'state'='done' THEN
     UPDATE private.pick_refresh_league_progress progress
-      SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
+      SET decision=CASE WHEN COALESCE((v_state->>'projectionOnly')::boolean,false) THEN 'projection-only'
+          WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
         priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),
@@ -1068,8 +1073,9 @@ BEGIN
           AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
           AND run.completed_at IS NULL);
   END IF;
-  -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
-  v_basis:=CASE WHEN projected>0 AND validated>0
+  -- This save wrote projections (and possibly validated prices) against them, so their resulting input revision is
+  -- the basis; a projection-only save with no published source still advances the revision it records.
+  v_basis:=CASE WHEN projected>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
   -- Authorize unchanged-history reuse against the exact band basis validated above, not an earlier read, so a
@@ -1101,6 +1107,14 @@ BEGIN
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
     CASE WHEN v_history_current THEN validated ELSE NULL END);
+  -- A guarded projection-only save (no published trade values yet) completes the released daily behavior without
+  -- pretending it validated prices; a later source or basis change still returns this progress to pending.
+  IF p_source_version IS NULL THEN
+    UPDATE private.pick_refresh_league_progress progress SET decision='projection-only',updated_at=now()
+      WHERE progress.path='daily' AND progress.revision=(SELECT item.payload->>'day' FROM private.work_items item
+          WHERE item.id=p_work_id AND item.league_id=p_league_id)
+        AND progress.generation='' AND progress.league_id=p_league_id;
+  END IF;
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,

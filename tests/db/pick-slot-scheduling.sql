@@ -1350,5 +1350,44 @@ BEGIN
     'a stop on a changed band digest starts a new consecutive count, stores the same digest sample and replaces obsolete daily history work with the committed source');
 END;
 $$;
+DO $$
+DECLARE f record; day text:='2093-07-05'; pick uuid; work bigint; token uuid:=gen_random_uuid(); read_at timestamptz:=now(); rev bigint;
+  result jsonb; decision_after text; state_after jsonb; recheck_decision text; deleted_state jsonb;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM pg_temp.rules_fixture(3,2093);
+  pick:=gen_random_uuid();
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id)
+    VALUES(pick,f.league_id,2093,1,f.member_ids[1],f.member_ids[1]);
+  INSERT INTO public.dynasty_pick_values(draft_year,round,tier,trade_value,derived,fetched_at)
+    VALUES(2093,1,'early',700,false,now()),(2093,1,'mid',500,false,now()),(2093,1,'late',300,false,now());
+  UPDATE private.trade_value_sync_state SET content_sha256=NULL WHERE id;
+  PERFORM private.ensure_pick_refresh_run('daily',day);
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r57-no-source',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day),'running',token,now()+interval '5 minutes')
+    RETURNING id INTO work;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id),0) INTO rev;
+  result:=public.save_pick_slot_refresh(f.league_id,true,
+    jsonb_build_array(jsonb_build_object('id',pick,'slot',1,'odds','[1,0,0]'::jsonb)),
+    jsonb_build_array(jsonb_build_object('id',pick,'priced',false,'slot',NULL,'slotProjectedAt',read_at)),
+    'slot-sim-v1',read_at,NULL,NULL,work,rev);
+  SELECT decision INTO decision_after FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  state_after:=private.pick_league_state('daily',day,'',f.league_id);
+  PERFORM pg_temp.check_rules(result->>'projected'='1' AND decision_after='projection-only'
+    AND state_after->>'state'='done' AND (state_after->>'projectionOnly')::boolean,
+    'a guarded projection-only save completes daily work without pretending it validated prices');
+  PERFORM private.pick_schedule_recheck('daily',day,'',f.league_id);
+  SELECT decision INTO recheck_decision FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  PERFORM pg_temp.check_rules(recheck_decision='projection-only',
+    'terminal recheck preserves the projection-only decision instead of relabeling it priced');
+  UPDATE public.leagues SET deleted_at=now() WHERE id=f.league_id;
+  deleted_state:=private.pick_league_state('daily',day,'',f.league_id);
+  PERFORM pg_temp.check_rules(deleted_state->>'state'='done' AND (deleted_state->>'removed')::boolean,
+    'a soft-deleted daily league retires as done instead of remaining a failed first forecast');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;

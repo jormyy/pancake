@@ -8,7 +8,8 @@ BEGIN
   v_state:=private.pick_league_state(p_path,p_revision,p_generation,p_league_id);
   IF v_state->>'state'='done' THEN
     UPDATE private.pick_refresh_league_progress progress
-      SET decision=CASE WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
+      SET decision=CASE WHEN COALESCE((v_state->>'projectionOnly')::boolean,false) THEN 'projection-only'
+          WHEN COALESCE((v_state->>'total')::int,0)>0 THEN 'priced' ELSE 'ineligible' END,
         saved=true,band_basis=COALESCE(v_state->>'basis',band_basis),
         priced_revision_min=COALESCE((v_state->>'revision')::bigint,priced_revision_min),
         priced_revision_max=COALESCE((v_state->>'revision')::bigint,priced_revision_max),

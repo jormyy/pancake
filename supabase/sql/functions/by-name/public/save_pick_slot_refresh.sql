@@ -235,8 +235,9 @@ BEGIN
           AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
           AND run.completed_at IS NULL);
   END IF;
-  -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
-  v_basis:=CASE WHEN projected>0 AND validated>0
+  -- This save wrote projections (and possibly validated prices) against them, so their resulting input revision is
+  -- the basis; a projection-only save with no published source still advances the revision it records.
+  v_basis:=CASE WHEN projected>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
   -- Authorize unchanged-history reuse against the exact band basis validated above, not an earlier read, so a
@@ -268,6 +269,14 @@ BEGIN
   PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current',
     CASE WHEN p_source_version IS NOT NULL AND NOT v_history_current THEN 'history' ELSE 'current' END,NULL,
     CASE WHEN v_history_current THEN validated ELSE NULL END);
+  -- A guarded projection-only save (no published trade values yet) completes the released daily behavior without
+  -- pretending it validated prices; a later source or basis change still returns this progress to pending.
+  IF p_source_version IS NULL THEN
+    UPDATE private.pick_refresh_league_progress progress SET decision='projection-only',updated_at=now()
+      WHERE progress.path='daily' AND progress.revision=(SELECT item.payload->>'day' FROM private.work_items item
+          WHERE item.id=p_work_id AND item.league_id=p_league_id)
+        AND progress.generation='' AND progress.league_id=p_league_id;
+  END IF;
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
