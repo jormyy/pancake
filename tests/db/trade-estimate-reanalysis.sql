@@ -120,5 +120,28 @@ BEGIN
     'reanalysis queue RPCs remain service-role only');
 END;
 $$;
+DO $$
+DECLARE f record; withdrawn uuid; inputs jsonb; saved uuid; history_after integer;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9595);
+  withdrawn:=gen_random_uuid();
+  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+    VALUES(withdrawn,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'withdrawn');
+  inputs:=public.get_trade_estimate_reanalysis_inputs(withdrawn,'eligibility-run');
+  saved:=public.save_trade_estimate_reanalysis(withdrawn,'{"teams":[],"assets":[]}'::jsonb,'{"teams":[],"assets":[]}'::jsonb,'eligibility-run');
+  SELECT count(*) INTO history_after FROM public.trade_estimate_history WHERE trade_id=withdrawn;
+  PERFORM pg_temp.check_rules(inputs IS NULL AND saved IS NULL AND history_after=0,
+    'an ineligible withdrawn target is skipped by both input read and locked save');
+  withdrawn:=gen_random_uuid();
+  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+    VALUES(withdrawn,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'expired');
+  PERFORM pg_temp.check_rules(public.get_trade_estimate_reanalysis_inputs(withdrawn,'eligibility-run') IS NULL
+    AND public.save_trade_estimate_reanalysis(withdrawn,'{"teams":[],"assets":[]}'::jsonb,'{"teams":[],"assets":[]}'::jsonb,'eligibility-run') IS NULL,
+    'an expired target is also skipped without raising');
+  PERFORM pg_temp.check_rules(NOT has_function_privilege('anon','public.queue_trade_estimate_reanalysis(text,bigint,uuid)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.get_trade_estimate_reanalysis_batch(text,uuid)','EXECUTE'),
+    'anonymous callers cannot queue or page reanalysis');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;

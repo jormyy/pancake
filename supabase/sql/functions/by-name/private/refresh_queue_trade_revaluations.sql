@@ -67,16 +67,14 @@ BEGIN
       WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass
         OR (p_model IS NOT NULL AND payload->>'scanModel' IS DISTINCT FROM p_model));
   END IF;
-  -- One active or committed item of this pass owns the season; a retrying parent recognizes its running child.
+  -- Handoff is directional only toward a strictly later cursor page; a parent retrying behind its child never
+  -- treats itself or its earlier page as a successor, and publication gaps are rechecked even with a fresh cache.
   IF v_caller IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items sibling
     WHERE sibling.kind='trade-revaluation-scan' AND sibling.id IS DISTINCT FROM v_caller
       AND sibling.payload->>'seasonId'=p_season_id::text AND sibling.payload->>'scanPass'=v_pass
-      AND sibling.status IN ('pending','running','failed')) THEN
-    RETURN jsonb_build_object('queued',0,'handedOff',true);
-  END IF;
-  IF v_caller IS NOT NULL AND p_model IS NOT NULL AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
-    WHERE scans.league_season_id=p_season_id AND scans.source_version=v_source_version
-      AND scans.model_version=p_model AND scans.next_change_at>now()) THEN
+      AND sibling.status IN ('pending','running','failed')
+      AND sibling.payload->>'after' IS NOT NULL
+      AND (v_after IS NULL OR (sibling.payload->>'after')::uuid>v_after)) THEN
     RETURN jsonb_build_object('queued',0,'handedOff',true);
   END IF;
   SELECT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
