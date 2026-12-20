@@ -5,7 +5,7 @@
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false; v_clean boolean:=true; v_cleanup boolean:=false; v_state jsonb; v_decision text;
-  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
+  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean; v_queued bigint;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
@@ -132,6 +132,17 @@ BEGIN
         AND run.generation=COALESCE(v_item.payload->>'generation','')
         AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+  END IF;
+  IF v_item.kind='trade-estimate' AND v_item.status='dead' THEN
+    -- Terminal expiry or attempt exhaustion must not strand later missing trades when the worker never reached its
+    -- enqueue step; queue the bounded successor and surface total exhaustion durably.
+    v_queued:=public.queue_trade_estimate_reanalysis(
+      COALESCE(NULLIF(v_item.payload->>'runVersion',''),'onenumber-trade-curve-v6'),v_item.id);
+    IF v_queued<0 THEN
+      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+        VALUES('trade-estimate-reanalysis','failed',now(),now(),0,
+          'trade-reanalysis-exhausted: all missing targets retain terminal recovery identities');
+    END IF;
   END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)

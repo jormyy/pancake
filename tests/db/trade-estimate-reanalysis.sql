@@ -137,5 +137,58 @@ BEGIN
     'queue skips more than fifty exhausted targets and reaches the next independent trade');
 END;
 $$;
+DO $$
+DECLARE f record; active_target uuid; active_work bigint; queued bigint; count_after integer; exhausted bigint;
+  withdrawn uuid; inputs jsonb; saved uuid; history_after integer;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9594);
+  -- Active fourth identity keeps the target selectable and is not counted as exhausted.
+  SELECT t.id INTO active_target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version='active-fourth')
+    ORDER BY t.id LIMIT 1;
+  INSERT INTO private.work_items(kind,key,status,payload)
+    SELECT 'trade-estimate','reanalysis:active-fourth:'||active_target::text||CASE WHEN n=0 THEN '' ELSE ':recovery:'||n::text END,
+      CASE WHEN n=3 THEN 'pending' ELSE 'succeeded' END,
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion','active-fourth','targetTradeId',active_target,
+        'recoveryAttempt',CASE WHEN n=0 THEN NULL ELSE n END)
+    FROM generate_series(0,3) n;
+  SELECT count(*) INTO count_after FROM private.work_items WHERE kind='trade-estimate' AND payload->>'runVersion'='active-fourth';
+  queued:=public.queue_trade_estimate_reanalysis('active-fourth');
+  PERFORM pg_temp.check_rules(queued=1 AND count_after=4
+    AND (SELECT count(*)=4 FROM private.work_items WHERE kind='trade-estimate' AND payload->>'runVersion'='active-fourth'),
+    'an active fourth identity is returned as runnable and is not pruned by exhaustion filtering');
+  -- All missing targets exhausted returns -1 instead of zero.
+  FOR withdrawn IN SELECT t.id FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version='all-exhausted') LOOP
+    INSERT INTO private.work_items(kind,key,status,completed_at,payload)
+      SELECT 'trade-estimate','reanalysis:all-exhausted:'||withdrawn::text||CASE WHEN rec=0 THEN '' ELSE ':recovery:'||rec::text END,
+        'succeeded',now(),jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion','all-exhausted',
+          'targetTradeId',withdrawn::text,'recoveryAttempt',CASE WHEN rec=0 THEN NULL ELSE rec END)
+      FROM generate_series(0,3) rec;
+  END LOOP;
+  exhausted:=public.queue_trade_estimate_reanalysis('all-exhausted');
+  PERFORM pg_temp.check_rules(exhausted=-1,
+    'a backlog whose every missing target retains four terminal identities reports exhaustion with -1');
+  -- Withdrawn or expired targets are ineligible for both read and locked save.
+  withdrawn:=gen_random_uuid();
+  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+    VALUES(withdrawn,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'withdrawn');
+  inputs:=public.get_trade_estimate_reanalysis_inputs(withdrawn,'eligibility-run');
+  saved:=public.save_trade_estimate_reanalysis(withdrawn,'{"teams":[],"assets":[]}'::jsonb,'{"teams":[],"assets":[]}'::jsonb,'eligibility-run');
+  SELECT count(*) INTO history_after FROM public.trade_estimate_history WHERE trade_id=withdrawn;
+  PERFORM pg_temp.check_rules(inputs IS NULL AND saved IS NULL AND history_after=0,
+    'an ineligible target is skipped by both the input read and the locked save');
+  withdrawn:=gen_random_uuid();
+  INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+    VALUES(withdrawn,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'expired');
+  PERFORM pg_temp.check_rules(public.get_trade_estimate_reanalysis_inputs(withdrawn,'eligibility-run') IS NULL
+    AND public.save_trade_estimate_reanalysis(withdrawn,'{"teams":[],"assets":[]}'::jsonb,'{"teams":[],"assets":[]}'::jsonb,'eligibility-run') IS NULL,
+    'an expired target is also skipped without raising');
+  PERFORM pg_temp.check_rules(NOT has_function_privilege('authenticated','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE')
+    AND NOT has_function_privilege('anon','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE')
+    AND has_function_privilege('service_role','public.queue_trade_estimate_reanalysis(text,bigint)','EXECUTE'),
+    'queue reanalysis is executable only by service_role');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;

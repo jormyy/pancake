@@ -6,7 +6,8 @@ CREATE OR REPLACE FUNCTION public.save_trade_estimate_reanalysis(p_trade_id uuid
 RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE trade public.trades%ROWTYPE; quote uuid; original jsonb; terms jsonb;
 BEGIN
-  SELECT * INTO STRICT trade FROM public.trades WHERE id=p_trade_id FOR UPDATE;
+  SELECT * INTO trade FROM public.trades WHERE id=p_trade_id FOR UPDATE;
+  IF NOT FOUND OR trade.status NOT IN('pending','accepted','completed') THEN RETURN NULL; END IF;
   SELECT quote_id INTO quote FROM public.trade_estimate_history WHERE trade_id=p_trade_id AND formula_version=p_run;
   IF FOUND THEN RETURN quote; END IF;
   SELECT private.canonical_trade_estimate_terms(COALESCE(jsonb_agg(jsonb_build_object(

@@ -113,6 +113,8 @@ CREATE INDEX work_items_pick_source_open ON private.work_items((payload->>'sourc
   WHERE kind='pick-predictions' AND league_id IS NOT NULL AND status<>'succeeded';
 CREATE INDEX work_items_pick_daily_open ON private.work_items((payload->>'day'),id)
   WHERE kind='pick-slot-projections' AND league_id IS NOT NULL AND status<>'succeeded';
+CREATE INDEX work_items_trade_estimate_target ON private.work_items((payload->>'runVersion'),(payload->>'targetTradeId'),status)
+  WHERE kind='trade-estimate';
 CREATE INDEX league_seasons_pick_refresh_current ON public.league_seasons(league_id) WHERE is_current;
 INSERT INTO private.retention_rules(relation_name,retention_rule,worker,run_order) VALUES
   ('private.pick_refresh_runs','Completed daily and source runs: 90 days; 1000 completed runs per batch','retain_pick_refresh_runs',161),
@@ -2247,43 +2249,47 @@ $$;
 
 DROP FUNCTION public.queue_trade_estimate_reanalysis(text);
 
--- Queue the first missing trade with its own target payload. If that target's retained key is dead or already
--- succeeded, resolve an active successor or allocate one of at most three bounded recovery identities rather than
--- reporting success for work that cannot run. Fully exhausted targets are skipped before the 50-target window.
+-- Queue one missing trade with its own target payload. Active work is returned before recovery allocation; targets
+-- retaining all four terminal identities are skipped before the 50-target window so later missing trades stay reachable.
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6',p_exclude_work_id bigint DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE target uuid; base_key text; payload jsonb; v_id bigint; v_attempt integer:=0; v_recovery integer;
-  v_exhausted boolean:=false;
+DECLARE target uuid; base_key text; payload jsonb; v_id bigint; v_attempt integer; v_recovery integer;
+  v_exhausted boolean:=false; v_active_other boolean;
 BEGIN
-  -- Try missing trades in order; exhausted targets are filtered out so later independent targets stay reachable.
   FOR target IN SELECT t.id FROM public.trades t WHERE t.status IN('pending','accepted','completed')
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
-    AND (SELECT count(*) FROM private.work_items item WHERE item.kind='trade-estimate'
-      AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=t.id::text)<4
+    AND ((SELECT count(*) FROM private.work_items item WHERE item.kind='trade-estimate'
+        AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=t.id::text)<4
+      OR EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate' AND item.status IN ('pending','running','failed')
+        AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=t.id::text))
     ORDER BY t.id LIMIT 50 LOOP
     base_key:='reanalysis:'||p_run||':'||target::text;
     payload:=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,'targetTradeId',target);
     v_id:=private.work_enqueue('trade-estimate',base_key,now(),payload);
     IF v_id IS NOT NULL THEN RETURN 1; END IF;
-    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate' AND item.status IN ('pending','running','failed')
-      AND item.id IS DISTINCT FROM p_exclude_work_id
-      AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=target::text) THEN RETURN 1; END IF;
-    SELECT count(*) INTO v_attempt FROM private.work_items item WHERE item.kind='trade-estimate'
-      AND item.key LIKE base_key||':recovery:%';
+    SELECT count(*) FILTER (WHERE item.key<>base_key),
+      COALESCE(bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id),false)
+      INTO v_attempt,v_active_other
+      FROM private.work_items item WHERE item.kind='trade-estimate'
+        AND item.key IN (base_key,base_key||':recovery:1',base_key||':recovery:2',base_key||':recovery:3');
+    IF v_active_other THEN RETURN 1; END IF;
     IF v_attempt>=3 THEN v_exhausted:=true; CONTINUE; END IF;
     FOR v_recovery IN v_attempt+1..3 LOOP
       v_id:=private.work_enqueue('trade-estimate',base_key||':recovery:'||v_recovery::text,now(),
         payload||jsonb_build_object('recoveryAttempt',v_recovery));
       IF v_id IS NOT NULL THEN RETURN 1; END IF;
-      IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate' AND item.status IN ('pending','running','failed')
-        AND item.id IS DISTINCT FROM p_exclude_work_id
-        AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=target::text) THEN RETURN 1; END IF;
+      SELECT COALESCE(bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id),false)
+        INTO v_active_other
+        FROM private.work_items item WHERE item.kind='trade-estimate'
+          AND item.key IN (base_key,base_key||':recovery:1',base_key||':recovery:2',base_key||':recovery:3');
+      IF v_active_other THEN RETURN 1; END IF;
     END LOOP;
-    -- All three bounded recovery identities are retained terminal without runnable work for this target.
-    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
-      AND item.payload->>'runVersion'=p_run AND item.payload->>'targetTradeId'=target::text
-      AND item.key LIKE base_key||':recovery:%') THEN v_exhausted:=true; END IF;
+    v_exhausted:=true;
   END LOOP;
+  IF NOT v_exhausted AND EXISTS(SELECT 1 FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+    AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)) THEN
+    v_exhausted:=true;
+  END IF;
   RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END;
 END;
 $$;
@@ -2441,9 +2447,15 @@ BEGIN
   END IF;
   v_enqueued:=public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
   IF v_enqueued<0 THEN
-    RAISE EXCEPTION 'Trade re-analysis recovery is exhausted.' USING ERRCODE='PT409';
+    -- Record exhaustion durably without throwing away work_finish or expiry cleanup; leave the run unrearmed so the
+    -- alert stays visible until missing trade targets become runnable again.
+    UPDATE private.pick_refresh_runs SET alert_state='trade-reanalysis-exhausted',alerted_at=now(),updated_at=now()
+      WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
+        AND alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted';
+    RETURN false;
   END IF;
-  UPDATE private.pick_refresh_runs SET rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
+  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_state END,
+    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
@@ -2509,6 +2521,143 @@ BEGIN
     RETURN false;
   END IF;
   RETURN private.release_pick_prediction_refresh(p_source_version,false);
+END;
+$$;
+
+
+-- Canonical SQL source for public.get_trade_estimate_reanalysis_inputs.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.get_trade_estimate_reanalysis_inputs(p_trade_id uuid,p_run text DEFAULT 'onenumber-trade-curve-v6')
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE
+  trade public.trades%ROWTYPE; league public.leagues%ROWTYPE; season public.league_seasons%ROWTYPE;
+  terms jsonb; player_ids uuid[]; replacement_ids uuid[]; players jsonb; replacements jsonb; picks jsonb; pick_values jsonb:='[]'::jsonb;
+  rosters jsonb; best_free_agent numeric;
+  actor uuid; teams integer; inputs jsonb;
+  previous_user text:=current_setting('request.jwt.claim.sub',true);
+BEGIN
+  SELECT * INTO trade FROM public.trades WHERE id=p_trade_id;
+  IF NOT FOUND OR trade.status NOT IN('pending','accepted','completed') THEN RETURN NULL; END IF;
+  IF EXISTS(SELECT 1 FROM public.trade_estimate_history WHERE trade_id=p_trade_id AND formula_version=p_run) THEN RETURN NULL; END IF;
+  SELECT * INTO league FROM public.leagues WHERE id=trade.league_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO season FROM public.league_seasons WHERE id=trade.league_season_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT user_id INTO actor FROM public.league_members WHERE id=trade.proposer_member_id;
+  SELECT count(*) INTO teams FROM public.league_members WHERE league_id=league.id;
+  SELECT private.canonical_trade_estimate_terms(COALESCE(jsonb_agg(jsonb_build_object(
+    'fromMemberId',i.from_member_id,'toMemberId',i.to_member_id,'playerId',i.player_id,'pickId',i.pick_id,'faabAmount',i.faab_amount)),'[]'::jsonb))
+    INTO terms FROM public.trade_items i WHERE i.trade_id=trade.id;
+  SELECT COALESCE(array_agg((item->>'playerId')::uuid),'{}') INTO player_ids
+    FROM jsonb_array_elements(terms) item WHERE item->>'playerId' IS NOT NULL;
+  SELECT COALESCE(array_agg(candidate.player_id),'{}') INTO replacement_ids FROM (
+    SELECT average.player_id FROM private.trade_value_fantasy_averages(league.id,season.season_year) average
+    JOIN public.players player ON player.id=average.player_id AND player.nba_team IS NOT NULL
+    WHERE NOT EXISTS(SELECT 1 FROM public.roster_players r WHERE r.league_id=league.id AND r.league_season_id=season.id AND r.player_id=average.player_id)
+    ORDER BY average.avg_fantasy_points DESC,average.player_id LIMIT 5
+  ) candidate;
+  PERFORM set_config('request.jwt.claim.sub',actor::text,true);
+  players:=private.trade_value_player_inputs(league.id,trade.proposer_member_id,season.season_year,player_ids,100);
+  replacements:=private.trade_value_player_inputs(league.id,trade.proposer_member_id,season.season_year,replacement_ids,5);
+  -- Picks take the bands quotes and trade cards read (get_dynasty_pick_values), which carry the third-round floor
+  -- and extend the source's last year across the league's future pick years.
+  IF EXISTS(SELECT 1 FROM jsonb_array_elements(terms) item WHERE item->>'pickId' IS NOT NULL) THEN
+    SELECT COALESCE(jsonb_agg(to_jsonb(value)),'[]'::jsonb) INTO pick_values FROM public.get_dynasty_pick_values(league.id) value;
+  END IF;
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('id',pick.id,'seasonYear',pick.season_year,'round',pick.round,
+    'ownerId',pick.current_owner_id,'originalOwnerId',pick.original_owner_id,'originalTeamName',member.team_name,'slot',slot.pick_in_round,
+    'valueBands',COALESCE((SELECT jsonb_object_agg(value.tier,CASE WHEN value.tier='mid' AND slot.pick_in_round IS NULL THEN COALESCE(pick.predicted_trade_value,value.trade_value) ELSE value.trade_value END)
+      FROM jsonb_to_recordset(pick_values) AS value(draft_year integer,round integer,tier text,trade_value numeric,fetched_at timestamptz)
+      WHERE value.draft_year=band.draft_year AND value.round=pick.round),CASE WHEN slot.pick_in_round IS NULL AND pick.predicted_trade_value IS NOT NULL THEN jsonb_set(pick.predicted_value_bands,'{mid}',to_jsonb(pick.predicted_trade_value)) ELSE pick.predicted_value_bands END),
+    'valueFetchedAt',(SELECT max(value.fetched_at) FROM jsonb_to_recordset(pick_values) AS value(draft_year integer,round integer,tier text,trade_value numeric,fetched_at timestamptz)
+      WHERE value.draft_year=band.draft_year AND value.round=pick.round)) ORDER BY pick.id),'[]'::jsonb)
+    INTO picks FROM public.draft_picks pick JOIN public.league_members member ON member.id=pick.original_owner_id
+    -- A practice (mock) room can be linked to league picks; only a league draft's order is a pick's real slot.
+    LEFT JOIN public.snake_draft_picks slot ON slot.draft_pick_id=pick.id AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock)
+    -- The round's bands come from the nearest draft year that has them, as the pricing job reads them
+    -- (get_pick_prediction_inputs), so a pick whose stored price was cleared is still valued.
+    LEFT JOIN LATERAL (SELECT nearest.draft_year FROM jsonb_to_recordset(pick_values) AS nearest(draft_year integer,round integer)
+      WHERE nearest.round=pick.round ORDER BY abs(nearest.draft_year-pick.season_year),nearest.draft_year LIMIT 1) band ON true
+    WHERE pick.id IN(SELECT (item->>'pickId')::uuid FROM jsonb_array_elements(terms) item WHERE item->>'pickId' IS NOT NULL);
+  SELECT COALESCE(jsonb_agg(jsonb_build_object('memberId',member.id,
+    'limits',jsonb_build_object('active',league.roster_size,'ir',league.ir_slots,'taxi',league.taxi_slots),
+    'players',COALESCE((SELECT jsonb_agg(jsonb_build_object('playerId',roster.player_id,'location',
+      CASE WHEN roster.is_on_taxi THEN 'taxi' WHEN roster.is_on_ir THEN 'ir' ELSE 'active' END,
+      'tradeValue',(SELECT ranking.trade_value FROM public.dynasty_rankings ranking
+        WHERE ranking.player_id=roster.player_id AND ranking.source='onenumberhoops.com'
+        ORDER BY ranking.fetched_at DESC,ranking.source_rank,ranking.id LIMIT 1)) ORDER BY roster.player_id)
+      FROM (
+        SELECT roster.player_id,roster.is_on_ir,roster.is_on_taxi,CASE WHEN trade.status='completed' AND item.player_id IS NOT NULL
+          THEN item.from_member_id ELSE roster.member_id END AS member_id
+        FROM public.roster_players roster LEFT JOIN public.trade_items item ON item.trade_id=trade.id AND item.player_id=roster.player_id
+        WHERE roster.league_season_id=season.id
+        UNION ALL SELECT item.player_id,false,false,item.from_member_id FROM public.trade_items item
+        WHERE item.trade_id=trade.id AND item.player_id IS NOT NULL AND NOT EXISTS(
+          SELECT 1 FROM public.roster_players roster WHERE roster.league_season_id=season.id AND roster.player_id=item.player_id)
+      ) roster WHERE roster.member_id=member.id),'[]'::jsonb))
+    ORDER BY member.id),'[]'::jsonb) INTO rosters FROM public.league_members member WHERE member.league_id=league.id
+    AND member.id IN(SELECT (item->>'fromMemberId')::uuid FROM jsonb_array_elements(terms) item
+      UNION SELECT (item->>'toMemberId')::uuid FROM jsonb_array_elements(terms) item);
+  SELECT COALESCE(max(candidate.trade_value),0) INTO best_free_agent FROM (
+    SELECT DISTINCT ON (ranking.player_id) ranking.player_id,ranking.trade_value
+    FROM public.dynasty_rankings ranking JOIN public.players player ON player.id=ranking.player_id
+    WHERE ranking.source='onenumberhoops.com' AND player.nba_team IS NOT NULL
+      AND NOT ranking.player_id=ANY(player_ids)
+      AND NOT EXISTS(SELECT 1 FROM public.roster_players roster WHERE roster.league_season_id=season.id
+        AND roster.player_id=ranking.player_id)
+    ORDER BY ranking.player_id,ranking.fetched_at DESC,ranking.source_rank,ranking.id
+  ) candidate WHERE candidate.trade_value BETWEEN 0 AND 1000;
+  PERFORM set_config('request.jwt.claim.sub',COALESCE(previous_user,''),true);
+  inputs:=jsonb_build_object('pickYearConvention','calendar','leagueId',league.id,'seasonId',season.id,'seasonYear',season.season_year,'teams',teams,
+    'rosterSize',league.roster_size,'scoringSettings',league.scoring_settings,'faabBudget',league.faab_starting_budget,
+    'rosters',rosters,'bestFreeAgentValue',best_free_agent,'terms',terms,'players',players,'replacementPlayers',replacements,'picks',picks,'revaluationTradeId',trade.id);
+  inputs:=inputs||jsonb_build_object('playerDestinations',(
+    SELECT COALESCE(jsonb_object_agg(item.player_id::text,CASE WHEN item.to_taxi THEN 'taxi' WHEN item.to_ir THEN 'ir' ELSE
+      CASE WHEN EXISTS(SELECT 1 FROM public.roster_players roster WHERE roster.league_season_id=season.id
+        AND roster.player_id=item.player_id AND roster.is_on_taxi) THEN 'taxi' ELSE 'active' END END),'{}'::jsonb)
+    FROM public.trade_items item WHERE item.trade_id=p_trade_id AND item.player_id IS NOT NULL));
+  RETURN inputs||jsonb_build_object('inputVersion',md5(inputs::text),'observedAt',now());
+END;
+$$;
+
+
+-- Canonical SQL source for public.save_trade_estimate_reanalysis.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.save_trade_estimate_reanalysis(p_trade_id uuid,p_inputs jsonb,p_analysis jsonb,p_run text DEFAULT 'onenumber-trade-curve-v6')
+RETURNS uuid LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE trade public.trades%ROWTYPE; quote uuid; original jsonb; terms jsonb;
+BEGIN
+  SELECT * INTO trade FROM public.trades WHERE id=p_trade_id FOR UPDATE;
+  IF NOT FOUND OR trade.status NOT IN('pending','accepted','completed') THEN RETURN NULL; END IF;
+  SELECT quote_id INTO quote FROM public.trade_estimate_history WHERE trade_id=p_trade_id AND formula_version=p_run;
+  IF FOUND THEN RETURN quote; END IF;
+  SELECT private.canonical_trade_estimate_terms(COALESCE(jsonb_agg(jsonb_build_object(
+    'fromMemberId',i.from_member_id,'toMemberId',i.to_member_id,'playerId',i.player_id,'pickId',i.pick_id,'faabAmount',i.faab_amount)),'[]'::jsonb))
+    INTO terms FROM public.trade_items i WHERE i.trade_id=p_trade_id;
+  IF p_inputs->>'revaluationTradeId' IS DISTINCT FROM p_trade_id::text
+    OR p_inputs->>'leagueId' IS DISTINCT FROM trade.league_id::text OR p_inputs->'terms' IS DISTINCT FROM terms
+    OR jsonb_typeof(p_analysis->'teams') IS DISTINCT FROM 'array' OR jsonb_typeof(p_analysis->'assets') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Re-analysis must match the saved trade terms.' USING ERRCODE='22023';
+  END IF;
+  SELECT jsonb_build_object('estimate',to_jsonb(e),'quote',to_jsonb(q)) INTO original
+    FROM public.trade_estimates e LEFT JOIN public.trade_estimate_quotes q ON q.id=e.quote_id WHERE e.trade_id=p_trade_id;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,quote_id,snapshot)
+    SELECT p_trade_id,'original',e.quote_id,original FROM public.trade_estimates e WHERE e.trade_id=p_trade_id
+    ON CONFLICT DO NOTHING;
+  IF original IS NULL THEN
+    INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(p_trade_id,'original',jsonb_build_object('estimate',NULL,'quote',NULL)) ON CONFLICT DO NOTHING;
+  END IF;
+  INSERT INTO public.trade_estimate_quotes(league_id,league_season_id,member_id,terms,inputs,analysis,model_version,input_version,expires_at)
+    VALUES(trade.league_id,trade.league_season_id,trade.proposer_member_id,terms,p_inputs,p_analysis,'onenumber-trade-curve-v6',p_inputs->>'inputVersion',now()) RETURNING id INTO quote;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,quote_id,snapshot)
+    SELECT p_trade_id,p_run,q.id,to_jsonb(q) FROM public.trade_estimate_quotes q WHERE q.id=quote;
+  INSERT INTO public.trade_estimates(trade_id,quote_id) VALUES(p_trade_id,quote)
+    ON CONFLICT(trade_id) DO UPDATE SET quote_id=EXCLUDED.quote_id,unavailable_reason=NULL,recorded_at=now();
+  RETURN quote;
 END;
 $$;
 
@@ -3450,7 +3599,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false; v_clean boolean:=true; v_cleanup boolean:=false; v_state jsonb; v_decision text;
-  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
+  v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean; v_queued bigint;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
@@ -3578,6 +3727,17 @@ BEGIN
         AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
+  IF v_item.kind='trade-estimate' AND v_item.status='dead' THEN
+    -- Terminal expiry or attempt exhaustion must not strand later missing trades when the worker never reached its
+    -- enqueue step; queue the bounded successor and surface total exhaustion durably.
+    v_queued:=public.queue_trade_estimate_reanalysis(
+      COALESCE(NULLIF(v_item.payload->>'runVersion',''),'onenumber-trade-curve-v6'),v_item.id);
+    IF v_queued<0 THEN
+      INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+        VALUES('trade-estimate-reanalysis','failed',now(),now(),0,
+          'trade-reanalysis-exhausted: all missing targets retain terminal recovery identities');
+    END IF;
+  END IF;
   IF v_item.status IN ('succeeded','dead') THEN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,
@@ -3617,6 +3777,7 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
       WHEN run.path='source' AND (run.alert_state='superseded'
         OR run.revision IS DISTINCT FROM (SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR run.generation IS DISTINCT FROM private.pick_source_generation()) THEN NULL
+      WHEN run.alert_state='trade-reanalysis-exhausted' THEN 'trade-reanalysis-exhausted'
       WHEN EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress
         WHERE progress.path=run.path AND progress.revision=run.revision AND progress.generation=run.generation
           AND progress.defer_exhausted) THEN 'deferral-exhausted'
@@ -4187,14 +4348,16 @@ REVOKE ALL ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public
   public.claim_pick_work_batch(bigint),public.continue_pick_history(bigint,uuid,text,text,integer),
   public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.defer_pick_batch_item(bigint,bigint),public.pick_refresh_dashboard(),public.record_pick_coverage_alerts(timestamptz),
-  public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint)
+  public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint),
+  public.queue_trade_estimate_reanalysis(text,bigint)
 FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint),
   public.enqueue_pick_prediction_refresh(text),public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.claim_pick_work_batch(bigint),public.continue_pick_history(bigint,uuid,text,text,integer),
   public.finish_pick_batch_item(bigint,bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.defer_pick_batch_item(bigint,bigint),public.pick_refresh_dashboard(),public.record_pick_coverage_alerts(timestamptz),
-  public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint) TO service_role;
+  public.save_pick_slot_refresh(uuid,boolean,jsonb,jsonb,text,timestamptz,text,text,bigint,bigint),
+  public.queue_trade_estimate_reanalysis(text,bigint) TO service_role;
 REVOKE ALL ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_pick_slot_inputs(uuid,boolean),
   public.complete_pick_prediction_refresh(text,bigint) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.get_pick_prediction_inputs(uuid,text),public.get_pick_slot_inputs(uuid,boolean),

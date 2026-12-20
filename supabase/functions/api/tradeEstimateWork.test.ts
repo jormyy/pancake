@@ -13,6 +13,9 @@ const reanalyzed = new Set<string>()
 let batchCalls = 0
 let lastQueueArgs: Record<string, unknown> | null = null
 let lastInputTrade: string | null = null
+let queueCalls = 0
+let failSaveTarget: string | null = null
+let withdrawnTarget: string | null = null
 const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, async req => {
   const path = new URL(req.url).pathname
   if (path === '/rest/v1/trade_estimates') return Response.json({ quote_id: attached ? trade : null })
@@ -20,11 +23,13 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
   if (path === '/rest/v1/league_members') return Response.json({ user_id: member })
   if (path.endsWith('/get_trade_estimate_reanalysis_batch')) { batchCalls++; return Response.json(reanalysisIds.filter(id => !reanalyzed.has(id)).slice(0, 25)) }
   if (path.endsWith('/queue_trade_estimate_reanalysis')) {
+    queueCalls++
     lastQueueArgs = await req.json()
     return Response.json(reanalyzed.size < reanalysisIds.length ? 1 : 0)
   }
   if (path.endsWith('/save_trade_estimate_reanalysis')) {
     const body = await req.json()
+    if (body.p_trade_id === failSaveTarget) return Response.json({ message: 'reanalysis save failed' }, { status: 500 })
     assert.equal(body.p_inputs.revaluationTradeId, body.p_trade_id)
     assert.equal(body.p_analysis.teams.length, 2)
     reanalyzed.add(body.p_trade_id)
@@ -34,6 +39,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
     const body = await req.json()
     lastInputTrade = body.p_trade_id
     inputCalls++
+    if (body.p_trade_id === withdrawnTarget) return Response.json(null)
     const failure = inputFailures.shift()
     if (failure) return Response.json({ code: failure, message: 'Trade inputs changed. Retry.' }, { status: 409 })
     if (reanalyzed.has(body.p_trade_id)) return Response.json(null)
@@ -98,6 +104,34 @@ Deno.test('reanalysis honors a target work item and excludes its running caller'
   assert.equal(inputCalls - inputs, 1)
   assert.equal(lastInputTrade, target)
   assert.deepEqual(lastQueueArgs, { p_run: 'target-run', p_exclude_work_id: 77 })
+})
+
+Deno.test('reanalysis skips withdrawn targets and still queues the next target', async () => {
+  const target = '77777777-7777-4777-8777-777777777777'
+  withdrawnTarget = target
+  const calls = queueCalls, inputs = inputCalls
+  const response = await handleTradeEstimateWork(new Request('http://localhost/trades/estimate-work', { method: 'POST',
+    headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json', 'x-pancake-work-id': '88' },
+    body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'withdrawn-run', targetTradeId: target }) }))
+  assert.equal(response.status, 200)
+  assert.equal((await response.json()).updated, 0)
+  assert.equal(inputCalls - inputs, 1)
+  assert.equal(queueCalls - calls, 1)
+  assert.deepEqual(lastQueueArgs, { p_run: 'withdrawn-run', p_exclude_work_id: 88 })
+  withdrawnTarget = null
+})
+
+Deno.test('reanalysis queues a successor after a terminal save failure and surfaces exhaustion', async () => {
+  const target = '88888888-8888-4888-8888-888888888888'
+  failSaveTarget = target
+  const calls = queueCalls
+  await assert.rejects(() => handleTradeEstimateWork(new Request('http://localhost/trades/estimate-work', { method: 'POST',
+    headers: { 'x-internal-function-token': 'test', 'content-type': 'application/json', 'x-pancake-work-id': '99' },
+    body: JSON.stringify({ reanalysisVersion: 'onenumber-trade-curve-v6', runVersion: 'failure-run', targetTradeId: target }) })),
+    /reanalysis save failed/)
+  assert.equal(queueCalls - calls, 1)
+  assert.deepEqual(lastQueueArgs, { p_run: 'failure-run', p_exclude_work_id: 99 })
+  failSaveTarget = null
 })
 
 const estimateRequest = () => new Request('http://localhost/trades/estimate-work', { method: 'POST',

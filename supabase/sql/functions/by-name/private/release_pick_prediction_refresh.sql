@@ -64,9 +64,15 @@ BEGIN
   END IF;
   v_enqueued:=public.queue_trade_estimate_reanalysis('onenumber-trade-v1-picks-v1');
   IF v_enqueued<0 THEN
-    RAISE EXCEPTION 'Trade re-analysis recovery is exhausted.' USING ERRCODE='PT409';
+    -- Record exhaustion durably without throwing away work_finish or expiry cleanup; leave the run unrearmed so the
+    -- alert stays visible until missing trade targets become runnable again.
+    UPDATE private.pick_refresh_runs SET alert_state='trade-reanalysis-exhausted',alerted_at=now(),updated_at=now()
+      WHERE path='source' AND revision=p_source_version AND generation=v_run.generation
+        AND alert_state IS DISTINCT FROM 'trade-reanalysis-exhausted';
+    RETURN false;
   END IF;
-  UPDATE private.pick_refresh_runs SET rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
+  UPDATE private.pick_refresh_runs SET alert_state=CASE WHEN alert_state='trade-reanalysis-exhausted' THEN NULL ELSE alert_state END,
+    rearmed_at=now(),completed_at=COALESCE(completed_at,now()),updated_at=now()
     WHERE path='source' AND revision=p_source_version AND generation=v_run.generation AND rearmed_at IS NULL;
   IF NOT FOUND THEN RETURN true; END IF;
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path

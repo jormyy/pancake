@@ -11,10 +11,13 @@ DECLARE
   actor uuid; teams integer; inputs jsonb;
   previous_user text:=current_setting('request.jwt.claim.sub',true);
 BEGIN
-  SELECT * INTO STRICT trade FROM public.trades WHERE id=p_trade_id;
+  SELECT * INTO trade FROM public.trades WHERE id=p_trade_id;
+  IF NOT FOUND OR trade.status NOT IN('pending','accepted','completed') THEN RETURN NULL; END IF;
   IF EXISTS(SELECT 1 FROM public.trade_estimate_history WHERE trade_id=p_trade_id AND formula_version=p_run) THEN RETURN NULL; END IF;
-  SELECT * INTO STRICT league FROM public.leagues WHERE id=trade.league_id;
-  SELECT * INTO STRICT season FROM public.league_seasons WHERE id=trade.league_season_id;
+  SELECT * INTO league FROM public.leagues WHERE id=trade.league_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  SELECT * INTO season FROM public.league_seasons WHERE id=trade.league_season_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
   SELECT user_id INTO actor FROM public.league_members WHERE id=trade.proposer_member_id;
   SELECT count(*) INTO teams FROM public.league_members WHERE league_id=league.id;
   SELECT private.canonical_trade_estimate_terms(COALESCE(jsonb_agg(jsonb_build_object(
