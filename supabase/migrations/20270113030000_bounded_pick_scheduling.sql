@@ -2963,6 +2963,53 @@ END;
 $$;
 
 
+-- Bounded wakeup for open pick runs whose player-value inputs moved while no league unit is active. One coalesced
+-- coordinator per drained run asks the shared completion rule to notice a new band floor without widening recovery limits.
+CREATE OR REPLACE FUNCTION private.wake_pick_refresh_recheck()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+DECLARE v_run record; v_source text; v_generation text;
+BEGIN
+  SELECT state.content_sha256,to_char(state.fetched_at AT TIME ZONE 'UTC','YYYYMMDDHH24MISSUS')
+    INTO v_source,v_generation FROM private.trade_value_sync_state state WHERE state.id;
+  IF v_source IS NOT NULL THEN
+    FOR v_run IN SELECT run.revision,run.generation FROM private.pick_refresh_runs run
+      WHERE run.path='source' AND run.revision=v_source AND run.generation=v_generation
+        AND run.scan_complete AND run.rearmed_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+          AND item.league_id IS NOT NULL AND item.payload->>'sourceVersion'=run.revision
+          AND COALESCE(item.payload->>'generation','')=run.generation
+          AND item.status IN ('pending','running','failed'))
+      LOOP
+      PERFORM private.work_enqueue('pick-predictions',
+        'source:'||v_run.revision||':'||v_run.generation||':recheck:'||txid_current()::text,now(),
+        jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),NULL);
+    END LOOP;
+  END IF;
+  FOR v_run IN SELECT run.revision FROM private.pick_refresh_runs run
+    WHERE run.path='daily' AND run.completed_at IS NULL
+      AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
+        AND item.league_id IS NOT NULL AND item.payload->>'day'=run.revision
+        AND item.status IN ('pending','running','failed'))
+    LOOP
+    PERFORM private.work_enqueue('pick-slot-projections',
+      v_run.revision||':recheck:'||txid_current()::text,now(),
+      jsonb_build_object('day',v_run.revision,'coordinator',true),NULL);
+  END LOOP;
+END;
+$$;
+
+
+-- Season totals drive replacement-player averages and therefore the dynasty pick value floor. Statements that
+-- change them wake drained open pick runs; an active league unit rechecks its own band basis on save.
+CREATE OR REPLACE FUNCTION private.wake_pick_refresh_from_totals()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  PERFORM private.wake_pick_refresh_recheck();
+  RETURN NULL;
+END;
+$$;
+
+
 -- Record a committed save's league-stage accounting before any later error can roll the caller's counters back.
 CREATE OR REPLACE FUNCTION private.note_pick_save(
   p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
@@ -4075,6 +4122,12 @@ CREATE TRIGGER pick_coverage_invalidate_leagues_update AFTER UPDATE ON public.le
   REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
 CREATE TRIGGER pick_coverage_invalidate_leagues_delete AFTER DELETE ON public.leagues
   REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_wake_totals_insert AFTER INSERT ON analytics.player_season_totals
+  FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
+CREATE TRIGGER pick_coverage_wake_totals_update AFTER UPDATE ON analytics.player_season_totals
+  FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
+CREATE TRIGGER pick_coverage_wake_totals_delete AFTER DELETE ON analytics.player_season_totals
+  FOR EACH STATEMENT EXECUTE FUNCTION private.wake_pick_refresh_from_totals();
 REVOKE ALL ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint),
   public.enqueue_pick_prediction_refresh(text),public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean,bigint),
   public.claim_pick_work_batch(bigint),public.continue_pick_history(bigint,uuid,text,text,integer),
@@ -4102,6 +4155,7 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.pick_dynasty_values(uuid),private.pick_band_digest(uuid),private.pick_cleanup_gap(uuid),
   private.pick_eligible_total(uuid),private.pick_league_state(text,text,text,uuid),
   private.pick_recovery_allowance(text,text,text,uuid),
-  private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer)
+  private.pick_schedule_recheck(text,text,text,uuid),private.pick_reconcile_page(text,text,text,integer),
+  private.wake_pick_refresh_recheck(),private.wake_pick_refresh_from_totals()
 FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;

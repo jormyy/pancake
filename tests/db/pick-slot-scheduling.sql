@@ -1443,5 +1443,38 @@ BEGIN
     'a failed attempt without verified advancement leaves the run progress clock unchanged');
 END;
 $$;
+DO $$
+DECLARE day text:='2093-07-09'; source text:='totals-wake-source'; gen text; player uuid:=gen_random_uuid();
+  daily_before integer; source_before integer; daily_after integer; source_after integer;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  INSERT INTO public.players(id,first_name,last_name) VALUES(player,'Wake','Totals');
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at='2099-01-01 00:00:00+00' WHERE id;
+  gen:=private.start_pick_source_run(source);
+  UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=source AND generation=gen;
+  PERFORM private.ensure_pick_refresh_run('daily',day);
+  SELECT count(*) INTO daily_before FROM private.work_items item WHERE item.kind='pick-slot-projections'
+    AND item.league_id IS NULL AND item.payload->>'day'=day AND item.status IN ('pending','running','failed');
+  SELECT count(*) INTO source_before FROM private.work_items item WHERE item.kind='pick-predictions'
+    AND item.league_id IS NULL AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
+    AND item.status IN ('pending','running','failed');
+  INSERT INTO analytics.player_season_totals(player_id,season_year,games_played) VALUES(player,2093,1);
+  SELECT count(*) INTO daily_after FROM private.work_items item WHERE item.kind='pick-slot-projections'
+    AND item.league_id IS NULL AND item.payload->>'day'=day AND item.status IN ('pending','running','failed');
+  SELECT count(*) INTO source_after FROM private.work_items item WHERE item.kind='pick-predictions'
+    AND item.league_id IS NULL AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
+    AND item.status IN ('pending','running','failed');
+  PERFORM pg_temp.check_rules(daily_before=0 AND source_before=0 AND daily_after=1 AND source_after=1,
+    'a season totals change wakes one coalesced coordinator for each drained open daily and source run');
+  UPDATE analytics.player_season_totals SET points=5 WHERE player_id=player AND season_year=2093;
+  SELECT count(*) INTO daily_after FROM private.work_items item WHERE item.kind='pick-slot-projections'
+    AND item.league_id IS NULL AND item.payload->>'day'=day AND item.status IN ('pending','running','failed');
+  SELECT count(*) INTO source_after FROM private.work_items item WHERE item.kind='pick-predictions'
+    AND item.league_id IS NULL AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
+    AND item.status IN ('pending','running','failed');
+  PERFORM pg_temp.check_rules(daily_after=1 AND source_after=1,
+    'repeated season totals changes keep one wakeup per drained open run');
+END;
+$$;
 SELECT count(*) AS checks_passed FROM rules_checks;
 ROLLBACK;
