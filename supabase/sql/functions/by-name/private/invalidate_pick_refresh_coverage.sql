@@ -5,6 +5,11 @@ CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_leagues uuid[];
 BEGIN
+  -- The atomic pricing saves set this flag while writing only derived draft-pick columns; those outputs are not pricing inputs.
+  IF TG_TABLE_NAME='draft_picks' AND TG_OP='UPDATE'
+    AND NULLIF(current_setting('pancake.pick_slot_refresh',true),'') IS NOT NULL THEN
+    RETURN NULL;
+  END IF;
   IF TG_TABLE_NAME='snake_draft_picks' THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT league_id) INTO v_leagues FROM (
