@@ -891,15 +891,15 @@ BEGIN
       CASE WHEN price.row->>'priced'='true' THEN price.row->'details' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_details END AS next_details,
       CASE WHEN price.row->>'priced'='true' THEN 'slot-sim-v1' WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_version END AS next_prediction_version,
       CASE WHEN price.row->>'priced'='true' THEN p_source_version WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.prediction_source_sha256 END AS next_source,
-      price.row->>'priced'='true' AS is_priced,
-      (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) AS is_removed
+      CASE WHEN price.row->>'priced'='true' THEN now() WHEN p_source_version IS NULL OR (price.row->>'priced'='false' AND price.row->>'slot' IS NULL) THEN NULL ELSE pick.predicted_at END AS next_predicted_at,
+      price.row->>'priced'='true' AS is_priced
     FROM price_input price JOIN public.draft_picks pick ON pick.id=price.id AND pick.league_id=p_league_id AND pick.is_used
   ), saved AS (
     UPDATE public.draft_picks pick SET
       predicted_tier_odds=calculated.next_tier_odds,predicted_trade_value=calculated.next_value,
       predicted_value_bands=calculated.next_bands,prediction_details=calculated.next_details,
       prediction_version=calculated.next_prediction_version,
-      predicted_at=CASE WHEN calculated.is_priced THEN now() WHEN p_source_version IS NULL OR calculated.is_removed THEN NULL ELSE pick.predicted_at END,
+      predicted_at=calculated.next_predicted_at,
       prediction_source_sha256=calculated.next_source
     FROM calculated WHERE pick.id=calculated.id AND (
       pick.predicted_tier_odds IS DISTINCT FROM calculated.next_tier_odds
@@ -907,7 +907,8 @@ BEGIN
       OR pick.predicted_value_bands IS DISTINCT FROM calculated.next_bands
       OR pick.prediction_details IS DISTINCT FROM calculated.next_details
       OR pick.prediction_version IS DISTINCT FROM calculated.next_prediction_version
-      OR pick.prediction_source_sha256 IS DISTINCT FROM calculated.next_source)
+      OR pick.prediction_source_sha256 IS DISTINCT FROM calculated.next_source
+      OR pick.predicted_at IS DISTINCT FROM calculated.next_predicted_at)
     RETURNING pick.id,calculated.is_priced
   )
   SELECT (SELECT count(*) FROM saved),(SELECT count(*) FILTER (WHERE is_priced) FROM saved),
@@ -946,7 +947,7 @@ BEGIN
               AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
                 OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
                 OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
-                OR pick.predicted_at IS NOT NULL)))
+                OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
     AND NOT EXISTS(
       SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
         SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
@@ -1032,7 +1033,17 @@ BEGIN
               progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
-            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands))
+            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands)
+            OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
           AND (SELECT count(*) FROM private.work_items prior WHERE prior.kind='pick-slot-projections'
             AND prior.league_id=progress.league_id AND prior.payload->>'day'=run_day::text
             AND prior.key LIKE run_day::text||':recover:'||progress.league_id::text||':'
@@ -1085,7 +1096,17 @@ BEGIN
               OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
                 AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
                 AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))));
+                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))
+              OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))));
     RETURN 0;
   END IF;
   -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
@@ -1452,7 +1473,7 @@ BEGIN
     IF FOUND THEN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
-      v_basis_reset:=progress.band_basis='reset';
+      v_basis_reset:=COALESCE(progress.band_basis='reset',false);
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
@@ -1460,7 +1481,7 @@ BEGIN
         -- current-stage item are carried through later yields so budget deferral does not reset the count.
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF (v_stage='history' OR progress.stage='history') AND progress.stage='history'
+      ELSIF v_stage='history' AND progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN
@@ -1512,6 +1533,10 @@ BEGIN
         updated_at=now()
       RETURNING stage,stage_cursor INTO v_effective_stage,v_effective_after;
   END IF;
+  -- A stale current-stage yield cannot carry its retries onto a history position that already advanced; retry
+  -- counts belong to the stage this unit actually runs, so replaying current work never spends a history page's
+  -- allowance.
+  IF v_effective_stage<>v_stage THEN v_retries:=0; END IF;
   v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
     WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
@@ -1537,7 +1562,8 @@ BEGIN
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN
-      IF COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+      IF v_stage=v_effective_stage
+        AND COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
         UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
           WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
             AND existing.status IN ('pending','running','failed')
@@ -1817,7 +1843,11 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
             AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
         OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
           AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member
-            WHERE member.league_id=pick.league_id)))
+            WHERE member.league_id=pick.league_id))
+        OR (pick.is_used AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
   )
   SELECT jsonb_build_object(
     'total',(SELECT count(*) FROM eligible),
@@ -1897,9 +1927,18 @@ BEGIN
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-        AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+        AND (EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)) OR NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
           AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands))
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands)))
         AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
           AND scanned.eligibility_revision=COALESCE(rev.revision,0))
         AND (SELECT count(*) FROM private.work_items prior
@@ -1950,9 +1989,18 @@ BEGIN
       WHERE scanned.path='source' AND scanned.revision=p_source_version AND scanned.generation=v_run.generation
         AND scanned.scanned
         AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-        AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+        AND (EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)) OR NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
           AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands))) THEN
+          AND (scanned.band_basis IS NULL OR scanned.band_basis=digest.bands)))) THEN
       -- Keep exhausted stale bases visibly reset instead of letting a later finish or dashboard mistake them for
       -- current coverage; if no repair was queued this pass, wake a bounded coordinator to re-evaluate drift.
       UPDATE private.pick_refresh_league_progress scanned SET band_basis='reset',stage='current',stage_cursor=NULL,
@@ -1968,10 +2016,19 @@ BEGIN
                   ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id))||':%')>=3
           AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
             AND scanned.eligibility_revision=COALESCE(rev.revision,0))
-          AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+          AND (EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=scanned.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)) OR NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
             AND scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-              ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id)));
+              ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(scanned.league_id))));
       IF NOT v_repair_enqueued AND EXISTS(
         SELECT 1 FROM private.pick_refresh_league_progress scanned
         JOIN public.leagues league ON league.id=scanned.league_id
@@ -1980,9 +2037,18 @@ BEGIN
           AND scanned.scanned AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
           AND NOT (COALESCE(scanned.decision,'')='unresolved' AND scanned.unsupported
             AND scanned.eligibility_revision=COALESCE(rev.revision,0))
-          AND NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
+          AND (EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)) OR NOT (COALESCE(scanned.decision,'') IN ('priced','ineligible')
             AND scanned.eligibility_revision=COALESCE(rev.revision,0)
-            AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id))))
+            AND (scanned.band_basis IS NULL OR scanned.band_basis=(SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(league.id)))))
           AND (SELECT count(*) FROM private.work_items prior
             WHERE prior.kind='pick-predictions' AND prior.payload->>'sourceVersion'=p_source_version
               AND COALESCE(prior.payload->>'generation','')=v_run.generation
@@ -2698,7 +2764,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
+DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false; v_clean boolean:=true;
   v_target record; v_try integer; v_orphan record; v_headers text; v_superseded boolean;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
@@ -2793,7 +2859,17 @@ BEGIN
       OR (v_progress.priced_revision_min IS NOT NULL AND (
         v_progress.priced_revision_min IS DISTINCT FROM COALESCE(v_revision,0)
         OR v_progress.priced_revision_max IS DISTINCT FROM COALESCE(v_revision,0)))
-      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM v_band_basis)) THEN
+      OR (v_progress.band_basis IS NOT NULL AND v_progress.band_basis IS DISTINCT FROM v_band_basis)
+      OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=v_item.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))) THEN
       -- Bound recovery attempts per effective basis (band digest and league revision), so a changed floor cannot
       -- consume another basis's attempts and an exhausted basis stays visibly reset instead of passing completion.
       SELECT min(candidate) INTO v_attempt FROM generate_series(1,3) candidate
@@ -2857,7 +2933,17 @@ BEGIN
               progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
-            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands))
+            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands)
+            OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
           AND (SELECT count(*) FROM private.work_items prior WHERE prior.kind=v_item.kind
             AND prior.league_id=progress.league_id AND prior.payload->>'day'=v_item.payload->>'day'
             AND prior.key LIKE (v_item.payload->>'day')||':recover:'||progress.league_id::text||':'
@@ -2912,7 +2998,17 @@ BEGIN
             OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
               AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
               AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-                ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))));
+                ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))
+            OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))));
   END IF;
   IF v_item.kind='pick-predictions' THEN
     v_source:=v_item.payload->>'sourceVersion';
@@ -2937,6 +3033,17 @@ BEGIN
           WHERE progress.path='source' AND progress.revision=v_source
             AND progress.generation=COALESCE(v_item.payload->>'generation','')
             AND progress.league_id=v_item.league_id;
+        v_clean:=NOT EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=v_item.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL));
+        v_priced:=v_priced AND v_clean;
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,

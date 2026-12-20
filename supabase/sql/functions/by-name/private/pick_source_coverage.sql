@@ -12,7 +12,11 @@ RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
             AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
         OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
           AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member
-            WHERE member.league_id=pick.league_id)))
+            WHERE member.league_id=pick.league_id))
+        OR (pick.is_used AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
   )
   SELECT jsonb_build_object(
     'total',(SELECT count(*) FROM eligible),

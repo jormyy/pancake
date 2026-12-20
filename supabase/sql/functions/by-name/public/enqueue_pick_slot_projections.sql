@@ -35,7 +35,17 @@ BEGIN
               progress.priced_revision_min IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_max IS DISTINCT FROM COALESCE(rev.revision,0)
               OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max))
-            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands))
+            OR (progress.band_basis IS NOT NULL AND progress.band_basis IS DISTINCT FROM digest.bands)
+            OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL)))
           AND (SELECT count(*) FROM private.work_items prior WHERE prior.kind='pick-slot-projections'
             AND prior.league_id=progress.league_id AND prior.payload->>'day'=run_day::text
             AND prior.key LIKE run_day::text||':recover:'||progress.league_id::text||':'
@@ -88,7 +98,17 @@ BEGIN
               OR (progress.band_basis IS NOT NULL AND progress.priced_revision_min IS NOT NULL
                 AND EXISTS(SELECT 1 FROM public.leagues league WHERE league.id=progress.league_id)
                 AND progress.band_basis IS DISTINCT FROM (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|'
-                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))));
+                  ORDER BY draft_year,round,tier),'')) FROM public.get_dynasty_pick_values(progress.league_id)))
+              OR EXISTS(SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=progress.league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND slot.pick_in_round IS NULL AND (pick.prediction_source_sha256 IS NOT NULL
+          OR pick.prediction_version IS NOT NULL OR pick.predicted_trade_value IS NOT NULL
+          OR pick.predicted_value_bands IS NOT NULL OR pick.predicted_tier_odds IS NOT NULL
+          OR pick.prediction_details IS NOT NULL OR pick.predicted_at IS NOT NULL))));
     RETURN 0;
   END IF;
   -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never

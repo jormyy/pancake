@@ -45,7 +45,7 @@ BEGIN
     IF FOUND THEN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
-      v_basis_reset:=progress.band_basis='reset';
+      v_basis_reset:=COALESCE(progress.band_basis='reset',false);
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
@@ -53,7 +53,7 @@ BEGIN
         -- current-stage item are carried through later yields so budget deferral does not reset the count.
         IF v_stage='history' THEN v_retries:=0; END IF;
         v_stage:='current'; v_effective_stage:='current'; v_effective_after:=NULL;
-      ELSIF (v_stage='history' OR progress.stage='history') AND progress.stage='history'
+      ELSIF v_stage='history' AND progress.stage='history'
         AND (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
           OR (COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested
             AND v_prior_terminal='processed')) THEN
@@ -105,6 +105,10 @@ BEGIN
         updated_at=now()
       RETURNING stage,stage_cursor INTO v_effective_stage,v_effective_after;
   END IF;
+  -- A stale current-stage yield cannot carry its retries onto a history position that already advanced; retry
+  -- counts belong to the stage this unit actually runs, so replaying current work never spends a history page's
+  -- allowance.
+  IF v_effective_stage<>v_stage THEN v_retries:=0; END IF;
   v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
     AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
     WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
@@ -130,7 +134,8 @@ BEGIN
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
     IF v_id IS NOT NULL THEN
-      IF COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
+      IF v_stage=v_effective_stage
+        AND COALESCE(v_effective_after,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
         UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
           WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
             AND existing.status IN ('pending','running','failed')
