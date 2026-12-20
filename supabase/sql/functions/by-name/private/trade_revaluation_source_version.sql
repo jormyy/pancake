@@ -12,8 +12,22 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
     SELECT trade.id FROM public.trades trade JOIN context ON context.league_id=trade.league_id WHERE trade.status IN ('pending','accepted')
   ), assets AS MATERIALIZED (
     SELECT item.* FROM public.trade_items item JOIN open_trades trade ON trade.id=item.trade_id
+  ), temporal AS MATERIALIZED (
+    SELECT jsonb_build_array((now() AT TIME ZONE 'America/New_York')::date,
+      (SELECT max(fetched_at) FROM public.dynasty_rankings WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.dynasty_rankings WHERE fetched_at<now()-interval '90 days'),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<now()-interval '36 hours'),
+      (SELECT max(fetched_at) FROM public.fantasypros_projection_rows WHERE fetched_at<now()-interval '8 days'),
+      (SELECT max(fetched_at) FROM public.sleeper_projection_rows WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.sleeper_projection_rows WHERE fetched_at<now()-interval '36 hours'),
+      (SELECT max(fetched_at) FROM public.player_projections WHERE fetched_at<=now()),
+      (SELECT max(fetched_at) FROM public.player_projections WHERE fetched_at<now()-interval '8 days'),
+      (SELECT max(game_time) FROM public.nba_games WHERE game_time<=now()),
+      (SELECT max(started_at) FROM public.nba_games WHERE started_at<=now())) AS value
   )
   SELECT md5(jsonb_build_array('trade-scan-v2',to_jsonb(context),
+    (SELECT value FROM temporal),
     (now() AT TIME ZONE 'America/New_York')::date,
     (SELECT jsonb_agg(id ORDER BY id) FROM open_trades),
     (SELECT jsonb_agg(jsonb_build_array(source,scope,revision) ORDER BY source,scope) FROM (

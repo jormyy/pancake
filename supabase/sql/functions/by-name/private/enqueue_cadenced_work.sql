@@ -29,8 +29,10 @@ BEGIN
         -- locks, so dispatch cannot wait on this tick behind a foreground invalidation.
         IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
           AND (item.key=v_key OR (item.payload->>'day'=v_key AND item.status IN ('pending','running','failed')))) THEN
-          -- Publication state, run, then admission matches publication, recheck and finish lock order.
-          PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+          -- Publication state, run, then admission matches publication, recheck and finish lock order. Take the
+          -- stronger row lock here because dispatch later claims work in the same transaction and must not upgrade
+          -- a held SHARE while an invalidation holds SHARE and waits for this daily run.
+          PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR UPDATE;
           PERFORM private.ensure_pick_refresh_run('daily',v_key);
           PERFORM 1 FROM private.pick_refresh_runs run
             WHERE run.path='daily' AND run.revision=v_key FOR UPDATE;

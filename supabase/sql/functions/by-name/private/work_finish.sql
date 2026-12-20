@@ -266,7 +266,10 @@ BEGIN
         JOIN private.trade_revaluation_scan_consumptions consumed ON consumed.league_season_id=scans.league_season_id
           AND consumed.source_version=scans.source_version AND consumed.model_version IS NOT DISTINCT FROM scans.model_version
           AND consumed.generation=COALESCE(v_item.payload->>'generation','')
+          AND consumed.pass=COALESCE(v_item.payload->>'scanPass','')
+          AND consumed.model_version=COALESCE(NULLIF(v_item.payload->>'scanModel',''),consumed.model_version)
         WHERE scans.league_season_id=(v_item.payload->>'nextSeason')::uuid
+          AND scans.next_change_at>now()
           AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid))
       AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
         AND other.id<>v_item.id AND other.payload->>'sourcePublication'='true'
@@ -288,7 +291,8 @@ BEGIN
       DELETE FROM private.trade_revaluation_scan_progress progress
         WHERE progress.league_season_id=COALESCE(NULLIF(v_item.payload->>'nextSeason','')::uuid,
             NULLIF(v_item.payload->>'seasonId','')::uuid)
-          AND progress.generation=COALESCE(v_item.payload->>'generation','');
+          AND progress.generation=COALESCE(v_item.payload->>'generation','')
+          AND progress.pass=COALESCE(v_item.payload->>'scanPass','');
     END IF;
     PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
   END IF;
@@ -322,11 +326,13 @@ BEGIN
   END IF;
   -- A refused coordinator wakeup leaves its dirty sequence ahead; drain any open run whose space returned.
   IF v_item.status IN ('succeeded','dead') AND v_item.kind IN ('pick-slot-projections','pick-predictions') THEN
+    -- Drain pending retry turns without waiting on runs held elsewhere after this transaction acquired admission.
     FOR v_target IN SELECT run.path,run.revision,run.generation FROM private.pick_refresh_runs run
       WHERE (run.recheck_seq>run.recheck_scheduled_seq OR run.coordinator_retry_pending)
         AND ((run.path='daily' AND run.completed_at IS NULL)
           OR (run.path='source' AND run.completed_at IS NULL AND run.rearmed_at IS NULL
             AND run.generation=private.pick_source_generation()))
+      FOR UPDATE SKIP LOCKED
     LOOP
       PERFORM private.flush_pick_refresh_recheck(v_target.path,v_target.revision,v_target.generation);
     END LOOP;

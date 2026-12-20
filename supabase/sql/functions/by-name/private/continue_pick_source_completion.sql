@@ -44,7 +44,10 @@ BEGIN
           JOIN private.trade_revaluation_scan_consumptions consumed ON consumed.league_season_id=scans.league_season_id
             AND consumed.source_version=scans.source_version AND consumed.model_version IS NOT DISTINCT FROM scans.model_version
             AND consumed.generation=v_generation
+            AND consumed.pass=COALESCE(item.payload->>'scanPass','')
+            AND consumed.model_version=COALESCE(NULLIF(item.payload->>'scanModel',''),consumed.model_version)
           WHERE scans.league_season_id=scope.league_season_id
+            AND scans.next_change_at>now()
             AND scans.source_version=private.trade_revaluation_source_version(scope.league_season_id))
         AND NOT EXISTS(SELECT 1 FROM private.work_items other WHERE other.kind='trade-revaluation-scan'
           AND other.payload->>'sourcePublication'='true' AND other.payload->>'sourceVersion'=p_source_version
