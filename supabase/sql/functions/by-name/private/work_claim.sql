@@ -4,7 +4,7 @@
 
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE;
+DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE; v_skipped bigint[]:=ARRAY[]::bigint[];
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
@@ -67,6 +67,7 @@ BEGIN
             'pick-slot-projections','pick-predictions','pick-source-completion') END AS background
       ) priority
     WHERE item.status IN ('pending','failed') AND item.due_at<=now()
+      AND NOT (item.id=ANY(v_skipped))
       AND (item.kind<>'pick-predictions' OR (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
         AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR (COALESCE(item.payload->>'generation','')='' AND item.league_id IS NULL
@@ -98,7 +99,7 @@ BEGIN
     END IF;
     SELECT locked.* INTO v_locked FROM private.work_items locked WHERE locked.id=v_item.id
       AND locked.status IN ('pending','failed') AND locked.due_at<=now() FOR UPDATE SKIP LOCKED;
-    CONTINUE WHEN NOT FOUND;
+    IF NOT FOUND THEN v_skipped:=array_append(v_skipped,v_item.id); CONTINUE; END IF;
     v_item:=v_locked;
     IF v_item.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
       AND EXISTS(SELECT 1 FROM private.work_items running_pick

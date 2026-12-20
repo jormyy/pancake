@@ -21,8 +21,10 @@ BEGIN
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;
-  IF v_row.path IS NULL THEN v_state:='missing';
-  ELSIF v_cleanup THEN v_state:='cleanup';
+  IF v_cleanup THEN v_state:='cleanup';
+  ELSIF v_total=0 AND NOT (v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
+    AND v_row.eligibility_revision>=v_revision) THEN v_state:='done';
+  ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF NOT v_row.saved AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
   ELSIF v_row.band_basis='reset' OR v_row.band_basis IS DISTINCT FROM v_basis

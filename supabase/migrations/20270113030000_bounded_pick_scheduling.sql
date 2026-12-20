@@ -214,6 +214,21 @@ RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
 $$;
 
 
+-- Canonical SQL source for public.get_dynasty_pick_values.
+-- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
+-- npm run check:db-function-sources verifies every latest migration function has exact source parity.
+
+CREATE OR REPLACE FUNCTION public.get_dynasty_pick_values(p_league_id uuid)
+RETURNS TABLE(draft_year integer,round integer,tier text,trade_value numeric,source text,fetched_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT value.draft_year,value.round,value.tier,value.trade_value,value.source,value.fetched_at
+  FROM private.pick_dynasty_values(p_league_id) value
+  WHERE EXISTS(SELECT 1 FROM public.leagues l JOIN public.league_seasons s ON s.league_id=l.id AND s.is_current
+    WHERE l.id=p_league_id AND (EXISTS(SELECT 1 FROM public.league_members WHERE league_id=l.id AND user_id=auth.uid())
+      OR auth.role()='service_role'));
+$$;
+
+
 -- Role-independent effective dynasty pick values for internal pricing checks. Public access stays behind the
 -- guarded public wrapper, while scheduler and expiry work without JWT claims see the same bands as a worker save.
 CREATE OR REPLACE FUNCTION private.pick_dynasty_values(p_league_id uuid)
@@ -325,8 +340,10 @@ BEGIN
   ELSE
     v_total:=private.pick_eligible_total(p_league_id);
   END IF;
-  IF v_row.path IS NULL THEN v_state:='missing';
-  ELSIF v_cleanup THEN v_state:='cleanup';
+  IF v_cleanup THEN v_state:='cleanup';
+  ELSIF v_total=0 AND NOT (v_row.path IS NOT NULL AND v_row.decision='unresolved' AND v_row.unsupported
+    AND v_row.eligibility_revision>=v_revision) THEN v_state:='done';
+  ELSIF v_row.path IS NULL THEN v_state:='missing';
   ELSIF NOT v_row.saved AND v_row.decision='unresolved' AND v_row.unsupported
     AND v_row.eligibility_revision>=v_revision THEN v_state:='unsupported';
   ELSIF v_row.band_basis='reset' OR v_row.band_basis IS DISTINCT FROM v_basis
@@ -411,6 +428,7 @@ BEGIN
   FOR v_row IN SELECT progress.league_id FROM private.pick_refresh_league_progress progress
     WHERE progress.path=p_path AND progress.revision=p_revision AND progress.generation=COALESCE(p_generation,'')
       AND NOT (progress.decision='unresolved' AND progress.unsupported)
+      AND NOT (progress.band_basis='reset' AND COALESCE(progress.recovery_attempts,0)>=3)
       AND (progress.decision IS NULL OR progress.decision='unresolved'
         OR progress.priced_revision_min IS DISTINCT FROM progress.priced_revision_max
         OR progress.priced_revision_max IS DISTINCT FROM COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
@@ -2571,7 +2589,9 @@ BEGIN
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
-    UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
+    UPDATE private.pick_refresh_league_progress SET saved=true,
+      decision=CASE WHEN v_path='daily' AND NOT v_reset_basis AND p_band_basis IS NOT NULL THEN 'priced' ELSE decision END,
+      changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
         WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
@@ -2588,9 +2608,10 @@ BEGIN
   ELSE
     v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
-    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
+    INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,decision,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,updated_at)
-    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
+    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,
+      CASE WHEN v_path='daily' AND p_band_basis IS NOT NULL THEN 'priced' END,v_changed_count,v_priced_count,
       CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,now());
   END IF;
@@ -2627,7 +2648,7 @@ $$;
 
 CREATE OR REPLACE FUNCTION private.work_claim(p_limit integer DEFAULT 64)
 RETURNS SETOF private.work_items LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE;
+DECLARE v_item private.work_items%ROWTYPE; v_budget integer; v_count integer:=0; v_expired integer:=0; v_expired_after bigint:=0; v_expired_at timestamptz; v_group record; v_exp record; v_locked private.work_items%ROWTYPE; v_skipped bigint[]:=ARRAY[]::bigint[];
 BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   -- Reclaim expired leases by whole token group, publication state first when any source work is attached, so
@@ -2690,6 +2711,7 @@ BEGIN
             'pick-slot-projections','pick-predictions','pick-source-completion') END AS background
       ) priority
     WHERE item.status IN ('pending','failed') AND item.due_at<=now()
+      AND NOT (item.id=ANY(v_skipped))
       AND (item.kind<>'pick-predictions' OR (COALESCE(item.payload->>'generation','')=private.pick_source_generation()
         AND item.payload->>'sourceVersion'=(SELECT state.content_sha256 FROM private.trade_value_sync_state state WHERE state.id)
         OR (COALESCE(item.payload->>'generation','')='' AND item.league_id IS NULL
@@ -2721,7 +2743,7 @@ BEGIN
     END IF;
     SELECT locked.* INTO v_locked FROM private.work_items locked WHERE locked.id=v_item.id
       AND locked.status IN ('pending','failed') AND locked.due_at<=now() FOR UPDATE SKIP LOCKED;
-    CONTINUE WHEN NOT FOUND;
+    IF NOT FOUND THEN v_skipped:=array_append(v_skipped,v_item.id); CONTINUE; END IF;
     v_item:=v_locked;
     IF v_item.kind IN ('pick-slot-projections','pick-predictions','pick-source-completion')
       AND EXISTS(SELECT 1 FROM private.work_items running_pick
