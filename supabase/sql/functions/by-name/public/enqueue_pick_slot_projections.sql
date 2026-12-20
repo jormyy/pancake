@@ -14,10 +14,10 @@ BEGIN
     ORDER BY item.id DESC LIMIT 1;
   -- Serialize capacity accounting across both pick admission paths so shared 64-unit and per-path 32-league
   -- limits cannot be oversubscribed by concurrent scans, publications, invalidation or continuations.
-  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   run_day:=COALESCE(run_day,(now() AT TIME ZONE 'America/New_York')::date);
   PERFORM private.ensure_pick_refresh_run('daily',run_day::text);
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path='daily' AND revision=run_day::text FOR UPDATE;
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   IF run.scan_complete THEN
     -- Deletion or input changes can reopen a scanned day. The shared completion rule queues missing repairs and
     -- closes the day only when every league is proven; an exhausted or unsupported gap stays visibly open.

@@ -8,7 +8,6 @@ DECLARE target uuid; new_units integer := 0; active integer; path_active integer
   targets uuid[]; run private.pick_refresh_runs%ROWTYPE;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
-  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   SELECT state.content_sha256 INTO current_source FROM private.trade_value_sync_state state WHERE state.id;
   IF current_source IS NULL OR current_source IS DISTINCT FROM p_source_version THEN
     RETURN jsonb_build_object('queued',0,'scanComplete',false,'stale','source');
@@ -20,6 +19,7 @@ BEGIN
   SELECT * INTO run FROM private.pick_refresh_runs WHERE path='source' AND revision=p_source_version
     AND generation=v_generation FOR UPDATE;
   IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'scanComplete',false,'stale','generation'); END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   IF run.scan_complete THEN RETURN jsonb_build_object('queued',0,'scanComplete',true); END IF;
   -- Coordinators count only a bounded share of the global window, so overdue day/publication roots can never
   -- consume every league slot; league leaves keep their full 32-unit path capacity.

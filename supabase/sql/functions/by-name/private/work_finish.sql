@@ -32,6 +32,18 @@ BEGIN
   WHERE id=p_id AND status='running' AND lease_token=p_token AND lease_until>now()
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
+  IF v_item.kind IN ('pick-slot-projections','pick-predictions') AND v_item.status IN ('succeeded','dead')
+    AND v_item.payload ? 'deferredContinuation' THEN
+    v_queued:=private.pick_work_enqueue(v_item.kind,v_item.payload->>'deferredKey',
+      COALESCE((v_item.payload->>'deferredDue')::timestamptz,now()),
+      v_item.payload->'deferredContinuation',v_item.league_id);
+    IF v_queued IS NULL THEN
+      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+          AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+          AND (v_item.kind='pick-slot-projections' OR generation=COALESCE(v_item.payload->>'generation',''));
+    END IF;
+  END IF;
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
   -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
   -- the three-attempt limit and backoff, records its outcome and, when exhausted, reconciles source coverage.

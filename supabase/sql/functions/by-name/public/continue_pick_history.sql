@@ -350,18 +350,18 @@ BEGIN
     v_ordinary_until:=now()+CASE v_ordinary_count WHEN 1 THEN interval '1 minute' WHEN 2 THEN interval '5 minutes'
       ELSE interval '15 minutes' END;
   END IF;
-  -- At the shared window boundary the running predecessor is transferred atomically to its successor instead
-  -- of leaving both retryable above the approved 64-item and 32-leaf limits.
+  -- At the shared window boundary keep this lease through outcome and finish; store the continuation on the
+  -- owner so work_finish transfers the slot when the lease actually completes.
   IF (SELECT count(*) FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
         AND active.status IN ('pending','running','failed'))
       >=(CASE WHEN EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind IN ('pick-slot-projections','pick-predictions')
         AND active.league_id IS NULL AND active.status IN ('pending','running','failed')) THEN 63 ELSE 64 END)
     OR (SELECT count(*) FROM private.work_items active WHERE active.kind=item.kind
         AND active.league_id IS NOT NULL AND active.status IN ('pending','running','failed'))>=32 THEN
-    UPDATE private.work_items released SET status='succeeded',completed_at=COALESCE(completed_at,now()),
-      lease_token=NULL,lease_until=NULL,last_error=NULL
-      WHERE released.id=p_work_id AND released.status='running' AND released.lease_token=item.lease_token;
-    IF FOUND THEN UPDATE private.work_items SET pick_saved=true WHERE id=p_work_id; END IF;
+    UPDATE private.work_items SET payload=payload||jsonb_build_object('deferredContinuation',v_payload,
+      'deferredKey',v_key,'deferredDue',CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END)
+      WHERE id=p_work_id;
+    RETURN NULL;
   END IF;
   v_id:=private.pick_work_enqueue(item.kind,v_key,CASE WHEN v_ordinary THEN v_ordinary_until ELSE now() END,v_payload,item.league_id,p_work_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN

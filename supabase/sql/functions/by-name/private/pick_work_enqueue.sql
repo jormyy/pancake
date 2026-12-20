@@ -5,9 +5,8 @@ CREATE OR REPLACE FUNCTION private.pick_work_enqueue(p_kind text,p_key text,p_du
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_leaf_total integer; v_coord_total integer; v_path_total integer; v_result bigint; v_blocked boolean:=false;
 BEGIN
-  -- A session lock held only for this call prevents a cadence transaction from carrying the admission lock into
-  -- dispatch work_claim where publication state is taken in the opposite order.
-  PERFORM pg_advisory_lock(hashtextextended('private.pick_refresh_admission',0));
+  -- The transaction lock stays visible through commit so concurrent producers cannot both claim the last slot.
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.pick_refresh_admission',0));
   BEGIN
     IF EXISTS(SELECT 1 FROM private.work_kinds WHERE kind=p_kind AND retired_at IS NOT NULL) THEN v_blocked:=true;
     ELSIF EXISTS(SELECT 1 FROM private.work_items WHERE kind=p_kind AND key=p_key) THEN v_blocked:=true;
@@ -31,10 +30,8 @@ BEGIN
     END IF;
     IF NOT v_blocked THEN v_result:=private.work_enqueue(p_kind,p_key,p_due_at,p_payload,p_league_id); END IF;
   EXCEPTION WHEN OTHERS THEN
-    PERFORM pg_advisory_unlock(hashtextextended('private.pick_refresh_admission',0));
     RAISE;
   END;
-  PERFORM pg_advisory_unlock(hashtextextended('private.pick_refresh_admission',0));
   RETURN v_result;
 END;
 $$;

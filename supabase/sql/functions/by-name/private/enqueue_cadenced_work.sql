@@ -5,7 +5,7 @@
 -- resumes that period instead of silently admitting the next day's date.
 CREATE OR REPLACE FUNCTION private.enqueue_cadenced_work(p_now timestamptz DEFAULT now())
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_kind record; v_local timestamp; v_period timestamp; v_key text; v_payload jsonb;
+DECLARE v_kind record; v_local timestamp; v_period timestamp; v_key text; v_payload jsonb; v_work bigint;
 BEGIN
   FOR v_kind IN SELECT kind,cadence,due_offset,cadence_zone,schedule_payload FROM private.work_kinds
     WHERE cadence IS NOT NULL AND retired_at IS NULL ORDER BY kind LOOP
@@ -25,7 +25,14 @@ BEGIN
         END IF;
       END IF;
       IF v_kind.kind='pick-slot-projections' THEN
-        PERFORM private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
+        -- State before admission keeps the same lock order as publication and scans.
+        PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
+        v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
+        IF v_work IS NULL THEN
+          PERFORM private.ensure_pick_refresh_run('daily',v_key);
+          UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+            WHERE path='daily' AND revision=v_key;
+        END IF;
       ELSE
         PERFORM private.work_enqueue(v_kind.kind,v_key,p_now,v_payload);
       END IF;

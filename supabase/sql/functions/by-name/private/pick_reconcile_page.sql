@@ -7,7 +7,7 @@ RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_row record; v_run private.pick_refresh_runs%ROWTYPE; v_limit integer:=LEAST(GREATEST(p_limit,1),64);
   v_count integer:=0; v_page_count integer:=0; v_scan_limit integer:=1; v_last uuid;
   v_dirty boolean:=false; v_repair boolean:=false; v_has_work boolean;
-  v_pass_dirty boolean; v_pass_repair boolean; v_more boolean; v_start_seq bigint;
+  v_pass_dirty boolean; v_pass_repair boolean; v_more boolean; v_start_seq bigint; v_work bigint;
   v_dirty_remaining boolean;
 BEGIN
   SELECT * INTO v_run FROM private.pick_refresh_runs run
@@ -67,14 +67,18 @@ BEGIN
     END IF;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
-        PERFORM private.pick_work_enqueue('pick-slot-projections',
+        v_work:=private.pick_work_enqueue('pick-slot-projections',
           p_revision||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
       ELSE
-        PERFORM private.pick_work_enqueue('pick-predictions',
+        v_work:=private.pick_work_enqueue('pick-predictions',
           'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
             'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      END IF;
+      IF v_work IS NULL THEN
+        UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+          WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
       END IF;
     END IF;
     RETURN false;
@@ -143,14 +147,18 @@ BEGIN
       WHERE path=p_path AND revision=p_revision;
     IF NOT v_has_work THEN
       IF p_path='daily' THEN
-        PERFORM private.pick_work_enqueue('pick-slot-projections',
+        v_work:=private.pick_work_enqueue('pick-slot-projections',
           p_revision||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
       ELSE
-        PERFORM private.pick_work_enqueue('pick-predictions',
+        v_work:=private.pick_work_enqueue('pick-predictions',
           'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
           jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
             'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+      END IF;
+      IF v_work IS NULL THEN
+        UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+          WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
       END IF;
     END IF;
     RETURN false;
@@ -168,14 +176,18 @@ BEGIN
     WHERE path=p_path AND revision=p_revision;
   IF v_pass_repair AND NOT v_has_work THEN
     IF p_path='daily' THEN
-      PERFORM private.pick_work_enqueue('pick-slot-projections',
+      v_work:=private.pick_work_enqueue('pick-slot-projections',
         p_revision||':reconcile-next:'||txid_current()::text,now(),
         jsonb_build_object('day',p_revision,'coordinator',true,'reconcileToken',txid_current()::text),NULL);
     ELSE
-      PERFORM private.pick_work_enqueue('pick-predictions',
+      v_work:=private.pick_work_enqueue('pick-predictions',
         'source:'||p_revision||':'||COALESCE(p_generation,'')||':reconcile-next:'||txid_current()::text,now(),
         jsonb_build_object('sourceVersion',p_revision,'generation',COALESCE(p_generation,''),
           'coordinator',true,'reconcileToken',txid_current()::text),NULL);
+    END IF;
+    IF v_work IS NULL THEN
+      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        WHERE path=p_path AND revision=p_revision AND (p_path<>'source' OR generation=COALESCE(p_generation,''));
     END IF;
   END IF;
   RETURN false;

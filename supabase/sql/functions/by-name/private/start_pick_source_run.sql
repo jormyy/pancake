@@ -3,7 +3,7 @@
 -- order while active shared leases drain.
 CREATE OR REPLACE FUNCTION private.start_pick_source_run(p_source_version text)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_generation text; v_generation_changed boolean:=false;
+DECLARE v_generation text; v_generation_changed boolean:=false; v_inserted boolean:=false;
 BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state WHERE state.id FOR SHARE;
   IF NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id AND state.content_sha256=p_source_version) THEN
@@ -12,6 +12,7 @@ BEGIN
   v_generation:=private.pick_source_generation();
   INSERT INTO private.pick_refresh_runs(path,revision,generation) VALUES('source',p_source_version,v_generation)
     ON CONFLICT(path,revision) DO NOTHING;
+  v_inserted:=FOUND;
   UPDATE private.pick_refresh_runs SET generation=v_generation,cursor=NULL,scan_after=NULL,scan_started=false,
     scan_wrapped=false,downstream_cursor=NULL,scan_complete=false,continuation_seq=0,coverage_seq=0,
     queued=0,processed=0,unchanged=0,stale=0,failed=0,unsupported=0,
@@ -21,7 +22,7 @@ BEGIN
     reconcile_after=NULL,reconcile_dirty=false,reconcile_repair=false,reconcile_seq=-1,reconcile_start_seq=0,
     entrant_after=NULL,entrants_complete=false
     WHERE path='source' AND revision=p_source_version AND generation IS DISTINCT FROM v_generation;
-  v_generation_changed:=FOUND;
+  v_generation_changed:=v_inserted OR FOUND;
   IF v_generation_changed THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),lease_token=NULL,
       lease_until=NULL,invocation_key=NULL,last_error='Superseded source publication generation'
