@@ -196,5 +196,70 @@ BEGIN
   PERFORM pg_temp.check_rules(q=0,'a concurrently resolved last target reports complete rather than exhaustion');
 END;
 $$;
+DO $$
+DECLARE f record; v uuid; ids uuid[]:='{}'; run text:='mid-poison-run'; dead_id bigint; q bigint; pending_target uuid;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9598);
+  FOR n IN 1..3 LOOP
+    v:=gen_random_uuid(); ids:=array_append(ids,v);
+    INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+      VALUES(v,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'pending');
+    INSERT INTO public.trade_items(trade_id,from_member_id,to_member_id,faab_amount,side)
+      VALUES(v,f.member_ids[1],f.member_ids[2],10,'proposer');
+    INSERT INTO public.trade_participants(trade_id,member_id,sort_order,is_initiator)
+      VALUES(v,f.member_ids[1],0,true),(v,f.member_ids[2],1,false);
+  END LOOP;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot)
+    SELECT id,run,'{}' FROM public.trades WHERE status IN('pending','accepted','completed') ON CONFLICT DO NOTHING;
+  DELETE FROM public.trade_estimate_history WHERE formula_version=run AND trade_id=ANY(ids);
+  SELECT array_agg(x ORDER BY x) INTO ids FROM unnest(ids) x;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(ids[1],run,'{}') ON CONFLICT DO NOTHING;
+  INSERT INTO private.work_items(kind,key,status,attempts,completed_at,payload)
+    VALUES('trade-estimate','reanalysis:'||run||':dead','dead',3,now(),
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',run,
+        'targetTradeId',ids[1],'afterTradeId',NULL,'reanalysisBatch',true)) RETURNING id INTO dead_id;
+  q:=public.queue_trade_estimate_reanalysis(run,dead_id);
+  SELECT (payload->>'targetTradeId')::uuid INTO pending_target FROM private.work_items
+    WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules(q=1 AND pending_target=ids[3]
+    AND (SELECT (payload->>'targetTradeId')::uuid=ids[2] FROM private.work_items WHERE id=dead_id),
+    'a batch that started at a saved trade and died later records the poison target on its dead item');
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot) VALUES(ids[3],run,'{}') ON CONFLICT DO NOTHING;
+  PERFORM pg_temp.check_rules(public.queue_trade_estimate_reanalysis(run,NULL)=-1,
+    'the recorded mid-batch poison target is the remaining exhausted gap');
+END;
+$$;
+DO $$
+DECLARE f record; v uuid; ids uuid[]:='{}'; run text:='edge-chain-run'; q bigint; target uuid;
+BEGIN
+  SELECT * INTO f FROM pg_temp.rules_fixture(2,9599);
+  FOR n IN 1..2 LOOP
+    v:=gen_random_uuid(); ids:=array_append(ids,v);
+    INSERT INTO public.trades(id,league_id,league_season_id,proposer_member_id,recipient_member_id,status)
+      VALUES(v,f.league_id,f.season_id,f.member_ids[1],f.member_ids[2],'pending');
+    INSERT INTO public.trade_items(trade_id,from_member_id,to_member_id,faab_amount,side)
+      VALUES(v,f.member_ids[1],f.member_ids[2],10,'proposer');
+    INSERT INTO public.trade_participants(trade_id,member_id,sort_order,is_initiator)
+      VALUES(v,f.member_ids[1],0,true),(v,f.member_ids[2],1,false);
+  END LOOP;
+  INSERT INTO public.trade_estimate_history(trade_id,formula_version,snapshot)
+    SELECT id,run,'{}' FROM public.trades WHERE status IN('pending','accepted','completed') ON CONFLICT DO NOTHING;
+  DELETE FROM public.trade_estimate_history WHERE formula_version=run AND trade_id=ANY(ids);
+  SELECT array_agg(x ORDER BY x) INTO ids FROM unnest(ids) x;
+  INSERT INTO private.work_items(kind,key,status,attempts,lease_token,lease_until,invocation_key,payload)
+    VALUES('trade-estimate','reanalysis:'||run||':cont:old-edge','running',1,gen_random_uuid(),now()+interval '5 minutes',
+      '11111111-1111-4111-8111-111111111111'::uuid,
+      jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',run,
+        'targetTradeId',ids[1],'afterTradeId',NULL,'reanalysisBatch',true));
+  PERFORM set_config('request.headers',json_build_object('x-pancake-work-key','11111111-1111-4111-8111-111111111111')::text,true);
+  q:=public.queue_trade_estimate_reanalysis(run,NULL);
+  SELECT (payload->>'targetTradeId')::uuid INTO target FROM private.work_items
+    WHERE kind='trade-estimate' AND status='pending' AND payload->>'runVersion'=run ORDER BY id DESC LIMIT 1;
+  PERFORM set_config('request.headers','{}',true);
+  PERFORM pg_temp.check_rules(q=1 AND target=ids[2] AND (SELECT payload->>'afterTradeId'=ids[1]::text FROM private.work_items WHERE status='pending' AND payload->>'runVersion'=run),
+    'a released Edge worker identified by x-pancake-work-key advances past its own target and queues the next batch');
+END;
+$$;
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;
