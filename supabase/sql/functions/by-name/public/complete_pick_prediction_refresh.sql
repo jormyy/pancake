@@ -15,10 +15,13 @@ BEGIN
   IF v_legacy THEN
     v_generation:=private.start_pick_source_run(p_source_version);
     IF v_generation IS NULL OR v_generation IS DISTINCT FROM private.pick_source_generation() THEN RETURN false; END IF;
-    IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path='source'
-      AND progress.revision=p_source_version AND progress.generation=v_generation) THEN
-      -- Modern progress owns terminal eligibility and recovery for this run. An old caller without a work id must
-      -- go through the modern gap checks rather than certifying scan completion and releasing directly.
+    IF EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=p_source_version
+        AND run.generation=v_generation AND run.scan_started)
+      OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path='source'
+        AND progress.revision=p_source_version AND progress.generation=v_generation) THEN
+      -- A started modern scan or modern progress owns terminal eligibility and recovery for this run. An old caller
+      -- without a work id must go through the modern gap checks rather than certifying scan completion and releasing
+      -- directly, even when the admitted leagues were deleted before any progress row survived.
       v_legacy:=false;
     ELSE
       UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=p_source_version

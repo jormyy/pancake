@@ -155,6 +155,19 @@ Deno.test('unavailable CPU allows one 128-pick history stage before continuation
   assert.deepEqual(calls, ['get_pick_prediction_page', 'save_pick_price_page', 'continue_pick_history'])
 })
 
+// A history page replay whose successor already completed returns no runnable handoff and must finish as success,
+// not as continued work, so the verified source coverage stands.
+Deno.test('a completed history replay finishes without reporting continued work', async () => {
+  const calls: string[] = []
+  const result = await repriceLeagueHistory(async (name) => {
+    calls.push(name)
+    if (name === 'continue_pick_history') return null
+    throw new Error(`Unexpected RPC: ${name}`)
+  }, league, 'fixture', 42, null, { ...cpuUnavailableBudget, hasWallHeadroom: () => false })
+  assert.equal(result.continued, undefined)
+  assert.deepEqual(calls, ['continue_pick_history'])
+})
+
 // The one-page exception does not let an unavailable CPU reading bypass the separate wall-time limit.
 Deno.test('unavailable CPU cannot read history after the wall headroom is spent', async () => {
   const calls: string[] = []

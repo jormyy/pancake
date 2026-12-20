@@ -46,6 +46,11 @@ BEGIN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
       v_basis_reset:=COALESCE(progress.band_basis='reset',false);
+      -- A current-stage retry normalized onto an already-history position must not carry its own retry count into
+      -- history identity lookup or into the successor payload.
+      IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
+        v_retries:=0;
+      END IF;
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
@@ -77,8 +82,13 @@ BEGIN
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
-          ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
+          ORDER BY (existing.status='succeeded') ASC,existing.id DESC LIMIT 1;
         IF v_id IS NOT NULL THEN
+          IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.id=v_id AND existing.status='succeeded') THEN
+            -- A completed same-pass descendant needs no worker handoff; NULL distinguishes it from a runnable
+            -- successor so the finishing predecessor cannot overwrite verified coverage with continued work.
+            RETURN NULL;
+          END IF;
           IF v_stage='history'
             AND COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
             UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
@@ -194,6 +204,11 @@ BEGIN
               WHERE league_id=item.league_id),0))
           OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
       ORDER BY existing.id DESC LIMIT 1;
+    IF v_id IS NOT NULL THEN
+      -- Retained terminal work proves this continuation already completed; the predecessor finishes without a
+      -- runnable handoff so its verified coverage stands.
+      RETURN NULL;
+    END IF;
   END IF;
   IF v_id IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind

@@ -309,8 +309,7 @@ BEGIN
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,
-          CASE WHEN v_item.pick_continued THEN 'unresolved'
-            WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_saved THEN 'ineligible'
+          CASE WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_saved THEN 'ineligible'
             WHEN NOT v_item.pick_unsupported AND (v_selection->>'total')::int>0
               AND (v_selection->>'missing')::int=0 AND v_priced THEN 'priced' ELSE 'unresolved' END,
           v_revision::text,v_revision,v_item.pick_unsupported,now())

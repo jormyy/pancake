@@ -26,6 +26,7 @@ let sourceLeagues = [league]
 let deletedPricing: unknown = null
 let pendingUnit = false
 let historyPage: unknown = { sourceVersion: 'fixture', nextCursor: null, hasMore: false, picks: [] }
+let continuationAnswer: number | null = 99
 let priceAnswers: string[] = []
 let historyPages: unknown[] = []
 const nextState = () => {
@@ -54,7 +55,7 @@ const server = Deno.serve({ hostname: '127.0.0.1', port: 0, onListen() {} }, asy
     return Response.json(historyPages[body.p_after === (historyPages[0] as { nextCursor?: string }).nextCursor ? 1 : 0] ?? historyPages.at(-1))
   }
   if (name === 'save_pick_price_page') { const body = await request.json(); const rows = body.p_price_rows as unknown[]; const stale = priceAnswers.shift(); return Response.json(stale ? { updated: 0, priced: 0, stale } : { updated: rows.length, priced: rows.length }) }
-  if (name === 'continue_pick_history') { continuations.push(await request.json()); return Response.json(99) }
+  if (name === 'continue_pick_history') { continuations.push(await request.json()); return Response.json(continuationAnswer) }
   if (name === 'get_pick_prediction_inputs') {
     const { p_league_id: leagueId } = await request.json()
     if (leagueId === league && deletedPricing) return Response.json(deletedPricing)
@@ -105,6 +106,7 @@ const reset = (states: Reading[], answers: string[] = []) => {
   historyPage = { sourceVersion: 'fixture', nextCursor: null, hasMore: false, picks: [] }
   priceAnswers = []
   historyPages = []
+  continuationAnswer = 99
 }
 
 Deno.test('pick refresh route rejects public requests before reading league data', async () => {
@@ -345,6 +347,19 @@ Deno.test('a spent supported CPU budget yields before retrying a stale publicati
   assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'continue_pick_history', 'record_pick_work_outcome'])
   assert.deepEqual(continuations, [{ p_work_id: 42, p_after: null, p_source_version: 'fixture', p_stage: 'current', p_retries: 1 }])
   assert.equal(outcomes[0].p_continued, true)
+})
+
+// A predecessor replaying after its continuation already completed must finish as success, preserving verified
+// coverage instead of reporting continued work and letting finish replace it.
+Deno.test('a completed continuation replay finishes a source predecessor without reporting continued work', async () => {
+  reset([{ slotOdds: middleOfThree, slotProjectedAt: '2026-12-17T10:00:00+00:00' }])
+  continuationAnswer = null
+  const response = await handlePickPredictionWork(request(true), {
+    cpuUsage: previous => previous ? { user: 500_000, system: 0 } : { user: 0, system: 0 }, now: () => 0,
+  })
+  assert.deepEqual(await response.json(), { ok: true, result: { updated: 1, projected: 0, valued: 1, processed: 1, continued: 0, unsupported: 0, stale: 0 } })
+  assert.deepEqual(calls, ['get_pick_prediction_inputs', 'save_pick_slot_refresh', 'continue_pick_history', 'record_pick_work_outcome'])
+  assert.equal(outcomes[0].p_continued, false)
 })
 
 // PANC-67: a successful current save with exhausted CPU persists history-from-start instead of repeating current work.

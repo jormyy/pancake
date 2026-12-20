@@ -788,11 +788,40 @@ BEGIN
         'historyRetries',7),'succeeded',now())
     RETURNING id INTO completed_work;
   returned:=public.continue_pick_history(current_work,NULL,NULL,'current',2);
-  PERFORM pg_temp.check_rules(returned=completed_work
+  PERFORM pg_temp.check_rules(returned IS NULL
     AND (SELECT (payload->>'historyRetries')::int=7 FROM private.work_items WHERE id=completed_work)
     AND (SELECT count(*)=2 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id
       AND payload->>'day'=day),
-    'a replayed current yield reuses the completed history descendant without spending its retry allowance');
+    'a replayed current yield recognizes the completed history descendant without reporting continued work or spending retries');
+END;
+$$;
+
+DO $$
+DECLARE f record; day text:='2093-04-05'; predecessor bigint; completed bigint;
+  predecessor_token uuid:=gen_random_uuid(); returned bigint;
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO f FROM scheduling_fixture;
+  INSERT INTO private.pick_refresh_runs(path,revision,generation,scan_complete)
+    VALUES('daily',day,'',false) ON CONFLICT(path,revision) DO NOTHING;
+  INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,terminal_state)
+    VALUES('daily',day,'',f.league_id,true,'history',NULL,'processed');
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-slot-projections','r31-current-retry',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','current','historyRetries',1),
+      'running',predecessor_token,now()+interval '5 minutes') RETURNING id INTO predecessor;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,completed_at)
+    VALUES('pick-slot-projections','r31-first-history',f.league_id,
+      jsonb_build_object('leagueId',f.league_id,'day',day,'historyStage','history','fromWorkId',predecessor::text,
+        'historyRetries',0),'succeeded',now()) RETURNING id INTO completed;
+  returned:=public.continue_pick_history(predecessor,NULL,NULL,'current',1);
+  PERFORM pg_temp.check_rules(returned IS NULL
+    AND (SELECT count(*)=2 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id=f.league_id
+      AND payload->>'day'=day)
+    AND (SELECT status='succeeded' FROM private.work_items WHERE id=completed)
+    AND (SELECT terminal_state='processed' FROM private.pick_refresh_league_progress
+      WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id),
+    'a retried current yield recognizes a completed first history page without spending retries or rejecting a duplicate key');
 END;
 $$;
 
@@ -817,6 +846,62 @@ BEGIN
       AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
       AND item.status='pending'),
     'the existing modern run keeps bounded repair work instead of releasing through the legacy path');
+END;
+$$;
+
+DO $$
+DECLARE g record; pick uuid:=gen_random_uuid(); gen text; source text:='legacy-started-gap';
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO g FROM pg_temp.rules_fixture(2,2097);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,used_at,
+    predicted_trade_value,predicted_at,prediction_source_sha256,prediction_version)
+    VALUES(pick,g.league_id,2097,1,g.member_ids[1],g.member_ids[1],true,now(),700,now(),'legacy-started-old','slot-sim-v1');
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at=now() WHERE id;
+  PERFORM private.start_pick_source_run(source);
+  SELECT run.generation INTO gen FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=source;
+  UPDATE private.pick_refresh_runs SET scan_started=true,scan_complete=true WHERE path='source' AND revision=source;
+  PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.pick_refresh_league_progress
+      WHERE path='source' AND revision=source AND generation=gen),
+    'a started scan with no surviving progress rows has no modern evidence yet');
+  PERFORM pg_temp.check_rules(NOT public.complete_pick_prediction_refresh(source),
+    'a no-work-id legacy completion cannot certify a modern scan that started before any progress row existed');
+  PERFORM pg_temp.check_rules((SELECT rearmed_at IS NULL FROM private.pick_refresh_runs
+      WHERE path='source' AND revision=source)
+    AND EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
+      AND item.payload->>'sourceVersion'=source AND item.payload->>'generation'=gen
+      AND item.league_id=g.league_id AND item.status='pending'),
+    'the started modern scan keeps bounded repair work for its retained removed-slot price instead of releasing');
+END;
+$$;
+
+DO $$
+DECLARE h record; source text:='replayed-source-coverage'; gen text; rev bigint; digest text;
+  leaf bigint; token uuid:=gen_random_uuid(); pick uuid:=gen_random_uuid();
+BEGIN
+  PERFORM set_config('request.headers','{}',true);
+  SELECT * INTO h FROM pg_temp.rules_fixture(2,2096);
+  INSERT INTO public.draft_picks(id,league_id,season_year,round,original_owner_id,current_owner_id,is_used,
+    slot_projection_version,projected_slot,projected_slot_odds,slot_projected_at,prediction_source_sha256)
+    VALUES(pick,h.league_id,2096,1,h.member_ids[1],h.member_ids[1],false,
+      'slot-sim-v1',1,ARRAY[1,0]::real[],now()-interval '1 hour',source);
+  UPDATE private.trade_value_sync_state SET content_sha256=source,fetched_at=now() WHERE id;
+  PERFORM private.start_pick_source_run(source);
+  SELECT run.generation INTO gen FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=source;
+  INSERT INTO private.work_items(kind,key,league_id,payload,status,lease_token,lease_until)
+    VALUES('pick-predictions','replayed-source-coverage-leaf',h.league_id,
+      jsonb_build_object('leagueId',h.league_id,'sourceVersion',source,'generation',gen),
+      'running',token,now()+interval '5 minutes') RETURNING id INTO leaf;
+  SELECT COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=h.league_id),0) INTO rev;
+  SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+    FROM public.get_dynasty_pick_values(h.league_id) INTO digest;
+  PERFORM private.note_pick_save(leaf,h.league_id,rev,0,1,1,ARRAY[pick],digest,'current');
+  PERFORM private.record_pick_work_outcome(leaf,0,0,10,5,NULL,NULL,NULL,1,true);
+  PERFORM private.work_finish(leaf,token);
+  PERFORM pg_temp.check_rules((SELECT decision='priced' FROM private.pick_refresh_league_progress
+      WHERE path='source' AND revision=source AND generation=gen AND league_id=h.league_id)
+    AND (SELECT pick_continued FROM private.work_items WHERE id=leaf),
+    'verified same-pass coverage stands as priced even when a continued flag was recorded');
 END;
 $$;
 

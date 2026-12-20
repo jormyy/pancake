@@ -1509,6 +1509,11 @@ BEGIN
       v_prior_cursor:=progress.stage_cursor;
       v_prior_terminal:=progress.terminal_state;
       v_basis_reset:=COALESCE(progress.band_basis='reset',false);
+      -- A current-stage retry normalized onto an already-history position must not carry its own retry count into
+      -- history identity lookup or into the successor payload.
+      IF NOT v_basis_reset AND v_stage='current' AND progress.stage='history' THEN
+        v_retries:=0;
+      END IF;
       -- A queued or running old history page may not advance the cursor once the league was restarted on a new
       -- pricing basis; reset is authoritative and restarts from the current stage with a zero cursor.
       IF v_basis_reset THEN
@@ -1540,8 +1545,13 @@ BEGIN
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
-          ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
+          ORDER BY (existing.status='succeeded') ASC,existing.id DESC LIMIT 1;
         IF v_id IS NOT NULL THEN
+          IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.id=v_id AND existing.status='succeeded') THEN
+            -- A completed same-pass descendant needs no worker handoff; NULL distinguishes it from a runnable
+            -- successor so the finishing predecessor cannot overwrite verified coverage with continued work.
+            RETURN NULL;
+          END IF;
           IF v_stage='history'
             AND COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)=v_requested THEN
             UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
@@ -1657,6 +1667,11 @@ BEGIN
               WHERE league_id=item.league_id),0))
           OR (item.kind='pick-slot-projections' AND stored.saved AND stored.stage IS DISTINCT FROM 'history'))
       ORDER BY existing.id DESC LIMIT 1;
+    IF v_id IS NOT NULL THEN
+      -- Retained terminal work proves this continuation already completed; the predecessor finishes without a
+      -- runnable handoff so its verified coverage stands.
+      RETURN NULL;
+    END IF;
   END IF;
   IF v_id IS NULL THEN
     IF EXISTS(SELECT 1 FROM private.work_items existing WHERE existing.kind=item.kind
@@ -2141,10 +2156,13 @@ BEGIN
   IF v_legacy THEN
     v_generation:=private.start_pick_source_run(p_source_version);
     IF v_generation IS NULL OR v_generation IS DISTINCT FROM private.pick_source_generation() THEN RETURN false; END IF;
-    IF EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path='source'
-      AND progress.revision=p_source_version AND progress.generation=v_generation) THEN
-      -- Modern progress owns terminal eligibility and recovery for this run. An old caller without a work id must
-      -- go through the modern gap checks rather than certifying scan completion and releasing directly.
+    IF EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='source' AND run.revision=p_source_version
+        AND run.generation=v_generation AND run.scan_started)
+      OR EXISTS(SELECT 1 FROM private.pick_refresh_league_progress progress WHERE progress.path='source'
+        AND progress.revision=p_source_version AND progress.generation=v_generation) THEN
+      -- A started modern scan or modern progress owns terminal eligibility and recovery for this run. An old caller
+      -- without a work id must go through the modern gap checks rather than certifying scan completion and releasing
+      -- directly, even when the admitted leagues were deleted before any progress row survived.
       v_legacy:=false;
     ELSE
       UPDATE private.pick_refresh_runs SET scan_complete=true WHERE path='source' AND revision=p_source_version
@@ -3113,8 +3131,7 @@ BEGIN
         INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,decision,eligibility,
           eligibility_revision,unsupported,verified_at)
         VALUES('source',v_source,COALESCE(v_item.payload->>'generation',''),v_item.league_id,true,
-          CASE WHEN v_item.pick_continued THEN 'unresolved'
-            WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_saved THEN 'ineligible'
+          CASE WHEN (v_selection->>'total')::int=0 AND NOT v_item.pick_unsupported AND v_saved THEN 'ineligible'
             WHEN NOT v_item.pick_unsupported AND (v_selection->>'total')::int>0
               AND (v_selection->>'missing')::int=0 AND v_priced THEN 'priced' ELSE 'unresolved' END,
           v_revision::text,v_revision,v_item.pick_unsupported,now())

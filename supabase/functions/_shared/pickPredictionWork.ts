@@ -187,19 +187,21 @@ export function buildDailyPickRefresh(input: PickSlotInput): { projectionRows: P
 function currentSource(input: PickPredictionInput | null, sourceVersion: string | null): input is PickPredictionInput & { sourceVersion: string } {
   return !!input?.sourceVersion && (sourceVersion == null || input.sourceVersion === sourceVersion)
 }
+// Returns true for a runnable successor id and false when the continuation already completed earlier, so a
+// replayed predecessor finishes as success without reporting continued work.
 async function continueStage(rpc: Rpc, workId: number | null, sourceVersion: string | null,
-  stage: 'current' | 'history', after: string | null, retries: number): Promise<void> {
+  stage: 'current' | 'history', after: string | null, retries: number): Promise<boolean> {
   if (workId == null) throw new Error('Pick work cannot continue without its work lease')
   const id = await rpc('continue_pick_history', {
     p_work_id: workId, p_after: after && after !== PICK_HISTORY_START ? after : null,
     p_source_version: sourceVersion, p_stage: stage, p_retries: Math.max(0, Math.trunc(retries)),
   })
-  if (id == null) throw new Error('Pick continuation did not persist a durable successor')
+  return id != null
 }
 const yieldCurrentStage = async (rpc: Rpc, workId: number | null, sourceVersion: string | null,
   retries: number): Promise<RefreshSummary> => {
-  await continueStage(rpc, workId, sourceVersion, 'current', null, retries)
-  return { updated: 0, projected: 0, priced: 0, bytes: 0, continued: true }
+  const continued = await continueStage(rpc, workId, sourceVersion, 'current', null, retries)
+  return { updated: 0, projected: 0, priced: 0, bytes: 0, ...(continued ? { continued: true } : {}) }
 }
 
 async function saveRefresh(rpc: Rpc, leagueId: string, project: boolean, projectionRows: PickSlotRow[], pricing: PickPredictionInput,
@@ -224,8 +226,8 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
   let updated = 0, priced = 0, bytes = 0, attempts = 0
   let retries = Math.max(0, Math.trunc(initialRetries))
   const stop = async (carriedRetries: number) => {
-    await continueStage(rpc, workId, sourceVersion, 'history', after, carriedRetries)
-    return { updated, projected: 0, priced, bytes, continued: true }
+    const continued = await continueStage(rpc, workId, sourceVersion, 'history', after, carriedRetries)
+    return { updated, projected: 0, priced, bytes, ...(continued ? { continued: true } : {}) }
   }
   const within = () => budget.hasWallHeadroom() && (budget.withinLimits ? budget.withinLimits() : true)
   const canAttempt = () => within() && (budget.cpuAvailable() ? budget.canContinue() : attempts === 0)
@@ -281,8 +283,9 @@ async function finishCurrentIntoHistory(rpc: Rpc, leagueId: string, sourceVersio
   // A supported reading that spent its CPU budget, or spent wall headroom, yields directly to the first
   // history page. An unavailable reading may still attempt one 128-pick page inside its one-unit fallback.
   if (!within() || (budget.cpuAvailable() && !budget.canContinue())) {
-    await continueStage(rpc, workId, sourceVersion, 'history', null, 0)
-    return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes, continued: true }
+    const continued = await continueStage(rpc, workId, sourceVersion, 'history', null, 0)
+    return { updated: currentUpdated, projected: currentProjected, priced: currentPriced, bytes: currentBytes,
+      ...(continued ? { continued: true } : {}) }
   }
   const history = await refreshHistory(rpc, leagueId, sourceVersion, workId, null, budget, 0)
   return { updated: currentUpdated + history.updated, projected: currentProjected,
