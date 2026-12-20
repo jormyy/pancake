@@ -5,7 +5,7 @@
 CREATE OR REPLACE FUNCTION private.work_finish(p_id bigint, p_token uuid, p_error text DEFAULT NULL)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_progress private.pick_refresh_league_progress%ROWTYPE; v_scope bigint; v_attempt integer; v_source text; v_selection jsonb; v_revision bigint; v_priced boolean:=false; v_band_basis text; v_saved boolean:=false; v_revision_ok boolean:=false;
-  v_target record; v_try integer;
+  v_target record; v_try integer; v_orphan record;
 BEGIN
   -- Source barrier mutations take the publication state before any work item, matching admission/save order.
   IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_id
@@ -28,13 +28,15 @@ BEGIN
   RETURNING * INTO v_item;
   IF NOT FOUND THEN RETURN false; END IF;
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
-  -- headerless against a lease whose owner is gone.
+  -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
+  -- the three-attempt limit and backoff, records its outcome and, when exhausted, reconciles source coverage.
   IF v_item.invocation_key IS NOT NULL AND p_token IS NOT NULL THEN
-    UPDATE private.work_items child SET status='failed',
-      attempts=CASE WHEN child.attempts>=3 THEN 2 ELSE child.attempts END,
-      due_at=now(),completed_at=NULL,
-      lease_token=NULL,lease_until=NULL,last_error='Owner finished before attached child'
-      WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running';
+    FOR v_orphan IN SELECT child.id FROM private.work_items child
+      WHERE child.id<>p_id AND child.lease_token=p_token AND child.invocation_key IS NULL AND child.status='running'
+      ORDER BY child.id
+    LOOP
+      PERFORM private.work_finish(v_orphan.id,p_token,'Owner finished before attached child');
+    END LOOP;
   END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
@@ -60,7 +62,7 @@ BEGIN
     v_item.status:='dead';
     v_item.last_error:='Superseded source publication generation';
   END IF;
-  IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NOT NULL THEN
+  IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NOT NULL THEN
     -- Reconcile only the finishing league against its effective band basis and revision bounds. A reset leaves the
     -- row marked reset until a fresh current save clears it; old queued history successors are retired here.
     SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions
@@ -111,6 +113,8 @@ BEGIN
                 AND NOT COALESCE((item.payload->>'supersededByReset')::boolean,false)))
               AND item.payload->>'day'=v_item.payload->>'day'
               AND (item.payload->>'historyStage'='history' OR item.payload ? 'historyAfter');
+          UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('supersededByReset',true)
+            WHERE item.id=v_item.id;
         END IF;
       ELSE
         UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,

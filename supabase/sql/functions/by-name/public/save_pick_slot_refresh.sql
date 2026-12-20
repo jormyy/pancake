@@ -27,7 +27,7 @@ BEGIN
   PERFORM 1 FROM private.trade_value_sync_state state
     WHERE state.id AND state.content_sha256 IS NOT DISTINCT FROM p_source_version FOR SHARE;
   IF NOT FOUND THEN RETURN jsonb_build_object('stale','source','updated',0,'projected',0,'priced',0); END IF;
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,true) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,p_eligibility_revision IS NULL) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.read_at>p_read_at)
@@ -150,7 +150,7 @@ BEGIN
   END IF;
 
   -- Locks can wait behind a user trade, so the lease that admitted this call is checked again before publication.
-  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,true) THEN
+  IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true,p_eligibility_revision IS NULL) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'projected',0,'priced',0);
   END IF;
   PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);

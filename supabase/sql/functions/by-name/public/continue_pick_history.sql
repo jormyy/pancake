@@ -65,7 +65,7 @@ BEGIN
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
-              =progress.stage_cursor
+              =COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)

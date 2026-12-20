@@ -88,6 +88,8 @@ BEGIN
         AND (retired.payload->>'day'=v_revision OR (retired.payload->>'sourceVersion'=v_revision
           AND COALESCE(retired.payload->>'generation','')=v_generation))
         AND (retired.payload->>'historyStage'='history' OR retired.payload ? 'historyAfter');
+    UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('supersededByReset',true)
+      WHERE item.id=p_work_id;
   END IF;
 END;
 $$;
