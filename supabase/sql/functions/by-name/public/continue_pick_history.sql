@@ -128,7 +128,7 @@ BEGIN
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
-        item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
+        item.league_id,true,v_stage,NULL,now())
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET
         stage=CASE WHEN pick_refresh_league_progress.band_basis='reset' THEN 'current'
           WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'

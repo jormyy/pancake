@@ -1297,6 +1297,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE updated integer; priced_count integer; validated_count integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; current_membership text; v_revision bigint; v_next_cursor uuid;
+  v_progress private.pick_refresh_league_progress%ROWTYPE; v_cursor uuid; v_submitted uuid[]; v_expected uuid[];
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -1343,6 +1344,37 @@ BEGIN
   PERFORM pick.id FROM public.draft_picks pick
     JOIN jsonb_array_elements(p_price_rows) input ON pick.id=(input->>'id')::uuid
     WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE OF pick;
+  -- The stored progress cursor is authoritative: accept only the next contiguous eligible history slice after it
+  -- (or an idempotent replay of the slice ending at it), never an arbitrary or non-contiguous page.
+  SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
+    JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
+    WHERE progress.league_id=p_league_id
+      AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
+  v_cursor:=CASE WHEN FOUND AND v_progress.stage='history' THEN v_progress.stage_cursor ELSE NULL END;
+  SELECT COALESCE(array_agg((row->>'id')::uuid ORDER BY (row->>'id')::uuid),'{}'::uuid[]) INTO v_submitted
+    FROM jsonb_array_elements(p_price_rows) row;
+  IF cardinality(v_submitted)>0 THEN
+    SELECT COALESCE(array_agg(next_pick.id ORDER BY next_pick.id),'{}'::uuid[]) INTO v_expected FROM (
+      SELECT pick.id FROM public.draft_picks pick
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+        AND pick.id>COALESCE(v_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
+      ORDER BY pick.id LIMIT cardinality(v_submitted)) next_pick;
+    IF v_expected IS DISTINCT FROM v_submitted AND v_cursor IS NOT NULL THEN
+      SELECT COALESCE(array_agg(replay.id ORDER BY replay.id),'{}'::uuid[]) INTO v_expected FROM (
+        SELECT pick.id FROM public.draft_picks pick
+        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND pick.id<=v_cursor
+        ORDER BY pick.id DESC LIMIT cardinality(v_submitted)) replay;
+    END IF;
+    IF v_expected IS DISTINCT FROM v_submitted THEN
+      RETURN jsonb_build_object('stale','cursor','updated',0,'priced',0);
+    END IF;
+    v_next_cursor:=v_submitted[cardinality(v_submitted)];
+  ELSE
+    v_next_cursor:=v_cursor;
+  END IF;
   INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(p_league_id,0) ON CONFLICT DO NOTHING;
   SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id FOR SHARE;
   IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
@@ -1458,17 +1490,13 @@ BEGIN
     (SELECT COALESCE(array_agg(id),'{}') FROM prepared WHERE is_priced)
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  SELECT (row->>'id')::uuid INTO v_next_cursor FROM jsonb_array_elements(p_price_rows) row
-    ORDER BY (row->>'id')::uuid DESC LIMIT 1;
   PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor,NULL,p_source_version);
   -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
   -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
   -- the digest differ, so the next daily run pages affected history again.
   IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id
     AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-    AND pick.id>COALESCE((SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row
-      ORDER BY (row->>'id')::uuid DESC LIMIT 1),
-      '00000000-0000-0000-0000-000000000000'::uuid)) THEN
+    AND pick.id>COALESCE(v_next_cursor,'00000000-0000-0000-0000-000000000000'::uuid)) THEN
     -- A partial competing pass cannot leave an older completed proof behind.
     UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   ELSIF EXISTS(
@@ -1877,6 +1905,7 @@ $$;
 CREATE OR REPLACE FUNCTION public.claim_pick_work_batch(p_work_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE;
+  v_progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN NULL; END IF;
   IF EXISTS(SELECT 1 FROM private.worker_controls control WHERE control.id
@@ -1911,7 +1940,21 @@ BEGIN
     payload=CASE WHEN parent.invocation_key IS NOT NULL THEN target.payload||jsonb_build_object('ownerInvocation',parent.invocation_key) ELSE target.payload-'ownerInvocation' END
     WHERE target.id=item.id AND target.status IN ('pending','failed') RETURNING * INTO item;
   UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=item.kind;
-
+  -- Attached children resume from the durable progress record, not the queued payload's old stage or cursor.
+  SELECT progress.* INTO v_progress FROM private.pick_refresh_league_progress progress
+    WHERE progress.league_id=item.league_id
+      AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
+  IF FOUND THEN
+    item.payload:=(item.payload-'historyAfter')||jsonb_build_object('historyStage',
+      CASE WHEN v_progress.stage='history' THEN 'history' ELSE 'current' END);
+    IF v_progress.stage='history' AND v_progress.stage_cursor IS NOT NULL
+      AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+      item.payload:=item.payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+    END IF;
+    UPDATE private.work_items SET payload=item.payload WHERE id=item.id;
+  END IF;
   RETURN to_jsonb(item);
 END;
 $$;
@@ -2047,7 +2090,7 @@ BEGIN
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
       VALUES(CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END,v_revision,v_generation,
-        item.league_id,true,v_stage,CASE WHEN v_stage='history' THEN p_after ELSE NULL END,now())
+        item.league_id,true,v_stage,NULL,now())
       ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET
         stage=CASE WHEN pick_refresh_league_progress.band_basis='reset' THEN 'current'
           WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
@@ -2593,7 +2636,9 @@ BEGIN
         ORDER BY league.id LIMIT 1000
         ON CONFLICT(path,revision,generation,league_id) DO NOTHING
         RETURNING league_id)
-      SELECT count(*),COALESCE(max(league_id),v_run.entrant_after) INTO v_entered,v_last FROM added;
+      SELECT (SELECT count(*) FROM added),(SELECT league_id FROM added ORDER BY league_id DESC LIMIT 1)
+        INTO v_entered,v_last;
+      v_last:=COALESCE(v_last,v_run.entrant_after);
       SELECT EXISTS(SELECT 1 FROM public.leagues league
         WHERE league.id > COALESCE(v_last,v_run.entrant_after,'00000000-0000-0000-0000-000000000000'::uuid)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
@@ -3788,6 +3833,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.work_execute(p_id bigint,p_token uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_function text; v_payload jsonb; v_tipoff timestamptz; v_scope text; v_chunk jsonb; v_claim jsonb; v_started timestamptz;
+  v_progress private.pick_refresh_league_progress%ROWTYPE;
   v_previous text:=coalesce(current_setting('pancake.work_id',true),'');
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_id AND lease_token=p_token AND status='running' AND lease_until>now();
@@ -3801,6 +3847,23 @@ BEGIN
   v_payload:=v_item.payload;
   IF v_item.kind='trade-revaluation' THEN
     v_payload:=(v_payload-'inputs')||'{"latestInputs":true}'::jsonb;
+  END IF;
+  IF v_item.kind IN ('pick-slot-projections','pick-predictions') AND v_item.league_id IS NOT NULL THEN
+    -- Resume owners from the durable per-league progress record rather than a stale queued payload cursor.
+    SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
+      WHERE progress.league_id=v_item.league_id
+        AND progress.path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+        AND progress.generation=CASE WHEN v_item.kind='pick-slot-projections' THEN '' ELSE COALESCE(v_item.payload->>'generation','') END;
+    IF FOUND THEN
+      v_payload:=(v_payload-'historyAfter')||jsonb_build_object('historyStage',
+        CASE WHEN v_progress.stage='history' THEN 'history' ELSE 'current' END);
+      IF v_progress.stage='history' AND v_progress.stage_cursor IS NOT NULL
+        AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+        v_payload:=v_payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+      END IF;
+      UPDATE private.work_items SET payload=v_payload WHERE id=p_id;
+    END IF;
   END IF;
   IF v_item.kind IN ('forecast-inputs','refresh-views') THEN v_function:=NULL; END IF;
   IF v_item.kind='forecast-inputs' THEN

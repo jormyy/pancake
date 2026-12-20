@@ -481,6 +481,8 @@ export async function priceLeaguePicks(rpc: Rpc, leagueId: string, sourceVersion
 // The shared lease may attach either path. Each unit keeps its own operation and source-completion boundary.
 export async function refreshPickWorkUnit(rpc: Rpc, current: PickWorkUnit, fallbackSourceVersion: string | null,
   budget: PickWorkBudget = legacyBudget): Promise<RefreshSummary> {
+  // work_execute and claim_pick_work_batch overlay historyStage/historyAfter from the league progress record,
+  // so retried owners and attached children never resume from a stale queued cursor.
   const stage = current.payload.historyStage
   const retries = Number.isFinite(Number(current.payload.historyRetries))
     ? Math.max(0, Math.trunc(Number(current.payload.historyRetries))) : 0

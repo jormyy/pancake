@@ -10,6 +10,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE updated integer; priced_count integer; validated_count integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; current_membership text; v_revision bigint; v_next_cursor uuid;
+  v_progress private.pick_refresh_league_progress%ROWTYPE; v_cursor uuid; v_submitted uuid[]; v_expected uuid[];
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -56,6 +57,37 @@ BEGIN
   PERFORM pick.id FROM public.draft_picks pick
     JOIN jsonb_array_elements(p_price_rows) input ON pick.id=(input->>'id')::uuid
     WHERE pick.league_id=p_league_id ORDER BY pick.id FOR SHARE OF pick;
+  -- The stored progress cursor is authoritative: accept only the next contiguous eligible history slice after it
+  -- (or an idempotent replay of the slice ending at it), never an arbitrary or non-contiguous page.
+  SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
+    JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
+    WHERE progress.league_id=p_league_id
+      AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
+  v_cursor:=CASE WHEN FOUND AND v_progress.stage='history' THEN v_progress.stage_cursor ELSE NULL END;
+  SELECT COALESCE(array_agg((row->>'id')::uuid ORDER BY (row->>'id')::uuid),'{}'::uuid[]) INTO v_submitted
+    FROM jsonb_array_elements(p_price_rows) row;
+  IF cardinality(v_submitted)>0 THEN
+    SELECT COALESCE(array_agg(next_pick.id ORDER BY next_pick.id),'{}'::uuid[]) INTO v_expected FROM (
+      SELECT pick.id FROM public.draft_picks pick
+      WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+        AND pick.id>COALESCE(v_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
+      ORDER BY pick.id LIMIT cardinality(v_submitted)) next_pick;
+    IF v_expected IS DISTINCT FROM v_submitted AND v_cursor IS NOT NULL THEN
+      SELECT COALESCE(array_agg(replay.id ORDER BY replay.id),'{}'::uuid[]) INTO v_expected FROM (
+        SELECT pick.id FROM public.draft_picks pick
+        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND pick.id<=v_cursor
+        ORDER BY pick.id DESC LIMIT cardinality(v_submitted)) replay;
+    END IF;
+    IF v_expected IS DISTINCT FROM v_submitted THEN
+      RETURN jsonb_build_object('stale','cursor','updated',0,'priced',0);
+    END IF;
+    v_next_cursor:=v_submitted[cardinality(v_submitted)];
+  ELSE
+    v_next_cursor:=v_cursor;
+  END IF;
   INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(p_league_id,0) ON CONFLICT DO NOTHING;
   SELECT revision INTO v_revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id FOR SHARE;
   IF p_eligibility_revision IS NOT NULL AND p_eligibility_revision IS DISTINCT FROM v_revision THEN
@@ -171,17 +203,13 @@ BEGIN
     (SELECT COALESCE(array_agg(id),'{}') FROM prepared WHERE is_priced)
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  SELECT (row->>'id')::uuid INTO v_next_cursor FROM jsonb_array_elements(p_price_rows) row
-    ORDER BY (row->>'id')::uuid DESC LIMIT 1;
   PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history','history',v_next_cursor,NULL,p_source_version);
   -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
   -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
   -- the digest differ, so the next daily run pages affected history again.
   IF EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id
     AND pick.round BETWEEN 1 AND 3 AND pick.is_used
-    AND pick.id>COALESCE((SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row
-      ORDER BY (row->>'id')::uuid DESC LIMIT 1),
-      '00000000-0000-0000-0000-000000000000'::uuid)) THEN
+    AND pick.id>COALESCE(v_next_cursor,'00000000-0000-0000-0000-000000000000'::uuid)) THEN
     -- A partial competing pass cannot leave an older completed proof behind.
     UPDATE private.pick_slot_refresh_marks SET history_basis=NULL,history_count=NULL WHERE league_id=p_league_id;
   ELSIF EXISTS(

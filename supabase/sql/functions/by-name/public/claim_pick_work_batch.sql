@@ -3,6 +3,7 @@
 CREATE OR REPLACE FUNCTION public.claim_pick_work_batch(p_work_id bigint)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE;
+  v_progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN RETURN NULL; END IF;
   IF EXISTS(SELECT 1 FROM private.worker_controls control WHERE control.id
@@ -37,7 +38,21 @@ BEGIN
     payload=CASE WHEN parent.invocation_key IS NOT NULL THEN target.payload||jsonb_build_object('ownerInvocation',parent.invocation_key) ELSE target.payload-'ownerInvocation' END
     WHERE target.id=item.id AND target.status IN ('pending','failed') RETURNING * INTO item;
   UPDATE private.work_kinds SET last_claimed_at=clock_timestamp() WHERE kind=item.kind;
-
+  -- Attached children resume from the durable progress record, not the queued payload's old stage or cursor.
+  SELECT progress.* INTO v_progress FROM private.pick_refresh_league_progress progress
+    WHERE progress.league_id=item.league_id
+      AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+      AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+      AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
+  IF FOUND THEN
+    item.payload:=(item.payload-'historyAfter')||jsonb_build_object('historyStage',
+      CASE WHEN v_progress.stage='history' THEN 'history' ELSE 'current' END);
+    IF v_progress.stage='history' AND v_progress.stage_cursor IS NOT NULL
+      AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+      item.payload:=item.payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+    END IF;
+    UPDATE private.work_items SET payload=item.payload WHERE id=item.id;
+  END IF;
   RETURN to_jsonb(item);
 END;
 $$;
