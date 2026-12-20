@@ -2615,58 +2615,75 @@ $$;
 
 DROP FUNCTION public.queue_trade_estimate_reanalysis(text);
 
--- Queue one bounded re-analysis continuation for a run. A continuation owns at most one 25-target Edge batch;
--- callers pass the last processed target so the next continuation starts after it. Dead work advances past its
--- first missing target once and stops as exhausted when no later target remains, keeping retry work bounded.
+-- Queue one bounded re-analysis continuation for a run. Active work for the run coalesces concurrent callers;
+-- continuations carry a cursor and never re-queue targets whose work already died, while a dead batch skips its
+-- first poison target once and reports -1 when only exhausted targets remain.
 CREATE OR REPLACE FUNCTION public.queue_trade_estimate_reanalysis(p_run text DEFAULT 'onenumber-trade-curve-v6',
   p_exclude_work_id bigint DEFAULT NULL,p_after uuid DEFAULT NULL)
 RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_row private.work_items%ROWTYPE; v_cursor uuid:=p_after; v_target uuid; v_no_wrap boolean:=false;
-  v_key text; v_id bigint; v_existing text;
+DECLARE v_row private.work_items%ROWTYPE; v_caller bigint:=p_exclude_work_id; v_cursor uuid:=p_after;
+  v_target uuid; v_no_wrap boolean:=false; v_key text; v_id bigint;
 BEGIN
-  IF p_exclude_work_id IS NOT NULL THEN
-    SELECT * INTO v_row FROM private.work_items item WHERE item.id=p_exclude_work_id;
+  IF v_caller IS NULL THEN
+    v_caller:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-id','')::bigint;
+  END IF;
+  IF v_caller IS NOT NULL THEN
+    SELECT * INTO v_row FROM private.work_items item WHERE item.id=v_caller;
     IF FOUND THEN
       v_cursor:=COALESCE(p_after,NULLIF(v_row.payload->>'afterTradeId','')::uuid);
       v_no_wrap:=COALESCE((v_row.payload->>'noWrap')::boolean,false);
       IF v_row.status='dead' THEN
-        -- A terminal batch skips its first remaining target once and never wraps back onto it in this pass.
         SELECT t.id INTO v_target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
           AND (v_cursor IS NULL OR t.id>v_cursor)
           AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
           ORDER BY t.id LIMIT 1;
-        IF NOT FOUND THEN RETURN -1; END IF;
+        IF NOT FOUND THEN
+          RETURN CASE WHEN EXISTS(SELECT 1 FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+            AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)) THEN -1 ELSE 0 END;
+        END IF;
         v_cursor:=v_target; v_no_wrap:=true;
+      ELSIF v_row.status='running' AND p_after IS NULL AND NULLIF(v_row.payload->>'targetTradeId','') IS NOT NULL THEN
+        -- A released worker that does not pass a cursor advances past the target it just handled.
+        v_cursor:=(v_row.payload->>'targetTradeId')::uuid; v_no_wrap:=true;
       END IF;
     END IF;
   END IF;
   SELECT t.id INTO v_target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
     AND (v_cursor IS NULL OR t.id>v_cursor)
     AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
+    AND NOT EXISTS(SELECT 1 FROM private.work_items dead WHERE dead.kind='trade-estimate' AND dead.status='dead'
+      AND dead.payload->>'runVersion'=p_run AND dead.payload->>'targetTradeId'=t.id::text)
     ORDER BY t.id LIMIT 1;
-  IF NOT FOUND AND v_cursor IS NOT NULL THEN
-    IF v_no_wrap THEN RETURN 0; END IF;
-    v_cursor:=NULL;
-    SELECT t.id INTO v_target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
-      AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
-      ORDER BY t.id LIMIT 1;
-    IF NOT FOUND THEN RETURN 0; END IF;
-  ELSIF NOT FOUND THEN
-    RETURN 0;
+  IF NOT FOUND THEN
+    IF v_no_wrap THEN
+      RETURN CASE WHEN EXISTS(SELECT 1 FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+        AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)) THEN -1 ELSE 0 END;
+    END IF;
+    IF v_cursor IS NOT NULL THEN
+      v_cursor:=NULL;
+      SELECT t.id INTO v_target FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+        AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)
+        AND NOT EXISTS(SELECT 1 FROM private.work_items dead WHERE dead.kind='trade-estimate' AND dead.status='dead'
+          AND dead.payload->>'runVersion'=p_run AND dead.payload->>'targetTradeId'=t.id::text)
+        ORDER BY t.id LIMIT 1;
+    END IF;
+    IF NOT FOUND THEN
+      RETURN CASE WHEN EXISTS(SELECT 1 FROM public.trades t WHERE t.status IN('pending','accepted','completed')
+        AND NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=t.id AND h.formula_version=p_run)) THEN -1 ELSE 0 END;
+    END IF;
   END IF;
-  v_key:='reanalysis:'||p_run||':cont:'||COALESCE(p_exclude_work_id::text,'start')||':'||
+  IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-estimate'
+    AND active.id IS DISTINCT FROM v_caller AND active.status IN ('pending','running','failed')
+    AND active.payload->>'runVersion'=p_run AND active.payload->>'reanalysisVersion' IS NOT NULL) THEN
+    RETURN 1;
+  END IF;
+  v_key:='reanalysis:'||p_run||':cont:'||COALESCE(v_caller::text,'start')||':'||
     COALESCE(v_cursor::text,'start')||':'||txid_current()::text;
   v_id:=private.work_enqueue('trade-estimate',v_key,now(),
     jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
       'targetTradeId',v_target,'afterTradeId',v_cursor,'reanalysisBatch',true)
       ||CASE WHEN v_no_wrap THEN jsonb_build_object('noWrap',true) ELSE '{}'::jsonb END);
-  IF v_id IS NULL THEN
-    RETURN CASE WHEN EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-estimate'
-      AND item.status IN ('pending','running','failed') AND item.payload->>'runVersion'=p_run
-      AND item.payload->>'targetTradeId'=v_target::text
-      AND COALESCE(item.payload->>'afterTradeId','')=COALESCE(v_cursor::text,'')) THEN 1 ELSE 0 END;
-  END IF;
-  RETURN 1;
+  RETURN CASE WHEN v_id IS NOT NULL THEN 1 ELSE 0 END;
 END;
 $$;
 
@@ -5470,7 +5487,7 @@ DECLARE queued integer:=0; selected_league uuid; v_source_version text; page_fin
   v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
   v_busy_existing boolean:=false; v_page_key text; v_pass text; v_item_pass text:=NULLIF(p_context->>'scanPass','');
   v_owner_live boolean; v_header_key text:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-key','');
-  v_resolved_lease text; v_message text; v_try integer;
+  v_resolved_lease text; v_message text; v_try integer; v_root text;
 BEGIN
   IF v_caller IS NULL AND v_header_key IS NOT NULL THEN
     SELECT item.id,item.lease_token::text INTO v_caller,v_resolved_lease
@@ -5493,23 +5510,21 @@ BEGIN
   PERFORM private.compact_trade_input_revisions();
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
   v_source_version:=private.trade_revaluation_source_version(p_season_id);
-  v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(v_source_version,''));
+  v_root:=COALESCE(NULLIF(p_context->>'scanRoot',''),v_caller::text,NULLIF(p_context->>'after',''),
+    md5(p_season_id::text||clock_timestamp()::text||random()::text));
+  v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(v_source_version,'')||':'||v_root);
   -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
   IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
     -- A pass that is already running, restarting or published is returned without enqueueing duplicate work.
     IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
         AND active.id IS DISTINCT FROM v_caller AND active.status IN ('pending','running','failed')
         AND active.payload->>'seasonId'=p_season_id::text
-        AND (active.payload->>'scanPass'=v_pass OR active.payload->>'scanPass' IS NULL)
-        AND COALESCE(active.payload->>'parentWorkId','') IS DISTINCT FROM v_caller::text)
-      OR (p_model IS NOT NULL AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
-        WHERE scans.league_season_id=p_season_id AND scans.source_version=v_source_version
-          AND scans.model_version=p_model AND scans.next_change_at>now())) THEN
+        AND (active.payload->>'scanPass'=v_pass OR active.payload->>'scanPass' IS NULL)) THEN
       RETURN jsonb_build_object('queued',0,'restarted',true);
     END IF;
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'pageFingerprints'-'pageAfter')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
-        'scanPass',v_pass,'scanModel',p_model,'restartPass',v_pass);
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model,'restartPass',v_pass);
     v_page_key:=p_season_id::text||':restart:'||v_pass;
     SELECT item.status INTO v_existing_status FROM private.work_items item
       WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
@@ -5522,9 +5537,9 @@ BEGIN
     RETURN jsonb_build_object('queued',0,'restarted',true);
   END IF;
   IF v_caller IS NOT NULL THEN
-    UPDATE private.work_items SET payload=payload||jsonb_build_object('scanPass',v_pass)
+    UPDATE private.work_items SET payload=payload||jsonb_build_object('scanPass',v_pass,'scanRoot',v_root)
       ||CASE WHEN p_model IS NOT NULL THEN jsonb_build_object('scanModel',p_model) ELSE '{}'::jsonb END
-      WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass
+      WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass OR payload->>'scanRoot' IS DISTINCT FROM v_root
         OR (p_model IS NOT NULL AND payload->>'scanModel' IS DISTINCT FROM p_model));
   END IF;
   -- Handoff is directional only toward a strictly later cursor page; a parent retrying behind its child never
@@ -5532,14 +5547,15 @@ BEGIN
   IF v_caller IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items sibling
     WHERE sibling.kind='trade-revaluation-scan' AND sibling.id IS DISTINCT FROM v_caller
       AND sibling.payload->>'seasonId'=p_season_id::text AND sibling.payload->>'scanPass'=v_pass
-      AND sibling.status IN ('pending','running','failed')
+      AND sibling.status IN ('pending','running','failed','succeeded')
       AND sibling.payload->>'after' IS NOT NULL
       AND (v_after IS NULL OR (sibling.payload->>'after')::uuid>v_after)) THEN
     RETURN jsonb_build_object('queued',0,'handedOff',true);
   END IF;
   SELECT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
     AND active.status='running' AND active.id IS DISTINCT FROM v_caller
-    AND active.payload->>'seasonId'=p_season_id::text AND COALESCE(active.payload->>'scanPass','')=v_pass)
+    AND active.payload->>'seasonId'=p_season_id::text AND COALESCE(active.payload->>'scanPass','')=v_pass
+    AND active.payload->>'after' IS NOT NULL AND (v_after IS NULL OR (active.payload->>'after')::uuid>v_after))
     INTO v_owner_live;
   IF v_owner_live THEN
     IF v_after IS NOT NULL THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
@@ -5577,7 +5593,7 @@ BEGIN
   IF v_busy THEN
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
-        'scanPass',v_pass,'scanModel',p_model);
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model);
     IF v_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',v_after); END IF;
     v_page_key:=p_season_id::text||':busy:'||v_pass||':'||COALESCE(v_after::text,'start')||':'||COALESCE(v_caller::text,'direct');
     v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,
@@ -5604,7 +5620,7 @@ BEGIN
     END IF;
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'pageFingerprints'-'pageAfter')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
-        'scanPass',v_pass,'scanModel',p_model,'after',v_last);
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model,'after',v_last);
     v_page_key:=p_season_id::text||':page:'||v_pass||':'||v_last::text;
     SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
       WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
