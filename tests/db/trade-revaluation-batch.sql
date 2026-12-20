@@ -75,23 +75,53 @@ BEGIN
     AND EXISTS(SELECT 1 FROM private.work_items WHERE id=root_id AND payload ? 'pageFingerprints')
     AND (SELECT count(*) FROM jsonb_object_keys((SELECT payload->'pageFingerprints' FROM private.work_items WHERE id=root_id)))=100,
     '101-trade execute stores a 100-trade page fingerprint and queues page 2');
-  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=root_id;
+  -- Page 2 executes while parent page 1 is still running; the owner check must not call it stale.
   UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=page2_id;
   SELECT payload||jsonb_build_object('workId',page2_id,'workLease',lease_token) INTO session FROM private.work_items WHERE id=page2_id;
   result:=private.refresh_queue_trade_revaluations(f.season_id,1,'page-model',(session->>'after')::uuid,session);
-  PERFORM pg_temp.check_rules(NOT (result ? 'hasMore') AND (result->>'queued')::int=1
+  PERFORM pg_temp.check_rules(NOT (result ? 'stale') AND NOT (result ? 'hasMore') AND (result->>'queued')::int=1
     AND (SELECT count(*)=101 FROM jsonb_object_keys((SELECT fingerprints FROM private.trade_revaluation_scans WHERE league_season_id=f.season_id))),
-    'the final page finishes the 101-trade scan and writes all fingerprints to the season cache');
+    'page 2 claims and finishes while parent page 1 is still running, writing all 101 fingerprints');
+  SELECT payload||jsonb_build_object('workId',root_id,'workLease',lease_token) INTO session FROM private.work_items WHERE id=root_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,1,'page-model',NULL,session);
+  PERFORM pg_temp.check_rules((result->>'handedOff')::boolean AND NOT (result ? 'stale'),
+    'page 1 retry hands off while page 2 is running');
   UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=page2_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,1,'page-model',NULL,session);
+  PERFORM pg_temp.check_rules((result->>'handedOff')::boolean AND NOT (result ? 'stale'),
+    'page 1 retry hands off to a succeeded page 2');
+  UPDATE private.work_items SET status='succeeded',completed_at=now(),lease_token=NULL,lease_until=NULL WHERE id=root_id;
   INSERT INTO private.work_items(kind,key,league_id,status,attempts,lease_token,lease_until,payload)
     VALUES('trade-revaluation-scan',f.season_id::text||':test-root-next-day',f.league_id,'running',1,gen_random_uuid(),
       now()+interval '5 minutes',jsonb_build_object('revaluationScan',true,'leagueId',f.league_id,
         'seasonId',f.season_id,'version',2,'scanModel','page-model')) RETURNING id,lease_token INTO second_id,second_token;
   SELECT payload||jsonb_build_object('workId',second_id,'workLease',second_token) INTO session FROM private.work_items WHERE id=second_id;
   result:=private.refresh_queue_trade_revaluations(f.season_id,2,'page-model',NULL,session);
-  PERFORM pg_temp.check_rules((result->>'hasMore')::boolean AND NOT (result ? 'handedOff')
+  SELECT id INTO page2_id FROM private.work_items WHERE kind='trade-revaluation-scan' AND league_id=f.league_id AND status='pending' ORDER BY id DESC LIMIT 1;
+  PERFORM pg_temp.check_rules((result->>'hasMore')::boolean AND NOT (result ? 'handedOff') AND page2_id IS NOT NULL
     AND (SELECT count(*)=100 FROM jsonb_object_keys((SELECT payload->'pageFingerprints' FROM private.work_items WHERE id=second_id))),
-    'a next-day scan with unchanged inputs gets a fresh pass identity instead of reusing the retained page keys');
+    'a next-day scan with unchanged inputs gets a fresh pass identity instead of reusing retained page keys');
+  UPDATE private.work_items SET status='dead',completed_at=now() WHERE id=page2_id;
+  SELECT payload||jsonb_build_object('workId',second_id,'workLease',lease_token) INTO session FROM private.work_items WHERE id=second_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,2,'page-model',NULL,session);
+  PERFORM pg_temp.check_rules((result->>'hasMore')::boolean AND EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-revaluation-scan'
+    AND league_id=f.league_id AND status='pending' AND key LIKE '%:recover:'||second_id::text),
+    'a dead page 2 is recovered through a recovery key');
+  SELECT id INTO page2_id FROM private.work_items WHERE kind='trade-revaluation-scan' AND league_id=f.league_id AND status='pending' ORDER BY id DESC LIMIT 1;
+  UPDATE private.work_items SET status='running',attempts=1,lease_token=gen_random_uuid(),lease_until=now()+interval '5 minutes' WHERE id=page2_id;
+  UPDATE public.trade_items SET faab_amount=faab_amount+1 WHERE trade_id=(SELECT trade_id FROM public.trade_items WHERE trade_id IN (SELECT id FROM public.trades WHERE league_id=f.league_id) ORDER BY trade_id LIMIT 1) AND player_id IS NULL AND pick_id IS NULL;
+  SELECT payload||jsonb_build_object('workId',page2_id,'workLease',lease_token) INTO session FROM private.work_items WHERE id=page2_id;
+  result:=private.refresh_queue_trade_revaluations(f.season_id,2,'page-model',(session->>'after')::uuid,session);
+  PERFORM pg_temp.check_rules((result->>'restarted')::boolean AND EXISTS(SELECT 1 FROM private.work_items WHERE kind='trade-revaluation-scan'
+    AND league_id=f.league_id AND status='pending' AND key LIKE '%:restart:%'),
+    'changed inputs before page 2 restart cleanly under a new pass instead of delivering the stale page');
+  DECLARE v_before text:=private.trade_revaluation_source_version(f.season_id); other record; v_after text;
+  BEGIN
+    SELECT * INTO other FROM pg_temp.rules_fixture(2,9650);
+    UPDATE public.leagues SET scoring_settings='{"points":9}' WHERE id=other.league_id;
+    v_after:=private.trade_revaluation_source_version(f.season_id);
+    PERFORM pg_temp.check_rules(v_after=v_before,'unrelated league writes leave this season source version unchanged');
+  END;
 END $$;
 SET CONSTRAINTS ALL IMMEDIATE;
 SELECT count(*) AS passed_checks FROM rules_checks;
