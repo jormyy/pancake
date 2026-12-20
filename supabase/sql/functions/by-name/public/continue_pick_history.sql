@@ -64,8 +64,12 @@ BEGIN
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
             AND (existing.status IN ('pending','running','failed')
-              OR (existing.status='succeeded' AND existing.payload->>'fromWorkId'=p_work_id::text
-                AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))
+              OR (existing.status='succeeded' AND (
+                -- Strictly later committed progress in this pass, including a successor handed off by an
+                -- intermediate page, proves replay without requiring the immediate predecessor identity.
+                COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
+                OR (existing.payload->>'fromWorkId'=p_work_id::text
+                  AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))))
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -74,7 +78,12 @@ BEGIN
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
-        IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+        IF v_id IS NOT NULL THEN
+          UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+            WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+              AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          RETURN v_id;
+        END IF;
       END IF;
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
@@ -118,7 +127,13 @@ BEGIN
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
-    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+    IF v_id IS NOT NULL THEN
+      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+        WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
+          AND existing.status IN ('pending','running','failed')
+          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      RETURN v_id;
+    END IF;
   END IF;
   -- A basis reset creates one stable current-stage successor, independent of which stale history page happens
   -- to yield; ordinary pages keep the exact predecessor identity and effective retry count.
@@ -134,7 +149,12 @@ BEGIN
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
-    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+    IF v_id IS NOT NULL THEN
+      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+        WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      RETURN v_id;
+    END IF;
   END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
     ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;

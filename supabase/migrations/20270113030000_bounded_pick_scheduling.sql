@@ -490,6 +490,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
+ v_history_written boolean:=false;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -682,21 +683,34 @@ BEGIN
       predicted_at=CASE WHEN changed.price_changed THEN CASE WHEN p_source_version IS NULL OR changed.next_prediction_version IS NULL THEN NULL ELSE now() END ELSE pick.predicted_at END,
       prediction_source_sha256=changed.next_source
     FROM changed WHERE pick.id=changed.id
-    RETURNING changed.projection_changed,changed.price_changed
+    RETURNING changed.projection_changed,changed.price_changed,pick.is_used
   )
   SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed),
     (SELECT count(*) FROM calculated WHERE price_priced),
-    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE price_priced)
-    INTO updated,projected,priced,validated,validated_ids FROM saved;
+    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE price_priced),
+    COALESCE(bool_or(price_changed AND is_used),false)
+    INTO updated,projected,priced,validated,validated_ids,v_history_written FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
+  -- A legacy full write can rewrite historical prices without a page pass; fence competing open evidence and the
+  -- completed-history proof before recording this save.
+  IF v_history_written THEN
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+      validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
+      WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL
+        AND progress.band_basis NOT IN ('reset',v_band_basis)
+        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+          AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
+          AND run.completed_at IS NULL);
+  END IF;
   -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current');
   -- Authorize unchanged-history reuse against the exact band basis validated above, not an earlier read, so a
   -- floor change committed after the worker read cannot certify stale historical prices as current.
-  IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
+  IF NOT v_history_written AND EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
+    WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
     SELECT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
       AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
@@ -711,6 +725,19 @@ BEGIN
             ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
           WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))) INTO v_history_current;
   END IF;
+  -- A proven completed pass covers every used real-slot pick, so a source save that skips history credits that
+  -- coverage atomically for this publication instead of leaving the source barrier short of its total.
+  IF v_history_current THEN
+    validated_ids:=ARRAY(SELECT DISTINCT id FROM (
+      SELECT unnest(COALESCE(validated_ids,'{}'::uuid[])) id
+      UNION SELECT pick.id FROM public.draft_picks pick
+        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))) credited);
+    validated:=cardinality(validated_ids);
+  END IF;
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current');
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
@@ -840,6 +867,15 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'priced',0);
   END IF;
+  -- A page validated on another effective basis fences any open pass that priced this league earlier at a
+  -- different basis, including the other path's pass, so mixed stored prices cannot certify the old mark.
+  UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+    validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
+    WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL
+      AND progress.band_basis NOT IN ('reset',v_band_basis)
+      AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+        AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
+        AND run.completed_at IS NULL);
   PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);
   WITH price_input AS MATERIALIZED (
     SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row
@@ -893,7 +929,15 @@ BEGIN
         AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
         AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END
         AND progress.saved AND progress.band_basis=v_band_basis
-        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max)
+        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max
+        AND NOT EXISTS(
+          SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+            AND slot.pick_in_round IS NOT NULL AND NOT (pick.id=ANY(progress.validated_ids))))
     AND NOT EXISTS(
       SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
         SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
@@ -920,6 +964,9 @@ BEGIN
             ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
           WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
     ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
+  ELSE
+    -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
   END IF;
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
@@ -1415,8 +1462,12 @@ BEGIN
         SELECT existing.id INTO v_id FROM private.work_items existing
           WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
             AND (existing.status IN ('pending','running','failed')
-              OR (existing.status='succeeded' AND existing.payload->>'fromWorkId'=p_work_id::text
-                AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))
+              OR (existing.status='succeeded' AND (
+                -- Strictly later committed progress in this pass, including a successor handed off by an
+                -- intermediate page, proves replay without requiring the immediate predecessor identity.
+                COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>v_requested
+                OR (existing.payload->>'fromWorkId'=p_work_id::text
+                  AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries))))
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
@@ -1425,7 +1476,12 @@ BEGIN
               OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
                 AND COALESCE(existing.payload->>'generation','')=v_generation)
           ORDER BY (existing.status='succeeded') DESC,existing.id DESC LIMIT 1;
-        IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+        IF v_id IS NOT NULL THEN
+          UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+            WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+              AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+          RETURN v_id;
+        END IF;
       END IF;
     END IF;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,stage,stage_cursor,updated_at)
@@ -1469,7 +1525,13 @@ BEGIN
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
-    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+    IF v_id IS NOT NULL THEN
+      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+        WHERE existing.id=v_id AND existing.kind=item.kind AND existing.league_id=item.league_id
+          AND existing.status IN ('pending','running','failed')
+          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      RETURN v_id;
+    END IF;
   END IF;
   -- A basis reset creates one stable current-stage successor, independent of which stale history page happens
   -- to yield; ordinary pages keep the exact predecessor identity and effective retry count.
@@ -1485,7 +1547,12 @@ BEGIN
           OR item.kind='pick-predictions' AND existing.payload->>'sourceVersion'=v_revision
             AND COALESCE(existing.payload->>'generation','')=v_generation)
       ORDER BY existing.id DESC LIMIT 1;
-    IF v_id IS NOT NULL THEN RETURN v_id; END IF;
+    IF v_id IS NOT NULL THEN
+      UPDATE private.work_items existing SET payload=existing.payload||jsonb_build_object('historyRetries',v_retries)
+        WHERE existing.id=v_id AND existing.status IN ('pending','running','failed')
+          AND COALESCE((existing.payload->>'historyRetries')::integer,0)<v_retries;
+      RETURN v_id;
+    END IF;
   END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
     ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
@@ -2387,13 +2454,13 @@ BEGIN
       v_reset:=true;
     END IF;
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
-    v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN stored.validated_ids
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
-        WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
+        WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
@@ -2405,12 +2472,12 @@ BEGIN
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
-    v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN '{}'::uuid[]
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,updated_at)
     VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
-      CASE WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids) ELSE v_validated_count END,
+      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,now());
   END IF;
   UPDATE private.pick_refresh_runs SET

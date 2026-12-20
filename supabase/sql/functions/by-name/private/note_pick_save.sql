@@ -42,13 +42,13 @@ BEGIN
       v_reset:=true;
     END IF;
     -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
-    v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN stored.validated_ids
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
       WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
       ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
       validated=CASE WHEN v_reset_basis THEN 0
-        WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids)
+        WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
         WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
       validated_ids=CASE WHEN v_reset_basis THEN '{}'::uuid[] ELSE v_ids END,
       band_basis=CASE WHEN v_reset_basis THEN 'reset'
@@ -60,12 +60,12 @@ BEGIN
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
-    v_ids:=CASE WHEN p_validated_ids IS NULL OR v_path='daily' THEN '{}'::uuid[]
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
       ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
       validated_ids,band_basis,terminal_state,priced_revision_min,priced_revision_max,updated_at)
     VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
-      CASE WHEN p_validated_ids IS NOT NULL AND v_path<>'daily' THEN cardinality(v_ids) ELSE v_validated_count END,
+      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
       v_ids,p_band_basis,NULL,p_input_revision,p_input_revision,now());
   END IF;
   UPDATE private.pick_refresh_runs SET

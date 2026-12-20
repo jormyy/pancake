@@ -109,6 +109,15 @@ BEGIN
   IF NOT private.pick_work_lease_current(p_work_id,p_league_id,true) THEN
     RETURN jsonb_build_object('stale','lease','updated',0,'priced',0);
   END IF;
+  -- A page validated on another effective basis fences any open pass that priced this league earlier at a
+  -- different basis, including the other path's pass, so mixed stored prices cannot certify the old mark.
+  UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+    validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
+    WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL
+      AND progress.band_basis NOT IN ('reset',v_band_basis)
+      AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+        AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
+        AND run.completed_at IS NULL);
   PERFORM set_config('pancake.pick_slot_refresh',p_league_id::text,true);
   WITH price_input AS MATERIALIZED (
     SELECT (row->>'id')::uuid AS id,row FROM jsonb_array_elements(p_price_rows) row
@@ -162,7 +171,15 @@ BEGIN
         AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
         AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END
         AND progress.saved AND progress.band_basis=v_band_basis
-        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max)
+        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max
+        AND NOT EXISTS(
+          SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
+            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+            AND slot.pick_in_round IS NOT NULL AND NOT (pick.id=ANY(progress.validated_ids))))
     AND NOT EXISTS(
       SELECT 1 FROM public.draft_picks pick LEFT JOIN LATERAL (
         SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
@@ -189,6 +206,9 @@ BEGIN
             ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
           WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
     ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
+  ELSE
+    -- A final page whose pass lost coherent coverage cannot publish or leave an older proof behind.
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
   END IF;
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)

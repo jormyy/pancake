@@ -14,6 +14,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE validated integer; validated_ids uuid[]; v_band_basis text; v_bands_stale boolean; v_history_current boolean:=false;
+ v_history_written boolean:=false;
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -206,21 +207,34 @@ BEGIN
       predicted_at=CASE WHEN changed.price_changed THEN CASE WHEN p_source_version IS NULL OR changed.next_prediction_version IS NULL THEN NULL ELSE now() END ELSE pick.predicted_at END,
       prediction_source_sha256=changed.next_source
     FROM changed WHERE pick.id=changed.id
-    RETURNING changed.projection_changed,changed.price_changed
+    RETURNING changed.projection_changed,changed.price_changed,pick.is_used
   )
   SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed),
     (SELECT count(*) FROM calculated WHERE price_priced),
-    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE price_priced)
-    INTO updated,projected,priced,validated,validated_ids FROM saved;
+    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE price_priced),
+    COALESCE(bool_or(price_changed AND is_used),false)
+    INTO updated,projected,priced,validated,validated_ids,v_history_written FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
+  -- A legacy full write can rewrite historical prices without a page pass; fence competing open evidence and the
+  -- completed-history proof before recording this save.
+  IF v_history_written THEN
+    UPDATE private.pick_slot_refresh_marks SET history_basis=NULL WHERE league_id=p_league_id;
+    UPDATE private.pick_refresh_league_progress progress SET band_basis='reset',stage='current',stage_cursor=NULL,
+      validated=0,validated_ids='{}'::uuid[],priced_revision_min=NULL,priced_revision_max=NULL,updated_at=now()
+      WHERE progress.league_id=p_league_id AND progress.band_basis IS NOT NULL
+        AND progress.band_basis NOT IN ('reset',v_band_basis)
+        AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path=progress.path
+          AND run.revision=progress.revision AND (progress.path<>'source' OR run.generation=progress.generation)
+          AND run.completed_at IS NULL);
+  END IF;
   -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current');
   -- Authorize unchanged-history reuse against the exact band basis validated above, not an earlier read, so a
   -- floor change committed after the worker read cannot certify stale historical prices as current.
-  IF EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
+  IF NOT v_history_written AND EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark
+    WHERE mark.league_id=p_league_id AND mark.history_basis IS NOT NULL) THEN
     SELECT EXISTS(SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
       AND mark.history_basis=md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
         'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
@@ -235,6 +249,19 @@ BEGIN
             ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
           WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))) INTO v_history_current;
   END IF;
+  -- A proven completed pass covers every used real-slot pick, so a source save that skips history credits that
+  -- coverage atomically for this publication instead of leaving the source barrier short of its total.
+  IF v_history_current THEN
+    validated_ids:=ARRAY(SELECT DISTINCT id FROM (
+      SELECT unnest(COALESCE(validated_ids,'{}'::uuid[])) id
+      UNION SELECT pick.id FROM public.draft_picks pick
+        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+          AND EXISTS(SELECT 1 FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock))) credited);
+    validated:=cardinality(validated_ids);
+  END IF;
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids,v_band_basis,'current');
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
