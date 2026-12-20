@@ -28,9 +28,11 @@ export async function refreshTradeWork(body: TradeWork): Promise<{ result: Recor
       p_params: { operation: 'queue-trades', ...body, modelVersion: DYNASTY_TRADE_MODEL_VERSION } as unknown as Json,
     })
     if (error) throw error
-    const queued = data as { queued?: number; stale?: boolean }
+    const queued = data as { queued?: number; stale?: boolean; busy?: boolean; hasMore?: boolean }
     if (queued?.stale) throw new Error('Superseded source publication')
-    return { result: { queued: Number(queued?.queued ?? 0) }, rowsAffected: Number(queued?.queued ?? 0) }
+    if (queued?.busy) throw new Error('Trade revaluation scan is busy')
+    return { result: { queued: Number(queued?.queued ?? 0), ...(queued?.hasMore ? { hasMore: true } : {}) },
+      rowsAffected: Number(queued?.queued ?? 0) }
   }
   if (!body.tradeId || !body.memberId || !body.userId) throw new Error('Invalid trade revaluation')
   if (body.checkInputs) {

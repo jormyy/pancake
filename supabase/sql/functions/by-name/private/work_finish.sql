@@ -125,16 +125,28 @@ BEGIN
       PERFORM private.release_pick_prediction_refresh(v_source,false,v_item.id);
     END IF;
   END IF;
-  IF v_item.status='succeeded' AND v_item.kind='trade-revaluation-scan'
+  IF v_item.status IN ('succeeded','dead') AND v_item.kind='trade-revaluation-scan'
     AND v_item.payload->>'sourcePublication'='true'
     AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
-    UPDATE private.pick_refresh_runs run SET
-      downstream_cursor=NULLIF(v_item.payload->>'nextSeason','')::uuid,
-      updated_at=now(),last_progress_at=now()
+    IF v_item.status='succeeded' AND NULLIF(v_item.payload->>'nextSeason','') IS NOT NULL
+      AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+        WHERE scans.league_season_id=(v_item.payload->>'nextSeason')::uuid
+          AND scans.source_version=private.trade_revaluation_source_version((v_item.payload->>'nextSeason')::uuid)) THEN
+      UPDATE private.pick_refresh_runs run SET
+        downstream_cursor=(v_item.payload->>'nextSeason')::uuid,
+        updated_at=now(),last_progress_at=now()
+        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND (run.downstream_cursor IS NULL OR (v_item.payload->>'nextSeason')::uuid>=run.downstream_cursor);
+    END IF;
+    PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+  END IF;
+  IF v_item.kind='pick-source-completion' AND v_item.status='dead'
+    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+    UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),updated_at=now()
       WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
         AND run.generation=COALESCE(v_item.payload->>'generation','')
-        AND (run.downstream_cursor IS NULL OR NULLIF(v_item.payload->>'nextSeason','')::uuid>=run.downstream_cursor);
-    PERFORM private.continue_pick_source_completion(v_item.payload->>'sourceVersion',v_item.id);
+        AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
   END IF;
   IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' THEN
     PERFORM private.flush_pick_refresh_recheck('daily',v_item.payload->>'day','');

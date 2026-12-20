@@ -1,4 +1,7 @@
-CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(p_league_id uuid)
+-- Pageable trade input fingerprints. The four-argument form bounds calculation to one ordered season page; the
+-- one-argument released form reads every open trade of the league through the same definition.
+CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(p_league_id uuid,p_season_id uuid,
+  p_after uuid,p_limit integer)
 RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
   WITH context AS MATERIALIZED (
     SELECT league.id AS league_id,season.id AS season_id,season.season_year,league.roster_size,league.scoring_settings,
@@ -28,6 +31,9 @@ RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEF
       (SELECT max(started_at) FROM public.nba_games WHERE started_at<=now())) AS value
   ), open_trades AS MATERIALIZED (
     SELECT trade.id FROM public.trades trade WHERE trade.league_id=p_league_id AND trade.status IN ('pending','accepted')
+      AND (p_season_id IS NULL OR trade.league_season_id=p_season_id)
+      AND (p_after IS NULL OR trade.id>p_after)
+    ORDER BY trade.id LIMIT p_limit
   ), assets AS MATERIALIZED (
     SELECT item.* FROM public.trade_items item JOIN open_trades trade ON trade.id=item.trade_id
   ), asset_values AS (
@@ -51,5 +57,10 @@ RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEF
     versions.value,asset.value,pick.value,balance.value)||temporal.value)::text)
   FROM open_trades trade CROSS JOIN context CROSS JOIN versions CROSS JOIN temporal
   LEFT JOIN asset_values asset ON asset.trade_id=trade.id LEFT JOIN pick_values pick ON pick.trade_id=trade.id
-  LEFT JOIN balance_values balance ON balance.trade_id=trade.id;
+  LEFT JOIN balance_values balance ON balance.trade_id=trade.id
+  ORDER BY trade.id;
+$$;
+CREATE OR REPLACE FUNCTION private.trade_revaluation_input_versions(p_league_id uuid)
+RETURNS TABLE(trade_id uuid,input_version text) LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT input.trade_id,input.input_version FROM private.trade_revaluation_input_versions(p_league_id,NULL::uuid,NULL::uuid,NULL::integer) input;
 $$;

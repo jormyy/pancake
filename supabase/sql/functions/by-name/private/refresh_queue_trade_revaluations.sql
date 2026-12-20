@@ -1,27 +1,84 @@
--- Canonical SQL source for private.refresh_queue_trade_revaluations.
--- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
--- npm run check:db-function-sources verifies every latest migration function has exact source parity.
-
-CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,p_after uuid DEFAULT NULL)
+-- Bounded trade-scan page: compute fingerprints only for one ordered page of open season trades, queue their
+-- revaluation, accumulate page evidence outside the published cache, and enqueue the next page continuation.
+-- The complete cache is written only on the final page; a busy trade leaves the page for a bounded retry.
+CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,
+  p_after uuid DEFAULT NULL,p_context jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE queued integer:=0; selected_league uuid; source_version text; fingerprints jsonb;
+DECLARE queued integer:=0; selected_league uuid; source_version text; page_fingerprints jsonb; v_accumulated jsonb:='{}';
+  v_fingerprints jsonb; v_after uuid:=p_after; v_limit integer:=100; v_last uuid; v_has_more boolean;
+  v_busy boolean:=false; v_progress private.trade_revaluation_scan_progress%ROWTYPE; v_payload jsonb; v_work bigint;
+  v_try integer; v_trade_id uuid; v_legacy_cursor boolean:=false; v_coherent boolean:=true; v_found boolean;
 BEGIN
   PERFORM private.compact_trade_input_revisions();
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
-  WITH inputs AS MATERIALIZED (
-    SELECT input.* FROM private.trade_revaluation_input_versions(selected_league) input JOIN public.trades trade ON trade.id=input.trade_id
-    WHERE trade.league_season_id=p_season_id
+  source_version:=private.trade_revaluation_source_version(p_season_id);
+  IF v_after IS NOT NULL THEN
+    SELECT * INTO v_progress FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    v_found:=FOUND;
+    IF v_found AND (v_progress.model_version IS DISTINCT FROM p_model
+      OR v_progress.source_version IS DISTINCT FROM source_version) THEN
+      v_after:=NULL;
+    ELSIF v_found THEN
+      v_accumulated:=COALESCE(v_progress.fingerprints,'{}'::jsonb);
+      v_coherent:=v_progress.coherent;
+    ELSE
+      v_legacy_cursor:=true;
+      v_coherent:=false;
+    END IF;
+  END IF;
+  WITH page AS (
+    SELECT input.trade_id,input.input_version,row_number() OVER (ORDER BY input.trade_id) AS rn
+    FROM private.trade_revaluation_input_versions(selected_league,p_season_id,v_after,v_limit+1) input
+  ), selected AS (
+    SELECT page.trade_id,page.input_version FROM page WHERE page.rn<=v_limit
   )
-  SELECT count(*) FILTER (WHERE (p_after IS NULL OR input.trade_id>p_after)
-      AND private.refresh_queue_trade_revaluation(input.trade_id,input.input_version,p_model)),
-    COALESCE(jsonb_object_agg(input.trade_id,input.input_version),'{}'),private.trade_revaluation_source_version(p_season_id)
-    INTO queued,fingerprints,source_version FROM inputs input;
-  IF source_version IS NOT NULL AND p_model IS NOT NULL THEN
+  SELECT COALESCE(jsonb_object_agg(selected.trade_id,selected.input_version),'{}'::jsonb),
+    (SELECT count(*)>v_limit FROM page),
+    (SELECT selected.trade_id FROM selected ORDER BY selected.trade_id DESC LIMIT 1)
+    INTO page_fingerprints,v_has_more,v_last FROM selected;
+  IF p_model IS NOT NULL AND page_fingerprints<>'{}'::jsonb THEN
+    SELECT EXISTS(SELECT 1 FROM jsonb_object_keys(page_fingerprints) AS keys(key_name)
+      JOIN private.work_items item ON item.kind='trade-revaluation'
+        AND item.key=keys.key_name||':'||p_model||':latest' AND item.status='running') INTO v_busy;
+  END IF;
+  IF v_busy THEN
+    RETURN jsonb_build_object('queued',0,'busy',true);
+  END IF;
+  v_fingerprints:=v_accumulated||page_fingerprints;
+  FOR v_trade_id IN SELECT keys.key_name::uuid FROM jsonb_object_keys(page_fingerprints) AS keys(key_name) ORDER BY keys.key_name LOOP
+    IF private.refresh_queue_trade_revaluation(v_trade_id,page_fingerprints->>v_trade_id::text,p_model) THEN queued:=queued+1; END IF;
+  END LOOP;
+  IF v_last IS NULL THEN
+    DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+    IF NOT v_legacy_cursor THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
+    RETURN jsonb_build_object('queued',queued);
+  END IF;
+  IF v_has_more THEN
+    IF v_coherent THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
+    INSERT INTO private.trade_revaluation_scan_progress AS stored(league_season_id,model_version,source_version,fingerprints,after_trade,coherent,updated_at)
+      VALUES(p_season_id,p_model,source_version,v_fingerprints,v_last,v_coherent,now())
+      ON CONFLICT(league_season_id) DO UPDATE SET model_version=EXCLUDED.model_version,source_version=EXCLUDED.source_version,
+        fingerprints=EXCLUDED.fingerprints,after_trade=EXCLUDED.after_trade,coherent=EXCLUDED.coherent,updated_at=now();
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,'after',v_last);
+    FOR v_try IN 1..8 LOOP
+      v_work:=private.work_enqueue('trade-revaluation-scan',
+        p_season_id::text||':page:'||COALESCE(p_context->>'generation','')||':'||v_last::text||':'||v_try::text||':'||txid_current()::text,
+        now(),v_payload,selected_league);
+      EXIT WHEN v_work IS NOT NULL;
+    END LOOP;
+    IF v_work IS NULL THEN
+      RAISE EXCEPTION 'Trade revaluation scan continuation is exhausted.' USING ERRCODE='PT409';
+    END IF;
+    RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+  END IF;
+  DELETE FROM private.trade_revaluation_scan_progress WHERE league_season_id=p_season_id;
+  IF v_coherent AND source_version IS NOT NULL AND p_model IS NOT NULL THEN
     INSERT INTO private.trade_revaluation_scans AS stored(league_season_id,source_version,model_version,next_change_at,fingerprints)
-      VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),fingerprints)
+      VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),v_fingerprints)
     ON CONFLICT(league_season_id) DO UPDATE SET source_version=EXCLUDED.source_version,model_version=EXCLUDED.model_version,
       next_change_at=EXCLUDED.next_change_at,fingerprints=EXCLUDED.fingerprints;
-  ELSE
+  ELSIF v_coherent THEN
     DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id;
   END IF;
   RETURN jsonb_build_object('queued',queued);

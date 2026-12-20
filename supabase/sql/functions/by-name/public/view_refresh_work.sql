@@ -41,7 +41,7 @@ BEGIN
       RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
     END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,
-      (p_params->>'version')::bigint,p_params->>'modelVersion',(p_params->>'after')::uuid);
+      (p_params->>'version')::bigint,p_params->>'modelVersion',(p_params->>'after')::uuid,p_params);
   END IF;
   IF p_params->>'operation'='publish-trade' THEN
     RETURN to_jsonb(private.refresh_trade_values(p_league_id,(p_params->>'seasonId')::uuid,
