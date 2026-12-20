@@ -3,7 +3,7 @@
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_recheck bigint;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -59,6 +59,10 @@ BEGIN
             SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
     END IF;
+  ELSIF TG_TABLE_NAME IN ('player_season_totals','player_game_stats') THEN
+    -- Stats affect the five-player band floor in get_dynasty_pick_values for any league with open progress.
+    SELECT array_agg(DISTINCT progress.league_id) INTO v_leagues FROM private.pick_refresh_league_progress progress
+      JOIN public.leagues league ON league.id=progress.league_id;
   ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons','roster_players') THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT nr.league_id) INTO v_leagues FROM new_rows nr WHERE nr.league_id IS NOT NULL;
@@ -94,11 +98,20 @@ BEGIN
             AND item.payload->>'sourceVersion'=run.revision
             AND COALESCE(item.payload->>'generation','')=run.generation
             AND item.status IN ('pending','running','failed'))
-        FOR UPDATE SKIP LOCKED LOOP
-        PERFORM private.work_enqueue('pick-predictions',
-          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||pg_current_xact_id()::text,now(),
+        LOOP
+        -- Coalesce concurrent/repeated rechecks onto one stable key without waiting on the contested run lock.
+        v_recheck:=private.work_enqueue('pick-predictions',
+          'source:'||v_run.revision||':'||v_run.generation||':recheck',now(),
           jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
           NULL);
+        IF v_recheck IS NULL THEN
+          v_recheck:=private.work_enqueue('pick-predictions',
+            'source:'||v_run.revision||':'||v_run.generation||':recheck:'||
+              (SELECT count(*) FROM private.work_items item WHERE item.key LIKE
+                'source:'||v_run.revision||':'||v_run.generation||':recheck%')::text,now(),
+            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
+            NULL);
+        END IF;
       END LOOP;
     END IF;
   END IF;

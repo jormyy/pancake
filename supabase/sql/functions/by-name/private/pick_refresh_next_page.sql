@@ -28,11 +28,7 @@ BEGIN
         SELECT EXISTS(SELECT 1 FROM public.leagues league
           WHERE (v_cursor IS NULL OR league.id>v_cursor) AND (v_after IS NULL OR league.id<=v_after)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))) INTO v_exists;
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_exists;
       END IF;
     ELSE
       v_start:=COALESCE(v_cursor,v_after);
@@ -45,11 +41,7 @@ BEGIN
         SELECT EXISTS(SELECT 1 FROM public.leagues league
           WHERE (v_start IS NULL OR league.id>v_start OR (v_after IS NOT NULL AND league.id<=v_after))
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))) INTO v_exists;
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_exists;
       END IF;
     END IF;
     RETURN jsonb_build_object('ids','[]'::jsonb,'more',v_exists);
@@ -68,11 +60,7 @@ BEGIN
         SELECT league.id FROM public.leagues league
           WHERE (v_start IS NULL OR league.id>v_start)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
         ORDER BY league.id LIMIT v_limit+1) page;
     END IF;
     IF cardinality(v_ids)>v_limit THEN
@@ -91,11 +79,7 @@ BEGIN
         SELECT COALESCE(array_agg(page.id ORDER BY page.id),'{}') INTO v_part FROM (
           SELECT league.id FROM public.leagues league WHERE league.id<=v_after
             AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
           ORDER BY league.id LIMIT GREATEST(1,v_limit-v_high+1)) page;
       END IF;
       v_ids:=v_ids||v_part;
@@ -129,11 +113,7 @@ BEGIN
           WHERE (v_cursor IS NULL OR league.id>v_cursor)
           AND (v_after IS NULL OR league.id<=v_after)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
         ORDER BY league.id LIMIT v_limit+1) page;
     END IF;
     IF cardinality(v_ids)>v_limit THEN
@@ -146,9 +126,8 @@ BEGIN
   END IF;
   UPDATE private.pick_refresh_runs SET cursor=v_cursor,scan_after=v_after,scan_wrapped=v_wrapped
     WHERE path=p_path AND revision=p_revision;
-  IF cardinality(v_ids)>0 THEN
-    SELECT id INTO v_last FROM unnest(v_ids) id ORDER BY id DESC LIMIT 1;
-    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,COALESCE(v_cursor,v_last))
+  IF v_cursor IS NOT NULL THEN
+    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,v_cursor)
       ON CONFLICT(path) DO UPDATE SET cursor=EXCLUDED.cursor;
   END IF;
   RETURN jsonb_build_object('ids',to_jsonb(COALESCE(v_ids,'{}'::uuid[])),'more',v_more);

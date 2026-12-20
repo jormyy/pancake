@@ -28,9 +28,11 @@ BEGIN
           AND COALESCE(payload->>'generation','')<>''
           AND payload->>'generation' IS DISTINCT FROM v_generation)
         OR (kind='trade-revaluation-scan' AND payload->>'sourcePublication'='true'
-          AND COALESCE(payload->>'sourceVersion','')=p_source_version
-          AND COALESCE(payload->>'generation','')<>''
-          AND payload->>'generation' IS DISTINCT FROM v_generation));
+          AND ((COALESCE(payload->>'sourceVersion','')=p_source_version
+              AND COALESCE(payload->>'generation','')<>''
+              AND payload->>'generation' IS DISTINCT FROM v_generation)
+            OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
+              AND payload->>'legacySourceVersion'<>p_source_version))));
     DELETE FROM private.pick_refresh_league_progress WHERE path='source' AND revision=p_source_version
       AND generation IS DISTINCT FROM v_generation;
   END IF;

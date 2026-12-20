@@ -4,7 +4,7 @@
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_item private.work_items%ROWTYPE; scope record;
-  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint;
+  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint; v_try integer;
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_work_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -43,16 +43,28 @@ BEGIN
         'sourceVersion',p_source_version,'generation',v_generation,
         'nextSeason',scope.league_season_id),scope.league_id);
     IF v_scan IS NULL THEN
-      UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
-        WHERE path='source' AND revision=p_source_version AND generation=v_generation
-        RETURNING continuation_seq INTO v_seq;
-      v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_seq::text,now(),
-        jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
-          'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
-          'sourceVersion',p_source_version,'generation',v_generation,
-          'nextSeason',scope.league_season_id),scope.league_id);
+      -- Retry keys include the publication generation and search past retained terminal keys instead of
+      -- resetting the sequence per generation and silently colliding with an earlier attempt.
+      FOR v_try IN 1..8 LOOP
+        UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
+          WHERE path='source' AND revision=p_source_version AND generation=v_generation
+          RETURNING continuation_seq INTO v_seq;
+        v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_generation||':'||v_seq::text,now(),
+          jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
+            'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
+            'sourceVersion',p_source_version,'generation',v_generation,
+            'nextSeason',scope.league_season_id),scope.league_id);
+        EXIT WHEN v_scan IS NOT NULL;
+      END LOOP;
+      IF v_scan IS NULL THEN
+        RAISE EXCEPTION 'Source trade scan handoff is exhausted for season %',scope.league_season_id USING ERRCODE='PT409';
+      END IF;
     END IF;
-    IF v_scan IS NOT NULL THEN
+    -- One extra analysis allowance per season and Eastern day, independent of retry or generation key. A prior
+    -- same-day scan that ran or delivered already owns that allowance.
+    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:%'
+      AND item.status IN ('succeeded','running','failed')) THEN
       UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
         FROM public.trades trade WHERE trade.id=schedule.trade_id
           AND trade.league_season_id=scope.league_season_id AND trade.status IN ('pending','accepted');

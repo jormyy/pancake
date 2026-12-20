@@ -10,10 +10,17 @@ BEGIN
     AND (work.kind='pick-predictions' OR work.kind='pick-source-completion')) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
-  IF NOT private.pick_work_lease_current(p_parent_work_id) THEN RETURN false; END IF;
-  SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp();
-  SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp();
+  SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp()
+    AND kind IN ('pick-slot-projections','pick-predictions');
+  SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
+    AND kind IN ('pick-slot-projections','pick-predictions');
   IF parent.id IS NULL OR item.id IS NULL OR item.lease_token IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+  -- Acquire the league revision before progress updates, matching saves and terminal coverage lock order.
+  IF item.league_id IS NOT NULL THEN
+    INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(item.league_id,0)
+      ON CONFLICT(league_id) DO NOTHING;
+    PERFORM 1 FROM private.pick_refresh_league_revisions WHERE league_id=item.league_id FOR UPDATE;
+  END IF;
   IF p_error IS NOT NULL THEN
     PERFORM private.record_pick_work_outcome(p_work_id,p_updated,p_bytes,p_duration_ms,p_cpu_ms,p_stale,p_unsupported,
       left(p_error,1000),p_priced,p_continued);

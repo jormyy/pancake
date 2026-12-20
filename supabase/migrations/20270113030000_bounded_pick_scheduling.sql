@@ -55,6 +55,7 @@ CREATE TABLE private.pick_refresh_league_progress (
   changed bigint NOT NULL DEFAULT 0,
   priced bigint NOT NULL DEFAULT 0,
   validated bigint NOT NULL DEFAULT 0,
+  validated_ids uuid[] NOT NULL DEFAULT '{}',
   priced_revision_min bigint,
   priced_revision_max bigint,
   saved boolean NOT NULL DEFAULT false,
@@ -461,7 +462,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_slot_refresh(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE validated integer;
+DECLARE validated integer; validated_ids uuid[];
  team_count integer; updated integer; projected integer; priced integer; current_membership text; v_revision bigint; v_basis bigint;
 BEGIN
   IF p_version IS DISTINCT FROM 'slot-sim-v1' THEN
@@ -654,14 +655,15 @@ BEGIN
     RETURNING changed.projection_changed,changed.price_changed
   )
   SELECT count(*),count(*) FILTER(WHERE projection_changed),count(*) FILTER(WHERE price_changed),
-    (SELECT count(*) FROM calculated WHERE price_priced)
-    INTO updated,projected,priced,validated FROM saved;
+    (SELECT count(*) FROM calculated WHERE price_priced),
+    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE price_priced)
+    INTO updated,projected,priced,validated,validated_ids FROM saved;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   -- This save validated prices against the projected odds it just wrote, so their resulting input revision is the basis.
   v_basis:=CASE WHEN projected>0 AND validated>0
     THEN (SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id)
     ELSE COALESCE(p_eligibility_revision,v_revision) END;
-  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,v_basis,updated,priced,validated,validated_ids);
   INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at)
     VALUES(p_league_id,p_read_at,p_source_version,1,updated>0,updated,now())
     ON CONFLICT(league_id) DO UPDATE SET read_at=EXCLUDED.read_at,source_version=EXCLUDED.source_version,
@@ -691,7 +693,7 @@ CREATE OR REPLACE FUNCTION public.save_pick_price_page(
   p_work_id bigint,
   p_eligibility_revision bigint DEFAULT NULL
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE updated integer; priced_count integer; validated_count integer; current_membership text; v_revision bigint;
+DECLARE updated integer; priced_count integer; validated_count integer; validated_ids uuid[]; current_membership text; v_revision bigint;
 BEGIN
   IF p_read_at IS NULL OR p_read_at>now() THEN
     RAISE EXCEPTION 'A historical pick price page needs its input read time.' USING ERRCODE='22023';
@@ -818,9 +820,11 @@ BEGIN
     RETURNING pick.id,calculated.is_priced
   )
   SELECT (SELECT count(*) FROM saved),(SELECT count(*) FILTER (WHERE is_priced) FROM saved),
-    (SELECT count(*) FILTER (WHERE is_priced) FROM calculated) INTO updated,priced_count,validated_count;
+    (SELECT count(*) FILTER (WHERE is_priced) FROM calculated),
+    (SELECT COALESCE(array_agg(id),'{}') FROM calculated WHERE is_priced)
+    INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
-  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count);
+  PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids);
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
       VALUES(pg_current_xact_id(),'l1:league:'||p_league_id::text,jsonb_build_array(jsonb_build_object(
@@ -864,7 +868,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,64-active-LEAST(coord_active,16)));
+  available:=GREATEST(0,LEAST(32-path_active,48-active));
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -888,6 +892,16 @@ BEGIN
     WHERE path='daily' AND revision=run_day::text;
   SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
     AND item.status='running' ORDER BY item.id DESC LIMIT 1;
+  -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
+  -- revisions coalesce away so a backlog of delayed days cannot grow the queue or starve league leaves.
+  IF coord_active>=16 THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      lease_token=NULL,lease_until=NULL,last_error='Coalesced overdue pick coordinator'
+    WHERE id IN (SELECT item.id FROM private.work_items item
+      WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL AND item.status='pending'
+        AND NOT (item.payload->>'day'=run_day::text)
+      ORDER BY item.id LIMIT coord_active-15);
+  END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.status IN ('pending','running','failed') AND item.payload->>'day'=run_day::text
     AND COALESCE(item.id,0)<>COALESCE(parent,0)) THEN
@@ -930,7 +944,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,64-active-LEAST(coord_active,16)));
+  available:=GREATEST(0,LEAST(32-path_active,48-active));
   page:=private.pick_refresh_next_page('source',p_source_version,v_generation,available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -949,6 +963,16 @@ BEGIN
   UPDATE private.pick_refresh_runs SET scan_complete=NOT has_more,continuation_seq=continuation_seq+1,updated_at=now(),
     last_progress_at=CASE WHEN new_units>0 THEN now() ELSE last_progress_at END
     WHERE path='source' AND revision=p_source_version AND generation=v_generation;
+  -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
+  -- revisions coalesce away so a backlog of delayed days cannot grow the queue or starve league leaves.
+  IF coord_active>=16 THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      lease_token=NULL,lease_until=NULL,last_error='Coalesced overdue pick coordinator'
+    WHERE id IN (SELECT item.id FROM private.work_items item
+      WHERE item.kind='pick-predictions' AND item.league_id IS NULL AND item.status='pending'
+        AND NOT (COALESCE(item.payload->>'generation','')=v_generation AND item.payload->>'sourceVersion'=p_source_version)
+      ORDER BY item.id LIMIT coord_active-15);
+  END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-predictions'
     AND item.league_id IS NULL AND item.status IN ('pending','failed') AND item.payload->>'sourceVersion'=p_source_version
     AND COALESCE(item.payload->>'generation','')=v_generation) THEN
@@ -1075,8 +1099,13 @@ CREATE OR REPLACE FUNCTION public.record_pick_work_outcome(
 BEGIN
   IF NOT private.pick_work_lease_current(p_work_id) THEN
     -- An abandoned superseded source unit returns quietly instead of turning into a failure alarm.
-    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id AND item.status='dead'
-      AND item.last_error LIKE 'Superseded source publication%') THEN RETURN; END IF;
+    IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.id=p_work_id
+      AND (item.status='dead' OR item.status='running')
+      AND (item.last_error LIKE 'Superseded source publication%'
+        OR (item.kind='pick-predictions' AND NULLIF(item.payload->>'sourceVersion','') IS NOT NULL
+          AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+              AND state.content_sha256=item.payload->>'sourceVersion')
+            OR COALESCE(item.payload->>'generation','')<>private.pick_source_generation())))) THEN RETURN; END IF;
     RAISE EXCEPTION 'Pick work lease is no longer current.' USING ERRCODE='PT409';
   END IF;
   PERFORM private.record_pick_work_outcome(p_work_id,p_updated,p_bytes,p_duration_ms,p_cpu_ms,p_stale,p_unsupported,
@@ -1130,15 +1159,14 @@ $$;
 
 
 -- Commit the next stage cursor and bounded retry count as a durable distinct unit before the current item succeeds.
--- The bounded predecessor-and-retry identity keeps a second yield at the same stage and cursor distinct from its
--- predecessor and resolves a retained terminal key through the exact same successor.
+-- The league progress row is authoritative for the stage and cursor carried to the successor.
 CREATE OR REPLACE FUNCTION public.continue_pick_history(
   p_work_id bigint,p_after uuid,p_source_version text DEFAULT NULL,
   p_stage text DEFAULT 'history',p_retries integer DEFAULT 0
 ) RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p_stage,'history'); v_retries integer;
   v_revision text; v_generation text; v_key text; v_payload jsonb; v_id bigint;
-  v_after_text text;
+  v_after_text text; v_effective_stage text; v_effective_after uuid; progress private.pick_refresh_league_progress%ROWTYPE;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -1153,12 +1181,9 @@ BEGIN
   v_retries:=GREATEST(COALESCE(p_retries,0),0);
   v_revision:=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE v_source END;
   v_generation:=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END;
-  v_after_text:=CASE WHEN v_stage='history' AND p_after IS NOT NULL THEN p_after::text ELSE '00000000-0000-0000-0000-000000000000' END;
-  v_payload:=item.payload||jsonb_build_object('fromWorkId',p_work_id,'historyStage',v_stage,'historyRetries',v_retries)
-    ||CASE WHEN v_stage='history' AND p_after IS NOT NULL THEN jsonb_build_object('historyAfter',p_after) ELSE '{}'::jsonb END;
-  IF v_stage='current' THEN v_payload:=v_payload-'historyAfter'; END IF;
-  IF v_source IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('sourceVersion',v_source); END IF;
-  -- The league progress record is the durable stage position; the successor payload only carries it to the worker.
+  v_effective_stage:=v_stage;
+  v_effective_after:=CASE WHEN v_stage='history' THEN p_after ELSE NULL END;
+  -- The league progress record is the durable stage position; its locked value is the one carried to the worker.
   IF v_revision IS NOT NULL AND EXISTS(SELECT 1 FROM private.pick_refresh_runs run
     WHERE run.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
       AND run.revision=v_revision
@@ -1175,10 +1200,21 @@ BEGIN
           WHEN pick_refresh_league_progress.stage='history' AND EXCLUDED.stage='current'
           THEN pick_refresh_league_progress.stage_cursor
           ELSE EXCLUDED.stage_cursor END,
-        updated_at=now();
+        updated_at=now()
+      RETURNING stage,stage_cursor INTO v_effective_stage,v_effective_after;
   END IF;
+  v_after_text:=CASE WHEN v_effective_stage='history' AND v_effective_after IS NOT NULL
+    AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN v_effective_after::text
+    WHEN v_effective_stage='history' THEN '00000000-0000-0000-0000-000000000000' ELSE '' END;
+  v_payload:=(item.payload-'historyAfter')||jsonb_build_object('fromWorkId',p_work_id,
+    'historyStage',v_effective_stage,'historyRetries',v_retries);
+  IF v_effective_stage='history' AND v_effective_after IS NOT NULL
+    AND v_effective_after<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+    v_payload:=v_payload||jsonb_build_object('historyAfter',v_effective_after);
+  END IF;
+  IF v_source IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('sourceVersion',v_source); END IF;
   v_key:='pick-cont:'||item.kind||':'||item.league_id::text||':'||COALESCE(v_revision,'')||':'
-    ||v_generation||':'||v_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
+    ||v_generation||':'||v_effective_stage||':'||v_after_text||':'||p_work_id::text||':'||v_retries::text;
   v_id:=private.work_enqueue(item.kind,v_key,now(),v_payload,item.league_id);
   IF v_id IS NOT NULL AND v_id<>p_work_id THEN RETURN v_id; END IF;
   SELECT existing.id INTO v_id FROM private.work_items existing
@@ -1186,16 +1222,18 @@ BEGIN
       AND existing.key=v_key AND existing.status IN ('pending','running','failed')
     ORDER BY existing.id DESC LIMIT 1;
   IF v_id IS NULL THEN
-    -- A retained succeeded successor is reusable only when durable progress proves it moved past this cursor.
+    -- Retained terminal work is reusable only with strict later cursor movement or completed coverage evidence.
     SELECT existing.id INTO v_id FROM private.work_items existing
       JOIN private.pick_refresh_league_progress progress ON progress.league_id=existing.league_id
         AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
         AND progress.revision=v_revision AND progress.generation=v_generation
       WHERE existing.kind=item.kind AND existing.league_id=item.league_id AND existing.id<>p_work_id
         AND existing.key=v_key AND existing.status='succeeded'
-        AND (progress.stage IS DISTINCT FROM 'history'
-          OR progress.stage_cursor IS DISTINCT FROM p_after
-          OR COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)>COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
+        AND ((progress.stage='history' AND progress.stage_cursor IS NOT NULL
+            AND progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid
+            AND progress.stage_cursor>COALESCE(p_after,'00000000-0000-0000-0000-000000000000'::uuid))
+          OR (progress.stage IS DISTINCT FROM 'history'
+            AND (progress.decision IN ('priced','ineligible') OR progress.terminal_state='processed')))
       ORDER BY existing.id DESC LIMIT 1;
   END IF;
   IF v_id IS NULL THEN
@@ -1222,10 +1260,17 @@ BEGIN
     AND (work.kind='pick-predictions' OR work.kind='pick-source-completion')) THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
   END IF;
-  IF NOT private.pick_work_lease_current(p_parent_work_id) THEN RETURN false; END IF;
-  SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp();
-  SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp();
+  SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running' AND lease_until>clock_timestamp()
+    AND kind IN ('pick-slot-projections','pick-predictions');
+  SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running' AND lease_until>clock_timestamp()
+    AND kind IN ('pick-slot-projections','pick-predictions');
   IF parent.id IS NULL OR item.id IS NULL OR item.lease_token IS DISTINCT FROM parent.lease_token THEN RETURN false; END IF;
+  -- Acquire the league revision before progress updates, matching saves and terminal coverage lock order.
+  IF item.league_id IS NOT NULL THEN
+    INSERT INTO private.pick_refresh_league_revisions(league_id,revision) VALUES(item.league_id,0)
+      ON CONFLICT(league_id) DO NOTHING;
+    PERFORM 1 FROM private.pick_refresh_league_revisions WHERE league_id=item.league_id FOR UPDATE;
+  END IF;
   IF p_error IS NOT NULL THEN
     PERFORM private.record_pick_work_outcome(p_work_id,p_updated,p_bytes,p_duration_ms,p_cpu_ms,p_stale,p_unsupported,
       left(p_error,1000),p_priced,p_continued);
@@ -1245,9 +1290,8 @@ CREATE OR REPLACE FUNCTION public.defer_pick_batch_item(p_work_id bigint,p_paren
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE parent private.work_items%ROWTYPE; item private.work_items%ROWTYPE;
 BEGIN
-  IF NOT private.pick_work_lease_current(p_parent_work_id) THEN RETURN false; END IF;
   SELECT * INTO parent FROM private.work_items WHERE id=p_parent_work_id AND status='running'
-    AND lease_until>clock_timestamp();
+    AND lease_until>clock_timestamp() AND kind IN ('pick-slot-projections','pick-predictions');
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND status='running'
     AND lease_until>clock_timestamp() AND kind IN ('pick-slot-projections','pick-predictions');
   IF parent.id IS NULL OR item.id IS NULL OR item.lease_token IS DISTINCT FROM parent.lease_token
@@ -1329,9 +1373,11 @@ BEGIN
           AND COALESCE(payload->>'generation','')<>''
           AND payload->>'generation' IS DISTINCT FROM v_generation)
         OR (kind='trade-revaluation-scan' AND payload->>'sourcePublication'='true'
-          AND COALESCE(payload->>'sourceVersion','')=p_source_version
-          AND COALESCE(payload->>'generation','')<>''
-          AND payload->>'generation' IS DISTINCT FROM v_generation));
+          AND ((COALESCE(payload->>'sourceVersion','')=p_source_version
+              AND COALESCE(payload->>'generation','')<>''
+              AND payload->>'generation' IS DISTINCT FROM v_generation)
+            OR (NULLIF(payload->>'legacySourceVersion','') IS NOT NULL
+              AND payload->>'legacySourceVersion'<>p_source_version))));
     DELETE FROM private.pick_refresh_league_progress WHERE path='source' AND revision=p_source_version
       AND generation IS DISTINCT FROM v_generation;
   END IF;
@@ -1409,8 +1455,11 @@ BEGIN
       v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true),v_scope.league_id);
-      IF v_scan IS NOT NULL THEN
+          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
+      IF v_scan IS NOT NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.id<>v_scan
+          AND item.key LIKE v_scope.league_season_id::text||':source:%'
+          AND item.status IN ('succeeded','running','failed')) THEN
         UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
           FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
           AND trade.status IN ('pending','accepted');
@@ -1423,13 +1472,7 @@ BEGIN
     SELECT 'source',p_source_version,v_run.generation,league.id,true
     FROM public.leagues league
     WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-        AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
-        AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-          OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-            AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member
-              WHERE member.league_id=league.id))))
+      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
     ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
     v_seq:=v_run.coverage_seq;
     -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
@@ -1480,8 +1523,14 @@ BEGIN
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
   -- fans out into the paged source completion work so the daily trade analysis is not queued twice.
   IF NOT p_legacy THEN
-    PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
+    v_enqueued:=private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+    IF v_enqueued IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
+      WHERE item.kind='pick-source-completion' AND item.payload->>'sourceVersion'=p_source_version
+        AND COALESCE(item.payload->>'generation','')=v_run.generation
+        AND item.status IN ('pending','running','failed')) THEN
+      RAISE EXCEPTION 'Source completion handoff is exhausted.' USING ERRCODE='PT409';
+    END IF;
   END IF;
   RETURN true;
 END;
@@ -1534,7 +1583,7 @@ $$;
 CREATE OR REPLACE FUNCTION private.continue_pick_source_completion(p_source_version text,p_work_id bigint)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_run private.pick_refresh_runs%ROWTYPE; v_item private.work_items%ROWTYPE; scope record;
-  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint;
+  v_generation text; active integer; v_scan bigint; v_status text; v_key text; v_round integer; v_seq bigint; v_try integer;
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_work_id;
   IF NOT FOUND THEN RETURN; END IF;
@@ -1573,16 +1622,28 @@ BEGIN
         'sourceVersion',p_source_version,'generation',v_generation,
         'nextSeason',scope.league_season_id),scope.league_id);
     IF v_scan IS NULL THEN
-      UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
-        WHERE path='source' AND revision=p_source_version AND generation=v_generation
-        RETURNING continuation_seq INTO v_seq;
-      v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_seq::text,now(),
-        jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
-          'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
-          'sourceVersion',p_source_version,'generation',v_generation,
-          'nextSeason',scope.league_season_id),scope.league_id);
+      -- Retry keys include the publication generation and search past retained terminal keys instead of
+      -- resetting the sequence per generation and silently colliding with an earlier attempt.
+      FOR v_try IN 1..8 LOOP
+        UPDATE private.pick_refresh_runs SET continuation_seq=continuation_seq+1,updated_at=now()
+          WHERE path='source' AND revision=p_source_version AND generation=v_generation
+          RETURNING continuation_seq INTO v_seq;
+        v_scan:=private.work_enqueue('trade-revaluation-scan',v_key||':retry:'||v_generation||':'||v_seq::text,now(),
+          jsonb_build_object('revaluationScan',true,'leagueId',scope.league_id,
+            'seasonId',scope.league_season_id,'version',scope.version,'sourcePublication',true,
+            'sourceVersion',p_source_version,'generation',v_generation,
+            'nextSeason',scope.league_season_id),scope.league_id);
+        EXIT WHEN v_scan IS NOT NULL;
+      END LOOP;
+      IF v_scan IS NULL THEN
+        RAISE EXCEPTION 'Source trade scan handoff is exhausted for season %',scope.league_season_id USING ERRCODE='PT409';
+      END IF;
     END IF;
-    IF v_scan IS NOT NULL THEN
+    -- One extra analysis allowance per season and Eastern day, independent of retry or generation key. A prior
+    -- same-day scan that ran or delivered already owns that allowance.
+    IF NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+      AND item.id<>v_scan AND item.key LIKE scope.league_season_id::text||':source:%'
+      AND item.status IN ('succeeded','running','failed')) THEN
       UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
         FROM public.trades trade WHERE trade.id=schedule.trade_id
           AND trade.league_season_id=scope.league_season_id AND trade.status IN ('pending','accepted');
@@ -1601,7 +1662,7 @@ $$;
 -- never through an unqualified outer column.
 CREATE OR REPLACE FUNCTION private.invalidate_pick_refresh_coverage()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text;
+DECLARE v_leagues uuid[]; v_run private.pick_refresh_runs%ROWTYPE; v_source text; v_recheck bigint;
 BEGIN
   -- The atomic pricing saves set this flag while writing price outputs only for one league. Projected slots and odds
   -- remain pricing inputs, so only a change confined to the named league's price columns skips revision invalidation.
@@ -1657,6 +1718,10 @@ BEGIN
             SELECT nr.draft_id FROM new_rows nr UNION SELECT old_row.draft_id FROM old_rows old_row)
       ) affected;
     END IF;
+  ELSIF TG_TABLE_NAME IN ('player_season_totals','player_game_stats') THEN
+    -- Stats affect the five-player band floor in get_dynasty_pick_values for any league with open progress.
+    SELECT array_agg(DISTINCT progress.league_id) INTO v_leagues FROM private.pick_refresh_league_progress progress
+      JOIN public.leagues league ON league.id=progress.league_id;
   ELSIF TG_TABLE_NAME IN ('draft_picks','drafts','league_members','league_seasons','roster_players') THEN
     IF TG_OP='INSERT' THEN
       SELECT array_agg(DISTINCT nr.league_id) INTO v_leagues FROM new_rows nr WHERE nr.league_id IS NOT NULL;
@@ -1692,11 +1757,20 @@ BEGIN
             AND item.payload->>'sourceVersion'=run.revision
             AND COALESCE(item.payload->>'generation','')=run.generation
             AND item.status IN ('pending','running','failed'))
-        FOR UPDATE SKIP LOCKED LOOP
-        PERFORM private.work_enqueue('pick-predictions',
-          'source:'||v_run.revision||':'||v_run.generation||':recheck:'||pg_current_xact_id()::text,now(),
+        LOOP
+        -- Coalesce concurrent/repeated rechecks onto one stable key without waiting on the contested run lock.
+        v_recheck:=private.work_enqueue('pick-predictions',
+          'source:'||v_run.revision||':'||v_run.generation||':recheck',now(),
           jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
           NULL);
+        IF v_recheck IS NULL THEN
+          v_recheck:=private.work_enqueue('pick-predictions',
+            'source:'||v_run.revision||':'||v_run.generation||':recheck:'||
+              (SELECT count(*) FROM private.work_items item WHERE item.key LIKE
+                'source:'||v_run.revision||':'||v_run.generation||':recheck%')::text,now(),
+            jsonb_build_object('sourceVersion',v_run.revision,'generation',v_run.generation,'coordinator',true),
+            NULL);
+        END IF;
       END LOOP;
     END IF;
   END IF;
@@ -1735,11 +1809,7 @@ BEGIN
         SELECT EXISTS(SELECT 1 FROM public.leagues league
           WHERE (v_cursor IS NULL OR league.id>v_cursor) AND (v_after IS NULL OR league.id<=v_after)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))) INTO v_exists;
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_exists;
       END IF;
     ELSE
       v_start:=COALESCE(v_cursor,v_after);
@@ -1752,11 +1822,7 @@ BEGIN
         SELECT EXISTS(SELECT 1 FROM public.leagues league
           WHERE (v_start IS NULL OR league.id>v_start OR (v_after IS NOT NULL AND league.id<=v_after))
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))) INTO v_exists;
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)) INTO v_exists;
       END IF;
     END IF;
     RETURN jsonb_build_object('ids','[]'::jsonb,'more',v_exists);
@@ -1775,11 +1841,7 @@ BEGIN
         SELECT league.id FROM public.leagues league
           WHERE (v_start IS NULL OR league.id>v_start)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
         ORDER BY league.id LIMIT v_limit+1) page;
     END IF;
     IF cardinality(v_ids)>v_limit THEN
@@ -1798,11 +1860,7 @@ BEGIN
         SELECT COALESCE(array_agg(page.id ORDER BY page.id),'{}') INTO v_part FROM (
           SELECT league.id FROM public.leagues league WHERE league.id<=v_after
             AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
           ORDER BY league.id LIMIT GREATEST(1,v_limit-v_high+1)) page;
       END IF;
       v_ids:=v_ids||v_part;
@@ -1836,11 +1894,7 @@ BEGIN
           WHERE (v_cursor IS NULL OR league.id>v_cursor)
           AND (v_after IS NULL OR league.id<=v_after)
           AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-            AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-                AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-              OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-                AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member WHERE member.league_id=league.id))))
+          AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
         ORDER BY league.id LIMIT v_limit+1) page;
     END IF;
     IF cardinality(v_ids)>v_limit THEN
@@ -1853,9 +1907,8 @@ BEGIN
   END IF;
   UPDATE private.pick_refresh_runs SET cursor=v_cursor,scan_after=v_after,scan_wrapped=v_wrapped
     WHERE path=p_path AND revision=p_revision;
-  IF cardinality(v_ids)>0 THEN
-    SELECT id INTO v_last FROM unnest(v_ids) id ORDER BY id DESC LIMIT 1;
-    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,COALESCE(v_cursor,v_last))
+  IF v_cursor IS NOT NULL THEN
+    INSERT INTO private.pick_refresh_scan_cursors(path,cursor) VALUES(p_path,v_cursor)
       ON CONFLICT(path) DO UPDATE SET cursor=EXCLUDED.cursor;
   END IF;
   RETURN jsonb_build_object('ids',to_jsonb(COALESCE(v_ids,'{}'::uuid[])),'more',v_more);
@@ -1865,13 +1918,14 @@ $$;
 
 -- Record a committed save's league-stage accounting before any later error can roll the caller's counters back.
 CREATE OR REPLACE FUNCTION private.note_pick_save(
-  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0
+  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
+  p_validated_ids uuid[] DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
   v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0);
-  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid;
+  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[];
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -1896,9 +1950,15 @@ BEGIN
   v_reset:=v_reset AND (v_stage<>'history' OR NOT v_has_current);
   IF v_found THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
+    -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
+      WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
+      ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
-      validated=CASE WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
+      validated=CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
+        WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
+      validated_ids=v_ids,
       priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max
@@ -1906,10 +1966,13 @@ BEGIN
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
+      ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
-      terminal_state,priced_revision_min,priced_revision_max,updated_at)
-    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,v_validated_count,NULL,
-      p_input_revision,p_input_revision,now());
+      validated_ids,terminal_state,priced_revision_min,priced_revision_max,updated_at)
+    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
+      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
+      v_ids,NULL,p_input_revision,p_input_revision,now());
   END IF;
   UPDATE private.pick_refresh_runs SET
     picks_changed=picks_changed+v_changed_count,priced=priced+v_priced_count,
@@ -1987,6 +2050,10 @@ BEGIN
           WHERE pace.next_allowed_at<=clock_timestamp();
         IF NOT FOUND THEN CONTINUE; END IF;
       END IF;
+    END IF;
+    IF v_item.kind IN ('pick-predictions','pick-source-completion')
+      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
+      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
     END IF;
     UPDATE private.work_items item SET status='running',attempts=attempts+1,
       lease_token=gen_random_uuid(),
@@ -2114,14 +2181,26 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
-    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
-      AND state.content_sha256=v_item.payload->>'sourceVersion'
-      AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
+    AND ((NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+          AND state.content_sha256=v_item.payload->>'sourceVersion'
+          AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()))
+      OR (NULLIF(v_item.payload->>'legacySourceVersion','') IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+          AND state.content_sha256=v_item.payload->>'legacySourceVersion'))) THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error='Superseded source publication scan' WHERE id=v_item.id;
     v_item.status:='dead';
     v_item.last_error:='Superseded source publication scan';
+  END IF;
+  IF v_item.kind='pick-predictions' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+    AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+        AND state.content_sha256=v_item.payload->>'sourceVersion')
+      OR COALESCE(v_item.payload->>'generation','')<>private.pick_source_generation()) THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      last_error='Superseded source publication generation' WHERE id=v_item.id;
+    v_item.status:='dead';
+    v_item.last_error:='Superseded source publication generation';
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' THEN
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
@@ -2182,7 +2261,7 @@ BEGIN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,
       v_item.kind||CASE WHEN v_item.status='succeeded' THEN ' completed'
-        WHEN v_item.last_error='Superseded source publication scan' THEN ' superseded'
+        WHEN v_item.last_error LIKE 'Superseded source publication%' THEN ' superseded'
         ELSE ' failed after '||v_item.attempts||' attempts' END,
       jsonb_build_object('work_id',v_item.id,'kind',v_item.kind,'key',v_item.key,'attempts',v_item.attempts,
         'error',COALESCE(p_error,v_item.last_error)));
@@ -2640,11 +2719,13 @@ BEGIN
   END IF;
   IF p_params->>'operation'='queue-trades' THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
-    IF p_params ? 'sourceVersion' AND (
+    IF (p_params ? 'sourceVersion' AND (
       p_params->>'sourceVersion' IS NULL OR p_params->>'generation' IS NULL
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
       OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
-        WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')) THEN
+        WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')))
+      OR (p_params ? 'legacySourceVersion' AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+        WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')) THEN
       RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
     END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,
@@ -2741,6 +2822,18 @@ CREATE TRIGGER pick_coverage_invalidate_roster_update AFTER UPDATE ON public.ros
   REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
 CREATE TRIGGER pick_coverage_invalidate_roster_delete AFTER DELETE ON public.roster_players
   REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_totals_insert AFTER INSERT ON analytics.player_season_totals
+  REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_totals_update AFTER UPDATE ON analytics.player_season_totals
+  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_totals_delete AFTER DELETE ON analytics.player_season_totals
+  REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_game_stats_insert AFTER INSERT ON public.player_game_stats
+  REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_game_stats_update AFTER UPDATE ON public.player_game_stats
+  REFERENCING OLD TABLE AS old_rows NEW TABLE AS new_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
+CREATE TRIGGER pick_coverage_invalidate_game_stats_delete AFTER DELETE ON public.player_game_stats
+  REFERENCING OLD TABLE AS old_rows FOR EACH STATEMENT EXECUTE FUNCTION private.invalidate_pick_refresh_coverage();
 REVOKE ALL ON FUNCTION public.get_pick_prediction_page(uuid,uuid,integer),public.save_pick_price_page(uuid,jsonb,timestamptz,text,text,bigint,bigint),
   public.enqueue_pick_prediction_refresh(text),public.record_pick_work_outcome(bigint,integer,integer,integer,integer,text,text,text,integer,boolean),
   public.claim_pick_work_batch(bigint),public.continue_pick_history(bigint,uuid,text,text,integer),
@@ -2764,6 +2857,6 @@ REVOKE ALL ON FUNCTION private.pick_pricing_inputs(uuid,uuid,integer,text),priva
   private.retain_pick_refresh_runs(timestamptz),private.pick_source_generation(),private.pick_pricing_page_membership(uuid,uuid[]),
   private.start_pick_source_run(text),private.pick_source_coverage(uuid,text),private.release_pick_prediction_refresh(text,boolean),
   private.invalidate_pick_refresh_coverage(),private.pick_refresh_next_page(text,text,text,integer),
-  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer)
+  private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[])
 FROM PUBLIC,anon,authenticated,service_role;
 COMMIT;

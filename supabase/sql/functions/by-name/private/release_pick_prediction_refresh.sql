@@ -34,8 +34,11 @@ BEGIN
       v_scan:=private.work_enqueue('trade-revaluation-scan',v_scope.league_season_id::text||':source:'||
         (now() AT TIME ZONE 'America/New_York')::date::text,now(),
         jsonb_build_object('revaluationScan',true,'leagueId',v_scope.league_id,'seasonId',v_scope.league_season_id,
-          'version',v_scope.version,'sourcePublication',true),v_scope.league_id);
-      IF v_scan IS NOT NULL THEN
+          'version',v_scope.version,'sourcePublication',true,'legacySourceVersion',p_source_version),v_scope.league_id);
+      IF v_scan IS NOT NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
+        WHERE item.kind='trade-revaluation-scan' AND item.id<>v_scan
+          AND item.key LIKE v_scope.league_season_id::text||':source:%'
+          AND item.status IN ('succeeded','running','failed')) THEN
         UPDATE private.trade_revaluation_schedule schedule SET next_allowed_at=now()
           FROM public.trades trade WHERE trade.id=schedule.trade_id AND trade.league_season_id=v_scope.league_season_id
           AND trade.status IN ('pending','accepted');
@@ -48,13 +51,7 @@ BEGIN
     SELECT 'source',p_source_version,v_run.generation,league.id,true
     FROM public.leagues league
     WHERE EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
-      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3
-        AND pick.prediction_source_sha256 IS DISTINCT FROM p_source_version
-        AND (EXISTS(SELECT 1 FROM public.snake_draft_picks slot WHERE slot.draft_pick_id=pick.id
-              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=slot.draft_id AND room.is_mock))
-          OR (NOT pick.is_used AND pick.slot_projection_version='slot-sim-v1'
-            AND cardinality(pick.projected_slot_odds)=(SELECT count(*) FROM public.league_members member
-              WHERE member.league_id=league.id))))
+      AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND pick.round BETWEEN 1 AND 3)
     ON CONFLICT(path,revision,generation,league_id) DO UPDATE SET scanned=true;
     v_seq:=v_run.coverage_seq;
     -- Independent gaps are queued even when another league is terminally unresolved; recovery attempts are bounded
@@ -105,8 +102,14 @@ BEGIN
   -- Legacy completion already queued today's source scan for every open scope; only the per-generation modern path
   -- fans out into the paged source completion work so the daily trade analysis is not queued twice.
   IF NOT p_legacy THEN
-    PERFORM private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
+    v_enqueued:=private.work_enqueue('pick-source-completion',p_source_version||':'||v_run.generation,now(),
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_run.generation));
+    IF v_enqueued IS NULL AND NOT EXISTS(SELECT 1 FROM private.work_items item
+      WHERE item.kind='pick-source-completion' AND item.payload->>'sourceVersion'=p_source_version
+        AND COALESCE(item.payload->>'generation','')=v_run.generation
+        AND item.status IN ('pending','running','failed')) THEN
+      RAISE EXCEPTION 'Source completion handoff is exhausted.' USING ERRCODE='PT409';
+    END IF;
   END IF;
   RETURN true;
 END;

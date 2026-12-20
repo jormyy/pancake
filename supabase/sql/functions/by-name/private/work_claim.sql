@@ -66,6 +66,10 @@ BEGIN
         IF NOT FOUND THEN CONTINUE; END IF;
       END IF;
     END IF;
+    IF v_item.kind IN ('pick-predictions','pick-source-completion')
+      OR (v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true') THEN
+      PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR UPDATE;
+    END IF;
     UPDATE private.work_items item SET status='running',attempts=attempts+1,
       lease_token=gen_random_uuid(),
       lease_until=clock_timestamp()+CASE WHEN item.kind='pre-tipoff-policy' THEN interval '45 seconds' ELSE interval '5 minutes' END,

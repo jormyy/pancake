@@ -23,7 +23,7 @@ BEGIN
     count(*) FILTER (WHERE item.league_id IS NULL) INTO active,path_active,coord_active
     FROM private.work_items item
     WHERE item.kind IN ('pick-slot-projections','pick-predictions') AND item.status IN ('pending','running','failed');
-  available:=GREATEST(0,LEAST(32-path_active,64-active-LEAST(coord_active,16)));
+  available:=GREATEST(0,LEAST(32-path_active,48-active));
   page:=private.pick_refresh_next_page('daily',run_day::text,'',available);
   targets:=ARRAY(SELECT jsonb_array_elements_text(page->'ids'))::uuid[];
   FOREACH target IN ARRAY targets LOOP
@@ -47,6 +47,16 @@ BEGIN
     WHERE path='daily' AND revision=run_day::text;
   SELECT id INTO parent FROM private.work_items item WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL
     AND item.status='running' ORDER BY item.id DESC LIMIT 1;
+  -- Keep coordinator work inside its reserved share of the window; older queued coordinators for other
+  -- revisions coalesce away so a backlog of delayed days cannot grow the queue or starve league leaves.
+  IF coord_active>=16 THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      lease_token=NULL,lease_until=NULL,last_error='Coalesced overdue pick coordinator'
+    WHERE id IN (SELECT item.id FROM private.work_items item
+      WHERE item.kind='pick-slot-projections' AND item.league_id IS NULL AND item.status='pending'
+        AND NOT (item.payload->>'day'=run_day::text)
+      ORDER BY item.id LIMIT coord_active-15);
+  END IF;
   IF has_more AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
     AND item.league_id IS NULL AND item.status IN ('pending','running','failed') AND item.payload->>'day'=run_day::text
     AND COALESCE(item.id,0)<>COALESCE(parent,0)) THEN

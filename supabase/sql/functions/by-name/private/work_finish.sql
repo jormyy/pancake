@@ -28,14 +28,26 @@ BEGIN
   IF NOT FOUND THEN RETURN false; END IF;
   -- Supersession is classified once under the publication lock, whether the worker succeeded late or failed.
   IF v_item.kind='trade-revaluation-scan' AND v_item.payload->>'sourcePublication'='true'
-    AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
-    AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
-      AND state.content_sha256=v_item.payload->>'sourceVersion'
-      AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()) THEN
+    AND ((NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+          AND state.content_sha256=v_item.payload->>'sourceVersion'
+          AND COALESCE(v_item.payload->>'generation','')=private.pick_source_generation()))
+      OR (NULLIF(v_item.payload->>'legacySourceVersion','') IS NOT NULL
+        AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+          AND state.content_sha256=v_item.payload->>'legacySourceVersion'))) THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error='Superseded source publication scan' WHERE id=v_item.id;
     v_item.status:='dead';
     v_item.last_error:='Superseded source publication scan';
+  END IF;
+  IF v_item.kind='pick-predictions' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL
+    AND (NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state WHERE state.id
+        AND state.content_sha256=v_item.payload->>'sourceVersion')
+      OR COALESCE(v_item.payload->>'generation','')<>private.pick_source_generation()) THEN
+    UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
+      last_error='Superseded source publication generation' WHERE id=v_item.id;
+    v_item.status:='dead';
+    v_item.last_error:='Superseded source publication generation';
   END IF;
   IF v_item.status='succeeded' AND v_item.kind='pick-slot-projections' THEN
     UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
@@ -96,7 +108,7 @@ BEGIN
     INSERT INTO public.league_events(league_id,kind,summary,detail)
     VALUES(v_item.league_id,'work.'||v_item.status,
       v_item.kind||CASE WHEN v_item.status='succeeded' THEN ' completed'
-        WHEN v_item.last_error='Superseded source publication scan' THEN ' superseded'
+        WHEN v_item.last_error LIKE 'Superseded source publication%' THEN ' superseded'
         ELSE ' failed after '||v_item.attempts||' attempts' END,
       jsonb_build_object('work_id',v_item.id,'kind',v_item.kind,'key',v_item.key,'attempts',v_item.attempts,
         'error',COALESCE(p_error,v_item.last_error)));

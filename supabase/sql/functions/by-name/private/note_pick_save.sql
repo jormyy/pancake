@@ -1,12 +1,13 @@
 -- Record a committed save's league-stage accounting before any later error can roll the caller's counters back.
 CREATE OR REPLACE FUNCTION private.note_pick_save(
-  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0
+  p_work_id bigint,p_league_id uuid,p_input_revision bigint,p_changed integer,p_priced integer,p_validated integer DEFAULT 0,
+  p_validated_ids uuid[] DEFAULT NULL
 ) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE item private.work_items%ROWTYPE; v_path text; v_revision text; v_generation text; v_reset boolean; v_has_current boolean;
   v_found boolean; stored private.pick_refresh_league_progress%ROWTYPE;
   v_old_changed bigint:=0; v_old_state text; v_changed_count bigint:=GREATEST(COALESCE(p_changed,0),0);
   v_priced_count bigint:=GREATEST(COALESCE(p_priced,0),0); v_validated_count bigint:=GREATEST(COALESCE(p_validated,0),0);
-  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid;
+  v_was_saved boolean:=false; v_stage text; v_stage_cursor uuid; v_ids uuid[];
 BEGIN
   SELECT * INTO item FROM private.work_items WHERE id=p_work_id AND league_id=p_league_id;
   IF NOT FOUND OR item.kind NOT IN ('pick-slot-projections','pick-predictions') THEN RETURN; END IF;
@@ -31,9 +32,15 @@ BEGIN
   v_reset:=v_reset AND (v_stage<>'history' OR NOT v_has_current);
   IF v_found THEN
     v_old_changed:=stored.changed; v_old_state:=stored.terminal_state;
+    -- Each proven pick id is credited once per progress row, so replaying a page cannot fill another pick's gap.
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN stored.validated_ids
+      WHEN v_reset THEN ARRAY(SELECT DISTINCT unnest(p_validated_ids))
+      ELSE ARRAY(SELECT DISTINCT unnest(stored.validated_ids||p_validated_ids)) END;
     UPDATE private.pick_refresh_league_progress SET saved=true,changed=stored.changed+v_changed_count,
       priced=stored.priced+v_priced_count,
-      validated=CASE WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
+      validated=CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids)
+        WHEN v_reset THEN v_validated_count ELSE stored.validated+v_validated_count END,
+      validated_ids=v_ids,
       priced_revision_min=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_min
         WHEN v_reset THEN p_input_revision ELSE LEAST(COALESCE(stored.priced_revision_min,p_input_revision),p_input_revision) END,
       priced_revision_max=CASE WHEN p_input_revision IS NULL THEN stored.priced_revision_max
@@ -41,10 +48,13 @@ BEGIN
       updated_at=now()
     WHERE path=v_path AND revision=v_revision AND league_id=p_league_id AND generation=v_generation;
   ELSE
+    v_ids:=CASE WHEN p_validated_ids IS NULL THEN '{}'::uuid[]
+      ELSE ARRAY(SELECT DISTINCT unnest(p_validated_ids)) END;
     INSERT INTO private.pick_refresh_league_progress(path,revision,generation,league_id,scanned,saved,changed,priced,validated,
-      terminal_state,priced_revision_min,priced_revision_max,updated_at)
-    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,v_validated_count,NULL,
-      p_input_revision,p_input_revision,now());
+      validated_ids,terminal_state,priced_revision_min,priced_revision_max,updated_at)
+    VALUES(v_path,v_revision,v_generation,p_league_id,true,true,v_changed_count,v_priced_count,
+      CASE WHEN p_validated_ids IS NOT NULL THEN cardinality(v_ids) ELSE v_validated_count END,
+      v_ids,NULL,p_input_revision,p_input_revision,now());
   END IF;
   UPDATE private.pick_refresh_runs SET
     picks_changed=picks_changed+v_changed_count,priced=priced+v_priced_count,

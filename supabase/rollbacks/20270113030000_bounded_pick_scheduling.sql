@@ -97,6 +97,12 @@ DROP TRIGGER pick_coverage_invalidate_drafts_delete ON public.drafts;
 DROP TRIGGER pick_coverage_invalidate_roster_insert ON public.roster_players;
 DROP TRIGGER pick_coverage_invalidate_roster_update ON public.roster_players;
 DROP TRIGGER pick_coverage_invalidate_roster_delete ON public.roster_players;
+DROP TRIGGER pick_coverage_invalidate_totals_insert ON analytics.player_season_totals;
+DROP TRIGGER pick_coverage_invalidate_totals_update ON analytics.player_season_totals;
+DROP TRIGGER pick_coverage_invalidate_totals_delete ON analytics.player_season_totals;
+DROP TRIGGER pick_coverage_invalidate_game_stats_insert ON public.player_game_stats;
+DROP TRIGGER pick_coverage_invalidate_game_stats_update ON public.player_game_stats;
+DROP TRIGGER pick_coverage_invalidate_game_stats_delete ON public.player_game_stats;
 -- Restore the original dispatcher before dropping the monitoring function it used in the new version.
 -- Canonical SQL source for public.dispatch_work.
 -- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
@@ -254,7 +260,7 @@ DROP FUNCTION private.pick_source_coverage(uuid,text);
 DROP FUNCTION private.release_pick_prediction_refresh(text,boolean);
 DROP FUNCTION private.invalidate_pick_refresh_coverage();
 DROP FUNCTION private.pick_refresh_next_page(text,text,text,integer);
-DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer,integer);
+DROP FUNCTION private.note_pick_save(bigint,uuid,bigint,integer,integer,integer,uuid[]);
 DROP FUNCTION public.get_pick_prediction_inputs(uuid,text);
 DROP FUNCTION public.get_pick_slot_inputs(uuid,boolean);
 DROP FUNCTION public.complete_pick_prediction_refresh(text,bigint);

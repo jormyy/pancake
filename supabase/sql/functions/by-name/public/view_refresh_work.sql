@@ -25,11 +25,13 @@ BEGIN
   END IF;
   IF p_params->>'operation'='queue-trades' THEN
     PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
-    IF p_params ? 'sourceVersion' AND (
+    IF (p_params ? 'sourceVersion' AND (
       p_params->>'sourceVersion' IS NULL OR p_params->>'generation' IS NULL
       OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
       OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
-        WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')) THEN
+        WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')))
+      OR (p_params ? 'legacySourceVersion' AND NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+        WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')) THEN
       RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
     END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,

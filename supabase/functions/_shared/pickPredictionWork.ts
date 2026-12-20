@@ -79,8 +79,8 @@ function validatePricingInput(input: PickPredictionInput) {
   for (const pick of input.picks) {
     if (!pick || typeof pick.id !== 'string' || !Number.isInteger(pick.round) || pick.round < 1 || pick.round > 64
       || !Number.isInteger(pick.draftYear) || pick.draftYear < seasons - 100 || pick.draftYear > seasons + 50
-      || (pick.slot != null && (!Number.isInteger(pick.slot) || pick.slot < 1 || pick.slot > input.teamCount))
-      || (pick.slotOdds != null && (!Array.isArray(pick.slotOdds) || pick.slotOdds.length > input.teamCount))
+      || (pick.slot != null && (!Number.isInteger(pick.slot) || pick.slot < 1 || pick.slot > 1024))
+      || (pick.slotOdds != null && (!Array.isArray(pick.slotOdds) || pick.slotOdds.length > 1024))
       || (pick.bands != null && (!finiteNumber(pick.bands.early) || !finiteNumber(pick.bands.mid) || !finiteNumber(pick.bands.late)))) {
       throw new UnsupportedPickLeagueError(`Unsupported pick pricing dimensions for league ${input.leagueId}`)
     }
@@ -238,6 +238,7 @@ export async function repriceLeagueHistory(rpc: Rpc, leagueId: string, sourceVer
       p_league_id: leagueId, p_after: after === PICK_HISTORY_START ? null : after, p_limit: 128,
     }) as PickPredictionInput
     validatePricingInput(input)
+    if (!within() || (budget.cpuAvailable() && !budget.canContinue())) return await stop(retries)
     bytes += JSON.stringify(input).length
     if (!currentSource(input, sourceVersion)) return { updated, projected: 0, priced, bytes, stale: 'source' }
     if (!input.nextCursor) return { updated, projected: 0, priced, bytes }
