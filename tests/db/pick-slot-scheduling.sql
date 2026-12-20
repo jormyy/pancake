@@ -1179,22 +1179,36 @@ BEGIN
     AND NOT EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='pick-slot-projections'
       AND item.league_id=f.league_id AND item.payload->>'day'=day AND item.status='pending'),
     'a genuine current-only input correction resets the current stage, preserves history basis and queues one bounded recheck coordinator');
-  FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-slot-projections'
+    AND league_id IS NULL AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending';
+  UPDATE private.pick_refresh_league_progress SET decision='priced',stage='history',
+    stage_cursor='30000000-0000-4000-8000-000000000099',band_basis=private.pick_band_digest(f.league_id)
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   SELECT revision INTO rev_before FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   UPDATE public.leagues SET future_pick_years=future_pick_years+1 WHERE id=f.league_id;
   SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   SELECT decision,stage INTO decision_after,stage_after FROM private.pick_refresh_league_progress
     WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
-  PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
-    AND EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
-      AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending'),
-    'editing future_pick_years advances the revision, resets progress and wakes a bounded coordinator');
   FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
+  PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
+    AND 1=(SELECT count(*) FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+      AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending'),
+    'editing future_pick_years advances the revision, resets progress and wakes a fresh bounded coordinator');
+  UPDATE private.work_items SET status='succeeded',completed_at=now() WHERE kind='pick-slot-projections'
+    AND league_id IS NULL AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending';
+  UPDATE private.pick_refresh_league_progress SET decision='priced',stage='history',
+    stage_cursor='30000000-0000-4000-8000-000000000099',band_basis=private.pick_band_digest(f.league_id)
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
   SELECT revision INTO rev_before FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
   UPDATE public.draft_picks SET predicted_trade_value=COALESCE(predicted_trade_value,0)+5 WHERE id=current_pick;
   SELECT revision INTO rev_after FROM private.pick_refresh_league_revisions WHERE league_id=f.league_id;
-  PERFORM pg_temp.check_rules(rev_after=rev_before+1,
-    'editing a forecast-only pick input advances the revision independently');
+  SELECT decision,stage INTO decision_after,stage_after FROM private.pick_refresh_league_progress
+    WHERE path='daily' AND revision=day AND generation='' AND league_id=f.league_id;
+  FOR v_drain IN 1..50 LOOP EXIT WHEN private.drain_pick_refresh_recheck(32)=0; END LOOP;
+  PERFORM pg_temp.check_rules(rev_after=rev_before+1 AND decision_after IS NULL AND stage_after='current'
+    AND 1=(SELECT count(*) FROM private.work_items WHERE kind='pick-slot-projections' AND league_id IS NULL
+      AND payload->>'day'=day AND payload->>'coordinator'='true' AND status='pending'),
+    'editing a forecast-only pick input advances the revision independently, resets progress and wakes a fresh coordinator');
 END;
 $$;
 DO $$
