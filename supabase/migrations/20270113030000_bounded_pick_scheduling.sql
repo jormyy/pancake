@@ -1766,7 +1766,7 @@ DECLARE item private.work_items%ROWTYPE; v_source text; v_stage text:=COALESCE(p
   v_stored_total integer; v_same_basis boolean:=false; v_at_cap boolean:=false;
   v_same_position boolean:=false; v_defer_count integer:=0; v_defer_stored text;
   v_run_stage text; v_run_cursor uuid; v_ordinary boolean:=false; v_ordinary_count integer:=0;
-  v_ordinary_until timestamptz;
+  v_ordinary_until timestamptz; v_digest text;
 BEGIN
   IF v_stage NOT IN ('current','history') THEN
     RAISE EXCEPTION 'Unknown pick continuation stage.' USING ERRCODE='22023';
@@ -2039,14 +2039,18 @@ BEGIN
   IF NOT item.pick_saved AND NOT v_basis_reset AND NOT v_charged AND v_defer_stored IS NULL THEN
     v_ordinary:=true;
     IF progress.defer_exhausted THEN RETURN -1; END IF;
-    IF progress.defer_stage IS NOT DISTINCT FROM v_run_stage AND progress.defer_cursor IS NOT DISTINCT FROM v_run_cursor THEN
+    -- Compare one digest sample against the basis stored at the previous stop; a changed floor starts a new
+    -- consecutive-stop count and stores this same sample, so three stops on A plus one on B cannot exhaust B.
+    v_digest:=private.pick_band_digest(item.league_id);
+    IF progress.defer_stage IS NOT DISTINCT FROM v_run_stage AND progress.defer_cursor IS NOT DISTINCT FROM v_run_cursor
+      AND progress.defer_basis IS NOT DISTINCT FROM v_digest THEN
       v_ordinary_count:=COALESCE(progress.defer_count,0)+1;
     ELSE
       v_ordinary_count:=1;
     END IF;
     IF v_ordinary_count>3 THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
-        defer_count=3,defer_exhausted=true,defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
+        defer_count=3,defer_exhausted=true,defer_basis=v_digest,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
       RETURN -1;
@@ -2068,7 +2072,7 @@ BEGIN
     ELSIF v_ordinary THEN
       UPDATE private.pick_refresh_league_progress SET defer_stage=v_run_stage,defer_cursor=v_run_cursor,
         defer_count=v_ordinary_count,defer_until=v_ordinary_until,defer_exhausted=false,
-        defer_basis=private.pick_band_digest(item.league_id),updated_at=now()
+        defer_basis=v_digest,updated_at=now()
         WHERE path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
           AND revision=v_revision AND generation=v_generation AND league_id=item.league_id;
     END IF;
