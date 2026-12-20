@@ -48,7 +48,7 @@ BEGIN
         AND NOT (raw.decision='unresolved' AND raw.unsupported
           AND raw.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
             WHERE rev.league_id=raw.league_id),0))
-        AND NOT (raw.recovery_basis IS NOT NULL AND COALESCE(raw.decision,'unresolved')='unresolved' AND (
+        AND NOT (raw.recovery_basis IS NOT NULL AND (
           (raw.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
               COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
                 WHERE rev.league_id=raw.league_id),0)::text||':'||private.pick_band_digest(raw.league_id)||'|%'
@@ -66,8 +66,16 @@ BEGIN
     IF v_count>=v_limit THEN v_more_raw:=true; EXIT; END IF;
     v_last:=v_row.league_id; v_count:=v_count+1;
     IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
-      -- A refusal (capacity or an active same-league unit) must stay durable so bounded drainage retries it.
-      v_dirty:=true; v_repair:=true;
+      -- Only capacity/active refusals of a runnable league stay durable; exhausted recovery denials must not spin.
+      IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.league_id=v_row.league_id
+          AND active.kind=CASE WHEN p_path='source' THEN 'pick-predictions' ELSE 'pick-slot-projections' END
+          AND active.status IN ('pending','running','failed')
+          AND (CASE WHEN p_path='source' THEN active.payload->>'sourceVersion'=p_revision
+              AND COALESCE(active.payload->>'generation','')=COALESCE(p_generation,'')
+            ELSE active.payload->>'day'=p_revision END))
+        OR COALESCE((private.pick_recovery_allowance(p_path,p_revision,p_generation,v_row.league_id)->>'allowed')::boolean,false) THEN
+        v_dirty:=true; v_repair:=true;
+      END IF;
     END IF;
   END LOOP;
   IF p_path='daily' THEN

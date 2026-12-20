@@ -679,7 +679,7 @@ BEGIN
         AND NOT (raw.decision='unresolved' AND raw.unsupported
           AND raw.eligibility_revision>=COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
             WHERE rev.league_id=raw.league_id),0))
-        AND NOT (raw.recovery_basis IS NOT NULL AND COALESCE(raw.decision,'unresolved')='unresolved' AND (
+        AND NOT (raw.recovery_basis IS NOT NULL AND (
           (raw.recovery_basis LIKE p_revision||':'||COALESCE(p_generation,'')||':'||
               COALESCE((SELECT rev.revision FROM private.pick_refresh_league_revisions rev
                 WHERE rev.league_id=raw.league_id),0)::text||':'||private.pick_band_digest(raw.league_id)||'|%'
@@ -697,8 +697,16 @@ BEGIN
     IF v_count>=v_limit THEN v_more_raw:=true; EXIT; END IF;
     v_last:=v_row.league_id; v_count:=v_count+1;
     IF NOT private.pick_schedule_recheck(p_path,p_revision,p_generation,v_row.league_id) THEN
-      -- A refusal (capacity or an active same-league unit) must stay durable so bounded drainage retries it.
-      v_dirty:=true; v_repair:=true;
+      -- Only capacity/active refusals of a runnable league stay durable; exhausted recovery denials must not spin.
+      IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.league_id=v_row.league_id
+          AND active.kind=CASE WHEN p_path='source' THEN 'pick-predictions' ELSE 'pick-slot-projections' END
+          AND active.status IN ('pending','running','failed')
+          AND (CASE WHEN p_path='source' THEN active.payload->>'sourceVersion'=p_revision
+              AND COALESCE(active.payload->>'generation','')=COALESCE(p_generation,'')
+            ELSE active.payload->>'day'=p_revision END))
+        OR COALESCE((private.pick_recovery_allowance(p_path,p_revision,p_generation,v_row.league_id)->>'allowed')::boolean,false) THEN
+        v_dirty:=true; v_repair:=true;
+      END IF;
     END IF;
   END LOOP;
   IF p_path='daily' THEN
@@ -2616,7 +2624,8 @@ RETURNS bigint LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE base_key text; payload jsonb; v_id bigint; v_attempt integer; v_recovery integer;
   v_exhausted boolean:=false; v_active_other boolean; v_after uuid:=p_after; v_last uuid; v_more boolean:=false;
   v_page integer:=0; v_missing boolean:=false; v_seek_key text; v_seek_id bigint; v_seek_status text; v_run record;
-  v_exclude private.work_items%ROWTYPE; v_exclude_after uuid;
+  v_exclude private.work_items%ROWTYPE; v_exclude_after uuid; v_wrap_bound uuid; v_wrap_mode boolean:=false;
+  v_phase integer; v_seek_wrap boolean;
 BEGIN
   -- A seek continuation resumes after its own position even when it died, inheriting whether earlier pages were
   -- exhausted. A successful target callback (new or released Edge) resumes after that target while still running;
@@ -2628,10 +2637,13 @@ BEGIN
         v_exclude_after:=(v_exclude.payload->>'seekAfterTrade')::uuid;
         v_after:=COALESCE(v_after,v_exclude_after);
         v_exhausted:=COALESCE((v_exclude.payload->>'seekExhausted')::boolean,false);
+        v_wrap_bound:=NULLIF(v_exclude.payload->>'wrapBound','')::uuid;
+        v_wrap_mode:=COALESCE((v_exclude.payload->>'wrapScan')::boolean,false);
       ELSIF v_exclude.status='running' AND NULLIF(v_exclude.payload->>'targetTradeId','') IS NOT NULL
         AND EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=(v_exclude.payload->>'targetTradeId')::uuid
           AND h.formula_version=p_run) THEN
         v_after:=COALESCE(v_after,(v_exclude.payload->>'targetTradeId')::uuid);
+        v_wrap_bound:=v_after;
       END IF;
     END IF;
   END IF;
@@ -2644,15 +2656,25 @@ BEGIN
   END IF;
   FOR v_run IN
     WITH raw AS MATERIALIZED (
-      SELECT t.id FROM public.trades t WHERE (v_after IS NULL OR t.id>v_after)
-        AND t.status IN('pending','accepted','completed')
-      ORDER BY t.id LIMIT 129
+      SELECT phase,id FROM (
+        (SELECT 0 AS phase,t.id FROM public.trades t WHERE NOT v_wrap_mode AND (v_after IS NULL OR t.id>v_after)
+          AND t.status IN('pending','accepted','completed')
+        ORDER BY t.id LIMIT 129)
+        UNION ALL
+        (SELECT 1 AS phase,t.id FROM public.trades t WHERE v_wrap_bound IS NOT NULL
+          AND t.status IN('pending','accepted','completed')
+          AND ((v_wrap_mode AND t.id>v_after AND t.id<=v_wrap_bound)
+            OR (NOT v_wrap_mode AND t.id<=v_wrap_bound AND (v_after IS NULL OR t.id<v_after)))
+        ORDER BY t.id LIMIT 129)
+      ) phases ORDER BY phase,id
+    ), raw_trades AS MATERIALIZED (
+      SELECT id FROM raw
     ), identities AS (
       SELECT (item.payload->>'targetTradeId')::uuid AS target_trade_id,
         count(*) FILTER (WHERE item.key<>'reanalysis:'||p_run||':'||(item.payload->>'targetTradeId')) AS recovery_count,
         bool_or(item.status IN ('pending','running','failed')) AS active_any,
         bool_or(item.status IN ('pending','running','failed') AND item.id IS DISTINCT FROM p_exclude_work_id) AS active_other
-      FROM private.work_items item JOIN raw ON item.payload->>'targetTradeId'=raw.id::text
+      FROM private.work_items item JOIN raw_trades raw ON item.payload->>'targetTradeId'=raw.id::text
       WHERE item.kind='trade-estimate' AND item.payload->>'runVersion'=p_run
         AND item.key IN ('reanalysis:'||p_run||':'||(item.payload->>'targetTradeId'),
           'reanalysis:'||p_run||':'||(item.payload->>'targetTradeId')||':recovery:1',
@@ -2664,13 +2686,14 @@ BEGIN
       NOT EXISTS(SELECT 1 FROM public.trade_estimate_history h WHERE h.trade_id=raw.id AND h.formula_version=p_run) AS missing,
       COALESCE(identities.recovery_count,0)::integer AS attempt_count,
       COALESCE(identities.active_any,false) AS active_any,
-      COALESCE(identities.active_other,false) AS active_other
+      COALESCE(identities.active_other,false) AS active_other,
+      raw.phase
     FROM raw LEFT JOIN identities ON identities.target_trade_id=raw.id
-    ORDER BY raw.id
+    ORDER BY raw.phase,raw.id
   LOOP
     v_page:=v_page+1;
     IF v_page>128 THEN v_more:=true; EXIT; END IF;
-    v_last:=v_run.id;
+    v_last:=v_run.id; v_phase:=v_run.phase;
     IF v_run.missing THEN
       v_missing:=true;
       v_attempt:=v_run.attempt_count;
@@ -2695,23 +2718,29 @@ BEGIN
     END IF;
   END LOOP;
   IF v_more AND v_last IS NOT NULL THEN
-    v_seek_key:='reanalysis-seek:'||p_run||':'||v_last::text;
+    v_seek_wrap:=v_wrap_bound IS NOT NULL AND v_last<=v_wrap_bound;
+    v_seek_key:='reanalysis-seek:'||p_run||':'||
+      CASE WHEN v_wrap_bound IS NOT NULL THEN 'wrap:'||v_wrap_bound::text||':' END||v_last::text;
     SELECT item.id,item.status INTO v_seek_id,v_seek_status FROM private.work_items item
       WHERE item.kind='trade-estimate' AND item.key=v_seek_key;
     IF FOUND THEN
       IF v_seek_status IN ('pending','running','failed') THEN RETURN 1; END IF;
-      -- A completed or dead continuation is reusable by a later run; keeping its deterministic key supports
-      -- released workers while reactivation lets new trades beyond earlier pages make progress.
+      IF v_seek_status='dead' THEN RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END; END IF;
+      -- A completed continuation is reusable by a later run without resurrecting dead or exhausted work.
       UPDATE private.work_items SET status='pending',attempts=0,lease_token=NULL,lease_until=NULL,
         invocation_key=NULL,last_error=NULL,due_at=now(),completed_at=NULL,
         payload=jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
           'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted)
-        WHERE id=v_seek_id AND status IN ('succeeded','dead');
+          ||CASE WHEN v_wrap_bound IS NOT NULL THEN jsonb_build_object('wrapBound',v_wrap_bound::text,
+            'wrapScan',v_seek_wrap) ELSE '{}'::jsonb END
+        WHERE id=v_seek_id AND status='succeeded';
       RETURN 1;
     END IF;
     v_seek_id:=private.work_enqueue('trade-estimate',v_seek_key,now(),
       jsonb_build_object('reanalysisVersion','onenumber-trade-curve-v6','runVersion',p_run,
-        'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted));
+        'seekAfterTrade',v_last::text,'seekExhausted',v_exhausted)
+        ||CASE WHEN v_wrap_bound IS NOT NULL THEN jsonb_build_object('wrapBound',v_wrap_bound::text,
+          'wrapScan',v_seek_wrap) ELSE '{}'::jsonb END);
     IF v_seek_id IS NULL THEN RETURN CASE WHEN v_exhausted THEN -1 ELSE 0 END; END IF;
     RETURN 1;
   END IF;
@@ -5529,6 +5558,17 @@ BEGIN
   v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,''));
   -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
   IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
+    -- A pass that is already running, restarting or published is returned without enqueueing duplicate work.
+    IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+        AND active.id IS DISTINCT FROM v_caller AND active.status IN ('pending','running','failed')
+        AND active.payload->>'seasonId'=p_season_id::text
+        AND (active.payload->>'scanPass'=v_pass OR active.payload->>'scanPass' IS NULL)
+        AND COALESCE(active.payload->>'parentWorkId','') IS DISTINCT FROM v_caller::text)
+      OR (p_model IS NOT NULL AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+        WHERE scans.league_season_id=p_season_id AND scans.source_version=source_version
+          AND scans.model_version=p_model AND scans.next_change_at>now())) THEN
+      RETURN jsonb_build_object('queued',0,'restarted',true);
+    END IF;
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'parentWorkId'-'pageFingerprints'-'pageAfter')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
         'scanPass',v_pass,'scanModel',p_model,'restartPass',v_pass);
@@ -5537,7 +5577,7 @@ BEGIN
       SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
         WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
       IF FOUND THEN
-        IF v_existing_status IN ('pending','running','failed') THEN
+        IF v_existing_status IN ('pending','running','failed','succeeded') THEN
           RETURN jsonb_build_object('queued',0,'restarted',true);
         END IF;
         CONTINUE;

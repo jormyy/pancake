@@ -142,11 +142,19 @@ CREATE TEMP TABLE pick_rollback_days ON COMMIT DROP AS
 SELECT DISTINCT run.revision AS day,league.id AS league_id
 FROM private.pick_refresh_runs run
 JOIN public.leagues league ON league.deleted_at IS NULL
+LEFT JOIN private.pick_refresh_league_progress progress ON progress.path='daily'
+  AND progress.revision=run.revision AND progress.generation='' AND progress.league_id=league.id
 WHERE run.path='daily' AND run.completed_at IS NULL AND run.revision ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
   AND run.revision<=(now() AT TIME ZONE 'America/New_York')::date::text
   AND EXISTS(SELECT 1 FROM public.league_seasons season WHERE season.league_id=league.id)
   AND EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=league.id AND NOT pick.is_used)
-  AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done';
+  AND (
+    (progress.league_id IS NOT NULL
+      AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done')
+    OR (progress.league_id IS NULL AND NOT run.scan_complete
+      AND (run.entrant_after IS NULL OR league.id>run.entrant_after)
+      AND COALESCE((private.pick_league_state('daily',run.revision,'',league.id)->>'state'),'missing')<>'done')
+  );
 UPDATE private.work_items item SET status='pending',due_at=now(),attempts=0,completed_at=NULL,
   lease_token=NULL,lease_until=NULL,invocation_key=NULL,last_error=NULL,
   payload=jsonb_build_object('leagueId',owed.league_id,'day',owed.day)

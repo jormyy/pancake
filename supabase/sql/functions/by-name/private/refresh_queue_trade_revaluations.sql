@@ -36,6 +36,17 @@ BEGIN
   v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(source_version,''));
   -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
   IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
+    -- A pass that is already running, restarting or published is returned without enqueueing duplicate work.
+    IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+        AND active.id IS DISTINCT FROM v_caller AND active.status IN ('pending','running','failed')
+        AND active.payload->>'seasonId'=p_season_id::text
+        AND (active.payload->>'scanPass'=v_pass OR active.payload->>'scanPass' IS NULL)
+        AND COALESCE(active.payload->>'parentWorkId','') IS DISTINCT FROM v_caller::text)
+      OR (p_model IS NOT NULL AND EXISTS(SELECT 1 FROM private.trade_revaluation_scans scans
+        WHERE scans.league_season_id=p_season_id AND scans.source_version=source_version
+          AND scans.model_version=p_model AND scans.next_change_at>now())) THEN
+      RETURN jsonb_build_object('queued',0,'restarted',true);
+    END IF;
     v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'parentWorkId'-'pageFingerprints'-'pageAfter')
       ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
         'scanPass',v_pass,'scanModel',p_model,'restartPass',v_pass);
@@ -44,7 +55,7 @@ BEGIN
       SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
         WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
       IF FOUND THEN
-        IF v_existing_status IN ('pending','running','failed') THEN
+        IF v_existing_status IN ('pending','running','failed','succeeded') THEN
           RETURN jsonb_build_object('queued',0,'restarted',true);
         END IF;
         CONTINUE;
