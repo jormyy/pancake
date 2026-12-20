@@ -145,6 +145,39 @@ BEGIN
     INTO updated,priced_count,validated_count,validated_ids;
   PERFORM set_config('pancake.pick_slot_refresh','',true);
   PERFORM private.note_pick_save(p_work_id,p_league_id,COALESCE(p_eligibility_revision,v_revision),updated,priced_count,validated_count,validated_ids,v_band_basis,'history');
+  -- Record the completed-history basis only after the final page, and only while the whole pass stayed on one
+  -- coherent pricing revision and basis. Any later slot, use, team, model, season, source or band change makes
+  -- the digest differ, so the next daily run pages affected history again.
+  IF NOT EXISTS(SELECT 1 FROM public.draft_picks pick WHERE pick.league_id=p_league_id
+    AND pick.round BETWEEN 1 AND 3 AND pick.is_used
+    AND pick.id>COALESCE((SELECT (row->>'id')::uuid FROM jsonb_array_elements(p_price_rows) row
+      ORDER BY (row->>'id')::uuid DESC LIMIT 1),
+      '00000000-0000-0000-0000-000000000000'::uuid)) AND EXISTS(
+      SELECT 1 FROM private.pick_refresh_league_progress progress
+      JOIN private.work_items item ON item.id=p_work_id AND item.league_id=p_league_id
+      WHERE progress.league_id=p_league_id AND progress.path=CASE WHEN item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND progress.revision=CASE WHEN item.kind='pick-slot-projections' THEN item.payload->>'day' ELSE item.payload->>'sourceVersion' END
+        AND progress.generation=CASE WHEN item.kind='pick-slot-projections' THEN '' ELSE COALESCE(item.payload->>'generation','') END
+        AND progress.saved AND progress.band_basis IS DISTINCT FROM 'reset'
+        AND progress.priced_revision_min IS NOT NULL AND progress.priced_revision_min=progress.priced_revision_max) THEN
+    INSERT INTO private.pick_slot_refresh_marks AS mark(league_id,read_at,source_version,revision,updated,picks_changed,refreshed_at,history_basis)
+    SELECT p_league_id,COALESCE((SELECT mark.read_at FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id),'-infinity'::timestamptz),
+      p_source_version,COALESCE((SELECT revision FROM private.pick_refresh_league_revisions WHERE league_id=p_league_id),0),0,0,now(),
+      md5(concat_ws(':',p_source_version,(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+        'slot-sim-v1',(SELECT season.season_year FROM public.league_seasons season WHERE season.league_id=p_league_id
+          ORDER BY season.is_current DESC,season.season_year DESC LIMIT 1),
+        (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+          FROM public.get_dynasty_pick_values(p_league_id) value),
+        (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
+            COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
+          FROM public.draft_picks pick LEFT JOIN LATERAL (
+            SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+            WHERE draft_slot.draft_pick_id=pick.id
+              AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+            ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+          WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
+    ON CONFLICT(league_id) DO UPDATE SET history_basis=EXCLUDED.history_basis;
+  END IF;
   IF updated>0 THEN
     INSERT INTO private.live_hint_broadcasts AS pending(transaction_id,topic,changes)
       VALUES(pg_current_xact_id(),'l1:league:'||p_league_id::text,jsonb_build_array(jsonb_build_object(

@@ -37,6 +37,27 @@ BEGIN
     END LOOP;
   END IF;
   pricing:=private.pick_pricing_inputs(p_league_id,p_scope=>CASE WHEN p_include_history THEN 'all' ELSE 'current' END);
+  -- Daily history may be skipped only when the persisted completed-history basis matches every real-slot,
+  -- use, team-count, model, season, source and effective-band input that page pricing depends on.
+  DECLARE v_history_basis text;
+  BEGIN
+    SELECT md5(concat_ws(':',pricing->>'sourceVersion',(SELECT count(*) FROM public.league_members WHERE league_id=p_league_id),
+      'slot-sim-v1',season.season_year,
+      (SELECT md5(COALESCE(string_agg(concat_ws(':',draft_year,round,tier,trade_value),'|' ORDER BY draft_year,round,tier),''))
+        FROM public.get_dynasty_pick_values(p_league_id) value),
+      (SELECT md5(COALESCE(string_agg(concat_ws(':',pick.id,pick.season_year,pick.round,pick.is_used,
+          COALESCE(slot.pick_in_round::text,'-')),'|' ORDER BY pick.id),''))
+        FROM public.draft_picks pick LEFT JOIN LATERAL (
+          SELECT draft_slot.pick_in_round FROM public.snake_draft_picks draft_slot
+          WHERE draft_slot.draft_pick_id=pick.id
+            AND NOT EXISTS(SELECT 1 FROM public.drafts room WHERE room.id=draft_slot.draft_id AND room.is_mock)
+          ORDER BY draft_slot.picked_at DESC NULLS LAST,draft_slot.id LIMIT 1) slot ON true
+        WHERE pick.league_id=p_league_id AND pick.round BETWEEN 1 AND 3 AND pick.is_used)))
+      INTO v_history_basis;
+    pricing:=pricing||jsonb_build_object('historyCurrent',NOT p_include_history AND EXISTS(
+      SELECT 1 FROM private.pick_slot_refresh_marks mark WHERE mark.league_id=p_league_id
+        AND mark.history_basis=v_history_basis));
+  END;
   -- readAt orders projections: save_pick_slot_projections keeps one only while no projection read later is saved.
   RETURN jsonb_build_object('leagueId',p_league_id,'seasonYear',season.season_year,'today',today,'readAt',now(),
     'pricing',pricing,

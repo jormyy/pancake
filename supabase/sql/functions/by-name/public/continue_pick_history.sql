@@ -64,8 +64,6 @@ BEGIN
             AND existing.status IN ('succeeded','pending','running','failed')
             AND NOT COALESCE((existing.payload->>'supersededByReset')::boolean,false)
             AND existing.payload->>'historyStage'='history'
-            AND existing.payload->>'fromWorkId'=p_work_id::text
-            AND COALESCE((existing.payload->>'historyRetries')::integer,0)=v_retries
             AND COALESCE(NULLIF(existing.payload->>'historyAfter','')::uuid,'00000000-0000-0000-0000-000000000000'::uuid)
               =COALESCE(progress.stage_cursor,'00000000-0000-0000-0000-000000000000'::uuid)
             AND (item.kind='pick-slot-projections' AND existing.payload->>'day'=v_revision
