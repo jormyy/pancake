@@ -80,7 +80,7 @@ BEGIN
   v_work:=private.pick_work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
     jsonb_build_object('sourceVersion',v_source,'generation',v_generation),NULL);
   IF v_work IS NULL THEN
-    UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1
+    UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
       WHERE path='source' AND revision=v_source AND completed_at IS NULL AND rearmed_at IS NULL;
     PERFORM private.flush_pick_refresh_recheck('source',v_source,v_generation);
   END IF;

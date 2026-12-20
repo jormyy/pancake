@@ -28,8 +28,9 @@ export async function refreshTradeWork(body: TradeWork): Promise<{ result: Recor
       p_params: { operation: 'queue-trades', ...body, modelVersion: DYNASTY_TRADE_MODEL_VERSION } as unknown as Json,
     })
     if (error) throw error
-    const queued = data as { queued?: number; stale?: boolean; busy?: boolean; hasMore?: boolean }
+    const queued = data as { queued?: number; stale?: boolean; busy?: boolean; hasMore?: boolean; exhausted?: boolean; message?: string }
     if (queued?.stale) throw new Error('Superseded source publication')
+    if (queued?.exhausted) throw new Error(String(queued.message ?? 'trade-revaluation-scan-exhausted: retry capacity exhausted'))
     return { result: { queued: Number(queued?.queued ?? 0), ...(queued?.hasMore ? { hasMore: true } : {}) },
       rowsAffected: Number(queued?.queued ?? 0) }
   }

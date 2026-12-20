@@ -102,7 +102,7 @@ BEGIN
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('day',run_day,'coordinator',true,'fromWorkId',COALESCE(parent,0),'after',run.scan_after),NULL::uuid);
     IF work IS NULL THEN
-      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+      UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
         WHERE path='daily' AND revision=run_day::text;
     END IF;
   END IF;

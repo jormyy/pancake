@@ -1794,7 +1794,7 @@ BEGIN
       CASE WHEN available=0 THEN now()+interval '1 minute' ELSE now() END,
       jsonb_build_object('day',run_day,'coordinator',true,'fromWorkId',COALESCE(parent,0),'after',run.scan_after),NULL::uuid);
     IF work IS NULL THEN
-      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+      UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
         WHERE path='daily' AND revision=run_day::text;
     END IF;
   END IF;
@@ -1890,7 +1890,7 @@ BEGIN
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'coordinator',true,
         'fromWorkId',COALESCE(parent,0),'after',run.scan_after),NULL::uuid);
     IF work IS NULL THEN
-      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+      UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
         WHERE path='source' AND revision=p_source_version AND generation=v_generation;
     END IF;
   END IF;
@@ -4432,17 +4432,7 @@ BEGIN
   IF v_item.kind='trade-revaluation-scan' AND p_error LIKE 'trade-revaluation-scan-exhausted:%' THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),last_error=left(p_error,4000)
       WHERE id=v_item.id;
-    v_item.status:='dead'; v_scan_exhausted:=true;
-    INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-      VALUES('trade-revaluation-scan','failed',now(),now(),0,left(p_error,4000));
-    IF v_item.payload->>'sourcePublication'='true' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
-      UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),
-        alert_notified_at=CASE WHEN run.alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE run.alert_notified_at END,
-        updated_at=now()
-        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
-          AND run.generation=COALESCE(v_item.payload->>'generation','')
-          AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
-    END IF;
+    v_item.status:='dead'; v_item.last_error:=left(p_error,4000); v_scan_exhausted:=true;
   END IF;
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
@@ -4452,7 +4442,20 @@ BEGIN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
-    v_item.status:='dead'; v_scan_exhausted:=true;
+    v_item.status:='dead'; v_item.last_error:=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted');
+    v_scan_exhausted:=true;
+  END IF;
+  IF v_scan_exhausted THEN
+    INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+      VALUES('trade-revaluation-scan','failed',now(),now(),0,COALESCE(v_item.last_error,'Trade revaluation scan retry capacity is exhausted'));
+    IF v_item.payload->>'sourcePublication'='true' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+      UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),
+        alert_notified_at=CASE WHEN run.alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE run.alert_notified_at END,
+        updated_at=now()
+        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
+    END IF;
   END IF;
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
   -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
@@ -4588,7 +4591,7 @@ BEGIN
         END IF;
       END IF;
       IF v_queued IS NULL THEN
-        UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
           WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
             AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
             AND (v_item.kind='pick-slot-projections' OR generation=COALESCE(v_item.payload->>'generation',''));
@@ -4597,10 +4600,12 @@ BEGIN
   END IF;
   IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NOT NULL THEN
     -- One shared completion rule: requeue this league through the effective basis when evidence is missing or stale,
-    -- then close the day only when a bounded reconciliation page proves every league complete.
+    -- then close the day only after finished admission and a bounded reconciliation page proves every league complete.
     PERFORM private.pick_schedule_recheck('daily',v_item.payload->>'day','',v_item.league_id);
-    IF NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-      AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
+    IF EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily'
+        AND run.revision=v_item.payload->>'day' AND run.scan_complete)
+      AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
+        AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
       IF private.pick_reconcile_page('daily',v_item.payload->>'day','',32) THEN
         UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
           WHERE run.path='daily' AND run.revision=v_item.payload->>'day'
@@ -5204,7 +5209,7 @@ BEGIN
   v_work:=private.pick_work_enqueue('pick-predictions','source:'||v_source||':'||v_generation||':root',now(),
     jsonb_build_object('sourceVersion',v_source,'generation',v_generation),NULL);
   IF v_work IS NULL THEN
-    UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1
+    UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
       WHERE path='source' AND revision=v_source AND completed_at IS NULL AND rearmed_at IS NULL;
     PERFORM private.flush_pick_refresh_recheck('source',v_source,v_generation);
   END IF;
@@ -5255,7 +5260,7 @@ BEGIN
             AND (item.key=v_key OR (item.payload->>'day'=v_key AND item.status IN ('pending','running','failed')))) THEN
             v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
             IF v_work IS NULL THEN
-              UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+              UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
                 WHERE path='daily' AND revision=v_key;
             END IF;
           END IF;
@@ -5527,12 +5532,25 @@ DECLARE queued integer:=0; selected_league uuid; source_version text; page_finge
   v_generation text:=COALESCE(p_context->>'generation','');
   v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
   v_busy_existing boolean:=false; v_page_key text; v_marked integer:=0; v_pass text; v_item_pass text:=NULLIF(p_context->>'scanPass',''); v_owner_live boolean; v_consumed_other boolean;
+  v_header_key text:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-key','');
+  v_resolved_lease text; v_message text;
 BEGIN
-  -- A queued worker must present its own live lease before any scan mutation; legacy direct callers have no workId.
+  -- A queued worker must present its own live lease before any scan mutation; a pre-upgrade worker carries only
+  -- the invocation header, which is resolved and locked to its exact live scan and season before any write.
+  IF v_caller IS NULL AND v_header_key IS NOT NULL THEN
+    SELECT item.id,item.lease_token::text INTO v_caller,v_resolved_lease
+      FROM private.work_items item WHERE item.invocation_key::text=v_header_key
+        AND item.kind='trade-revaluation-scan' AND item.status='running'
+        AND item.lease_until>clock_timestamp() AND item.payload->>'seasonId'=p_season_id::text
+      FOR UPDATE;
+    IF v_caller IS NULL THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+  END IF;
   IF v_caller IS NOT NULL THEN
     PERFORM 1 FROM private.work_items item WHERE item.id=v_caller AND item.kind='trade-revaluation-scan'
       AND item.status='running' AND item.lease_until>clock_timestamp()
-      AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+      AND ((v_resolved_lease IS NOT NULL AND item.lease_token::text=v_resolved_lease)
+        OR (v_resolved_lease IS NULL AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+          AND (v_header_key IS NULL OR item.invocation_key::text=v_header_key)))
       AND item.payload->>'seasonId'=p_season_id::text FOR UPDATE;
     IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
   END IF;
@@ -5651,8 +5669,17 @@ BEGIN
         DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
         RETURN jsonb_build_object('queued',queued,'busy',true);
       END IF;
-      RAISE EXCEPTION 'trade-revaluation-scan-exhausted: season % has no retry capacity',p_season_id
-        USING ERRCODE='PT409';
+      v_message:='trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity';
+      IF v_caller IS NULL THEN
+        RAISE EXCEPTION '%',v_message USING ERRCODE='PT409';
+      END IF;
+      -- Persist attempt-bound exhaustion on the caller before returning so a lost finish acknowledgement still
+      -- settles terminally from durable evidence when the lease expires; the Edge worker still raises the error.
+      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('scanExhausted',true,
+          'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',item.attempts,
+          'scanExhaustedLease',item.lease_token::text,'last_error',v_message)
+        WHERE item.id=v_caller;
+      RETURN jsonb_build_object('queued',queued,'busy',false,'exhausted',true,'message',v_message);
     END IF;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',queued,'busy',true);

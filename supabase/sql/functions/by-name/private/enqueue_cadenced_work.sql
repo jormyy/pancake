@@ -40,7 +40,7 @@ BEGIN
             AND (item.key=v_key OR (item.payload->>'day'=v_key AND item.status IN ('pending','running','failed')))) THEN
             v_work:=private.pick_work_enqueue(v_kind.kind,v_key,p_now,v_payload,NULL::uuid);
             IF v_work IS NULL THEN
-              UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+              UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
                 WHERE path='daily' AND revision=v_key;
             END IF;
           END IF;

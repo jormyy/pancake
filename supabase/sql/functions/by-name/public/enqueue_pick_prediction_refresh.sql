@@ -85,7 +85,7 @@ BEGIN
       jsonb_build_object('sourceVersion',p_source_version,'generation',v_generation,'coordinator',true,
         'fromWorkId',COALESCE(parent,0),'after',run.scan_after),NULL::uuid);
     IF work IS NULL THEN
-      UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+      UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
         WHERE path='source' AND revision=p_source_version AND generation=v_generation;
     END IF;
   END IF;

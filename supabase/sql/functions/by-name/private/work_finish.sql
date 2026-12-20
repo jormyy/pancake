@@ -35,17 +35,7 @@ BEGIN
   IF v_item.kind='trade-revaluation-scan' AND p_error LIKE 'trade-revaluation-scan-exhausted:%' THEN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),last_error=left(p_error,4000)
       WHERE id=v_item.id;
-    v_item.status:='dead'; v_scan_exhausted:=true;
-    INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
-      VALUES('trade-revaluation-scan','failed',now(),now(),0,left(p_error,4000));
-    IF v_item.payload->>'sourcePublication'='true' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
-      UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),
-        alert_notified_at=CASE WHEN run.alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE run.alert_notified_at END,
-        updated_at=now()
-        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
-          AND run.generation=COALESCE(v_item.payload->>'generation','')
-          AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
-    END IF;
+    v_item.status:='dead'; v_item.last_error:=left(p_error,4000); v_scan_exhausted:=true;
   END IF;
   IF v_item.kind='trade-revaluation-scan' AND COALESCE((v_item.payload->>'scanExhausted')::boolean,false)
     AND v_item.payload->>'scanExhaustedSeason'=v_item.payload->>'seasonId'
@@ -55,7 +45,20 @@ BEGIN
     UPDATE private.work_items SET status='dead',completed_at=COALESCE(completed_at,now()),
       last_error=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted')
       WHERE id=v_item.id;
-    v_item.status:='dead'; v_scan_exhausted:=true;
+    v_item.status:='dead'; v_item.last_error:=COALESCE(NULLIF(v_item.payload->>'last_error',''),'Trade revaluation scan retry capacity is exhausted');
+    v_scan_exhausted:=true;
+  END IF;
+  IF v_scan_exhausted THEN
+    INSERT INTO public.sync_runs(function_name,status,started_at,finished_at,rows_affected,error)
+      VALUES('trade-revaluation-scan','failed',now(),now(),0,COALESCE(v_item.last_error,'Trade revaluation scan retry capacity is exhausted'));
+    IF v_item.payload->>'sourcePublication'='true' AND NULLIF(v_item.payload->>'sourceVersion','') IS NOT NULL THEN
+      UPDATE private.pick_refresh_runs run SET alert_state='source-completion-exhausted',alerted_at=now(),
+        alert_notified_at=CASE WHEN run.alert_state IS DISTINCT FROM 'source-completion-exhausted' THEN NULL ELSE run.alert_notified_at END,
+        updated_at=now()
+        WHERE run.path='source' AND run.revision=v_item.payload->>'sourceVersion'
+          AND run.generation=COALESCE(v_item.payload->>'generation','')
+          AND run.alert_state IS DISTINCT FROM 'source-completion-exhausted';
+    END IF;
   END IF;
   -- A keyed owner finishing ends its invocation: attached unkeyed children sharing its token cannot later run
   -- headerless against a lease whose owner is gone. Finish each through the ordinary failure path so it keeps
@@ -191,7 +194,7 @@ BEGIN
         END IF;
       END IF;
       IF v_queued IS NULL THEN
-        UPDATE private.pick_refresh_runs SET recheck_seq=recheck_seq+1,updated_at=now()
+        UPDATE private.pick_refresh_runs SET coordinator_retry_pending=true,updated_at=now()
           WHERE path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
             AND revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
             AND (v_item.kind='pick-slot-projections' OR generation=COALESCE(v_item.payload->>'generation',''));
@@ -200,10 +203,12 @@ BEGIN
   END IF;
   IF v_item.status IN ('succeeded','dead') AND v_item.kind='pick-slot-projections' AND v_item.league_id IS NOT NULL THEN
     -- One shared completion rule: requeue this league through the effective basis when evidence is missing or stale,
-    -- then close the day only when a bounded reconciliation page proves every league complete.
+    -- then close the day only after finished admission and a bounded reconciliation page proves every league complete.
     PERFORM private.pick_schedule_recheck('daily',v_item.payload->>'day','',v_item.league_id);
-    IF NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
-      AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
+    IF EXISTS(SELECT 1 FROM private.pick_refresh_runs run WHERE run.path='daily'
+        AND run.revision=v_item.payload->>'day' AND run.scan_complete)
+      AND NOT EXISTS(SELECT 1 FROM private.work_items pending WHERE pending.kind=v_item.kind
+        AND pending.status IN ('pending','running','failed') AND pending.payload->>'day'=v_item.payload->>'day') THEN
       IF private.pick_reconcile_page('daily',v_item.payload->>'day','',32) THEN
         UPDATE private.pick_refresh_runs run SET completed_at=now(),updated_at=now()
           WHERE run.path='daily' AND run.revision=v_item.payload->>'day'

@@ -11,12 +11,25 @@ DECLARE queued integer:=0; selected_league uuid; source_version text; page_finge
   v_generation text:=COALESCE(p_context->>'generation','');
   v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
   v_busy_existing boolean:=false; v_page_key text; v_marked integer:=0; v_pass text; v_item_pass text:=NULLIF(p_context->>'scanPass',''); v_owner_live boolean; v_consumed_other boolean;
+  v_header_key text:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-key','');
+  v_resolved_lease text; v_message text;
 BEGIN
-  -- A queued worker must present its own live lease before any scan mutation; legacy direct callers have no workId.
+  -- A queued worker must present its own live lease before any scan mutation; a pre-upgrade worker carries only
+  -- the invocation header, which is resolved and locked to its exact live scan and season before any write.
+  IF v_caller IS NULL AND v_header_key IS NOT NULL THEN
+    SELECT item.id,item.lease_token::text INTO v_caller,v_resolved_lease
+      FROM private.work_items item WHERE item.invocation_key::text=v_header_key
+        AND item.kind='trade-revaluation-scan' AND item.status='running'
+        AND item.lease_until>clock_timestamp() AND item.payload->>'seasonId'=p_season_id::text
+      FOR UPDATE;
+    IF v_caller IS NULL THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+  END IF;
   IF v_caller IS NOT NULL THEN
     PERFORM 1 FROM private.work_items item WHERE item.id=v_caller AND item.kind='trade-revaluation-scan'
       AND item.status='running' AND item.lease_until>clock_timestamp()
-      AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+      AND ((v_resolved_lease IS NOT NULL AND item.lease_token::text=v_resolved_lease)
+        OR (v_resolved_lease IS NULL AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+          AND (v_header_key IS NULL OR item.invocation_key::text=v_header_key)))
       AND item.payload->>'seasonId'=p_season_id::text FOR UPDATE;
     IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
   END IF;
@@ -135,8 +148,17 @@ BEGIN
         DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
         RETURN jsonb_build_object('queued',queued,'busy',true);
       END IF;
-      RAISE EXCEPTION 'trade-revaluation-scan-exhausted: season % has no retry capacity',p_season_id
-        USING ERRCODE='PT409';
+      v_message:='trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity';
+      IF v_caller IS NULL THEN
+        RAISE EXCEPTION '%',v_message USING ERRCODE='PT409';
+      END IF;
+      -- Persist attempt-bound exhaustion on the caller before returning so a lost finish acknowledgement still
+      -- settles terminally from durable evidence when the lease expires; the Edge worker still raises the error.
+      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('scanExhausted',true,
+          'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',item.attempts,
+          'scanExhaustedLease',item.lease_token::text,'last_error',v_message)
+        WHERE item.id=v_caller;
+      RETURN jsonb_build_object('queued',queued,'busy',false,'exhausted',true,'message',v_message);
     END IF;
     DELETE FROM private.trade_revaluation_scan_consumptions WHERE league_season_id=p_season_id;
     RETURN jsonb_build_object('queued',queued,'busy',true);
