@@ -3,30 +3,41 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TeamRosterScreen from '@/components/screens/modals/team-roster'
+import { storedDraftYear } from '@/lib/picks'
 import type { RosterPlayer } from '@/lib/roster'
+import type { TradePickItem } from '@/lib/trades'
 
 const mocks = vi.hoisted(() => ({
     context: {
-        current: { id: 'own-member' } as { id: string } | null,
+        current: { id: 'own-member', team_name: 'Own Team' } as { id: string; team_name?: string | null } | null,
         currentLeague: { id: 'league-a' } as { id: string; roster_size?: number; ir_slots?: number; taxi_slots?: number } | null,
         membershipStatus: 'available', refresh: vi.fn(),
     },
-    params: { memberId: 'other-member', teamName: 'Other team' },
-    changeListener: null as ((change: { topic: string; scopes: { member_id?: string }[] | null; details?: { resource: string; season_id: string }[] }) => void) | null,
+    params: { memberId: 'other-member', teamName: 'Other team' } as { memberId: string; teamName?: string },
+    changeListener: null as ((change: {
+        topic: string
+        scopes: { member_id?: string }[] | null
+        details?: { resource: string; season_id: string; member_id?: string }[] | null
+        changes?: { topic: string; scope?: { topics?: string[] } }[]
+    }) => void) | null,
     getRoster: vi.fn(),
+    getPicks: vi.fn(),
     getStats: vi.fn(),
 }))
 vi.mock('@/lib/session-cache-registry', async original => ({ ...await original<typeof import('@/lib/session-cache-registry')>(), sessionOwner: () => 'account' }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { leagueId: string; params: { targetMemberId: string } }) => {
     const roster = await mocks.getRoster(scope.params.targetMemberId, scope.leagueId)
+    const picks = await mocks.getPicks(scope.params.targetMemberId, scope.leagueId)
     const stats = await mocks.getStats()
-    return { roster, avgMap: Object.fromEntries(stats.avgMap), avgStatsMap: Object.fromEntries(stats.avgStatsMap) }
+    return { roster, picks, avgMap: Object.fromEntries(stats.avgMap), avgStatsMap: Object.fromEntries(stats.avgStatsMap) }
 } }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'ios' },
+    NativeModules: { BlobModule: null },
     View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     StyleSheet: { create: (styles: unknown) => styles },
 }))
+vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
 vi.mock('expo-router', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => mocks.context }))
 vi.mock('@/lib/league-changes', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/league-changes')>(), listenForLeagueChanges: (_league: string, listener: typeof mocks.changeListener) => {
@@ -36,7 +47,11 @@ vi.mock('@/lib/league', () => ({ isTradingClosed: () => false }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.getRoster }))
 vi.mock('@/lib/roster-stats', () => ({ EMPTY_AVG_MAP: new Map(), EMPTY_STATS_MAP: new Map(), getRosterStatsMaps: mocks.getStats }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@/components/roster/RosterItems', () => ({ ReadOnlyRosterPlayerItem: 'RosterPlayer', RosterSectionBand: 'RosterSectionBand' }))
+vi.mock('@/components/roster/RosterItems', () => ({
+    ReadOnlyRosterPlayerItem: 'RosterPlayer',
+    RosterPickItem: 'RosterPickItem',
+    RosterSectionBand: 'RosterSectionBand',
+}))
 vi.mock('@/components/ui', () => ({
     Button: 'Button', LoadingState: 'LoadingState', Page: 'Page', PageHeader: 'PageHeader', ErrorBanner: 'ErrorBanner',
     usePageMetrics: () => ({ padX: 16, compact: false }),
@@ -57,11 +72,13 @@ describe('team roster read recovery', () => {
     beforeEach(() => {
         clearPersistentCaches()
         vi.clearAllMocks()
-        mocks.context.current = { id: 'own-member' }
+        mocks.context.current = { id: 'own-member', team_name: 'Own Team' }
         mocks.context.currentLeague = { id: 'league-a' }
         mocks.context.membershipStatus = 'available'
         mocks.params.memberId = 'other-member'
+        mocks.params.teamName = 'Other team'
         mocks.getRoster.mockResolvedValue(roster)
+        mocks.getPicks.mockResolvedValue([])
         mocks.getStats.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
         vi.spyOn(console, 'error').mockImplementation(() => {})
     })
@@ -158,9 +175,12 @@ describe('team roster slot capacity', () => {
     beforeEach(() => {
         clearPersistentCaches()
         vi.clearAllMocks()
-        mocks.context.current = { id: 'own-member' }
+        mocks.context.current = { id: 'own-member', team_name: 'Own Team' }
         mocks.context.currentLeague = { id: 'league-a', roster_size: 3, ir_slots: 2, taxi_slots: 2 }
+        mocks.params.memberId = 'other-member'
+        mocks.params.teamName = 'Other team'
         mocks.getRoster.mockResolvedValue([])
+        mocks.getPicks.mockResolvedValue([])
         mocks.getStats.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
     })
     afterEach(async () => { await act(async () => screen?.unmount()) })
@@ -181,7 +201,11 @@ describe('team roster slot capacity', () => {
         mocks.context.currentLeague = { id: 'league-a', roster_size: 0, ir_slots: 0, taxi_slots: 0 }
         await mount()
         expect(counts()).toEqual({ roster: 0, IR: 0, taxi: 0 })
-        expect(screen.root.findAllByType('RosterSectionBand' as React.ElementType)).toHaveLength(0)
+        expect(
+            screen.root
+                .findAllByType('RosterSectionBand' as React.ElementType)
+                .filter((node) => ['Active roster', 'Injured reserve', 'Taxi squad'].includes(node.props.label)),
+        ).toHaveLength(0)
     })
 })
 
@@ -192,7 +216,11 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = 
     capture: () => activity.epoch, isCurrent: (epoch: number) => activity.active && epoch === activity.epoch,
     markReady: () => {}, blockActions: () => {},
 }; return { useDraftActivity: () => ({ ...gate, epoch: activity.epoch, ready: activity.active }) } })
-beforeEach(() => { activity.active = true; activity.epoch = 0 })
+beforeEach(() => {
+    activity.active = true
+    activity.epoch = 0
+    mocks.getPicks.mockResolvedValue([])
+})
 
 it('defers team reads while inactive and consumes one pending refresh on return', async () => {
     vi.clearAllMocks()
@@ -265,4 +293,140 @@ it('paints a saved team roster throughout a pending remount refresh', async () =
     expect(view.root.findAll(node => node.props.item?.id === 'roster-one')).toHaveLength(1)
     expect(view.root.findAll(node => node.props['aria-busy'] === true)).toHaveLength(1)
     await act(async () => view.unmount())
+})
+
+// The ask: tapping a team's name in League standings and scrolling down shows the draft picks that team owns without opening a trade.
+describe('team roster draft picks', () => {
+    let screen: ReactTestRenderer
+    const ownedPicks: TradePickItem[] = [
+        { kind: 'pick', pickId: 'p-2028-1-unslotted', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Team Beta', projectedSlot: null, draftSlot: null },
+        { kind: 'pick', pickId: 'p-2027-2-own', seasonYear: storedDraftYear(2027), round: 2, originalTeamName: 'Other team', projectedSlot: 5, draftSlot: null },
+        { kind: 'pick', pickId: 'p-2027-1-late', seasonYear: storedDraftYear(2027), round: 1, originalTeamName: 'Other team', projectedSlot: 9, draftSlot: null },
+        { kind: 'pick', pickId: 'p-2027-1-traded', seasonYear: storedDraftYear(2027), round: 1, originalTeamName: 'Team Alpha', projectedSlot: 2, draftSlot: 1 },
+        { kind: 'pick', pickId: 'p-2028-1-proj', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Team Alpha', projectedSlot: 4, draftSlot: null },
+    ]
+
+    beforeEach(() => {
+        clearPersistentCaches()
+        vi.clearAllMocks()
+        mocks.context.current = { id: 'own-member', team_name: 'Own Team' }
+        mocks.context.currentLeague = { id: 'league-a', roster_size: 2, ir_slots: 1, taxi_slots: 1 }
+        mocks.context.membershipStatus = 'available'
+        mocks.params.memberId = 'other-member'
+        mocks.params.teamName = 'Other team'
+        mocks.getRoster.mockResolvedValue(roster)
+        mocks.getPicks.mockResolvedValue(ownedPicks)
+        mocks.getStats.mockResolvedValue({ avgMap: new Map(), avgStatsMap: new Map() })
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+    })
+
+    afterEach(async () => {
+        await act(async () => screen?.unmount())
+        vi.restoreAllMocks()
+    })
+
+    const mount = async () => {
+        await act(async () => { screen = create(React.createElement(TeamRosterScreen)) })
+    }
+
+    it('renders the viewed team’s draft picks below roster sections in year, round and shown-slot order', async () => {
+        await mount()
+        const bands = screen.root.findAllByType('RosterSectionBand' as React.ElementType)
+        expect(bands.map((node) => node.props.label)).toEqual([
+            'Active roster',
+            'Injured reserve',
+            'Taxi squad',
+            'Draft picks',
+        ])
+        expect(bands[3].props.detail.props.children).toBe('5 picks')
+        const pickRows = screen.root.findAllByType('RosterPickItem' as React.ElementType)
+        expect(pickRows.map((node) => node.props.pick.pickId)).toEqual([
+            'p-2027-1-traded',
+            'p-2027-1-late',
+            'p-2027-2-own',
+            'p-2028-1-proj',
+            'p-2028-1-unslotted',
+        ])
+        expect(pickRows.every((node) => node.props.myTeamName === 'Other team')).toBe(true)
+    })
+
+    it('uses the signed-in team name when viewing your own team without a teamName param', async () => {
+        mocks.params.memberId = 'own-member'
+        mocks.params.teamName = undefined
+        mocks.getPicks.mockResolvedValue([ownedPicks[2]])
+        await mount()
+        const pickRows = screen.root.findAllByType('RosterPickItem' as React.ElementType)
+        expect(pickRows).toHaveLength(1)
+        expect(pickRows[0].props.myTeamName).toBe('Own Team')
+    })
+
+    it('shows an honest empty picks row when a team owns no draft picks, and hides Draft picks on legacy cache without picks', async () => {
+        mocks.getPicks.mockResolvedValue([])
+        await mount()
+        expect(screen.root.findAllByType('RosterPickItem' as React.ElementType)).toHaveLength(0)
+        expect(screen.root.findAllByProps({ children: 'No draft picks' })).toHaveLength(1)
+        await act(async () => screen.unmount())
+
+        clearPersistentCaches()
+        writePersistentCache('pancake:team-roster:v1:own-member:league-a:other-member', { roster, averages: [], stats: [] })
+        mocks.getRoster.mockReturnValue(new Promise(() => {}))
+        await mount()
+        expect(screen.root.findAllByProps({ children: 'No draft picks' })).toHaveLength(0)
+        expect(screen.root.findAll((node) => node.props.label === 'Draft picks')).toHaveLength(0)
+    })
+
+    it('persists picks across remount and does not leak them after switching to another team whose load fails', async () => {
+        await mount()
+        await act(async () => screen.unmount())
+
+        mocks.getRoster.mockReturnValue(new Promise(() => {}))
+        await mount()
+        expect(screen.root.findAllByType('RosterPickItem' as React.ElementType).map((node) => node.props.pick.pickId)).toEqual([
+            'p-2027-1-traded',
+            'p-2027-1-late',
+            'p-2027-2-own',
+            'p-2028-1-proj',
+            'p-2028-1-unslotted',
+        ])
+
+        mocks.params.memberId = 'third-member'
+        mocks.params.teamName = 'Third team'
+        mocks.getRoster.mockRejectedValueOnce(new Error('third team failed'))
+        await act(async () => { screen.update(React.createElement(TeamRosterScreen)) })
+        expect(screen.root.findAllByType('RosterPickItem' as React.ElementType)).toHaveLength(0)
+        expect(screen.root.findAll((node) => node.props.label === 'Draft picks')).toHaveLength(0)
+    })
+
+    it('refreshes when pick ownership or draft order changes for the viewed team, and ignores unrelated pick changes', async () => {
+        await mount()
+        expect(mocks.getRoster).toHaveBeenCalledTimes(1)
+
+        await act(async () => mocks.changeListener?.({
+            topic: 'inventory',
+            scopes: null,
+            details: [{ resource: 'picks', season_id: 'season', member_id: 'unrelated-member' }],
+        }))
+        expect(mocks.getRoster).toHaveBeenCalledTimes(1)
+
+        await act(async () => mocks.changeListener?.({
+            topic: 'version',
+            scopes: null,
+            changes: [{ topic: 'score' }],
+        }))
+        expect(mocks.getRoster).toHaveBeenCalledTimes(1)
+
+        await act(async () => mocks.changeListener?.({
+            topic: 'inventory',
+            scopes: null,
+            details: [{ resource: 'picks', season_id: 'season', member_id: 'other-member' }],
+        }))
+        expect(mocks.getRoster).toHaveBeenCalledTimes(2)
+
+        await act(async () => mocks.changeListener?.({
+            topic: 'version',
+            scopes: null,
+            changes: [{ topic: 'batch', scope: { topics: ['draft'] } }],
+        }))
+        expect(mocks.getRoster).toHaveBeenCalledTimes(3)
+    })
 })
