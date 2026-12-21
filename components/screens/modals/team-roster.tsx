@@ -13,24 +13,55 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { useEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
+import { countLabel } from '@/lib/format'
 import { isTradingClosed } from '@/lib/league'
-import { leagueResourceAffects, listenForLeagueChanges } from '@/lib/league-changes'
+import { leaguePickSlotsChanged, leagueResourceAffects, listenForLeagueChanges } from '@/lib/league-changes'
+import { pickSlotNumber } from '@/lib/picks'
 import { RosterPlayer } from '@/lib/roster'
 import { compareRosterBySlot } from '@/lib/roster-slots'
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, type RosterAverage, type RosterStatsMaps } from '@/lib/roster-stats'
+import type { TradePickItem } from '@/lib/trades'
 import { EmptyState } from '@/components/EmptyState'
-import { ReadOnlyRosterPlayerItem, RosterSectionBand } from '@/components/roster/RosterItems'
+import { ReadOnlyRosterPlayerItem, RosterPickItem, RosterSectionBand } from '@/components/roster/RosterItems'
 import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { colors, controlSize, layout, radii, spacing, textStyles } from '@/constants/tokens'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
 
 const EMPTY_ROSTER: RosterPlayer[] = []
-type TeamRosterCache = { roster: RosterPlayer[]; averages: [string, number][]; stats: [string, RosterAverage][] }
+type TeamRosterCache = {
+    roster: RosterPlayer[]
+    picks?: TradePickItem[]
+    averages: [string, number][]
+    stats: [string, RosterAverage][]
+}
+type TeamRosterResource = {
+    scope: string
+    roster: RosterPlayer[]
+    picks: TradePickItem[] | null
+    stats: RosterStatsMaps
+}
 
-function readRosterResource(scope: string | null) {
+function readRosterResource(scope: string | null): TeamRosterResource | null {
     const cached = scope ? readPersistentCache<TeamRosterCache>(`pancake:team-roster:v1:${scope}`) : null
-    return cached && scope ? { scope, roster: cached.roster, stats: { avgMap: new Map(cached.averages), avgStatsMap: new Map(cached.stats) } } : null
+    return cached && scope ? {
+        scope,
+        roster: cached.roster,
+        // Pre-existing cache entries may lack picks; leave null until fresh view_roster arrives so an empty state never flashes.
+        picks: Array.isArray(cached.picks) ? cached.picks : null,
+        stats: { avgMap: new Map(cached.averages), avgStatsMap: new Map(cached.stats) },
+    } : null
+}
+
+// Match League > Picks ordering so multiple picks in the same round sort by shown slot rather than pick UUID.
+function compareRosterPicks(a: TradePickItem, b: TradePickItem): number {
+    return (
+        a.seasonYear - b.seasonYear ||
+        a.round - b.round ||
+        (pickSlotNumber(a) ?? Number.MAX_SAFE_INTEGER) - (pickSlotNumber(b) ?? Number.MAX_SAFE_INTEGER) ||
+        a.originalTeamName.localeCompare(b.originalTeamName) ||
+        a.pickId.localeCompare(b.pickId)
+    )
 }
 
 export default function TeamRosterScreen() {
@@ -43,15 +74,17 @@ export default function TeamRosterScreen() {
     const scope = memberId && current && currentLeague ? `${current.id}:${currentLeague.id}:${memberId}` : null
     const leagueId = currentLeague?.id
     const { canRead, capture, isCurrent, epoch } = useModalActivity(scope)
-    const [resource, setResource] = useState<{ scope: string; roster: RosterPlayer[]; stats: RosterStatsMaps } | null>(() => readRosterResource(scope))
+    const [resource, setResource] = useState<TeamRosterResource | null>(() => readRosterResource(scope))
     const [loading, setLoading] = useState(true)
     const [failure, setFailure] = useState<{ scope: string; message: string } | null>(null)
     const [attempt, setAttempt] = useState(0)
     const ownsRoster = scope !== null && resource?.scope === scope
     const roster = ownsRoster ? resource.roster : EMPTY_ROSTER
+    const picks = ownsRoster ? resource.picks : null
     const { avgMap, avgStatsMap } = ownsRoster ? resource.stats : { avgMap: EMPTY_AVG_MAP, avgStatsMap: EMPTY_STATS_MAP }
     const loadError = failure?.scope === scope ? failure.message : null
     const canProposeTrade = !!scope && memberId !== current?.id && !isTradingClosed(currentLeague)
+    const viewedTeamName = teamName ?? (memberId === current?.id ? current?.team_name : undefined) ?? ''
 
     useEffect(() => {
         setResource(readRosterResource(scope))
@@ -60,9 +93,10 @@ export default function TeamRosterScreen() {
     useEffect(() => {
         if (!leagueId || !memberId || !scope) return
         return listenForLeagueChanges(leagueId, change => {
-            if (change.topic !== 'roster' && change.topic !== 'inventory') return
-            if (change.topic === 'inventory' && !leagueResourceAffects(change, ['season'])) return
-            if (change.scopes && !change.scopes.some(row => !row.member_id || row.member_id === memberId)) return
+            const pickSlotChanged = change.topic === 'version' && leaguePickSlotsChanged(change)
+            if (!pickSlotChanged && change.topic !== 'roster' && change.topic !== 'inventory') return
+            if (change.topic === 'inventory' && !leagueResourceAffects(change, ['season', 'picks'], { memberId })) return
+            if (!pickSlotChanged && change.scopes && !change.scopes.some(row => !row.member_id || row.member_id === memberId)) return
             setAttempt(value => value + 1)
         })
     }, [leagueId, memberId, scope])
@@ -82,6 +116,7 @@ export default function TeamRosterScreen() {
         void (async () => {
             const view = rosterViewData(await readScreenView<RosterView>(screenScope('roster', leagueId, current!.id, { targetMemberId: memberId })))
             const nextRoster = view.roster
+            const nextPicks = Array.isArray(view.picks) ? view.picks : null
             if (cancelled || !isCurrent(generation)) return
             rosterLoaded = true
             let stats: RosterStatsMaps
@@ -89,13 +124,18 @@ export default function TeamRosterScreen() {
                 stats = { avgMap: view.avgMap, avgStatsMap: view.avgStatsMap }
             } catch (error) {
                 if (!cancelled && isCurrent(generation)) setResource((previous) => previous?.scope === scope ? previous : {
-                    scope, roster: nextRoster, stats: { avgMap: EMPTY_AVG_MAP, avgStatsMap: EMPTY_STATS_MAP },
+                    scope, roster: nextRoster, picks: nextPicks, stats: { avgMap: EMPTY_AVG_MAP, avgStatsMap: EMPTY_STATS_MAP },
                 })
                 throw error
             }
             if (cancelled || !isCurrent(generation)) return
-            writePersistentCache<TeamRosterCache>(`pancake:team-roster:v1:${scope}`, { roster: nextRoster, averages: [...stats.avgMap], stats: [...stats.avgStatsMap] })
-            setResource({ scope, roster: nextRoster, stats })
+            writePersistentCache<TeamRosterCache>(`pancake:team-roster:v1:${scope}`, {
+                roster: nextRoster,
+                ...(nextPicks !== null ? { picks: nextPicks } : {}),
+                averages: [...stats.avgMap],
+                stats: [...stats.avgStatsMap],
+            })
+            setResource({ scope, roster: nextRoster, picks: nextPicks, stats })
         })()
             .catch((error) => {
                 console.error(error)
@@ -116,6 +156,7 @@ export default function TeamRosterScreen() {
     const active = useMemo(() => [...partitioned.active].sort(compareRosterBySlot), [partitioned])
     const ir = useMemo(() => [...partitioned.ir].sort(compareRosterBySlot), [partitioned])
     const taxi = useMemo(() => [...partitioned.taxi].sort(compareRosterBySlot), [partitioned])
+    const sortedPicks = useMemo(() => (picks ? [...picks].sort(compareRosterPicks) : null), [picks])
 
     const renderSection = (label: string, items: RosterPlayer[], capacity: number, empty: string, tone?: 'taxi') => {
         const size = Math.max(items.length, capacity)
@@ -138,6 +179,27 @@ export default function TeamRosterScreen() {
                         <Text style={styles.emptySlotText}>{empty}</Text>
                     </View>
                 ))}
+            </View>
+        )
+    }
+
+    const renderPicksSection = () => {
+        if (sortedPicks === null) return null
+        return (
+            <View style={styles.card}>
+                <RosterSectionBand
+                    label="Draft picks"
+                    detail={<Text style={styles.bandHint} numberOfLines={1}>{countLabel(sortedPicks.length, 'pick')}</Text>}
+                />
+                {sortedPicks.length > 0 ? sortedPicks.map((pick, index) => (
+                    <View key={pick.pickId} style={index < sortedPicks.length - 1 ? styles.rowDivider : undefined}>
+                        <RosterPickItem pick={pick} myTeamName={viewedTeamName} />
+                    </View>
+                )) : (
+                    <View style={styles.emptySlot}>
+                        <Text style={styles.emptySlotText}>No draft picks</Text>
+                    </View>
+                )}
             </View>
         )
     }
@@ -193,6 +255,7 @@ export default function TeamRosterScreen() {
                         {renderSection('Active roster', active, limits?.rosterSize ?? 0, 'Empty roster slot')}
                         {renderSection('Injured reserve', ir, limits?.irSlots ?? 0, 'Empty IR slot')}
                         {renderSection('Taxi squad', taxi, limits?.taxiSlots ?? 0, 'Empty taxi slot', 'taxi')}
+                        {renderPicksSection()}
                     </>
                 ) : null}
                 </DeferredContent>
@@ -216,6 +279,7 @@ const styles = StyleSheet.create({
         borderCurve: 'continuous' as const,
         overflow: 'hidden',
     },
+    bandHint: { ...textStyles.meta, color: colors.info },
     rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
     emptySlot: {
         minHeight: controlSize.minTouch,

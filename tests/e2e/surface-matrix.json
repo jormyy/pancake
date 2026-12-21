@@ -331,12 +331,12 @@
       "source": "app/(modals)/team-roster.tsx",
       "path": "/team-roster?memberId=:id",
       "functionIds": ["player-discovery", "trade-workflows", "league-dashboard"],
-      "navigation": {"entryFromHome": "League > Standings > Team", "tapsFromHome": 3, "firstView": "Selected team roster and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
+      "navigation": {"entryFromHome": "League > Standings > Team", "tapsFromHome": 3, "firstView": "Selected team roster, draft picks, and player links", "verification": "WebKit iPhone 390x844; manager and commissioner screenshots; source tap audit"},
       "contracts": {
-        "cache": { "mode": "required", "dataClassIds": ["app-shell", "roster"], "proofIds": ["browser.surface_online", "browser.smoke"] },
-        "freshness": { "mode": "required", "dataClassIds": ["roster"], "proofIds": ["browser.smoke", "browser.surface_reconnect"] },
+        "cache": { "mode": "required", "dataClassIds": ["app-shell", "roster", "draft-picks"], "proofIds": ["browser.surface_online", "browser.smoke"] },
+        "freshness": { "mode": "required", "dataClassIds": ["roster", "draft-picks"], "proofIds": ["browser.smoke", "browser.surface_reconnect"] },
         "realtime": { "mode": "not-applicable", "reason": "The read-only modal refreshes on open." },
-        "autoUpdate": { "mode": "required", "dataClassIds": ["roster"], "proofIds": ["browser.surface_reconnect"] },
+        "autoUpdate": { "mode": "required", "dataClassIds": ["roster", "draft-picks"], "proofIds": ["browser.surface_reconnect"] },
         "pwa": { "mode": "required", "dataClassIds": ["app-shell"], "proofIds": ["browser.surface_offline", "pwa.cache_update"] }
       }
     },
