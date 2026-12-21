@@ -24,8 +24,24 @@ BEGIN
       p_params->>'inputFingerprint',p_params->>'modelVersion',p_params->'inputs'));
   END IF;
   IF p_params->>'operation'='queue-trades' THEN
+    PERFORM 1 FROM private.trade_value_sync_state WHERE id FOR SHARE;
+    IF (p_params ? 'sourceVersion' AND (
+      p_params->>'sourceVersion' IS NULL OR p_params->>'generation' IS NULL
+      OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
+      OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+        WHERE state.id AND state.content_sha256=p_params->>'sourceVersion')))
+      OR (p_params ? 'legacySourceVersion' AND (
+        NULLIF(p_params->>'legacySourceVersion','') IS NULL OR p_params->>'generation' IS NULL
+        OR p_params->>'generation' IS DISTINCT FROM private.pick_source_generation()
+        OR NOT EXISTS(SELECT 1 FROM private.trade_value_sync_state state
+          WHERE state.id AND state.content_sha256=p_params->>'legacySourceVersion')))
+      OR (p_params->>'sourcePublication'='true'
+        AND NULLIF(p_params->>'sourceVersion','') IS NULL
+        AND NULLIF(p_params->>'legacySourceVersion','') IS NULL) THEN
+      RETURN jsonb_build_object('queued',0,'hasMore',false,'stale',true);
+    END IF;
     RETURN private.refresh_queue_trade_revaluations((p_params->>'seasonId')::uuid,
-      (p_params->>'version')::bigint,p_params->>'modelVersion',(p_params->>'after')::uuid);
+      (p_params->>'version')::bigint,p_params->>'modelVersion',(p_params->>'after')::uuid,p_params);
   END IF;
   IF p_params->>'operation'='publish-trade' THEN
     RETURN to_jsonb(private.refresh_trade_values(p_league_id,(p_params->>'seasonId')::uuid,

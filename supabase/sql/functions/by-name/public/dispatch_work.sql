@@ -7,7 +7,11 @@ RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_count integer:=0;
   v_started timestamptz:=clock_timestamp(); v_level text; v_kinds text[]; v_waiver record; v_floor record; v_day date;
 BEGIN
-  IF (SELECT paused FROM private.worker_controls WHERE id) THEN RETURN 0; END IF;
+  IF (SELECT paused FROM private.worker_controls WHERE id) THEN
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+    RETURN 0;
+  END IF;
   IF NOT pg_try_advisory_xact_lock(hashtextextended('public.dispatch_work',0)) THEN RETURN 0; END IF;
   BEGIN
     PERFORM private.flush_player_stats_hints();
@@ -25,7 +29,12 @@ BEGIN
     IF v_level='paused' THEN
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()
       WHERE id AND (scheduler_last_dispatch_at IS NULL OR scheduler_last_dispatch_at<=clock_timestamp()-interval '5 minutes');
-      IF NOT FOUND THEN RETURN v_count; END IF;
+      IF NOT FOUND THEN
+        PERFORM private.drain_pick_refresh_recheck(8);
+        BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+        EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+        RETURN v_count;
+      END IF;
     ELSE
       PERFORM private.enqueue_stats_sync_dispatch(now());
       PERFORM private.enqueue_edge_invocation_reconcile(now());
@@ -99,7 +108,13 @@ BEGIN
   END IF;
   IF NOT EXISTS(SELECT 1 FROM private.work_items
     WHERE status IN ('pending','failed') AND due_at<=now()
-      OR status='running' AND lease_until<=now()) THEN RETURN v_count; END IF;
+      OR status='running' AND lease_until<=now()) THEN
+    -- Evaluate alerts only after admission and before returning, so a freshly queued root has its startup window.
+    PERFORM private.drain_pick_refresh_recheck(8);
+    BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
+    RETURN v_count;
+  END IF;
   LOOP
     -- Once a person's write waits on this turn's locks, the turn starts no more items.
     -- Its first item always runs, so every turn makes progress.
@@ -112,7 +127,7 @@ BEGIN
       WITH due AS (
         SELECT id FROM private.work_items WHERE status IN ('pending','failed') AND due_at<=now()
           AND kind=ANY(v_kinds)
-          AND (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
+          AND (SELECT count(DISTINCT lease_token) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
         ORDER BY CASE WHEN kind='live-poll' THEN 0 ELSE 1 END,due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
       )
       UPDATE private.work_items item SET status='running',attempts=attempts+1,
@@ -127,6 +142,10 @@ BEGIN
     END;
     v_count:=v_count+1;
   END LOOP;
+  -- Drain a bounded group of durable corrections and evaluate alerts after every claim has taken publication state.
+  PERFORM private.drain_pick_refresh_recheck(8);
+  BEGIN PERFORM public.record_pick_coverage_alerts(clock_timestamp());
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'Pick coverage alerts will retry: %',SQLERRM; END;
   RETURN v_count;
 END;
 $$;

@@ -5,6 +5,7 @@
 CREATE OR REPLACE FUNCTION private.work_execute(p_id bigint,p_token uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 DECLARE v_item private.work_items%ROWTYPE; v_function text; v_payload jsonb; v_tipoff timestamptz; v_scope text; v_chunk jsonb; v_claim jsonb; v_started timestamptz;
+  v_progress private.pick_refresh_league_progress%ROWTYPE;
   v_previous text:=coalesce(current_setting('pancake.work_id',true),'');
 BEGIN
   SELECT * INTO v_item FROM private.work_items WHERE id=p_id AND lease_token=p_token AND status='running' AND lease_until>now();
@@ -18,6 +19,33 @@ BEGIN
   v_payload:=v_item.payload;
   IF v_item.kind='trade-revaluation' THEN
     v_payload:=(v_payload-'inputs')||'{"latestInputs":true}'::jsonb;
+  END IF;
+  IF v_item.kind='trade-revaluation-scan' THEN
+    v_payload:=v_payload||jsonb_build_object('workId',p_id,'workLease',v_item.lease_token::text);
+  END IF;
+  IF v_item.kind IN ('pick-slot-projections','pick-predictions') AND v_item.league_id IS NOT NULL THEN
+    -- Resume owners from the durable per-league progress record rather than a stale queued payload cursor.
+    SELECT * INTO v_progress FROM private.pick_refresh_league_progress progress
+      WHERE progress.league_id=v_item.league_id
+        AND progress.path=CASE WHEN v_item.kind='pick-slot-projections' THEN 'daily' ELSE 'source' END
+        AND progress.revision=CASE WHEN v_item.kind='pick-slot-projections' THEN v_item.payload->>'day' ELSE v_item.payload->>'sourceVersion' END
+        AND progress.generation=CASE WHEN v_item.kind='pick-slot-projections' THEN '' ELSE COALESCE(v_item.payload->>'generation','') END;
+    IF FOUND THEN
+      v_payload:=v_payload-'historyAfter';
+      IF v_progress.stage='history' AND v_progress.source_version IS NOT NULL THEN
+        v_payload:=v_payload||jsonb_build_object('historyStage','history','sourceVersion',v_progress.source_version);
+        IF v_progress.stage_cursor IS NOT NULL AND v_progress.stage_cursor<>'00000000-0000-0000-0000-000000000000'::uuid THEN
+          v_payload:=v_payload||jsonb_build_object('historyAfter',v_progress.stage_cursor);
+        END IF;
+      ELSE
+        IF v_progress.source_version IS NOT NULL THEN
+          v_payload:=(v_payload-'sourceVersion')||jsonb_build_object('historyStage','current','sourceVersion',v_progress.source_version);
+        ELSE
+          v_payload:=v_payload||jsonb_build_object('historyStage','current');
+        END IF;
+      END IF;
+      UPDATE private.work_items SET payload=v_payload WHERE id=p_id;
+    END IF;
   END IF;
   IF v_item.kind IN ('forecast-inputs','refresh-views') THEN v_function:=NULL; END IF;
   IF v_item.kind='forecast-inputs' THEN
@@ -58,6 +86,7 @@ BEGIN
       END LOOP;
     WHEN 'refresh-live-matchups' THEN PERFORM private.refresh_live_matchup_totals();
     WHEN 'trade-publication' THEN PERFORM private.publish_trade_changes((v_payload->>'publicationId')::uuid);
+    WHEN 'pick-source-completion' THEN PERFORM private.continue_pick_source_completion((v_payload->>'sourceVersion')::text,p_id);
     WHEN 'setup-season-rollover' THEN PERFORM private.roll_setup_league_seasons(now());
     WHEN 'daily-stat-corrections' THEN PERFORM public.queue_daily_stat_corrections();
     WHEN 'missing-final-stats' THEN PERFORM private.reconcile_missing_final_stats(now(),(v_payload->>'beforeDate')::date);

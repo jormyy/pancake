@@ -1,24 +1,188 @@
--- Canonical SQL source for private.refresh_queue_trade_revaluations.
--- Edit this file first, then copy the changed function statement into a timestamped Supabase migration.
--- npm run check:db-function-sources verifies every latest migration function has exact source parity.
-
-CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,p_after uuid DEFAULT NULL)
+-- Bounded ordered trade-scan page owned by the shared work queue. Each page computes fingerprints only for one
+-- ordered page, stores that page's evidence on its own work item, and enqueues the next page. Only the final page
+-- writes the complete season cache; no separate progress, consumption or page tables exist.
+CREATE OR REPLACE FUNCTION private.refresh_queue_trade_revaluations(p_season_id uuid,p_version bigint,p_model text,
+  p_after uuid DEFAULT NULL,p_context jsonb DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
-DECLARE queued integer:=0; selected_league uuid; source_version text; fingerprints jsonb;
+DECLARE queued integer:=0; selected_league uuid; v_source_version text; page_fingerprints jsonb; v_fingerprints jsonb:='{}';
+  v_after uuid:=p_after; v_limit integer:=100; v_last uuid; v_has_more boolean; v_busy boolean:=false;
+  v_payload jsonb; v_work bigint; v_trade_id uuid; v_generation text:=COALESCE(p_context->>'generation','');
+  v_caller bigint:=NULLIF(p_context->>'workId','')::bigint; v_existing_id bigint; v_existing_status text;
+  v_busy_existing boolean:=false; v_page_key text; v_pass text; v_item_pass text:=NULLIF(p_context->>'scanPass','');
+  v_owner_live boolean; v_header_key text:=NULLIF(COALESCE(NULLIF(current_setting('request.headers',true),'')::jsonb,'{}'::jsonb)->>'x-pancake-work-key','');
+  v_resolved_lease text; v_message text; v_try integer; v_root text;
 BEGIN
+  IF v_caller IS NULL AND v_header_key IS NOT NULL THEN
+    SELECT item.id,item.lease_token::text INTO v_caller,v_resolved_lease
+      FROM private.work_items item WHERE item.invocation_key::text=v_header_key
+        AND item.kind='trade-revaluation-scan' AND item.status='running'
+        AND item.lease_until>clock_timestamp() AND item.payload->>'seasonId'=p_season_id::text
+      FOR UPDATE;
+    IF v_caller IS NULL THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+  END IF;
+  IF v_caller IS NOT NULL THEN
+    PERFORM 1 FROM private.work_items item WHERE item.id=v_caller AND item.kind='trade-revaluation-scan'
+      AND item.status='running' AND item.lease_until>clock_timestamp()
+      AND ((v_resolved_lease IS NOT NULL AND item.lease_token::text=v_resolved_lease)
+        OR (v_resolved_lease IS NULL AND item.lease_token::text=COALESCE(p_context->>'workLease','')
+          AND (v_header_key IS NULL OR item.invocation_key::text=v_header_key)))
+      AND item.payload->>'seasonId'=p_season_id::text FOR UPDATE;
+    IF NOT FOUND THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('private.trade_revaluation_scan:'||p_season_id::text,0));
   PERFORM private.compact_trade_input_revisions();
   SELECT league_id INTO selected_league FROM public.league_seasons WHERE id=p_season_id;
-  WITH inputs AS MATERIALIZED (
-    SELECT input.* FROM private.trade_revaluation_input_versions(selected_league) input JOIN public.trades trade ON trade.id=input.trade_id
-    WHERE trade.league_season_id=p_season_id
+  v_source_version:=private.trade_revaluation_source_version(p_season_id);
+  v_root:=COALESCE(NULLIF(p_context->>'scanRoot',''),v_caller::text,NULLIF(p_context->>'after',''),
+    md5(p_season_id::text||clock_timestamp()::text||random()::text));
+  v_pass:=md5(v_generation||':'||COALESCE(p_model,'')||':'||COALESCE(v_source_version,'')||':'||v_root);
+  -- A stale continuation restarts cleanly from page 1 under the new pass instead of throwing or dying.
+  IF v_item_pass IS NOT NULL AND v_item_pass IS DISTINCT FROM v_pass AND v_after IS NOT NULL THEN
+    -- A pass that is already running, restarting or published is returned without enqueueing duplicate work.
+    IF EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+        AND active.id IS DISTINCT FROM v_caller AND active.status IN ('pending','running','failed')
+        AND active.payload->>'seasonId'=p_season_id::text
+        AND (active.payload->>'scanPass'=v_pass OR active.payload->>'scanPass' IS NULL)) THEN
+      RETURN jsonb_build_object('queued',0,'restarted',true);
+    END IF;
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'pageFingerprints'-'pageAfter')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model,'restartPass',v_pass);
+    v_page_key:=p_season_id::text||':restart:'||v_pass;
+    SELECT item.status INTO v_existing_status FROM private.work_items item
+      WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+    IF FOUND THEN
+      IF v_existing_status<>'dead' THEN RETURN jsonb_build_object('queued',0,'restarted',true); END IF;
+      v_page_key:=v_page_key||':'||COALESCE(v_caller::text,'direct');
+    END IF;
+    v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
+    IF v_work IS NULL THEN RAISE EXCEPTION 'Trade revaluation scan restart is exhausted.' USING ERRCODE='PT409'; END IF;
+    RETURN jsonb_build_object('queued',0,'restarted',true);
+  END IF;
+  IF v_caller IS NOT NULL THEN
+    UPDATE private.work_items SET payload=payload||jsonb_build_object('scanPass',v_pass,'scanRoot',v_root)
+      ||CASE WHEN p_model IS NOT NULL THEN jsonb_build_object('scanModel',p_model) ELSE '{}'::jsonb END
+      WHERE id=v_caller AND (payload->>'scanPass' IS DISTINCT FROM v_pass OR payload->>'scanRoot' IS DISTINCT FROM v_root
+        OR (p_model IS NOT NULL AND payload->>'scanModel' IS DISTINCT FROM p_model));
+  END IF;
+  -- Handoff is directional only toward a strictly later cursor page; a parent retrying behind its child never
+  -- treats itself or its earlier page as a successor, and publication gaps are rechecked even with a fresh cache.
+  IF v_caller IS NOT NULL AND EXISTS(SELECT 1 FROM private.work_items sibling
+    WHERE sibling.kind='trade-revaluation-scan' AND sibling.id IS DISTINCT FROM v_caller
+      AND sibling.payload->>'seasonId'=p_season_id::text AND sibling.payload->>'scanPass'=v_pass
+      AND sibling.status IN ('pending','running','failed','succeeded')
+      AND sibling.payload->>'after' IS NOT NULL
+      AND (v_after IS NULL OR (sibling.payload->>'after')::uuid>v_after)) THEN
+    RETURN jsonb_build_object('queued',0,'handedOff',true);
+  END IF;
+  SELECT EXISTS(SELECT 1 FROM private.work_items active WHERE active.kind='trade-revaluation-scan'
+    AND active.status='running' AND active.id IS DISTINCT FROM v_caller
+    AND active.payload->>'seasonId'=p_season_id::text AND COALESCE(active.payload->>'scanPass','')=v_pass
+    AND active.payload->>'after' IS NOT NULL AND (v_after IS NULL OR (active.payload->>'after')::uuid>v_after))
+    INTO v_owner_live;
+  IF v_owner_live THEN
+    IF v_after IS NOT NULL THEN RETURN jsonb_build_object('queued',0,'busy',false,'stale',true); END IF;
+    RAISE EXCEPTION 'Another trade revaluation scan owns the season.' USING ERRCODE='PT409';
+  END IF;
+  IF v_source_version IS NULL OR selected_league IS NULL THEN
+    IF p_after IS NULL THEN DELETE FROM private.trade_revaluation_scans WHERE league_season_id=p_season_id; END IF;
+    RETURN jsonb_build_object('queued',queued);
+  END IF;
+  WITH page AS (
+    SELECT input.trade_id,input.input_version,row_number() OVER (ORDER BY input.trade_id) AS rn
+    FROM private.trade_revaluation_input_versions(selected_league,p_season_id,v_after,v_limit+1) input
+  ), selected AS (
+    SELECT page.trade_id,page.input_version FROM page WHERE page.rn<=v_limit
   )
-  SELECT count(*) FILTER (WHERE (p_after IS NULL OR input.trade_id>p_after)
-      AND private.refresh_queue_trade_revaluation(input.trade_id,input.input_version,p_model)),
-    COALESCE(jsonb_object_agg(input.trade_id,input.input_version),'{}'),private.trade_revaluation_source_version(p_season_id)
-    INTO queued,fingerprints,source_version FROM inputs input;
-  IF source_version IS NOT NULL AND p_model IS NOT NULL THEN
+  SELECT COALESCE(jsonb_object_agg(selected.trade_id,selected.input_version),'{}'::jsonb),
+    (SELECT count(*)>v_limit FROM page),
+    (SELECT selected.trade_id FROM selected ORDER BY selected.trade_id DESC LIMIT 1)
+    INTO page_fingerprints,v_has_more,v_last FROM selected;
+  IF p_model IS NOT NULL AND page_fingerprints<>'{}'::jsonb THEN
+    SELECT EXISTS(SELECT 1 FROM jsonb_object_keys(page_fingerprints) AS keys(key_name)
+      JOIN private.work_items item ON item.kind='trade-revaluation'
+        AND item.key=keys.key_name||':'||p_model||':latest' AND item.status='running') INTO v_busy;
+  END IF;
+  IF NOT v_busy THEN
+  FOR v_trade_id IN SELECT keys.key_name::uuid FROM jsonb_object_keys(page_fingerprints) AS keys(key_name) ORDER BY keys.key_name LOOP
+    IF private.refresh_queue_trade_revaluation(v_trade_id,page_fingerprints->>v_trade_id::text,p_model) THEN
+      queued:=queued+1;
+    ELSIF NOT EXISTS(SELECT 1 FROM private.trade_value_publications published WHERE published.trade_id=v_trade_id
+      AND published.input_fingerprint=page_fingerprints->>v_trade_id::text AND published.model_version=p_model) THEN
+      v_busy:=true; EXIT;
+    END IF;
+  END LOOP;
+  END IF;
+  IF v_busy THEN
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model);
+    IF v_after IS NOT NULL THEN v_payload:=v_payload||jsonb_build_object('after',v_after); END IF;
+    v_page_key:=p_season_id::text||':busy:'||v_pass||':'||COALESCE(v_after::text,'start')||':'||COALESCE(v_caller::text,'direct');
+    v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,
+      now()+interval '1 minute',v_payload||jsonb_build_object('busyAttempt',1),selected_league);
+    IF v_work IS NULL THEN
+      IF EXISTS(SELECT 1 FROM private.work_items item WHERE item.kind='trade-revaluation-scan'
+        AND item.key=v_page_key AND item.status IN ('pending','running','failed')) THEN
+        RETURN jsonb_build_object('queued',queued,'busy',true);
+      END IF;
+      v_message:='trade-revaluation-scan-exhausted: season '||p_season_id::text||' has no retry capacity';
+      IF v_caller IS NULL THEN RAISE EXCEPTION '%',v_message USING ERRCODE='PT409'; END IF;
+      UPDATE private.work_items item SET payload=item.payload||jsonb_build_object('scanExhausted',true,
+          'scanExhaustedSeason',p_season_id::text,'scanExhaustedAttempt',item.attempts,
+          'scanExhaustedLease',item.lease_token::text,'last_error',v_message)
+        WHERE item.id=v_caller;
+      RETURN jsonb_build_object('queued',queued,'busy',false,'exhausted',true,'message',v_message);
+    END IF;
+    RETURN jsonb_build_object('queued',queued,'busy',true);
+  END IF;
+  IF v_has_more AND v_last IS NOT NULL THEN
+    IF v_caller IS NOT NULL THEN
+      UPDATE private.work_items SET payload=payload||jsonb_build_object('pageFingerprints',page_fingerprints,
+        'pageAfter',v_last) WHERE id=v_caller;
+    END IF;
+    v_payload:=(COALESCE(p_context,'{}'::jsonb)-'operation'-'modelVersion'-'after'-'revaluationScan'-'scanExhausted'-'scanExhaustedSeason'-'scanExhaustedAttempt'-'workId'-'workLease'-'scanExhaustedLease'-'pageFingerprints'-'pageAfter')
+      ||jsonb_build_object('revaluationScan',true,'leagueId',selected_league,'seasonId',p_season_id,'version',p_version,
+        'scanPass',v_pass,'scanRoot',v_root,'scanModel',p_model,'after',v_last);
+    v_page_key:=p_season_id::text||':page:'||v_pass||':'||v_last::text;
+    SELECT item.id,item.status INTO v_existing_id,v_existing_status FROM private.work_items item
+      WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+    IF FOUND THEN
+      IF v_existing_status IN ('pending','running','failed') THEN
+        RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+      ELSIF v_existing_status='succeeded' THEN
+        RETURN jsonb_build_object('queued',queued,'handedOff',true);
+      ELSE
+        v_page_key:=(p_season_id::text||':page:'||v_pass||':'||v_last::text)||':recover:'||COALESCE(v_caller::text,'direct');
+        SELECT item.status INTO v_existing_status FROM private.work_items item
+          WHERE item.kind='trade-revaluation-scan' AND item.key=v_page_key;
+        IF FOUND THEN
+          IF v_existing_status IN ('pending','running','failed') THEN
+            RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+          ELSIF v_existing_status='succeeded' THEN
+            RETURN jsonb_build_object('queued',queued,'handedOff',true);
+          END IF;
+        END IF;
+        v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
+        IF v_work IS NULL THEN RAISE EXCEPTION 'Trade revaluation scan continuation is exhausted.' USING ERRCODE='PT409'; END IF;
+      END IF;
+    ELSE
+      v_work:=private.work_enqueue('trade-revaluation-scan',v_page_key,now(),v_payload,selected_league);
+      IF v_work IS NULL THEN RAISE EXCEPTION 'Trade revaluation scan continuation is exhausted.' USING ERRCODE='PT409'; END IF;
+    END IF;
+    RETURN jsonb_build_object('queued',queued,'hasMore',true,'after',v_last);
+  END IF;
+  SELECT COALESCE(jsonb_object_agg(entry.key,entry.value),'{}'::jsonb) INTO v_fingerprints
+  FROM (
+    SELECT item.payload->'pageFingerprints' AS page_fingerprints
+    FROM private.work_items item WHERE item.kind='trade-revaluation-scan' AND item.id IS DISTINCT FROM v_caller
+      AND item.payload->>'seasonId'=p_season_id::text AND item.payload->>'scanPass'=v_pass
+      AND item.status<>'dead' AND item.payload ? 'pageFingerprints'
+    UNION ALL SELECT page_fingerprints
+  ) page CROSS JOIN LATERAL jsonb_each_text(page.page_fingerprints) AS entry(key,value);
+  IF p_model IS NOT NULL THEN
     INSERT INTO private.trade_revaluation_scans AS stored(league_season_id,source_version,model_version,next_change_at,fingerprints)
-      VALUES(p_season_id,source_version,p_model,private.trade_revaluation_next_change(),fingerprints)
+      VALUES(p_season_id,v_source_version,p_model,private.trade_revaluation_next_change(),v_fingerprints)
     ON CONFLICT(league_season_id) DO UPDATE SET source_version=EXCLUDED.source_version,model_version=EXCLUDED.model_version,
       next_change_at=EXCLUDED.next_change_at,fingerprints=EXCLUDED.fingerprints;
   ELSE

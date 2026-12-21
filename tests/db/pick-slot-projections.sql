@@ -282,7 +282,7 @@ $$;
 
 -- Only the service role runs the job; members read slots through the pick screens.
 SELECT pg_temp.check_rules(NOT has_function_privilege(role,'public.save_pick_slot_projections(uuid,jsonb,text,timestamptz)','EXECUTE')
-  AND NOT has_function_privilege(role,'public.get_pick_slot_inputs(uuid)','EXECUTE')
+  AND NOT has_function_privilege(role,'public.get_pick_slot_inputs(uuid,boolean)','EXECUTE')
   AND NOT has_function_privilege(role,'public.enqueue_pick_slot_projections()','EXECUTE'),role||' cannot run the slot job')
 FROM unnest(ARRAY['anon','authenticated']) role;
 SELECT pg_temp.check_rules(has_function_privilege('service_role','public.save_pick_slot_projections(uuid,jsonb,text,timestamptz)','EXECUTE'),
@@ -618,8 +618,8 @@ BEGIN
   PERFORM pg_temp.check_rules(NOT EXISTS(SELECT 1 FROM private.work_items WHERE kind='pick-slot-projections'),
     'the daily projection waits until five Eastern, after the player sync');
   PERFORM private.enqueue_scheduled_work('2091-01-08 05:00 America/New_York');
-  PERFORM pg_temp.check_rules((SELECT count(*)=1 AND bool_and(payload='{}'::jsonb) FROM private.work_items WHERE kind='pick-slot-projections'),
-    'five Eastern queues one league-wide projection item');
+  PERFORM pg_temp.check_rules((SELECT count(*)=1 AND bool_and(payload->>'day'='2091-01-08') FROM private.work_items WHERE kind='pick-slot-projections'),
+    'five Eastern queues one league-wide projection item carrying its scheduled day');
   queued:=public.enqueue_pick_slot_projections();
   PERFORM pg_temp.check_rules(queued>=2 AND (SELECT count(*)=1 FROM private.work_items WHERE kind='pick-slot-projections'
     AND league_id=f.league_id AND payload->>'leagueId'=f.league_id::text),'the league-wide item queues one item for each league');

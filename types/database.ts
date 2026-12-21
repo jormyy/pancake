@@ -6069,6 +6069,7 @@ export type Database = {
           push_token: string
         }[]
       }
+      claim_pick_work_batch: { Args: { p_work_id: number }; Returns: Json }
       claim_player_career_base_atomic: {
         Args: { p_now?: string; p_player_id: string }
         Returns: boolean
@@ -6162,7 +6163,7 @@ export type Database = {
         Returns: boolean
       }
       complete_pick_prediction_refresh: {
-        Args: { p_source_version: string }
+        Args: { p_source_version: string; p_work_id?: number }
         Returns: boolean
       }
       complete_player_career_base_atomic: {
@@ -6206,6 +6207,16 @@ export type Database = {
       }
       compute_fantasy_points: {
         Args: { p_league_id: string; p_stat_id: string }
+        Returns: number
+      }
+      continue_pick_history: {
+        Args: {
+          p_after: string
+          p_retries?: number
+          p_source_version?: string
+          p_stage?: string
+          p_work_id: number
+        }
         Returns: number
       }
       count_due_waiver_claims: {
@@ -6331,6 +6342,10 @@ export type Database = {
         }
         Returns: string
       }
+      defer_pick_batch_item: {
+        Args: { p_parent_work_id: number; p_work_id: number }
+        Returns: boolean
+      }
       delete_league_atomic: { Args: { p_league_id: string }; Returns: Json }
       delete_mock_draft_room_atomic: {
         Args: { p_draft_id: string; p_member_id: string; p_user_id: string }
@@ -6383,6 +6398,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: undefined
+      }
+      enqueue_pick_prediction_refresh: {
+        Args: { p_source_version: string }
+        Returns: Json
       }
       enqueue_pick_slot_projections: {
         Args: Record<PropertyKey, never>
@@ -6474,6 +6493,23 @@ export type Database = {
           p_token: string
         }
         Returns: undefined
+      }
+      finish_pick_batch_item: {
+        Args: {
+          p_bytes: number
+          p_continued?: boolean
+          p_cpu_ms: number
+          p_duration_ms: number
+          p_error?: string
+          p_parent_work_id: number
+          p_priced?: number
+          p_stale?: string
+          p_unsupported?: string
+          p_unsupported_revision?: number
+          p_updated: number
+          p_work_id: number
+        }
+        Returns: boolean
       }
       generate_invite_code: {
         Args: Record<PropertyKey, never>
@@ -6757,14 +6793,21 @@ export type Database = {
         Returns: number
       }
       get_pick_prediction_inputs: {
-        Args: { p_league_id: string }
+        Args: { p_league_id: string; p_scope?: string }
         Returns: Json
       }
       get_pick_prediction_leagues: {
         Args: Record<PropertyKey, never>
         Returns: string[]
       }
-      get_pick_slot_inputs: { Args: { p_league_id: string }; Returns: Json }
+      get_pick_prediction_page: {
+        Args: { p_after?: string; p_league_id: string; p_limit?: number }
+        Returns: Json
+      }
+      get_pick_slot_inputs: {
+        Args: { p_include_history?: boolean; p_league_id: string }
+        Returns: Json
+      }
       get_pre_tipoff_lineup_context: {
         Args: {
           p_league_id: string
@@ -6813,7 +6856,7 @@ export type Database = {
         Returns: Json
       }
       get_trade_estimate_reanalysis_batch: {
-        Args: { p_run?: string }
+        Args: { p_after?: string; p_run?: string }
         Returns: string[]
       }
       get_trade_estimate_reanalysis_inputs: {
@@ -6996,6 +7039,34 @@ export type Database = {
           p95_ms: number
           samples: number
           screen: string
+        }[]
+      }
+      pick_refresh_dashboard: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          alert: string
+          bytes: number
+          completed_at: string
+          cpu_ms: number
+          cpu_unavailable: number
+          duration_ms: number
+          failed: number
+          generation: string
+          overdue: number
+          path: string
+          picks_changed: number
+          priced: number
+          processed: number
+          queue_age_seconds: number
+          queued: number
+          rearmed_at: string
+          retries: number
+          revision: string
+          scan_complete: boolean
+          stages: number
+          stale: number
+          unchanged: number
+          unsupported: number
         }[]
       }
       place_auction_bid_atomic: {
@@ -7197,7 +7268,7 @@ export type Database = {
         Returns: string
       }
       queue_trade_estimate_reanalysis: {
-        Args: { p_run?: string }
+        Args: { p_after?: string; p_exclude_work_id?: number; p_run?: string }
         Returns: number
       }
       rebuild_nba_calendar_atomic: {
@@ -7234,6 +7305,23 @@ export type Database = {
           p_receipt_delay_seconds?: number
         }
         Returns: boolean
+      }
+      record_pick_coverage_alerts: { Args: { p_now?: string }; Returns: number }
+      record_pick_work_outcome: {
+        Args: {
+          p_bytes: number
+          p_continued?: boolean
+          p_cpu_ms: number
+          p_duration_ms: number
+          p_error?: string
+          p_priced?: number
+          p_stale?: string
+          p_unsupported?: string
+          p_unsupported_revision?: number
+          p_updated: number
+          p_work_id: number
+        }
+        Returns: undefined
       }
       record_pre_tipoff_lineup_failure: {
         Args: {
@@ -7438,6 +7526,18 @@ export type Database = {
         Args: { p_league_id: string; p_rows: Json; p_source_version: string }
         Returns: number
       }
+      save_pick_price_page: {
+        Args: {
+          p_eligibility_revision?: number
+          p_league_id: string
+          p_membership: string
+          p_price_rows: Json
+          p_read_at: string
+          p_source_version: string
+          p_work_id: number
+        }
+        Returns: Json
+      }
       save_pick_slot_projections: {
         Args: {
           p_league_id: string
@@ -7449,6 +7549,7 @@ export type Database = {
       }
       save_pick_slot_refresh: {
         Args: {
+          p_eligibility_revision?: number
           p_league_id: string
           p_membership: string
           p_price_rows: Json
@@ -8001,20 +8102,11 @@ export type Database = {
     Enums: {
       activity_visibility: "league" | "parties"
       draft_status:
-        | "pending"
-        | "in_progress"
-        | "paused"
-        | "completed"
-        | "cancelled"
+        "pending" | "in_progress" | "paused" | "completed" | "cancelled"
       draft_type: "auction" | "snake"
       league_member_role: "commissioner" | "co_commissioner" | "manager"
       league_status:
-        | "setup"
-        | "drafting"
-        | "active"
-        | "playoffs"
-        | "offseason"
-        | "archived"
+        "setup" | "drafting" | "active" | "playoffs" | "offseason" | "archived"
       matchup_type:
         | "regular_season"
         | "playoff_quarterfinal"
@@ -8023,16 +8115,7 @@ export type Database = {
       nba_position: "PG" | "SG" | "SF" | "PF" | "C" | "G" | "F"
       nomination_status: "open" | "sold" | "no_bid" | "withdrawn"
       roster_slot_type:
-        | "PG"
-        | "SG"
-        | "SF"
-        | "PF"
-        | "C"
-        | "G"
-        | "F"
-        | "UTIL"
-        | "BE"
-        | "IR"
+        "PG" | "SG" | "SF" | "PF" | "C" | "G" | "F" | "UTIL" | "BE" | "IR"
       trade_side: "proposer" | "recipient"
       trade_status:
         | "pending"
@@ -8066,12 +8149,12 @@ export type Tables<
   DefaultSchemaTableNameOrOptions extends
     | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
     | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
         DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -8093,13 +8176,12 @@ export type Tables<
 
 export type TablesInsert<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -8118,13 +8200,12 @@ export type TablesInsert<
 
 export type TablesUpdate<
   DefaultSchemaTableNameOrOptions extends
-    | keyof DefaultSchema["Tables"]
-    | { schema: keyof DatabaseWithoutInternals },
-  TableName extends DefaultSchemaTableNameOrOptions extends {
+    keyof DefaultSchema["Tables"] | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaTableNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -8143,13 +8224,12 @@ export type TablesUpdate<
 
 export type Enums<
   DefaultSchemaEnumNameOrOptions extends
-    | keyof DefaultSchema["Enums"]
-    | { schema: keyof DatabaseWithoutInternals },
-  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    keyof DefaultSchema["Enums"] | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
-    : never = never,
+    : never) = never,
 > = DefaultSchemaEnumNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }
@@ -8162,11 +8242,11 @@ export type CompositeTypes<
   PublicCompositeTypeNameOrOptions extends
     | keyof DefaultSchema["CompositeTypes"]
     | { schema: keyof DatabaseWithoutInternals },
-  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
     schema: keyof DatabaseWithoutInternals
   }
     ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
-    : never = never,
+    : never) = never,
 > = PublicCompositeTypeNameOrOptions extends {
   schema: keyof DatabaseWithoutInternals
 }

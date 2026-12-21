@@ -8,8 +8,8 @@ const recipe = name => readFileSync(`tests/db/${name}.sql`, 'utf8').replace(/^BE
 export const revaluationControlCases = () => [
   {
     name: 'closed trades',
-    original: source('private/trade_revaluation_input_versions'),
-    definition: source('private/trade_revaluation_input_versions').replace("AND trade.status IN ('pending','accepted')", ''),
+    original: source('private/trade_revaluation_input_versions__uuid_uuid_uuid_integer'),
+    definition: source('private/trade_revaluation_input_versions__uuid_uuid_uuid_integer').replace("AND trade.status IN ('pending','accepted')", ''),
     recipe: 'trade-revaluation-batch', expected: 'closed trades are excluded',
   },
   {

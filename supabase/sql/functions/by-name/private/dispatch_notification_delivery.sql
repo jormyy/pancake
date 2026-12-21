@@ -14,7 +14,7 @@ BEGIN
   IF NOT pg_try_advisory_xact_lock(hashtextextended('private.work_claim',0)) THEN RETURN; END IF;
   WITH due AS (
     SELECT id FROM private.work_items WHERE kind='process-trades' AND status IN('pending','failed') AND due_at<=p_now
-      AND (SELECT count(*) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
+      AND (SELECT count(DISTINCT lease_token) FROM private.work_items WHERE status='running' AND lease_until>clock_timestamp())<4
     ORDER BY due_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
   ) UPDATE private.work_items stored SET status='running',attempts=attempts+1,lease_token=gen_random_uuid(),
       lease_until=clock_timestamp()+interval '5 minutes',invocation_key=NULL

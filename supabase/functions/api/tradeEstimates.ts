@@ -90,22 +90,57 @@ export async function revalueTrade(userId: string, memberId: string, tradeId: st
   return published.data ? revaluation : null
 }
 
-export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_VERSION) {
-  const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', { p_run: runVersion })
-  if (batch.error) throwDb(batch.error)
+export async function reanalyzeTradeEstimates(runVersion = DYNASTY_TRADE_MODEL_VERSION,
+  targetTradeId: string | null = null, excludeWorkId: number | null = null,
+  afterTradeId: string | null = null, reanalysisBatch = false) {
   let updated = 0
-  for (const tradeId of batch.data ?? []) {
-    const result = await supabase.rpc('get_trade_estimate_reanalysis_inputs', { p_trade_id: tradeId, p_run: runVersion })
-    if (result.error) throwDb(result.error)
-    if (!result.data) continue
-    const inputs = result.data as unknown as TradeEstimateInputs & { observedAt: string }
-    const saved = await supabase.rpc('save_trade_estimate_reanalysis', {
-      p_trade_id: tradeId, p_run: runVersion, p_inputs: result.data, p_analysis: analyzeTradeEstimate(inputs, Date.parse(inputs.observedAt)) as unknown as Json,
-    })
-    if (saved.error) throwDb(saved.error)
-    updated++
+  let queued = false
+  let failure: unknown = null
+  let cursor = afterTradeId
+  try {
+    let tradeIds: string[] = []
+    if (targetTradeId && !reanalysisBatch) tradeIds = [targetTradeId]
+    else {
+      const batch = await supabase.rpc('get_trade_estimate_reanalysis_batch', {
+        p_run: runVersion, ...(afterTradeId ? { p_after: afterTradeId } : {}),
+      })
+      if (batch.error) throwDb(batch.error)
+      tradeIds = batch.data ?? []
+    }
+    for (const tradeId of tradeIds) {
+      cursor = tradeId
+      const result = await supabase.rpc('get_trade_estimate_reanalysis_inputs', { p_trade_id: tradeId, p_run: runVersion })
+      if (result.error) throwDb(result.error)
+      if (!result.data) continue
+      const inputs = result.data as unknown as TradeEstimateInputs & { observedAt: string }
+      const saved = await supabase.rpc('save_trade_estimate_reanalysis', {
+        p_trade_id: tradeId, p_run: runVersion, p_inputs: result.data, p_analysis: analyzeTradeEstimate(inputs, Date.parse(inputs.observedAt)) as unknown as Json,
+      })
+      if (saved.error) throwDb(saved.error)
+      if (saved.data === null) continue
+      updated++
+    }
+  } catch (error) {
+    failure = error
+  } finally {
+    // On a transient failure the original work item keeps the retry owner through ordinary backoff; work_finish
+    // hands off to the next target only after terminal exhaustion. Only a successful run chains a successor.
+    if (failure === null) {
+      try {
+        const response = await supabase.rpc('queue_trade_estimate_reanalysis', {
+          p_run: runVersion,
+          ...(excludeWorkId == null ? {} : { p_exclude_work_id: excludeWorkId }),
+          ...(cursor ? { p_after: cursor } : {}),
+        })
+        if (response.error) throwDb(response.error)
+        if (Number(response.data) < 0) {
+          throw new Error('Trade re-analysis recovery is exhausted for every missing target.')
+        } else queued = Number(response.data) > 0
+      } catch (error) {
+        failure = error
+      }
+    }
   }
-  const queued = await supabase.rpc('queue_trade_estimate_reanalysis', { p_run: runVersion })
-  if (queued.error) throwDb(queued.error)
-  return { updated, remaining: Number(queued.data) }
+  if (failure !== null) throw failure
+  return { updated, queued }
 }

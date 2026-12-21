@@ -10,7 +10,15 @@ export async function handleTradeEstimateWork(req: Request): Promise<Response> {
   if (authError) return authError
   return runEdgeInvocation('api/trades/estimate-work', req, async () => {
     const body = await readJsonObject(req)
-    if (body.reanalysisVersion === TRADE_FORMULA_VERSION) return json({ ok: true, ...await reanalyzeTradeEstimates(typeof body.runVersion === 'string' ? body.runVersion : undefined) })
+    if (body.reanalysisVersion === TRADE_FORMULA_VERSION) {
+      const workKey = req.headers.get('x-pancake-work-id')
+      const workId = workKey && /^[1-9]\d*$/.test(workKey) ? Number(workKey) : null
+      const runVersion = typeof body.runVersion === 'string' ? body.runVersion : undefined
+      const batch = body.reanalysisBatch === true
+      return json({ ok: true, ...await reanalyzeTradeEstimates(runVersion,
+        typeof body.targetTradeId === 'string' ? body.targetTradeId : null, workId,
+        typeof body.afterTradeId === 'string' ? body.afterTradeId : null, batch) })
+    }
     await createSubmittedTradeEstimate(uuidField(body, 'tradeId'))
     return json({ ok: true })
   })

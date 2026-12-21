@@ -16,6 +16,8 @@ type TradeWork = {
   inputFingerprint?: string
   inputs?: Json
   latestInputs?: boolean
+  sourceVersion?: string
+  generation?: string
 }
 
 export async function refreshTradeWork(body: TradeWork): Promise<{ result: Record<string, number | boolean>; rowsAffected: number }> {
@@ -26,7 +28,11 @@ export async function refreshTradeWork(body: TradeWork): Promise<{ result: Recor
       p_params: { operation: 'queue-trades', ...body, modelVersion: DYNASTY_TRADE_MODEL_VERSION } as unknown as Json,
     })
     if (error) throw error
-    return { result: { queued: Number((data as { queued?: number })?.queued ?? 0) }, rowsAffected: Number((data as { queued?: number })?.queued ?? 0) }
+    const queued = data as { queued?: number; stale?: boolean; busy?: boolean; hasMore?: boolean; exhausted?: boolean; message?: string }
+    if (queued?.stale) throw new Error('Superseded source publication')
+    if (queued?.exhausted) throw new Error(String(queued.message ?? 'trade-revaluation-scan-exhausted: retry capacity exhausted'))
+    return { result: { queued: Number(queued?.queued ?? 0), ...(queued?.hasMore ? { hasMore: true } : {}) },
+      rowsAffected: Number(queued?.queued ?? 0) }
   }
   if (!body.tradeId || !body.memberId || !body.userId) throw new Error('Invalid trade revaluation')
   if (body.checkInputs) {

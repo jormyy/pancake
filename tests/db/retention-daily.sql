@@ -108,7 +108,7 @@ BEGIN
   -- Partition writes require READ COMMITTED. Keep pg_cron from adding runs between the counts used to verify both prunes.
   LOCK TABLE cron.job_run_details IN SHARE ROW EXCLUSIVE MODE;
   FOR v_entry IN SELECT relation_name FROM private.retention_rules WHERE worker IS NOT NULL
-    OR relation_name='public.fantasypros_projection_rows' LOOP
+    OR relation_name IN ('public.fantasypros_projection_rows','private.pick_refresh_league_progress') LOOP
     EXECUTE format('SELECT count(*) FROM %s',v_entry.relation_name::regclass) INTO v_count;
     INSERT INTO retention_counts(relation_name,before_count) VALUES(v_entry.relation_name,v_count);
   END LOOP;
