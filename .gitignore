@@ -55,6 +55,7 @@ tests/e2e-pwa-update-report.json
 
 /*.md
 !README.md
+!AGENTS.md
 
 # env files
 .env
