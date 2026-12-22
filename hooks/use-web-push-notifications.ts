@@ -12,7 +12,7 @@ function postPushOwner(userId: string | null) {
     if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
     const message = { type: 'PANCAKE_PUSH_OWNER', userId }
     navigator.serviceWorker.controller?.postMessage(message)
-    void navigator.serviceWorker.ready.then(registration => registration.active?.postMessage(message)).catch(() => {})
+    void navigator.serviceWorker.ready?.then(registration => registration.active?.postMessage(message)).catch(() => {})
 }
 
 export function useWebPushNotifications() {
