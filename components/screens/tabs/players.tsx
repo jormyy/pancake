@@ -511,7 +511,7 @@ function PlayerSearchSection({
                 </Pressable>}
             </ScreenStatusOverlay>
 
-            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} />
+            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} allowIR={currentLeague?.status !== 'offseason'} />
         </View>
     )
 }
