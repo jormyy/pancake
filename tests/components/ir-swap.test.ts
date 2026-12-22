@@ -72,3 +72,36 @@ it('does not activate or swap while the roster limit is unknown but still allows
     await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Drop Healthy Vet' })[0].props.onPress())
     expect(drop).toHaveBeenCalledWith(healthyIr)
 })
+
+it('shows Swap with an injured player above Drop when tapping Activate at exact active capacity', async () => {
+    const swap = vi.fn()
+    const healthyActive = rosterPlayer({ id: 'healthy-active' })
+    healthyActive.players = { ...healthyActive.players, display_name: 'Healthy Guard', injury_status: null }
+    await act(async () => {
+        screen = create(React.createElement(IRResolutionModal, props({
+            activeRoster: [healthyActive, injured],
+            rosterSize: 2,
+            onSwapWithInjured: swap,
+        })))
+    })
+    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Activate Healthy Vet' }).props.onPress())
+    const sheet = screen.root.findByType('Sheet' as React.ElementType)
+    expect(sheet.props.title).toBe('Swap or drop to activate')
+    const swapBtn = screen.root.findByProps({ title: 'Swap to IR' })
+    expect(swapBtn.props.accessibilityLabel).toBe('Swap Healthy Vet with Injured Star')
+    expect(screen.root.findAllByProps({ title: 'Drop' })).toHaveLength(2)
+    await act(async () => swapBtn.props.onPress())
+    expect(swap).toHaveBeenCalledExactlyOnceWith(healthyIr, injured)
+})
+
+it.each([
+    ['offseason', { allowIR: false }],
+    ['over IR cap', { irOverLimit: true }],
+    ['no injured active player', { activeRoster: [(() => { const p = rosterPlayer({ id: 'h' }); p.players = { ...p.players, display_name: 'Healthy Guard', injury_status: null }; return p })()] }],
+])('keeps Drop to activate sub-view when %s', async (_label, overrides) => {
+    await act(async () => { screen = create(React.createElement(IRResolutionModal, props(overrides))) })
+    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Activate Healthy Vet' }).props.onPress())
+    const sheet = screen.root.findByType('Sheet' as React.ElementType)
+    expect(sheet.props.title).toBe('Drop to activate')
+    expect(screen.root.findAllByProps({ title: 'Swap to IR' })).toHaveLength(0)
+})

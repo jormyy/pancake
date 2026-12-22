@@ -1,4 +1,5 @@
 import { assetLockReason, readAssetLocks } from '@/lib/locked-assets'
+import { useScope } from '@/hooks/use-scope'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
 import { screenScope } from '@/lib/cache/screen-scope'
@@ -49,6 +50,7 @@ import { ClaimsPill } from '@/components/roster/ClaimsPill'
 import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import { activeRosterOverflow, createRosterRecoveryRunner } from '@/lib/roster-overflow'
 import { ActivationOverflowModal } from '@/components/ActivationOverflowModal'
+import { IRSwapModal } from '@/components/IRSwapModal'
 
 import { arrangeActiveRoster, compareRosterBySlot } from '@/lib/roster-slots'
 import { isTradingClosed } from '@/lib/league'
@@ -212,8 +214,11 @@ export default function RosterScreen() {
     const [sheetPlayerRaw, setSheetPlayer] = useState<RosterPlayer | null>(null)
     const [activationPendingRaw, setActivationPending] = useState<{ rosterPlayerId: string; source: 'ir' | 'taxi'; limits: RosterLimits } | null>(null)
     const [activationSaving, setActivationSaving] = useState(false)
+    const [irSwapPendingRaw, setIrSwapPending] = useState<{ injuredRosterPlayerId: string; limits: RosterLimits } | null>(null)
+    const [irSwapSaving, setIrSwapSaving] = useState(false)
     const rosterRecoveryRunnerRef = useRef(createRosterRecoveryRunner())
     const ownerIdentity = current?.id && leagueId ? `${current.id}:${leagueId}` : null
+    const scope = useScope(ownerIdentity)
     const activeOwnerRef = useRef(ownerIdentity)
     const renderedOwnerRef = useRef(ownerIdentity)
     const actionGenerationRef = useRef(0)
@@ -229,6 +234,7 @@ export default function RosterScreen() {
     const ownsActionState = stateOwnerIdentity === ownerIdentity
     const sheetPlayer = ownsActionState ? sheetPlayerRaw : null
     const activationPending = ownsActionState ? activationPendingRaw : null
+    const irSwapPending = ownsActionState ? irSwapPendingRaw : null
 
     useEffect(() => {
         activeOwnerRef.current = ownerIdentity
@@ -240,6 +246,8 @@ export default function RosterScreen() {
         setSheetPlayer(null)
         setActivationPending(null)
         setActivationSaving(false)
+        setIrSwapPending(null)
+        setIrSwapSaving(false)
         setStateOwnerIdentity(ownerIdentity)
         return () => {
             activeOwnerRef.current = null
@@ -284,7 +292,18 @@ export default function RosterScreen() {
         setActivationPending(null)
         return false
     }, [limitsStillHold])
-    const rosterLegality = useRosterLegality({ memberId: current?.id, leagueId, limits, onChanged: refresh })
+    const irSwapLimitsStillHold = useCallback((expected: RosterLimits) => {
+        if (limitsStillHold(expected)) return true
+        setIrSwapPending(null)
+        return false
+    }, [limitsStillHold])
+    const rosterLegality = useRosterLegality({
+        memberId: current?.id,
+        leagueId,
+        limits,
+        allowIR: currentLeague?.status !== 'offseason',
+        onChanged: refresh,
+    })
     const pendingClaimCount = claims.filter((claim) => claim.status === 'pending').length
     const avgMap = useMemo(() => data?.avgMap ?? EMPTY_AVG_MAP, [data?.avgMap])
     const avgStatsMap = useMemo(() => data?.avgStatsMap ?? EMPTY_STATS_MAP, [data?.avgStatsMap])
@@ -307,12 +326,18 @@ export default function RosterScreen() {
     const taxi = useMemo(() => [...partitioned.taxi].sort(compareRosterBySlot), [partitioned])
     const activationRoster = useMemo(() => {
         const toLineupPlayer = (item: RosterPlayer) => ({
-            lineupPin: item.lineupPin, rosterPlayerId: item.id, playerId: item.players.id, displayName: item.players.display_name,
+            lineupPin: item.lineupPin, assetLocks: item.assetLocks, rosterPlayerId: item.id, playerId: item.players.id, displayName: item.players.display_name,
             position: item.players.position, eligiblePositions: item.players.eligible_positions,
             nbaTeam: item.players.nba_team, injuryStatus: item.players.injury_status, nbaId: item.players.nba_id,
         })
         return { starters: [], bench: active.map(toLineupPlayer), ir: ir.map(toLineupPlayer), taxi: [] }
     }, [active, ir])
+    const activationReserveName = activationPending
+        ? roster.find(item => item.id === activationPending.rosterPlayerId)?.players.display_name
+        : undefined
+    const irSwapInjuredPlayer = irSwapPending
+        ? active.find(item => item.id === irSwapPending.injuredRosterPlayerId) ?? null
+        : null
     const rosterSize = limits?.rosterSize ?? 0
     const irSlots = limits?.irSlots ?? 0
     const taxiSlots = limits?.taxiSlots ?? 0
@@ -359,6 +384,7 @@ export default function RosterScreen() {
         const generation = actionGenerationRef.current
         const identity = ownerIdentity
         if (!identity || !limits) return
+        const ticket = scope.ticket()
         const lockMessage = onlineRef.current ? await getRosterStatusChangeLockMessage(item) : null
         if (!isCurrentAction(generation, identity) || !limitsStillHold(limits)) return
         if (lockMessage) {
@@ -375,6 +401,14 @@ export default function RosterScreen() {
                 return
             }
             const currentIR = partitioned.ir.length
+            if (currentIR === limits.irSlots && limits.irSlots > 0) {
+                if (partitioned.active.length > limits.rosterSize) {
+                    showAlert('Active roster over limit', 'Drop a player before swapping with an IR player.')
+                    return
+                }
+                ticket.commit(() => setIrSwapPending({ injuredRosterPlayerId: item.id, limits }))
+                return
+            }
             if (currentIR >= limits.irSlots) {
                 showAlert('IR Full', `You only have ${countLabel(limits.irSlots, 'IR slot')}.`)
                 return
@@ -407,7 +441,7 @@ export default function RosterScreen() {
                 }
             })
         })
-    }, [ownerIdentity, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold])
+    }, [ownerIdentity, scope, currentLeague, limits, partitioned, load, isCurrentAction, limitsStillHold])
 
     const handleToggleTaxi = useCallback(async (item: RosterPlayer) => {
         const generation = actionGenerationRef.current
@@ -479,6 +513,50 @@ export default function RosterScreen() {
                     if (isCurrentAction(generation, identity)) showAlert('Error', getErrorMessage(error))
                 } finally {
                     if (isCurrentAction(generation, identity)) setActivationSaving(false)
+                }
+            })
+        })
+    }
+
+    function resolveIRSwap(irRosterPlayerId: string) {
+        if (!onlineRef.current) {
+            showAlert('Offline', 'Check your connection before changing roster places.')
+            return
+        }
+        const generation = actionGenerationRef.current
+        const identity = ownerIdentity
+        if (!identity || !irSwapPending || !isCurrentAction(generation, identity)) return
+        const ticket = scope.ticket()
+        const expectedLimits = irSwapPending.limits
+        if (!irSwapLimitsStillHold(expectedLimits)) return
+        const injured = active.find(item => item.id === irSwapPending.injuredRosterPlayerId)
+        const irPlayer = ir.find(item => item.id === irRosterPlayerId)
+        if (!injured || !irPlayer) return
+        confirmRosterActivation({
+            source: 'ir',
+            reserveName: irPlayer.players.display_name,
+            freeing: { name: injured.players.display_name, action: 'ir' },
+        }, async () => {
+            if (!ticket.live() || !isCurrentAction(generation, identity) || !irSwapLimitsStillHold(expectedLimits)) return
+            await rosterRecoveryRunnerRef.current(async () => {
+                ticket.commit(() => setIrSwapSaving(true))
+                try {
+                    const lockMessage = onlineRef.current
+                        ? (await getRosterStatusChangeLockMessage(injured)) ?? (await getRosterStatusChangeLockMessage(irPlayer))
+                        : null
+                    if (!ticket.live() || !isCurrentAction(generation, identity) || !irSwapLimitsStillHold(expectedLimits)) return
+                    if (lockMessage) {
+                        showAlert('Roster locked', lockMessage)
+                        return
+                    }
+                    await activateRosterPlayerWithOverflow(irPlayer.id, 'ir', injured.id, 'ir')
+                    if (!ticket.live() || !isCurrentAction(generation, identity)) return
+                    ticket.commit(() => setIrSwapPending(null))
+                    await load()
+                } catch (error) {
+                    if (ticket.live() && isCurrentAction(generation, identity)) showAlert('Error', getErrorMessage(error))
+                } finally {
+                    ticket.commit(() => setIrSwapSaving(false))
                 }
             })
         })
@@ -884,11 +962,21 @@ export default function RosterScreen() {
                 pending={activationPending}
                 myLineup={activationRoster}
                 irSlots={irSlots}
+                rosterSize={rosterSize}
+                reserveName={activationReserveName}
                 allowIR={currentLeague?.status !== 'offseason'}
                 saving={activationSaving}
                 onDrop={id => resolveActivationOverflow(id, 'drop')}
                 onMoveToIR={id => resolveActivationOverflow(id, 'ir')}
                 onCancel={() => { if (!activationSaving) setActivationPending(null) }}
+            />
+            <IRSwapModal
+                injuredPlayer={irSwapInjuredPlayer}
+                irPlayers={ir}
+                irSlots={irSlots}
+                saving={irSwapSaving}
+                onSwap={resolveIRSwap}
+                onCancel={() => { if (!irSwapSaving) setIrSwapPending(null) }}
             />
         </Page>
     )

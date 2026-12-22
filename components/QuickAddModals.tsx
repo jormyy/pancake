@@ -4,10 +4,11 @@ import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import type { useQuickAdd } from '@/hooks/use-quick-add'
 import { partitionRoster, type RosterLimits } from '@/lib/roster-capacity'
 
-export function QuickAddModals({ quickAdd, memberId, limits }: {
+export function QuickAddModals({ quickAdd, memberId, limits, allowIR = true }: {
     quickAdd: ReturnType<typeof useQuickAdd>
     memberId: string | undefined
     limits: RosterLimits | null
+    allowIR?: boolean
 }) {
     const holdCheck = useRosterHoldCheck({
         memberId,
@@ -44,6 +45,8 @@ export function QuickAddModals({ quickAdd, memberId, limits }: {
             onDrop={quickAdd.handleResolutionDrop}
             onMoveToIR={quickAdd.handleResolutionMoveToIR}
             irAvailable={limits != null && irRoster.ir.length < limits.irSlots}
+            allowIR={allowIR}
+            irOverLimit={limits != null && (limits.irSlots === 0 || irRoster.ir.length > limits.irSlots)}
             onDropAndActivate={quickAdd.handleDropAndIRActivate}
             onSwapWithInjured={quickAdd.handleSwapWithInjured}
             onCancel={() => quickAdd.setIrModal(null)}

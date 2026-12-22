@@ -390,7 +390,7 @@ export default function PlayerDetailScreen() {
                 </View>
             </Page>
 
-            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} />
+            <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} allowIR={currentLeague?.status !== 'offseason'} />
         </>
     )
 }

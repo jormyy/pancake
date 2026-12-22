@@ -1,0 +1,102 @@
+import '../helpers/native-component-mocks'
+import React from 'react'
+import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { IRSwapModal } from '@/components/IRSwapModal'
+import { rosterPlayer } from '../helpers/fixtures'
+
+vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'PlayerRowContent' }))
+vi.mock('@/components/ui/Sheet', () => ({
+    Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) =>
+        visible ? React.createElement('Sheet', props, children) : null,
+}))
+
+let screen: ReactTestRenderer
+afterEach(async () => { await act(async () => screen?.unmount()) })
+
+function makePlayer(id: string, name: string, injuryStatus: string | null, isOnIr = false, locked = false) {
+    const row = rosterPlayer({ id, is_on_ir: isOnIr })
+    row.players = { ...row.players, id: `p-${id}`, display_name: name, injury_status: injuryStatus }
+    if (locked) {
+        row.assetLocks = [{
+            assetKind: 'player',
+            assetId: id,
+            sourceKind: 'trade',
+            sourceId: 'trade-1',
+            reason: 'Locked by trade.',
+        }]
+    }
+    return row
+}
+
+describe('IRSwapModal', () => {
+    it('sorts healthy/non-IR-eligible IR occupants first, then alphabetical, and triggers onSwap', async () => {
+        const injured = makePlayer('injured', 'Jimmy Butler', 'Out')
+        const irOutA = makePlayer('ir-out-a', 'Aaron Gordon', 'Out', true)
+        const irHealthyZ = makePlayer('ir-healthy-z', 'Zach LaVine', null, true)
+        const irHealthyA = makePlayer('ir-healthy-a', 'Alex Caruso', 'DTD', true)
+        const onSwap = vi.fn()
+
+        await act(async () => {
+            screen = create(React.createElement(IRSwapModal, {
+                injuredPlayer: injured,
+                irPlayers: [irOutA, irHealthyZ, irHealthyA],
+                irSlots: 3,
+                saving: false,
+                onSwap,
+                onCancel: vi.fn(),
+            }))
+        })
+
+        const rows = screen.root.findAllByType('PlayerRowContent' as React.ElementType)
+        expect(rows.map((r) => r.props.name)).toEqual(['Alex Caruso', 'Zach LaVine', 'Aaron Gordon'])
+
+        const swapBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Alex Caruso with Jimmy Butler' })
+        expect(swapBtn.props.title).toBe('Swap')
+        expect(swapBtn.props.disabled).toBe(false)
+        await act(async () => swapBtn.props.onPress())
+        expect(onSwap).toHaveBeenCalledExactlyOnceWith('ir-healthy-a')
+    })
+
+    it('disables locked IR rows and passes locks and accessibilityHint', async () => {
+        const injured = makePlayer('injured', 'Jimmy Butler', 'Out')
+        const lockedIr = makePlayer('ir-locked', 'Paolo Banchero', 'Out', true, true)
+        const openIr = makePlayer('ir-open', 'Alex Caruso', null, true, false)
+
+        await act(async () => {
+            screen = create(React.createElement(IRSwapModal, {
+                injuredPlayer: injured,
+                irPlayers: [lockedIr, openIr],
+                irSlots: 2,
+                saving: false,
+                onSwap: vi.fn(),
+                onCancel: vi.fn(),
+            }))
+        })
+
+        const rows = screen.root.findAllByType('PlayerRowContent' as React.ElementType)
+        const lockedRow = rows.find((r) => r.props.name === 'Paolo Banchero')!
+        expect(lockedRow.props.locks).toHaveLength(1)
+
+        const lockedBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Paolo Banchero with Jimmy Butler' })
+        expect(lockedBtn.props.disabled).toBe(true)
+        expect(lockedBtn.props.accessibilityHint).toContain('pending trade')
+
+        const openBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Alex Caruso with Jimmy Butler' })
+        expect(openBtn.props.disabled).toBe(false)
+    })
+
+    it('returns null when injuredPlayer is null', async () => {
+        await act(async () => {
+            screen = create(React.createElement(IRSwapModal, {
+                injuredPlayer: null,
+                irPlayers: [],
+                irSlots: 2,
+                saving: false,
+                onSwap: vi.fn(),
+                onCancel: vi.fn(),
+            }))
+        })
+        expect(screen.toJSON()).toBeNull()
+    })
+})

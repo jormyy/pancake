@@ -403,7 +403,7 @@ it.each(['trade', 'claim'] as const)('allows starter and bench placement with a 
 it.each(['trade', 'claim'] as const)('preselects a reserved %s player opened from the roster', async (sourceKind) => {
     const player = { playerId: 'reserved', rosterPlayerId: 'reserved-roster', displayName: 'Reserved Player',
         position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null,
-        assetLocks: [{ assetKind: 'player', assetId: 'reserved', sourceKind, sourceId: 'reservation', reason: 'Locked by reservation' }] }
+        assetLocks: [{ assetKind: 'player' as const, assetId: 'reserved', sourceKind, sourceId: 'reservation', reason: 'Locked by reservation' }] }
     mocks.lineup.bench = [player]
     mocks.params = { playerId: 'reserved' }
     await mount()
@@ -413,7 +413,7 @@ it.each(['trade', 'claim'] as const)('preselects a reserved %s player opened fro
 it('shows reservation icons on read-only IR and Taxi rows', async () => {
     const player = { playerId: 'reserve', rosterPlayerId: 'reserve-roster', displayName: 'Reserve Player',
         position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null,
-        assetLocks: [{ assetKind: 'player', assetId: 'reserve', sourceKind: 'trade', sourceId: 'trade', reason: 'Locked by trade' }] }
+        assetLocks: [{ assetKind: 'player' as const, assetId: 'reserve', sourceKind: 'trade' as const, sourceId: 'trade', reason: 'Locked by trade' }] }
     mocks.readView.mockImplementationOnce(async () => ({ ...mocks.lineup, ir: [player], taxi: [player] }))
     await mount()
     expect(screen.root.findAllByProps({ accessibilityLabel: 'IR Reserve Player' })).toHaveLength(1)
