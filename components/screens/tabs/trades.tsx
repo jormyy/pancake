@@ -68,7 +68,7 @@ function CardGap() {
 function TradesScreen() {
     const statusScroll = useScreenStatusScroll()
     const { push, setParams } = useRouter()
-    const params = useLocalSearchParams<{ tab?: string | string[]; tradeId?: string | string[] }>()
+    const params = useLocalSearchParams<{ tab?: string | string[]; tradeId?: string | string[]; league?: string | string[] }>()
     const { user } = useAuth()
     const { current, currentLeague, memberships, loading: leagueLoading, isCommissioner, online } = useLeagueContext()
     const focused = useIsFocused()
@@ -245,10 +245,16 @@ function TradesScreen() {
     const activeError = activeResource === 'block' ? blockError || picksError
             : activeResource === 'history' ? historyError
                 : tradesError
+    // A notification link can name another league; useWebPushNotifications switches to it first.
+    const pendingLeague = Array.isArray(params.league) ? params.league[0] : params.league
     useLayoutEffect(() => {
         const listReady = tab === 'history' ? historyHasData : tab === 'offers' && offersHaveData
-        if (listReady && openTradeId && !activeTabLoading && !activeError && !openTrade) setOpenTradeId(null)
-    }, [activeError, activeTabLoading, historyHasData, offersHaveData, openTrade, openTradeId, setOpenTradeId, tab])
+        if (!listReady || !openTradeId || activeTabLoading || activeError || openTrade) return
+        if (pendingLeague && pendingLeague !== leagueId) return
+        // A finished trade is in History, so an offers link falls through to it before giving up.
+        if (tab === 'offers') setParams({ tab: 'history' })
+        else setOpenTradeId(null)
+    }, [activeError, activeTabLoading, historyHasData, leagueId, offersHaveData, openTrade, openTradeId, pendingLeague, setOpenTradeId, setParams, tab])
     const activeActionError = activeResource === 'block' ? blockActionError
         : activeResource === 'trades' ? offersLoadMoreError
             : null

@@ -1,15 +1,42 @@
 import { useEffect } from 'react'
 import { Platform } from 'react-native'
-import { useRouter, type Href } from 'expo-router'
+import { useGlobalSearchParams, useRouter, type Href } from 'expo-router'
 import { useAuth } from '@/hooks/use-auth'
+import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 
 const NOTIFICATION_CLICK = 'PANCAKE_NOTIFICATION_CLICK'
+
+// The service worker shows a push's details only when it names this account (public/sw.js).
+function postPushOwner(userId: string | null) {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+    const message = { type: 'PANCAKE_PUSH_OWNER', userId }
+    navigator.serviceWorker.controller?.postMessage(message)
+    void navigator.serviceWorker.ready?.then(registration => registration.active?.postMessage(message)).catch(() => {})
+}
 
 export function useWebPushNotifications() {
     const { user } = useAuth()
     const userId = user?.id
     const router = useRouter()
+    const { league } = useGlobalSearchParams<{ league?: string | string[] }>()
+    const leagueParam = Array.isArray(league) ? league[0] : league
+    const { memberships, current, setCurrent, membershipValidated } = useLeagueContext()
+
+    useEffect(() => {
+        if (Platform.OS !== 'web' || !userId) return
+        postPushOwner(userId)
+        return () => postPushOwner(null)
+    }, [userId])
+
+    // A notification link names its league. Switch to it, then drop the param so screens
+    // that wait on it (the trades screen) resolve against the right league.
+    useEffect(() => {
+        if (!leagueParam) return
+        const target = memberships.find(membership => membership.leagues.id === leagueParam)
+        if (target && current?.id !== target.id) { setCurrent(target); return }
+        if (target || membershipValidated) router.setParams({ league: undefined })
+    }, [leagueParam, memberships, current?.id, setCurrent, membershipValidated, router])
 
     useEffect(() => {
         if (Platform.OS !== 'web' || !userId || typeof window === 'undefined') return

@@ -1,5 +1,5 @@
 import type { VapidKeys, WebPushResult, WebPushSubscription } from './webPush.ts'
-import { createWebPushFanout, type WebPushFanoutMessage, webPushPayload } from './webPushDelivery.ts'
+import { createWebPushFanout, notificationUrl, type WebPushFanoutMessage, webPushPayload } from './webPushDelivery.ts'
 
 const assert = (condition: unknown, message: string): void => {
   if (!condition) throw new Error(message)
@@ -39,7 +39,7 @@ Deno.test('web push fanout delivers to every subscription and prunes gone endpoi
   assert(sent.length === 3, `expected 3 sends, got ${sent.length}`)
   assert(pruned.length === 1 && pruned[0] === 'https://a2', 'gone endpoint was not pruned')
   assert(sent.find((entry) => entry.endpoint === 'https://b1')?.urgency === 'high', 'draft pushes should be high urgency')
-  assert((sent[0].payload as { url: string }).url === '/', 'browser push should open the current account home')
+  assert((sent[0].payload as { url: string }).url === '/trades', 'a trade push should open the trades tab')
 })
 
 Deno.test('web push fanout reports retryable configuration and lookup failures', async () => {
@@ -72,23 +72,40 @@ Deno.test('web push fanout reports retryable configuration and lookup failures',
   assert(contained.sent === 0 && contained.failed === 1, 'throwing sender should be contained and counted')
 })
 
-Deno.test('web push payload contains only generic public text and a home target', () => {
-  const payload = webPushPayload()
-  assert(JSON.stringify(payload) === JSON.stringify({ title: 'Pancake', body: 'Open Pancake to check for updates.', url: '/' }), 'unexpected private or unrecognized payload fields')
+Deno.test('web push payload carries the notification copy, its screen and its recipient', () => {
+  const payload = webPushPayload({ userId: 'user-a', title: 'Trade offered', body: 'Team B sent you a trade.', category: 'trade',
+    data: { tradeId: 'trade-1', leagueId: 'league-1', notificationEvent: 'trade_offered' } })
+  const url = '/trades?tab=offers&tradeId=trade-1&league=league-1'
+  assert(JSON.stringify(payload) === JSON.stringify({ title: 'Trade offered', body: 'Team B sent you a trade.', url, tag: url, userId: 'user-a' }),
+    `unexpected payload ${JSON.stringify(payload)}`)
 })
 
-Deno.test('web push delivery excludes account details from provider payloads', async () => {
-  const payloads: unknown[] = []
-  const fanout = createWebPushFanout({
-    vapid: () => KEYS,
-    subscriptions: async () => ({ data: [sub('user-a', 'https://a1')], error: null }),
-    prune: async () => ({ error: null }),
-    send: async (_subscription, payload) => { payloads.push(payload); return { outcome: 'sent' } },
-  })
-  await fanout([message('user-a', { title: 'Secret title', body: 'Secret player', data: { tradeId: 'private-trade' } })])
-  const encoded = JSON.stringify(payloads)
-  assert(!encoded.includes('Secret') && !encoded.includes('private-trade') && !encoded.includes('user-a'), 'provider receives account details')
-  assert(payloads.length === 1 && (payloads[0] as { url: string }).url === '/', 'generic notification must open the current account home')
+Deno.test('web push payload clips long copy under the encrypted size limit', () => {
+  const payload = webPushPayload({ userId: 'user-a', title: 'T'.repeat(500), body: 'B'.repeat(5000), category: 'activity' })
+  assert([...payload.title].length === 120 && [...payload.body].length === 600 && payload.body.endsWith('…'), 'long copy was not clipped')
+  assert(new TextEncoder().encode(JSON.stringify(payload)).length < 3993, 'clipped payload must fit the web push limit')
+})
+
+Deno.test('notification links open the screen for each kind of notification', () => {
+  const cases: [Parameters<typeof notificationUrl>, string][] = [
+    [['trade', { tradeId: 't1', leagueId: 'l1' }], '/trades?tab=offers&tradeId=t1&league=l1'],
+    [['activity', { tradeId: 't1', leagueId: 'l1' }], '/trades?tab=offers&tradeId=t1&league=l1'],
+    [['trade', { leagueId: 'l1' }], '/trades?league=l1'],
+    [['matchup', { matchupId: 'm1', leagueId: 'l1' }], '/matchup?matchupId=m1&league=l1'],
+    [['draft', { draftId: 'd1', leagueId: 'l1' }], '/draft?league=l1'],
+    [['waiver', { leagueId: 'l1' }], '/players?section=waivers&league=l1'],
+    [['trade', { claimId: 'c1' }], '/players?section=waivers'],
+    [['playoff', { leagueSeasonId: 's1', leagueId: 'l1' }], '/league?tab=bracket&league=l1'],
+    [['playoff', { matchupId: 'm1', leagueId: 'l1' }], '/league?tab=bracket&league=l1'],
+    [['lineup', { leagueId: 'l1' }], '/lineup?league=l1'],
+    [['activity', { playerId: 'p 1', leagueId: 'l1' }], '/player/p%201?league=l1'],
+    [['activity', {}], '/'],
+    [['activity', { tradeId: 42, leagueId: '' }], '/'],
+  ]
+  for (const [args, expected] of cases) {
+    const actual = notificationUrl(...args)
+    assert(actual === expected, `${JSON.stringify(args)} opened ${actual}, expected ${expected}`)
+  }
 })
 
 Deno.test('partial device delivery completes the message without retrying successful devices', async () => {

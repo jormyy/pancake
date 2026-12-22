@@ -33,11 +33,44 @@ type WebPushFanoutDependencies = {
   send?: (subscription: WebPushSubscription, payload: unknown, keys: VapidKeys, options: Parameters<typeof sendWebPush>[3]) => Promise<WebPushResult>
 }
 
-export function webPushPayload() {
+// Long announcements must stay under the encrypted payload limit.
+const clip = (text: string, max: number) => [...text.trim()].length > max ? [...text.trim()].slice(0, max - 1).join('') + '…' : text.trim()
+const id = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : null
+
+// The screen a tap should open. `league` lets the app switch to the notification's league first.
+export function notificationUrl(category: WebPushCategory, data: Record<string, unknown> = {}) {
+  const query = new URLSearchParams()
+  let path = '/'
+  const tradeId = id(data.tradeId)
+  const matchupId = id(data.matchupId)
+  const playerId = id(data.playerId)
+  // Trade links start on Offers; the trades screen moves to History for a finished trade.
+  if (tradeId) { path = '/trades'; query.set('tab', 'offers'); query.set('tradeId', tradeId) }
+  else if (category === 'playoff') { path = '/league'; query.set('tab', 'bracket') }
+  else if (matchupId) { path = '/matchup'; query.set('matchupId', matchupId) }
+  else if (category === 'draft' || id(data.draftId)) path = '/draft'
+  // A waiver claim cancelled by a trade is filed under trades but belongs with waivers.
+  else if (category === 'waiver' || id(data.claimId)) { path = '/players'; query.set('section', 'waivers') }
+  else if (category === 'trade') path = '/trades'
+  else if (category === 'lineup') path = '/lineup'
+  else if (playerId) path = `/player/${encodeURIComponent(playerId)}`
+  const leagueId = id(data.leagueId)
+  if (leagueId) query.set('league', leagueId)
+  const search = query.toString()
+  return search ? `${path}?${search}` : path
+}
+
+// The payload is encrypted for the subscribed browser. The worker shows the details only
+// when `userId` matches the account signed in there, so a push queued before a logout or
+// account switch still falls back to generic copy.
+export function webPushPayload(message: Pick<WebPushFanoutMessage, 'userId' | 'title' | 'body' | 'data' | 'category'>) {
+  const url = notificationUrl(message.category, message.data)
   return {
-    title: 'Pancake',
-    body: 'Open Pancake to check for updates.',
-    url: '/',
+    title: clip(message.title, 120) || 'Pancake',
+    body: clip(message.body, 600),
+    url,
+    tag: url,
+    userId: message.userId,
   }
 }
 
@@ -83,7 +116,7 @@ export function createWebPushFanout(dependencies: WebPushFanoutDependencies): We
       }
       let result: WebPushResult
       try {
-        result = await send(subscription, webPushPayload(), keys, {
+        result = await send(subscription, webPushPayload(message), keys, {
           urgency: message.category === 'draft' ? 'high' : 'normal',
         })
       } catch (error) {
