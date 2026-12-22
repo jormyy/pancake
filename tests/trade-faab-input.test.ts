@@ -153,7 +153,7 @@ describe('trade asset picker', () => {
     const sheet = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => (node.type as unknown) === 'Sheet')[0]
     const column = (renderer: ReactTestRenderer) => renderer.root.findByType('TradeAssetColumn' as React.ElementType)
 
-    it('adds a player once and closes, while removing a player or choosing a pick keeps the picker open', async () => {
+    it('keeps the picker open while adding multiple players, removing a player, or choosing a pick until closed', async () => {
         const onTogglePlayer = vi.fn()
         const onTogglePick = vi.fn()
         const { renderer } = await renderPanel('', vi.fn(), new Set(['kept']), onTogglePlayer, onTogglePick)
@@ -162,14 +162,14 @@ describe('trade asset picker', () => {
         await act(async () => { column(renderer).props.onTogglePick('pick-1') })
         expect(sheet(renderer).props.visible).toBe(true)
         await act(async () => {
-            column(renderer).props.onTogglePlayer('new')
-            column(renderer).props.onTogglePlayer('new')
+            column(renderer).props.onTogglePlayer('first')
+            column(renderer).props.onTogglePlayer('second')
         })
-        expect(sheet(renderer).props.visible).toBe(false)
-        expect(onTogglePlayer.mock.calls).toEqual([['me', 'kept'], ['me', 'new']])
-        expect(onTogglePick.mock.calls).toEqual([['me', 'pick-1']])
-        await openAddSheet(renderer)
         expect(sheet(renderer).props.visible).toBe(true)
+        expect(onTogglePlayer.mock.calls).toEqual([['me', 'kept'], ['me', 'first'], ['me', 'second']])
+        expect(onTogglePick.mock.calls).toEqual([['me', 'pick-1']])
+        await act(async () => { sheet(renderer).props.onClose() })
+        expect(sheet(renderer).props.visible).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 
