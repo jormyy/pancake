@@ -239,6 +239,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'PANCAKE_ACTIVATE_WHEN_SAFE') { event.waitUntil(activateWhenSafe()); return }
+  if (event.data?.type === 'PANCAKE_PUSH_OWNER') {
+    event.waitUntil(setPushOwner(typeof event.data.userId === 'string' ? event.data.userId : ''))
+    return
+  }
   if (event.data?.type !== 'PANCAKE_WORKER_VERSION') return
   // controllerchange can precede activation. Keep the current page visible
   // until the replacement worker can serve the reload without waiting.
@@ -342,27 +346,74 @@ self.addEventListener('fetch', (event) => {
 })
 
 // ---------------------------------------------------------------------------
-// A queued push can arrive after logout or an account switch. The worker
-// cannot trust that its recipient still owns this browser. Keep all browser
-// notifications generic, including payloads queued by an older server.
-self.addEventListener('push', (event) => {
-  event.waitUntil(
-    self.registration.showNotification('Pancake', {
+// A queued push can arrive after logout or an account switch. The app records
+// the signed-in account here (hooks/use-web-push-notifications.ts), and a push
+// shows its details and opens its screen only when it names that account.
+// Anything else, including payloads queued by an older server, stays generic.
+// The cache name sits outside the `pancake-` prefix so activation keeps it.
+const PUSH_OWNER_CACHE = 'push-owner-v1'
+const PUSH_OWNER_KEY = '/__pancake-push-owner'
+
+async function pushOwner() {
+  try {
+    const response = await (await caches.open(PUSH_OWNER_CACHE)).match(PUSH_OWNER_KEY)
+    return response ? await response.text() : ''
+  } catch {
+    return ''
+  }
+}
+
+async function setPushOwner(userId) {
+  try {
+    const cache = await caches.open(PUSH_OWNER_CACHE)
+    if (userId) await cache.put(PUSH_OWNER_KEY, new Response(userId))
+    else await cache.delete(PUSH_OWNER_KEY)
+  } catch {}
+}
+
+function appPath(value) {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/'
+}
+
+async function showPush(event) {
+  let payload = null
+  try { payload = event.data ? event.data.json() : null } catch {}
+  const owner = await pushOwner()
+  const own = !!payload && typeof payload.userId === 'string' && !!owner && payload.userId === owner &&
+    typeof payload.title === 'string' && !!payload.title && typeof payload.body === 'string'
+  if (!own) {
+    return self.registration.showNotification('Pancake', {
       tag: 'pancake',
       renotify: true,
       body: 'Open Pancake to check for updates.',
       icon: '/pwa-192.png',
       badge: '/pwa-192.png',
       data: { url: '/' },
-    }),
-  )
+    })
+  }
+  const url = appPath(payload.url)
+  return self.registration.showNotification(payload.title, {
+    tag: typeof payload.tag === 'string' && payload.tag ? payload.tag : url,
+    renotify: true,
+    body: payload.body,
+    icon: '/pwa-192.png',
+    badge: '/pwa-192.png',
+    data: { url, userId: owner },
+  })
+}
+
+self.addEventListener('push', (event) => {
+  event.waitUntil(showPush(event))
 })
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close()
-  const path = '/'
+  const data = event.notification.data || {}
   event.waitUntil(
     (async () => {
+      // Re-check the account: it may have changed since the notification was shown.
+      const owner = await pushOwner()
+      const path = owner && data.userId === owner ? appPath(data.url) : '/'
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const client = windows.find((candidate) => new URL(candidate.url).origin === self.location.origin)
       if (client) {
