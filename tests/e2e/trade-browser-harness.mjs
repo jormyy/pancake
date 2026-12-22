@@ -188,12 +188,7 @@ export const addTradeAssets = async (session, memberId, testIDs, label) => {
   const openSheet = () => clickTestId(session, `trade-add-assets-${memberId}`, `${label} open asset sheet`)
   const openClick = await openSheet()
   const clicks = []
-  let sheetOpen = true
   for (const testID of testIDs) {
-    if (!sheetOpen) {
-      await openSheet()
-      sheetOpen = true
-    }
     const selector = JSON.stringify(`[data-testid="${testID}"]`)
     await waitForEval(session, `(() => {
       const target = document.querySelector(${selector});
@@ -201,27 +196,13 @@ export const addTradeAssets = async (session, memberId, testIDs, label) => {
       return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
     })()`, `${label}: asset ${testID} not ready`)
     clicks.push(await clickTestId(session, testID, `${label} ${testID}`))
-    if (testID.startsWith(`trade-${memberId}-player-`)) {
-      const removeID = testID.replace(/^trade-/, 'trade-remove-')
-      // ParticipantTradePanel closes on player Add and blocks taps for 350 ms to prevent a second tap reaching the builder.
-      const nextTapAt = Date.now() + 350
-      await waitForEval(session, `(() => {
-        const remove = document.querySelector(${JSON.stringify(`[data-testid="${removeID}"]`)});
-        const rect = remove?.getBoundingClientRect();
-        const ok = ${visibleDialogScript}.length === 0 && rect?.width > 0 && rect.height > 0
-          && getComputedStyle(remove).visibility === 'visible' && Date.now() >= ${nextTapAt};
-        return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
-      })()`, `${label}: expected ${removeID} in the builder after the picker closed`)
-      sheetOpen = false
-      continue
-    }
     await waitForEval(session, `(() => {
       const target = document.querySelector(${selector});
-      const ok = target?.getAttribute('aria-pressed') === 'true' || target?.getAttribute('aria-selected') === 'true' || Boolean(target?.getAttribute('aria-label')?.startsWith('Remove '));
+      const ok = ${visibleDialogScript}.length > 0 && (target?.getAttribute('aria-pressed') === 'true' || target?.getAttribute('aria-selected') === 'true' || Boolean(target?.getAttribute('aria-label')?.startsWith('Remove ')));
       return JSON.stringify({ ok, body: (document.body?.innerText || '').slice(0, 1200) });
     })()`, `${label}: asset ${testID} was not selected`)
   }
-  if (sheetOpen) await closeTradeSheet(session, label)
+  await closeTradeSheet(session, label)
   return { openClick, clicks }
 }
 
