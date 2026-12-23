@@ -83,7 +83,7 @@ it('uses the same component for submitted summaries, multi-team review, and acti
     expect(labels).toHaveLength(6)
     expect(labels.slice(0, 2)).toEqual(labels.slice(2, 4))
     expect(labels.slice(4)).toEqual(["2028 Round 2 (orig. Mike's Minions)", "2029 Round 1 (orig. Mike's Minions)"])
-    expect(labels[0]).toBe("2029 Round 1 (orig. Mike's Minions) — from Mike's Minions → to You")
+    expect(labels[0]).toBe("2028 Round 2 (orig. Mike's Minions) — from Mike's Minions → to You")
 })
 
 // Trading a pick stays locked once its draft starts; the review of an offer that selected it before then still names

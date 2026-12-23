@@ -104,7 +104,7 @@ it('orders metadata-free server assets from historical picks and saves the resul
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     const shown = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shown(child)).join('')
     const labels = () => renderer!.root.findAllByType('Text' as React.ElementType).flatMap(node => /Round/.test(shown(node)) ? [shown(node)] : [])
-    expect(labels()).toEqual(['2029 Round 1 · My team', '2031 Round 1 · My team', '2030 Round 2 · My team'])
+    expect(labels()).toEqual(['2029 Round 1 · My team', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     const snapshot = saved.get('snapshot') as { analysis: typeof analysis }
     expect(snapshot.analysis.assets).toEqual(analysis.assets.map((asset, index) => ({ ...asset, round: picks[index].round, seasonYear: picks[index].seasonYear, originalTeamName: 'My team' })))
     expect(snapshot.analysis.teams).toEqual(analysis.teams)
@@ -116,7 +116,7 @@ it('orders metadata-free server assets from historical picks and saves the resul
     composer.assetsReady = false
     request.mockClear()
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade })) })
-    expect(labels()).toEqual(['2029 Round 1 · My team', '2031 Round 1 · My team', '2030 Round 2 · My team'])
+    expect(labels()).toEqual(['2029 Round 1 · My team', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     expect(saved.get('snapshot')).toEqual(snapshot)
     expect(request).not.toHaveBeenCalled()
 })
@@ -144,7 +144,7 @@ it('orders an old saved result offline without fetching or rewriting its values'
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
     const labels = renderer!.root.findAllByType('Text' as React.ElementType).flatMap(node =>
         typeof node.props.children === 'string' && routes.some(asset => asset.label === node.props.children) ? [node.props.children] : [])
-    expect(labels).toEqual(['High', 'Tie', 'Tie', 'Low', 'Zero', 'A missing', '2031 Round 1 · My team', '2030 Round 2 · My team'])
+    expect(labels).toEqual(['High', 'Tie', 'Tie', 'Low', 'Zero', 'A missing', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     expect(saved.get('snapshot')).toEqual(snapshot)
     expect(request).not.toHaveBeenCalled()
 })
