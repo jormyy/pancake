@@ -60,9 +60,10 @@ BEGIN
       'x-pancake-invocation-id', _invocation_key::text,
       'x-pancake-work-id', NULLIF(current_setting('pancake.work_id',true),'')
     ),
-    -- pg_net must outwait the worker: live-poll runs up to its 115 s wall clock, and
-    -- start delays in a scheduler burst pushed other jobs past the old 30 s wait.
-    CASE WHEN function_name='live-poll' THEN 150000 ELSE 60000 END
+    -- pg_net starts no new batch until every request in the current one has answered or
+    -- timed out, so this stays under the one-minute dispatcher tick. A longer live-poll run
+    -- times out here, and reconciliation drops that error once the worker succeeds.
+    55000
   ) INTO _request_id;
 
   UPDATE private.work_items SET invocation_key=_invocation_key

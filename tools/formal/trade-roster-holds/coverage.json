@@ -63,6 +63,6 @@
   "migrations": {
     "dir": "supabase/migrations",
     "through": "20270114000000_edge_invocation_wait_and_sleeper_offset.sql",
-    "sha256": "a1179ebe6ea6ed11a99570e3ef577e64a4267e80c5c099bb9c571201c0eb4f67"
+    "sha256": "468c7b9d1a2c4df19076ca9956ca043d4bf54fe10024fde86eff579bb53495ca"
   }
 }

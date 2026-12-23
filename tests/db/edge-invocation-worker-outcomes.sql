@@ -85,11 +85,8 @@ SELECT set_config('app.supabase_url','http://127.0.0.1:1',true);
 SELECT set_config('app.edge_internal_token','local-database-ci-token',true);
 SELECT public.invoke_edge_function('live-poll');
 SELECT public.invoke_edge_function('sync-projections');
-SELECT pg_temp.check_rules((SELECT queue.timeout_milliseconds=150000 FROM public.edge_invocations inv
-  JOIN net.http_request_queue queue ON queue.id=inv.request_id WHERE inv.function_name='live-poll' ORDER BY inv.id DESC LIMIT 1),
-  'live-poll dispatch waits past its 115 s wall clock');
-SELECT pg_temp.check_rules((SELECT queue.timeout_milliseconds=60000 FROM public.edge_invocations inv
-  JOIN net.http_request_queue queue ON queue.id=inv.request_id WHERE inv.function_name='sync-projections' ORDER BY inv.id DESC LIMIT 1),
-  'other dispatches wait out a scheduler burst');
+SELECT pg_temp.check_rules((SELECT count(*)=2 AND bool_and(queue.timeout_milliseconds=55000) FROM public.edge_invocations inv
+  JOIN net.http_request_queue queue ON queue.id=inv.request_id WHERE inv.function_name IN('live-poll','sync-projections')),
+  'every dispatch waits past a slow burst and ends before the next minute tick');
 SELECT count(*) AS passed_checks FROM rules_checks;
 ROLLBACK;

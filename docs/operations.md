@@ -107,8 +107,9 @@ The worker publishes at most one live sync per Eastern day and checks robots fir
 5. Run `npm run check:source-recovery`, then `E2E_SOURCE_RECOVERY_VERIFIED=1 npm run e2e:source-health`.
 6. Confirm a newer success with complete row counts.
 
-The database waits 150 seconds for a `live-poll` answer and 60 seconds for other functions.
-When a worker finished with success, a later transport timeout is not stored in `edge_invocations.error_message`.
+The database waits 55 seconds for each function's answer, because pg_net sends no new request until the current batch ends.
+A longer run can show a timeout until it finishes.
+When a worker finished with success, that timeout is not stored in `edge_invocations.error_message`.
 
 ### Final stats and projections
 
