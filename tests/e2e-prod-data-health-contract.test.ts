@@ -63,6 +63,20 @@ describe('production data health contract', () => {
         ]))
     })
 
+    it('blocks stored drafted players whose draft year is missing from lib/nba-draft-teams.json', () => {
+        expect(evaluateProductionDataHealth({
+            ...healthy('2026-02-09T00:00:00Z'),
+            drafted_player_years: [2003, 2021, 2026],
+        }, new Date('2026-02-10T12:00:00Z')).failures).toEqual([])
+
+        expect(evaluateProductionDataHealth({
+            ...healthy('2026-02-09T00:00:00Z'),
+            drafted_player_years: [2021, 2027],
+        }, new Date('2026-02-10T12:00:00Z')).failures).toEqual([
+            'drafted players use draft year(s) missing from lib/nba-draft-teams.json: 2027',
+        ])
+    })
+
     it('never records a disabled or incomplete CRUD probe as ready', () => {
         expect(evaluateCrudReadiness(false, null)).toMatchObject({ pass: false })
         expect(evaluateCrudReadiness(true, { inserted: 1, updated: 1, deleted: 1, residue: 0 })).toMatchObject({ pass: true })

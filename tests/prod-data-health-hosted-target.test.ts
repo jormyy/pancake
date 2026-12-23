@@ -16,15 +16,15 @@ const healthy = {
   latest_projection_fetch: new Date().toISOString(), open_sync_jobs: 0,
 }
 
-async function check({ version = '3.6.0', linked = true, args = [], env = {} }: {
-  version?: '2.122.1' | '3.6.0'; linked?: boolean; args?: string[]; env?: Record<string, string>
+async function check({ version = '3.6.0', linked = true, args = [], env = {}, sourceHealth = healthy }: {
+  version?: '2.122.1' | '3.6.0'; linked?: boolean; args?: string[]; env?: Record<string, string>; sourceHealth?: Record<string, unknown>
 }) {
   const directory = await mkdtemp(path.join(tmpdir(), 'pancake-data-health-'))
   directories.push(directory)
   for (const name of ['tests', 'supabase/.temp']) await mkdir(path.join(directory, name), { recursive: true })
   if (linked) await writeFile(path.join(directory, 'supabase/.temp/project-ref'), `${linkedRef}\n`)
   installSupabaseCli(directory, { version, answers: [
-    { to: 'latest_projection_fetch', rows: [healthy] },
+    { to: 'latest_projection_fetch', rows: [sourceHealth] },
     { to: 'AS residue', rows: [{ residue: 0 }] },
     { to: 'RETURNING lock_key', rows: [{ lock_key: -72026062700015 }] },
   ] })
@@ -78,4 +78,11 @@ it('runs no hosted query when no project is linked', async () => {
   const { report, queries } = await check({ linked: false })
   expect(queries).toEqual([])
   expect(report).toContain('No Supabase project is linked')
+})
+
+it('blocks DB source-health aggregates when stored players include an uncovered draft year', async () => {
+  const { report, status, queries } = await check({ sourceHealth: { ...healthy, drafted_player_years: [2021, 2027] } })
+  expect(queries).toHaveLength(3)
+  expect(status['DB source-health aggregates']).toBe('BLOCKED')
+  expect(report).toContain('drafted players use draft year(s) missing from lib/nba-draft-teams.json: 2027')
 })
