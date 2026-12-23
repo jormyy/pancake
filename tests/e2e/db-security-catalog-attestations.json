@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270113030000",
+  "candidateVersion": "20270114000000",
   "common": {
     "functions": [
       {
@@ -718,7 +718,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "0f8f5bfb1520526649073800b946c60847f7734d3c92c397108a5886bcfb54cc",
+          "bodySha256": "499b33e44a3a5470b34b3a595e907ff019d48a159b28e973caa2a73cb0cc10a2",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -938,7 +938,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "function_name text, body jsonb DEFAULT '{}'::jsonb",
-          "bodySha256": "8b04a42a99e5875d7c0aa88373db2fb52e52514026ca407ef55bfd15c0afd0c3",
+          "bodySha256": "5a01a49380115010f43f33219d49ee8f3c7561690cb16f6b7d9dd76e2f997643",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -3016,6 +3016,10 @@
     {
       "filename": "20270113030000_bounded_pick_scheduling.sql",
       "sha256": "5479b1d6cf5a0e96f8c79ee8cdef1427951454071a085240374ad22df6c60e6e"
+    },
+    {
+      "filename": "20270114000000_edge_invocation_wait_and_sleeper_offset.sql",
+      "sha256": "0cd8b13330b64d7d0fd44b0d77b9a81003d4e9d54fc08fd6681cbaffc967140e"
     }
   ],
   "preMigration": {

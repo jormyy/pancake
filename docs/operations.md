@@ -107,6 +107,10 @@ The worker publishes at most one live sync per Eastern day and checks robots fir
 5. Run `npm run check:source-recovery`, then `E2E_SOURCE_RECOVERY_VERIFIED=1 npm run e2e:source-health`.
 6. Confirm a newer success with complete row counts.
 
+The database waits 55 seconds for each function's answer, because pg_net sends no new request until the current batch ends.
+A longer run can show a timeout until it finishes.
+When a worker finished with success, that timeout is not stored in `edge_invocations.error_message`.
+
 ### Final stats and projections
 
 Live polling rechecks today's and yesterday's completed games after thirty minutes.
@@ -115,6 +119,7 @@ Final snapshots keep the provider publication time, and the database skips older
 Final certification removes an absent inactive row only when it is an explicit DNP: `did_not_play=true`, zero minutes, explicit zeros for every numeric stat, and both double-double flags false.
 
 `private.projection_sync_due_work` sets the Sleeper and FantasyPros windows in `America/Los_Angeles` time.
+FantasyPros refreshes at 8:00 AM and Sleeper at 8:15 AM, away from the 8:00 AM jobs; both refresh again one hour before the first tipoff.
 Sleeper runs only on dates inside a scoring week.
 Pancake seasons use the ending year, and Sleeper seasons use the starting year.
 A pull that matches under 70% of stored upcoming games updates rows but deletes nothing, then records `source_metadata.coverageGuard` and fails the run.

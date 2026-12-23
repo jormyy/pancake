@@ -109,7 +109,7 @@ try {
   const workerHost = Deno.env.get('E2E_INVOCATION_WORKER_HOST') ?? 'host.docker.internal'
   assert.ok(['host.docker.internal', 'host.lima.internal'].includes(workerHost))
   const base = `http://${workerHost}:${activeServer.addr.port}`
-  await sql(`BEGIN; SELECT set_config('app.supabase_url','${base}',true); SELECT set_config('app.edge_internal_token','${internalToken}',true); SELECT public.invoke_edge_function('${scope}','{"mode":"delayed","delayMs":33000}'); COMMIT;`)
+  await sql(`BEGIN; SELECT set_config('app.supabase_url','${base}',true); SELECT set_config('app.edge_internal_token','${internalToken}',true); SELECT public.invoke_edge_function('${scope}','{"mode":"delayed","delayMs":63000}'); COMMIT;`)
   const delayedKey = await waitFor(async () => {
     const { data, error } = await supabase.from('edge_invocations').select('invocation_key').eq('function_name', scope).not('request_id', 'is', null).single()
     if (error) throw error
@@ -117,7 +117,7 @@ try {
   }, value => Boolean(value))
   assert.ok(delayedKey)
   const delayed = await invocation(delayedKey)
-  await waitFor(() => sql(`SELECT COALESCE(timed_out,false)::text FROM net._http_response WHERE id=${delayed.request_id}`), value => value === 'true', 40000)
+  await waitFor(() => sql(`SELECT error_msg FROM net._http_response WHERE id=${delayed.request_id}`), value => value.startsWith('Timeout of '), 75000)
   assert.ok(observations.some(row => row.key === delayedKey), 'pg_net reaches the real worker')
   assert.equal((await invocation(delayedKey)).worker_status, 'running', 'transport times out before worker finishes')
   await sql(`UPDATE public.edge_invocations SET queued_at=now()-interval '2 minutes' WHERE invocation_key='${delayedKey}'; SELECT private.reconcile_edge_invocations();`)
@@ -127,9 +127,9 @@ try {
   const delayedRun = await runRow(delayedKey)
   assert.equal(delayedRun.status, 'success')
   assert.equal(delayedRun.rows_affected, 7)
-  assert.match((await invocation(delayedKey)).error_message ?? '', /tim.*out/i)
+  assert.equal((await invocation(delayedKey)).error_message, null)
   const observation = observations.find(row => row.key === delayedKey)!
-  assert.ok(observation.finished - observation.started >= 33000)
+  assert.ok(observation.finished - observation.started >= 63000)
   const { data: runs, error } = await supabase.from('sync_runs').select('id,status').in('function_name', [scope, `cron:${scope}`])
   assert.equal(error, null)
   assert.equal(runs?.length, 4, 'one canonical outcome for each of four actual executions')
