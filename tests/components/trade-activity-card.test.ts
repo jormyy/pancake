@@ -138,7 +138,8 @@ it('keeps legacy trades honest when asset details are missing', async () => {
 })
 
 
-it('keeps Trades tab cards ordered by round then year', async () => {
+// Every trade view lists picks in the Picks screen's order: by year, then round.
+it('keeps Trades tab cards ordered by year then round', async () => {
     const offer = trade({ proposerMemberId: 'b', proposerTeamName: 'Foxes', recipientMemberId: 'a', recipientTeamName: 'Owls',
         routedItems: [
             ...item.tradePlayers!.map(player => ({ ...player, position: player.position ?? null, nbaTeam: player.nbaTeam ?? null })),
@@ -152,7 +153,7 @@ it('keeps Trades tab cards ordered by round then year', async () => {
     })) })
     trees.push(card)
     expect(renderedAssets(card)).toEqual([
-        'High', 'Low', '2027 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Foxes)',
-        '2029 Round 1 (orig. Foxes)', '2027 Round 2 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
+        'High', 'Low', '2027 Round 1 (orig. Foxes)', '2027 Round 2 (orig. Foxes)',
+        '2028 Round 1 (orig. Foxes)', '2029 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
     ])
 })
