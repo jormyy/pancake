@@ -72,6 +72,8 @@ BEGIN
     scheduler_checked_at=NULL,scheduler_last_dispatch_at=NULL WHERE id;
   SELECT count(*) INTO v_versions FROM public.league_versions;
   SELECT count(*) INTO v_hints FROM public.league_change_hints;
+  -- work_claim takes pick-predictions only for the published source, so the fixture item needs one.
+  UPDATE private.trade_value_sync_state SET content_sha256='health-source' WHERE id;
   PERFORM pg_temp.check_rules(private.apply_scheduler_health(pg_temp.scheduler_sample(0,0))='normal',
     'empty initial history leaves normal admission unchanged');
   h:=pg_temp.scheduler_sample(5,5);
@@ -147,7 +149,9 @@ BEGIN
     UPDATE private.worker_controls SET scheduler_level=v_level,scheduler_healthy_since=NULL,
       scheduler_checked_at=NULL,scheduler_last_dispatch_at=NULL WHERE id;
     FOR v_kind IN SELECT kind FROM private.work_kinds WHERE retired_at IS NULL ORDER BY kind LOOP
-      PERFORM private.work_enqueue(v_kind,'health-'||v_kind,now()-interval '1 day');
+      PERFORM private.work_enqueue(v_kind,'health-'||v_kind,now()-interval '1 day',
+        CASE WHEN v_kind='pick-predictions' THEN jsonb_build_object('sourceVersion','health-source',
+          'generation',private.pick_source_generation()) ELSE '{}'::jsonb END);
     END LOOP;
     FOR n IN 1..30 LOOP
       UPDATE private.worker_controls SET scheduler_last_dispatch_at=clock_timestamp()-interval '5 minutes' WHERE id;
