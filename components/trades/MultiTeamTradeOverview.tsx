@@ -1,4 +1,4 @@
-import { orderTradeAssets, type TradePickOrder } from '@/lib/trade-assets'
+import { orderTradeAssets } from '@/lib/trade-assets'
 import { TradePlayerLink, type TradePlayerLinkProps } from '@/components/trades/TradePlayerLink'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -36,21 +36,20 @@ type MultiTeamTradeOverviewProps = {
     onRemoveItem?: (key: string) => void
     pickContext?: TradePickContext
     showPickDirection?: boolean
-    pickOrder?: TradePickOrder
     style?: StyleProp<ViewStyle>
 }
 
-export function MultiTeamTradeOverview({ participants, items, compact = false, columns = false, onRemoveItem, pickContext, showPickDirection = true, pickOrder = 'round-year', style }: MultiTeamTradeOverviewProps) {
+export function MultiTeamTradeOverview({ participants, items, compact = false, columns = false, onRemoveItem, pickContext, showPickDirection = true, style }: MultiTeamTradeOverviewProps) {
     const { incomingByMember, participantLabels } = useMemo(() => {
         const labels = new Map(participants.map((participant) => [participant.memberId, participant.label]))
         const incoming = new Map<string, TradeFlowItem[]>()
-        for (const item of orderTradeAssets(items, item => item.pick ?? { kind: item.player ? 'player' : 'faab', tradeValue: item.tradeValue, playerName: item.label, playerId: item.playerId }, pickOrder)) {
+        for (const item of orderTradeAssets(items, item => item.pick ?? { kind: item.player ? 'player' : 'faab', tradeValue: item.tradeValue, playerName: item.label, playerId: item.playerId })) {
             const bucket = incoming.get(item.toMemberId)
             if (bucket) bucket.push(item)
             else incoming.set(item.toMemberId, [item])
         }
         return { incomingByMember: incoming, participantLabels: labels }
-    }, [items, participants, pickOrder])
+    }, [items, participants])
 
     return (
         <View style={[styles.root, columns && styles.rootColumns, style]}>

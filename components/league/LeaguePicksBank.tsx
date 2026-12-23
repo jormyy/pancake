@@ -2,7 +2,7 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks, type AssetLock } from '@/lib/locked-assets'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { Card } from '@/components/ui/Card'
-import { pickSlot, pickSlotNumber, pickSpokenLabel } from '@/lib/picks'
+import { comparePickPlaces, pickSlot, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { View, Text, StyleSheet } from 'react-native'
@@ -159,16 +159,9 @@ function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean })
     )
 }
 
-// A pick with no slot yet follows the slotted picks of its round.
-function slotOrder(pick: LeaguePickItem): number {
-    return pickSlotNumber(pick) ?? Number.MAX_SAFE_INTEGER
-}
-
 function comparePicks(a: LeaguePickItem, b: LeaguePickItem): number {
     return (
-        a.seasonYear - b.seasonYear ||
-        a.round - b.round ||
-        slotOrder(a) - slotOrder(b) ||
+        comparePickPlaces(a, b) ||
         a.currentTeamName.localeCompare(b.currentTeamName) ||
         a.originalTeamName.localeCompare(b.originalTeamName) ||
         a.id.localeCompare(b.id)

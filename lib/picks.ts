@@ -17,7 +17,7 @@ export type PickSlots = { round: number; projectedSlot?: number | null; draftSlo
 type PickSlot = { text: string; spoken: string }
 
 // The draft order's slot wins once it is set; until then the daily projection stands in, marked "proj." on its label.
-function shownSlot(pick: PickSlots): { slot: number; real: boolean } | null {
+function shownSlot(pick: Omit<PickSlots, 'round'>): { slot: number; real: boolean } | null {
     const real = pick.draftSlot != null && pick.draftSlot >= 1 ? pick.draftSlot : null
     const slot = real ?? (pick.projectedSlot != null && pick.projectedSlot >= 1 ? pick.projectedSlot : null)
     return slot == null ? null : { slot, real: real != null }
@@ -34,8 +34,18 @@ export function pickSlot(pick: PickSlots): PickSlot | null {
 }
 
 // A list ordered by this number reads in the order of the slots its labels show.
-export function pickSlotNumber(pick: PickSlots): number | null {
+export function pickSlotNumber(pick: Omit<PickSlots, 'round'>): number | null {
     return shownSlot(pick)?.slot ?? null
+}
+
+type PickPlace = Partial<PickSlots> & { seasonYear?: number }
+
+// Every list of picks reads by draft year, then round, then the slot its label shows.
+// A pick with no slot yet follows the slotted picks of its round; a missing year or round sorts last.
+export function comparePickPlaces(a: PickPlace, b: PickPlace): number {
+    const slotOrder = (pick: PickPlace) => pickSlotNumber(pick) ?? Number.MAX_SAFE_INTEGER
+    return (a.seasonYear ?? Infinity) - (b.seasonYear ?? Infinity) || (a.round ?? Infinity) - (b.round ?? Infinity)
+        || slotOrder(a) - slotOrder(b)
 }
 
 export function pickSpokenLabel(pick: PickSlots & { seasonYear: DraftYear }): string {

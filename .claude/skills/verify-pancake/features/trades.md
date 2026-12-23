@@ -59,6 +59,7 @@ The seed gives no birthdates and only rookies or `years_exp=3`, so set a rookie,
 Search, scroll the picker list, open a fully visible player's profile, then return with the profile's Back and with browser Back.
 Require the same side's picker with the same search text, list scroll offset, draft assets, FAAB and notes, and nothing added.
 Tap Add on two players in a row and require the picker to stay open, show both rows selected with Remove controls, let Remove toggle a player back to Add without closing, and keep every asset intact after closing the picker. Choosing a pick or editing FAAB also keeps the picker open.
+Require draft picks in the order the Picks screen uses: by year, then round, then the slot each label shows.
 
 **Trade grouping.** Run `node tools/verify/trade-grouping.mjs "$EVIDENCE" --label=<name> --teams=2|3 --width=<w> --height=<h> [--details=1]`.
 It opens its own headless WebKit touch context, signs in through the form, builds a draft through visible controls, and never sends it.
