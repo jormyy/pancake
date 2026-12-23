@@ -15,6 +15,7 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { Sheet } from '@/components/ui/Sheet'
 import { PlayerAvatar } from './PlayerAvatar'
 import { getEligiblePositions } from '@/lib/players'
+import { nbaDraftTeam } from '@/lib/nba-draft-teams'
 import { isTaxiEligible } from '@pancake/core'
 
 const rankTouchPadding = (controlSize.minTouch - textStyles.rowTitle.lineHeight) / 2
@@ -101,9 +102,15 @@ type Props = {
 export function playerBioLine(player: Pick<PlayerHeaderPlayer, 'height_inches' | 'weight_lb' | 'draft_status' | 'draft_year' | 'draft_round' | 'draft_overall_pick'>) {
     const height = player.height_inches != null ? `${Math.floor(player.height_inches / 12)}′${player.height_inches % 12}″` : null
     const weight = player.weight_lb != null ? `${player.weight_lb} lb` : null
-    const draft = player.draft_status === 'undrafted' ? 'Undrafted'
-        : player.draft_status === 'drafted' && player.draft_year != null && player.draft_round != null && player.draft_overall_pick != null
-            ? `${player.draft_year} draft · Rd ${player.draft_round}, #${player.draft_overall_pick}` : null
+    let draft: string | null = null
+    if (player.draft_status === 'undrafted') {
+        draft = 'Undrafted'
+    } else if (player.draft_status === 'drafted' && player.draft_year != null && player.draft_round != null && player.draft_overall_pick != null) {
+        const draftTeam = nbaDraftTeam(player.draft_year, player.draft_overall_pick)
+        draft = draftTeam
+            ? `${player.draft_year} draft ${draftTeam} RD ${player.draft_round} #${player.draft_overall_pick}`
+            : `${player.draft_year} draft · Rd ${player.draft_round}, #${player.draft_overall_pick}`
+    }
     return [[height, weight].filter(Boolean).join(', ') || null, draft].filter(Boolean).join(' · ')
 }
 
