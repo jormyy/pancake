@@ -23,8 +23,10 @@ AS $$
     FROM calendar WHERE (local_time>=time '08:00' AND local_time<time '09:00' AND (first_tipoff IS NULL OR p_now<first_tipoff))
       OR p_now>=first_tipoff-interval '1 hour' AND p_now<first_tipoff
   )
+  -- Sleeper's morning run waits for the 8:15 scheduler tick so its large upsert misses the
+  -- 8:00 FantasyPros and injuries burst, where it hit its statement and lock timeouts.
   SELECT 'pt:sleeper-day',period,'sync-sleeper-projections' FROM periods
-    WHERE EXISTS(SELECT 1 FROM public.season_weeks week WHERE week.season_year=periods.season_year
+    WHERE (period LIKE '%:pregame' OR local_time>=time '08:15') AND EXISTS(SELECT 1 FROM public.season_weeks week WHERE week.season_year=periods.season_year
       AND periods.today BETWEEN week.week_start AND week.week_end)
   UNION ALL
   SELECT 'pt:fantasypros',period,'sync-projections' FROM periods;

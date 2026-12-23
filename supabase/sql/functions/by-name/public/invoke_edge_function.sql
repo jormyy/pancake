@@ -60,7 +60,9 @@ BEGIN
       'x-pancake-invocation-id', _invocation_key::text,
       'x-pancake-work-id', NULLIF(current_setting('pancake.work_id',true),'')
     ),
-    30000
+    -- pg_net must outwait the worker: live-poll runs up to its 115 s wall clock, and
+    -- start delays in a scheduler burst pushed other jobs past the old 30 s wait.
+    CASE WHEN function_name='live-poll' THEN 150000 ELSE 60000 END
   ) INTO _request_id;
 
   UPDATE private.work_items SET invocation_key=_invocation_key
