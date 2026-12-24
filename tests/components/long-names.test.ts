@@ -7,6 +7,7 @@ import { StandingsTable } from '@/components/league/LeagueStandings'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import type { TradeBlockItem } from '@/lib/trades'
 import { playerRow } from '../helpers/fixtures'
+import { findByTestId, isOneLine } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -30,7 +31,7 @@ afterEach(async () => {
 
 const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
 const textNode = (root: ReactTestInstance, text: string) =>
-    root.findAll(node => node.type === ('Text' as React.ElementType) && React.Children.toArray(node.props.children).join('') === text)[0]
+    root.findAll(node => (node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType)) && React.Children.toArray(node.props.children).join('') === text)[0]
 
 async function render(element: React.ReactElement) {
     await act(async () => { screen = create(element) })
@@ -45,7 +46,7 @@ it('keeps the trade block name on one line beside Note and Remove', async () => 
     const root = await render(React.createElement(TradeBlockListingRow, {
         item: { _type: 'blockItem', item: listing }, myMemberId: 'me', blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn(),
     }))
-    expect(textNode(root, PLAYER).props.numberOfLines).toBe(1)
+    expect(isOneLine(textNode(root, PLAYER))).toBe(true)
     for (const label of [`Edit trade block note for ${PLAYER}`, `Remove ${PLAYER} from trade block`]) {
         expect(flat(root.findByProps({ accessibilityLabel: label }).props.style).flexShrink).toBe(0)
     }
@@ -71,9 +72,9 @@ it('keeps a player search name on one line beside a fixed Add button', async () 
         item: playerRow({ display_name: PLAYER }), currentMemberId: 'me', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false,
         animate: false, onAdd: vi.fn(), onPress: vi.fn(),
     }))
-    const name = root.findByProps({ testID: 'player-name-line' })
+    const name = findByTestId(root, 'player-name-line')
     expect(name.props.children).toBe(PLAYER)
-    expect(name.props.numberOfLines).toBe(1)
+    expect(isOneLine(name)).toBe(true)
     const add = root.findAllByProps({ accessibilityLabel: `Claim ${PLAYER}` })[0]
     expect(flat(add.parent!.props.style).flexShrink).toBe(0)
 })

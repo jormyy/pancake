@@ -6,7 +6,7 @@ import type { ReactTestInstance } from 'react-test-renderer'
 
 const isHost = (node: ReactTestInstance) => typeof node.type === 'string'
 
-const testIdOf = (node: ReactTestInstance): unknown => node.props.testID ?? node.props['data-testid']
+export const testIdOf = (node: ReactTestInstance): unknown => node.props.testID ?? node.props['data-testid']
 export const labelOf = (node: ReactTestInstance): unknown => node.props.accessibilityLabel ?? node.props['aria-label']
 
 export const findAllByTestId = (root: ReactTestInstance, id: string) => root.findAll(node => isHost(node) && testIdOf(node) === id)
@@ -18,3 +18,10 @@ export function findByTestId(root: ReactTestInstance, id: string) {
 
 /** Text hosts: React Native Text and DOM spans. */
 export const textHosts = (root: ReactTestInstance) => root.findAll(node => node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType))
+
+/** A single-line label: React Native `numberOfLines={1}` or the shared `oneLine` class. */
+export const isOneLine = (node: ReactTestInstance) =>
+    node.props.numberOfLines === 1 || String(node.props.className ?? '').split(' ').includes('oneLine')
+
+/** Hosts labelled `label` through `accessibilityLabel` or `aria-label`. */
+export const findAllByLabel = (root: ReactTestInstance, label: string) => root.findAll(node => isHost(node) && labelOf(node) === label)

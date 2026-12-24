@@ -16,6 +16,7 @@ import { showAlert } from '@/lib/alert'
 import { rosterPlayer, headerPlayer } from '../helpers/fixtures'
 import type { AssetLock } from '@/lib/locked-assets'
 import { storedDraftYear } from '@/lib/picks'
+import { findByTestId, textHosts } from '../helpers/host-tree'
 
 const data = vi.hoisted(() => ({ locks: [] as AssetLock[] }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
@@ -37,16 +38,16 @@ const render = async (node: React.ReactElement) => { await act(async () => { scr
 const check = (count = 1) => {
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(count)
     expect(JSON.stringify(screen.toJSON())).not.toContain('private-id')
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 'Locked')).toBe(false)
+    expect(textHosts(screen.root).some(node => node.props.children === 'Locked')).toBe(false)
 }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.clearAllMocks(); data.locks = [] })
 
 it('keeps one muted lock on the second line after the player details', async () => {
     await render(React.createElement(PlayerRow, { name: 'Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', yearsExp: 2, locks: locked.assetLocks }))
-    const line = screen.root.findByProps({ testID: 'player-meta-line' })
+    const line = findByTestId(screen.root, 'player-meta-line')
     const icon = line.findByType(LockedAssetNotice)
     expect(line.findAllByType(Badge)).toHaveLength(0)
-    expect(line.findAllByType('Text' as React.ElementType)[0].props.children).toBe('LAL · PG · #3')
+    expect(textHosts(line)[0].props.children).toBe('LAL · PG · #3')
     expect(icon.parent).toBe(line)
     check()
 })

@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { StatCell } from '@/components/ui/StatCell'
+import { findByTestId, isOneLine } from '../helpers/host-tree'
 
 vi.mock('react-native', () => ({ Image: 'Image',
     View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ScrollView: 'ScrollView', Platform: { OS: 'web' },
@@ -36,11 +37,11 @@ it('preserves the shipped phone and lineup measurements', () => {
 
 it.each([false, true])('keeps long player names on one line with metadata at compact=%s', async compact => {
     await render(React.createElement(PlayerRow, { name: 'A Very Long Player Name That Must Remain Visible', team: 'LAL', compact }))
-    const name = screen.root.findByProps({ testID: 'player-name-line' })
-    expect(name.props.numberOfLines).toBe(1)
+    const name = findByTestId(screen.root, 'player-name-line')
+    expect(isOneLine(name)).toBe(true)
     expect(name.props.children).toBe('A Very Long Player Name That Must Remain Visible')
     expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(compact ? 28 : 32)
-    expect(flatten(screen.root.findByProps({ testID: 'player-meta-line' }).props.style).flexWrap).toBe('wrap')
+    expect(findByTestId(screen.root, 'player-meta-line').props.className).toContain('metadata')
 })
 
 it('keeps action bands and sortable headers at the minimum target size', async () => {

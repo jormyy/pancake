@@ -14,7 +14,7 @@ import type { TradeItem } from '@/lib/trades'
 import { AssetList, tradeFlowItem } from '@/components/trades/TradeCard'
 import { isTaxiEligible } from '@pancake/core'
 import { playerRow, rosterPlayer } from '../helpers/fixtures'
-import { findAllByTestId, findByTestId, labelOf } from '../helpers/host-tree'
+import { findAllByLabel, findAllByTestId, findByTestId, labelOf, textHosts } from '../helpers/host-tree'
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
@@ -29,11 +29,11 @@ vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithC
 
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-const details = (screen: ReactTestRenderer) => screen.root.findAllByProps({ testID: 'player-meta-line' }).map(row => row.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(''))
-const taxiTags = (screen: ReactTestRenderer, line?: string) => (line ? screen.root.findAllByProps({ testID: line }) : [screen.root])
-    .flatMap(root => root.findAll(node => node.props?.testID === 'player-eligibility-tags' && typeof node.type === 'string'))
-    .map(tag => `T:${tag.findAllByType('Text' as React.ElementType).map(node => node.props.children).filter(text => text !== '·').join('')}`)
-const experienceTags = (root: ReactTestInstance) => root.findAll(node => node.props?.testID === 'player-experience-tag' && typeof node.type === 'string').map(node => String(node.props.children))
+const details = (screen: ReactTestRenderer) => findAllByTestId(screen.root, 'player-meta-line').map(row => textHosts(row).map(node => node.props.children).join(''))
+const taxiTags = (screen: ReactTestRenderer, line?: string) => (line ? findAllByTestId(screen.root, line) : [screen.root])
+    .flatMap(root => findAllByTestId(root, 'player-eligibility-tags'))
+    .map(tag => `T:${textHosts(tag).map(node => node.props.children).filter(text => text !== '·').join('')}`)
+const experienceTags = (root: ReactTestInstance) => findAllByTestId(root, 'player-experience-tag').map(node => String(node.props.children))
 const labels = (screen: ReactTestRenderer) => screen.root.findAllByType(Badge).map(node => node.props.label)
 const render = async (child: React.ReactNode, slots = 2) => {
     let screen!: ReactTestRenderer
@@ -46,7 +46,7 @@ it.each([[0, null, 2], [0, 65, 2], [2, 0, 2], [2, 64, 2], [0, 90, 0], [null, nul
         item: playerRow({ years_exp: years, career_regular_season_games: games }),
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
     }), slots)
-    const shown = experienceTags(screen.root.findByProps({ testID: 'player-name-line' }).parent!)
+    const shown = experienceTags(findByTestId(screen.root, 'player-name-line').parent!)
     expect(shown.includes('R')).toBe(years === 0)
     expect(taxiTags(screen, 'player-stats-line')).toEqual(slots > 0 && isTaxiEligible(years, games) ? [`T:${games ?? '—'}`] : [])
     expect(taxiTags(screen, 'player-meta-line')).toEqual([])
@@ -72,10 +72,10 @@ it('shows eligibility badges on roster rows but not on the player page header or
 it.each([[0, 'R'], [3, 'Yr 4']] as const)('puts the experience tag beside the name on both Roster and Players rows (experience %s)', async (years, label) => {
     const source = rosterPlayer().players
     const besideName = (screen: ReactTestRenderer) => {
-        const line = screen.root.findByProps({ testID: 'player-name-line' }).parent!
-        return line.findAllByProps({ testID: 'player-meta-line' }).length ? [] : experienceTags(line)
+        const line = findByTestId(screen.root, 'player-name-line').parent!
+        return findAllByTestId(line, 'player-meta-line').length ? [] : experienceTags(line)
     }
-    const metaLine = (screen: ReactTestRenderer) => experienceTags(screen.root.findByProps({ testID: 'player-meta-line' }))
+    const metaLine = (screen: ReactTestRenderer) => experienceTags(findByTestId(screen.root, 'player-meta-line'))
     const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: years, career_regular_season_games: 10 } }), onPress: () => {} }))
     expect(besideName(roster)).toEqual([label])
     expect(metaLine(roster)).not.toContain(label)
@@ -108,11 +108,11 @@ it('shows team, roles, and jersey number on the second line, and injuries on the
         name: 'A very long player name', team: 'LAL', positions: ['PG', 'SG'], jerseyNumber: '15', yearsExp: 0, careerGames: 3, birthdate: '2001-10-29', injuryStatus: 'Out',
     }))
     expect(details(screen)).toEqual(['LAL · PG, SG · #15'])
-    const metadata = screen.root.findByProps({ testID: 'player-meta-line' })
+    const metadata = findByTestId(screen.root, 'player-meta-line')
     expect(metadata.findAllByType(Badge)).toHaveLength(0)
     expect(findAllByTestId(metadata, 'team-logo')).toHaveLength(1)
-    expect(screen.root.findByProps({ testID: 'player-name-line' }).props.children).toBe('A very long player name')
-    expect(labelOf(findByTestId(screen.root.findByProps({ testID: 'player-row-avatar' }), 'injury-tag'))).toBe('Out')
+    expect(findByTestId(screen.root, 'player-name-line').props.children).toBe('A very long player name')
+    expect(labelOf(findByTestId(findByTestId(screen.root, 'player-row-avatar'), 'injury-tag'))).toBe('Out')
     await act(async () => screen.unmount())
 })
 
@@ -162,8 +162,8 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
         showStats, showCompactStats: false, isAdding: false, onAdd: () => {}, onPress: () => {},
     }))
     const text = (node: ReactTestInstance | string): string => typeof node === 'string' ? node : node.children.map(text).join('')
-    const stats = screen.root.findByProps({ testID: 'player-stats-line' })
-    if (showStats) expect(stats.findAllByType('Text' as React.ElementType).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
+    const stats = findByTestId(screen.root, 'player-stats-line')
+    if (showStats) expect(textHosts(stats).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
     else expect(text(stats)).toContain('38.2 FP · 28.0 mins')
     expect(taxiTags(screen, 'player-stats-line')).toEqual(['T:42'])
     expect(text(screen.root)).not.toContain('Drafted at')
@@ -175,8 +175,8 @@ it('keeps every desktop statistic inside the third player line', async () => {
         item: playerRow({ avg_fantasy_points: 51, avg_minutes_played: 32, avg_points: 23, avg_rebounds: 6, avg_assists: 7, avg_steals: 2, avg_blocks: 1, avg_three_pointers_made: 4, avg_turnovers: 5, games_played: 19 }),
         currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, showStats: true, onAdd: () => {}, onPress: () => {},
     }))
-    const stats = screen.root.findByProps({ testID: 'player-stats-line' })
-    expect(stats.findAllByType('Text' as React.ElementType)).toHaveLength(10)
+    const stats = findByTestId(screen.root, 'player-stats-line')
+    expect(textHosts(stats)).toHaveLength(10)
     await act(async () => screen.unmount())
 })
 
@@ -252,12 +252,12 @@ it('marks a row avatar on the Los Angeles birthday while keeping the picture', a
         name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
     }))
     expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toContain('/players/headshot/1629029')
-    expect(screen.root.findAllByProps({ accessibilityLabel: "Birthday Player's birthday today" })).toHaveLength(1)
+    expect(findAllByLabel(screen.root, "Birthday Player's birthday today")).toHaveLength(1)
     vi.setSystemTime(new Date('2026-12-08T18:00:00Z'))
     const next = await render(React.createElement(PlayerRowContent, {
         name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
     }))
-    expect(next.root.findAllByProps({ accessibilityLabel: "Birthday Player's birthday today" })).toHaveLength(0)
+    expect(findAllByLabel(next.root, "Birthday Player's birthday today")).toHaveLength(0)
     vi.useRealTimers()
     await act(async () => { screen.unmount(); next.unmount() })
 })

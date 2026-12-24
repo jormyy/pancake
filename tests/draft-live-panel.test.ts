@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AuctionLivePanel } from '@/components/league/draft-room/AuctionLivePanel'
 import { formatCountdown } from '@/lib/format'
+import { findByTestId, textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({ Image: 'Image',
@@ -60,7 +61,7 @@ it('reserves the clock width and keeps borders the same size when the clock beco
     controller.realtimeConnected = true
     controller.timeLeft = 11
     await act(async () => { screen = create(tree()) })
-    const clock = () => screen.root.findAllByType('Text' as React.ElementType)
+    const clock = () => textHosts(screen.root)
         .find(node => node.props.children === formatCountdown(controller.timeLeft))!
     const regularClock = flatten(clock().parent!.props.style)
     const regularCard = flatten(screen.root.findAllByType('View' as React.ElementType)[0].props.style)
@@ -78,7 +79,7 @@ it('shows team and roles, without age or experience, in the live draft player ro
     controller.state!.openNomination!.player!.age = 25
     controller.state!.openNomination!.player!.yearsExp = 3
     await act(async () => { screen = create(tree()) })
-    const row = screen.root.findByProps({ testID: 'player-meta-line' })
-    const labels = row.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const row = findByTestId(screen.root, 'player-meta-line')
+    const labels = textHosts(row).map(node => node.props.children)
     expect(labels).toEqual(['LAL · PG'])
 })
