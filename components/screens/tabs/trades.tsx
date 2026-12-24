@@ -123,7 +123,7 @@ function TradesScreen() {
     } = useTradeHistoryFeed(myMemberId, leagueId, tab === 'history', user?.id ?? null)
     const decisionsDisabled = online && (tradesSnapshot || Boolean(tradesError))
     const limits = useMemo(() => rosterLimits(currentLeague), [currentLeague])
-    const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, onChanged: load })
+    const rosterLegality = useRosterLegality({ memberId: myMemberId, leagueId, limits, allowIR: currentLeague?.status !== 'offseason', onChanged: load })
     const tradeActions = useTradeActions({
         onRosterError: rosterLegality.report,
         memberId: myMemberId,

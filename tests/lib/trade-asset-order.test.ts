@@ -14,10 +14,21 @@ describe('trade asset display order', () => {
         { id: 'faab', kind: 'faab' },
     ]
 
-    it('keeps players before picks sorted by round and year with stable ties', () => {
+    // Every trade surface lists picks as the Picks screen does: by year, then round, then slot.
+    it('keeps players before picks sorted by year and round with stable ties', () => {
         expect(orderTradeAssets(assets).map(asset => asset.id)).toEqual([
-            'aaron', 'pj', 'r1-2029', 'r1-2029-tie', 'r1-2030', 'r1-2031', 'r2-2030', 'r2-2031', 'faab',
+            'aaron', 'pj', 'r1-2029', 'r1-2029-tie', 'r1-2030', 'r2-2030', 'r1-2031', 'r2-2031', 'faab',
         ])
+    })
+
+    it('orders picks of one year and round by the slot their labels show, unslotted last', () => {
+        const picks = [
+            { id: 'none', kind: 'pick', round: 1, seasonYear: 2027 },
+            { id: 'proj-8', kind: 'pick', round: 1, seasonYear: 2027, projectedSlot: 8 },
+            { id: 'draft-2', kind: 'pick', round: 1, seasonYear: 2027, projectedSlot: 9, draftSlot: 2 },
+            { id: 'proj-5', kind: 'pick', round: 1, seasonYear: 2027, projectedSlot: 5 },
+        ]
+        expect(orderTradeAssets(picks).map(asset => asset.id)).toEqual(['draft-2', 'proj-5', 'proj-8', 'none'])
     })
 
     it('orders dynasty values descending, then names and ids, with missing values last', () => {
@@ -36,7 +47,7 @@ describe('trade asset display order', () => {
         expect(orderTradeAssets([...players].reverse()).map(player => player.playerId)).toEqual(expected)
     })
 
-    it.each(['direct', 'wrapped'])('opts %s assets into year-first picks without changing player order or inputs', shape => {
+    it.each(['direct', 'wrapped'])('orders %s assets with year-first picks without changing player order or inputs', shape => {
         const items = Object.freeze([
             { kind: 'pick', playerId: '2028-r1', seasonYear: 2028, round: 1 },
             { kind: 'player', playerId: 'low', playerName: 'Low', tradeValue: 100 },
@@ -48,8 +59,8 @@ describe('trade asset display order', () => {
             { kind: 'player', playerId: 'tie-a', playerName: 'Alpha', tradeValue: 800 },
         ].map(item => Object.freeze(item)))
         const before = structuredClone(items)
-        const ordered = shape === 'direct' ? orderTradeAssets(items, 'year-round')
-            : orderTradeAssets(items.map(asset => ({ asset })), item => item.asset, 'year-round').map(item => item.asset)
+        const ordered = shape === 'direct' ? orderTradeAssets(items)
+            : orderTradeAssets(items.map(asset => ({ asset })), item => item.asset).map(item => item.asset)
         expect(ordered.map(item => item.playerId)).toEqual(['high', 'tie-a', 'tie-b', 'low', '2027-r1', '2027-r2', '2028-r1', '2029-r1'])
         expect(items).toEqual(before)
         expect(ordered.every(item => items.includes(item))).toBe(true)

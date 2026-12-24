@@ -312,7 +312,7 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     const header = screen!.root.findByType(PlayerHeader)
     expect(header.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
     expect(screen!.root.findByProps({ testID: 'player-availability' })).toBeDefined()
-    expect(screen!.root.findByProps({ testID: 'player-bio-line' }).props.children).toBe('6′8″, 222 lb · 2026 draft · Rd 1, #21')
+    expect(screen!.root.findByProps({ testID: 'player-bio-line' }).props.children).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
     vi.useRealTimers()
 })
 

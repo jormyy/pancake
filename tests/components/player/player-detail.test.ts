@@ -306,7 +306,11 @@ it('labels taxi games as plain text only when taxi applies', () => {
 })
 
 it('shows listed size with draft details and omits unknown fields', () => {
-    expect(playerBioLine({ height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 })).toBe('6′8″, 222 lb · 2026 draft · Rd 1, #21')
+    expect(playerBioLine({ height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 })).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
+    expect(playerBioLine({ height_inches: 75, weight_lb: 210, draft_status: 'drafted', draft_year: 2021, draft_round: 1, draft_overall_pick: 27 })).toBe('6′3″, 210 lb · 2021 draft BKN RD 1 #27')
+    expect(playerBioLine({ height_inches: null, weight_lb: null, draft_status: 'drafted', draft_year: 2007, draft_round: 1, draft_overall_pick: 2 })).toBe('2007 draft SEA RD 1 #2')
+    expect(playerBioLine({ height_inches: null, weight_lb: null, draft_status: 'drafted', draft_year: 2018, draft_round: 1, draft_overall_pick: 3 })).toBe('2018 draft ATL RD 1 #3')
+    expect(playerBioLine({ height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2027, draft_round: 1, draft_overall_pick: 14 })).toBe('6′8″, 222 lb · 2027 draft · Rd 1, #14')
     expect(playerBioLine({ height_inches: 79, weight_lb: null, draft_status: 'undrafted', draft_year: null, draft_round: null, draft_overall_pick: null })).toBe('6′7″ · Undrafted')
     expect(playerBioLine({ height_inches: null, weight_lb: 206, draft_status: null, draft_year: null, draft_round: null, draft_overall_pick: null })).toBe('206 lb')
     expect(playerBioLine({ height_inches: null, weight_lb: null, draft_status: null, draft_year: 2024, draft_round: 2, draft_overall_pick: 39 })).toBe('')

@@ -101,6 +101,7 @@ vi.mock('@/components/roster/RosterItems', () => ({
 vi.mock('@/components/roster/RosterPlayerSheet', () => ({ RosterPlayerSheet: 'RosterPlayerSheet' }))
 vi.mock('@/components/roster/RosterTrimBanner', () => ({ RosterTrimBanner: 'RosterTrimBanner' }))
 vi.mock('@/components/ActivationOverflowModal', () => ({ ActivationOverflowModal: 'ActivationOverflowModal' }))
+vi.mock('@/components/IRSwapModal', () => ({ IRSwapModal: 'IRSwapModal' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: 'IRResolutionModal' }))
@@ -498,6 +499,95 @@ describe('roster empty slots', () => {
         act(() => { screen = create(React.createElement(RosterScreen)) })
         expect(emptySlotCounts(screen)).toEqual({})
         expect(screen.root.findAllByType('RosterSectionBand' as React.ElementType).filter((node) => ['Starters', 'Bench', 'Injured reserve', 'Taxi squad'].includes(node.props.label))).toHaveLength(0)
+    })
+
+    it('opens IRSwapModal when moving an injured active player to a full IR and swaps atomically', async () => {
+        mocks.eligible = true
+        mocks.league.roster_size = 1
+        mocks.league.ir_slots = 1
+        const injured = { id: 'injured', is_on_ir: false, is_on_taxi: false,
+            players: { id: 'injured-p', display_name: 'Jimmy Butler', eligible_positions: ['SF'], injury_status: 'Out' } } as RosterPlayer
+        const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
+            players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
+        mocks.focusData.data = rosterData([injured, irOccupant])
+        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+
+        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+            .find(node => node.props.item.id === 'injured')!
+        await act(async () => row.props.onToggleIR(injured))
+
+        const swapModal = () => screen.root.findByType('IRSwapModal' as React.ElementType)
+        expect(swapModal().props.injuredPlayer?.id).toBe('injured')
+        expect(swapModal().props.irPlayers.map((p: RosterPlayer) => p.id)).toEqual(['ir-1'])
+        expect(showAlert).not.toHaveBeenCalled()
+
+        vi.mocked(getRosterStatusChangeLockMessage).mockClear()
+        await act(async () => swapModal().props.onSwap('ir-1'))
+        expect(confirmAction).toHaveBeenCalledOnce()
+        expect(vi.mocked(confirmAction).mock.calls[0][1]).toContain('Jimmy Butler')
+        expect(vi.mocked(confirmAction).mock.calls[0][1]).toContain('Alex Caruso')
+        await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
+        expect(getRosterStatusChangeLockMessage).toHaveBeenCalledWith(injured)
+        expect(getRosterStatusChangeLockMessage).toHaveBeenCalledWith(irOccupant)
+        expect(activateRosterPlayerWithOverflow).toHaveBeenCalledExactlyOnceWith('ir-1', 'ir', 'injured', 'ir')
+        expect(mocks.focusData.refresh).toHaveBeenCalledOnce()
+        expect(swapModal().props.injuredPlayer).toBeNull()
+    })
+
+    it('refuses bench-to-IR swap when active roster exceeds rosterSize', async () => {
+        mocks.eligible = true
+        mocks.league.roster_size = 1
+        mocks.league.ir_slots = 1
+        const injured = { id: 'injured', is_on_ir: false, is_on_taxi: false,
+            players: { id: 'injured-p', display_name: 'Jimmy Butler', eligible_positions: ['SF'], injury_status: 'Out' } } as RosterPlayer
+        const extra = { id: 'extra', is_on_ir: false, is_on_taxi: false,
+            players: { id: 'extra-p', display_name: 'Extra', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
+        const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
+            players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
+        mocks.focusData.data = rosterData([injured, extra, irOccupant])
+        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+
+        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+            .find(node => node.props.item.id === 'injured')!
+        await act(async () => row.props.onToggleIR(injured))
+        expect(showAlert).toHaveBeenCalledWith('Active roster over limit', expect.stringContaining('Drop a player'))
+        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
+    })
+
+    it('keeps IR Full alert when irSlots is 0 or IR is over limit', async () => {
+        mocks.eligible = true
+        mocks.league.roster_size = 1
+        mocks.league.ir_slots = 0
+        const injured = { id: 'injured', is_on_ir: false, is_on_taxi: false,
+            players: { id: 'injured-p', display_name: 'Jimmy Butler', eligible_positions: ['SF'], injury_status: 'Out' } } as RosterPlayer
+        mocks.focusData.data = rosterData([injured])
+        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+            .find(node => node.props.item.id === 'injured')!
+        await act(async () => row.props.onToggleIR(injured))
+        expect(showAlert).toHaveBeenCalledWith('IR Full', expect.any(String))
+        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
+    })
+
+    it('aborts bench-to-IR swap when roster limits change before picking an IR player', async () => {
+        mocks.eligible = true
+        mocks.league.roster_size = 1
+        mocks.league.ir_slots = 1
+        const injured = { id: 'injured', is_on_ir: false, is_on_taxi: false,
+            players: { id: 'injured-p', display_name: 'Jimmy Butler', eligible_positions: ['SF'], injury_status: 'Out' } } as RosterPlayer
+        const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
+            players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
+        mocks.focusData.data = rosterData([injured, irOccupant])
+        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+            .find(node => node.props.item.id === 'injured')!
+        await act(async () => row.props.onToggleIR(injured))
+        await changeLimits(2)
+        await act(async () => screen.root.findByType('IRSwapModal' as React.ElementType).props.onSwap('ir-1'))
+        expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
+        expect(confirmAction).not.toHaveBeenCalled()
+        expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
+        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
     })
 
 })

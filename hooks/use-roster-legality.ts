@@ -6,10 +6,11 @@ import { RULE_CODES, errorCode, getErrorMessage } from '@/lib/shared/errors'
 import { showAlert } from '@/lib/alert'
 import { partitionRoster, sameRosterLimits, staleRosterLimitsNotice, type RosterLimits } from '@/lib/roster-capacity'
 
-export function useRosterLegality({ memberId, leagueId, limits, onChanged }: {
+export function useRosterLegality({ memberId, leagueId, limits, allowIR = true, onChanged }: {
     memberId?: string | null
     leagueId?: string | null
     limits: RosterLimits | null
+    allowIR?: boolean
     onChanged?: () => unknown
 }) {
     const identity = JSON.stringify([memberId, leagueId])
@@ -95,6 +96,8 @@ export function useRosterLegality({ memberId, leagueId, limits, onChanged }: {
             activeRoster: partitioned.active,
             rosterSize: limits?.rosterSize,
             irAvailable: limits ? partitioned.ir.length < limits.irSlots : false,
+            allowIR,
+            irOverLimit: limits ? (limits.irSlots === 0 || partitioned.ir.length > limits.irSlots) : false,
             serverMessage: snapshot?.owner === requestOwner ? snapshot.message : null,
             pendingPlayerName: '',
             onActivate: (player: RosterPlayer) => resolve(() => activate(player)),

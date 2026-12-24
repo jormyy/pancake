@@ -228,7 +228,7 @@ export default function ClaimPlayerScreen() {
     const activeFull = limits != null && !toIr && !toTaxi && rosterFull
     const inactiveDrop = selectedDrop ? rosterLocation(selectedDrop) !== 'active' : false
     const placementBlocked = !toIr && !toTaxi && !destinations.active && selectedDrop !== null
-    const rosterLegality = useRosterLegality({ memberId, leagueId, limits, onChanged: refreshTransactionState })
+    const rosterLegality = useRosterLegality({ memberId, leagueId, limits, allowIR: currentLeague?.status !== 'offseason', onChanged: refreshTransactionState })
     const faab = currentLeague?.waiver_mode === 'faab'
     const balanceUnknown = faab && transactionState == null
     const { addBlockedReason, explainBlock } = useAddLimitGate({ transactionState, refresh: refreshTransactionState })

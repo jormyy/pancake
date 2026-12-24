@@ -28,6 +28,9 @@ BEGIN
     ORDER BY batch.queued_at
   LOOP
     v_error:=CASE
+      -- pg_net can stop waiting before a long worker answers; the worker's own success is the outcome.
+      WHEN v_row.worker_status='success' AND v_row.response_status IS NULL
+        AND (v_row.timed_out IS TRUE OR v_row.error_msg LIKE 'Timeout of %') THEN NULL
       WHEN v_row.error_msg IS NOT NULL THEN v_row.error_msg
       WHEN v_row.timed_out IS TRUE THEN 'timed out'
       WHEN v_row.response_status NOT BETWEEN 200 AND 299

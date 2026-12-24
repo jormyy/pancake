@@ -162,6 +162,8 @@ TRUNCATE public.leagues CASCADE;
 TRUNCATE public.sync_jobs,public.edge_invocations,private.work_items CASCADE;
 TRUNCATE private.player_stats_hint_pending,private.league_hint_pending;
 TRUNCATE private.forecast_refresh_requests,private.matchup_forecast_expiries,private.notification_scan_state,private.notification_scan_dirty;
+-- A pick refresh run the local cron left unfinished would make the dispatcher queue its recheck.
+TRUNCATE private.pick_refresh_runs CASCADE;
 TRUNCATE io_writes;
 DO $$
 DECLARE sequence_value bigint;

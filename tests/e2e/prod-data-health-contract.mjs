@@ -1,6 +1,20 @@
+import { readFileSync } from 'node:fs'
+
+const COVERED_DRAFT_YEARS = new Set(
+  Object.keys(JSON.parse(readFileSync(new URL('../../lib/nba-draft-teams.json', import.meta.url), 'utf8'))).map(Number),
+)
+
 const number = (value) => {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : NaN
+}
+
+/** @param {unknown} raw @returns {number[] | null} */
+const parseDraftYears = (raw) => {
+  if (raw == null) return null
+  const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+  if (!Array.isArray(parsed)) return null
+  return parsed.map(Number).filter(Number.isInteger)
 }
 
 /** @param {Date} now */
@@ -50,6 +64,14 @@ export const evaluateProductionDataHealth = (sourceHealth, now = new Date()) => 
   ]) {
     const count = number(sourceHealth?.[field])
     if (!Number.isFinite(count) || count !== 0) failures.push(`${sourceHealth?.[field] ?? 'missing'} ${label}`)
+  }
+
+  const draftedYears = parseDraftYears(sourceHealth?.drafted_player_years)
+  if (draftedYears) {
+    const missingDraftYears = draftedYears.filter((year) => !COVERED_DRAFT_YEARS.has(year))
+    if (missingDraftYears.length > 0) {
+      failures.push(`drafted players use draft year(s) missing from lib/nba-draft-teams.json: ${missingDraftYears.join(', ')}`)
+    }
   }
 
   return { failures, thresholds }

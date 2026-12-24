@@ -169,28 +169,23 @@ const compareRoutes = async (screen, scope) => {
 const addFromSheet = async (openLabel, count, kind) => {
   const pattern = kind === 'pick' ? /^Select .+ pick via .+ for trade$/ : /^Add .+ to trade$/
   const added = new Set()
+  await tap(openLabel)
+  const sheet = dialog()
   for (let index = 0; index < count; index++) {
-    if (index === 0 || kind === 'player') await tap(openLabel)
-    const sheet = dialog()
     const candidate = sheet.getByRole('button', { name: pattern, disabled: false }).first()
     const id = await candidate.getAttribute('data-testid')
     const name = (await candidate.getAttribute('aria-label')).replace(/^(Add|Select) /, '').replace(/ (to|for) trade$/, '')
     await candidate.scrollIntoViewIfNeeded()
     await candidate.tap()
-    if (kind === 'player') {
-      // ParticipantTradePanel dismisses the picker and blocks tap-through for 350 ms after Add.
-      await Promise.all([
-        sheet.waitFor({ state: 'hidden' }),
-        page.getByTestId(id.replace(/^trade-/, 'trade-remove-')).waitFor({ state: 'visible' }),
-        page.waitForTimeout(350),
-      ])
-    } else {
-      await sheet.getByRole('button', { name: `Remove ${name} for trade`, exact: true }).waitFor()
-    }
+    const removeName = kind === 'pick' ? `Remove ${name} for trade` : `Remove ${name} from trade`
+    await sheet.getByRole('button', { name: removeName, exact: true }).waitFor()
     receipt.added = [...receipt.added ?? [], name]
     added.add(id)
   }
-  if (kind === 'pick') await closeSheet()
+  await closeSheet()
+  for (const id of added) {
+    await page.getByTestId(id.replace(/^trade-/, 'trade-remove-')).waitFor({ state: 'visible' })
+  }
   assert.equal(added.size, count, `Could not add ${count} ${kind}s from ${openLabel}`)
 }
 const route = async (sender, asset, id, toName) => {

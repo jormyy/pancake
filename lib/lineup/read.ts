@@ -10,12 +10,14 @@ import { getEligiblePositions } from '@/lib/players'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 import { partitionRoster, rosterLocation } from '@/lib/roster-capacity'
 
+import type { AssetLock } from '@/lib/locked-assets'
 import type { LineupPin } from '@/lib/lineup/pins'
 
 type PlayerRow = Database['public']['Tables']['players']['Row']
 
 export type LineupPlayer = {
     lineupPin?: LineupPin
+    assetLocks?: AssetLock[]
     rosterPlayerId: string
     playerId: string
     displayName: string

@@ -60,7 +60,10 @@ BEGIN
       'x-pancake-invocation-id', _invocation_key::text,
       'x-pancake-work-id', NULLIF(current_setting('pancake.work_id',true),'')
     ),
-    30000
+    -- pg_net starts no new batch until every request in the current one has answered or
+    -- timed out, so this stays under the one-minute dispatcher tick. A longer live-poll run
+    -- times out here, and reconciliation drops that error once the worker succeeds.
+    55000
   ) INTO _request_id;
 
   UPDATE private.work_items SET invocation_key=_invocation_key
