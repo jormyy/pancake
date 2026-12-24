@@ -8,7 +8,7 @@ import { currentSeasonYear } from '@/lib/shared/season'
 import { seasonLine } from '@/tests/components/player/season-fixtures'
 
 const state = vi.hoisted(() => ({ owner: 'account', generation: 0, read: vi.fn() }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: 'synthetic' } } }) } } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

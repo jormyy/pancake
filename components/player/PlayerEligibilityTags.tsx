@@ -1,6 +1,6 @@
 import { memo, useContext } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { isTaxiEligible } from '@pancake/core'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens'

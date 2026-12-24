@@ -52,6 +52,26 @@ describe('createDeferredScreen', () => {
         expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('cold')
     })
 
+    it('renders a preload that settles between first render and its effect', async () => {
+        let resolve: (module: { default: typeof Marker }) => void = () => {}
+        const load = vi.fn(() => new Promise<{ default: typeof Marker }>(done => { resolve = done }))
+        const Screen = createDeferredScreen<MarkerProps>(load)
+        void Screen.preload()
+        // Resolving during commit lets the import settle after Screen renders but before its passive effect runs.
+        function SettleOnCommit() {
+            React.useLayoutEffect(() => { resolve({ default: Marker }) }, [])
+            return null
+        }
+        const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+        environment.IS_REACT_ACT_ENVIRONMENT = false
+        vi.spyOn(console, 'error').mockImplementation(() => {})
+        try {
+            screen = create(React.createElement(React.Fragment, null, React.createElement(Screen, { label: 'raced' }), React.createElement(SettleOnCommit)))
+            await new Promise(done => setTimeout(done, 20))
+        } finally { environment.IS_REACT_ACT_ENVIRONMENT = true }
+        expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('raced')
+    })
+
     it('deduplicates concurrent and repeated preloads', async () => {
         const load = vi.fn(() => Promise.resolve({ default: Marker }))
         const Screen = createDeferredScreen<MarkerProps>(load)

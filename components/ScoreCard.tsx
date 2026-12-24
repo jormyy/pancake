@@ -1,7 +1,7 @@
 import { Badge } from '@/components/ui/Badge'
 import type { ReactNode } from 'react'
 import { Platform, Pressable, View, Text, StyleSheet } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import type { Matchup } from '@/lib/scoring'
 import { alpha, componentTokens, borderWidth, colors, controlSize, fontWeight, radii, shadows, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { formatPoints } from '@/lib/format'

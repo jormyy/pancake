@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused } from '@/lib/navigation'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
 import { screenScope } from '@/lib/cache/screen-scope'

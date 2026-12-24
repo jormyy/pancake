@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     rosterCalls: 0,
 }))
 
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: () => null }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
@@ -36,7 +36,7 @@ vi.mock('react-native', () => ({
     useWindowDimensions: () => ({ width: 390, height: 844 }),
 }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({ current: { id: 'member', team_name: 'My Team' }, currentLeague: mocks.league }),

@@ -38,7 +38,7 @@ vi.mock('react-native', () => ({
     StyleSheet: { create: (styles: unknown) => styles },
 }))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => mocks.params, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => mocks.context }))
 vi.mock('@/lib/league-changes', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/league-changes')>(), listenForLeagueChanges: (_league: string, listener: typeof mocks.changeListener) => {
     mocks.changeListener = listener; return () => { mocks.changeListener = null }

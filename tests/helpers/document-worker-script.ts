@@ -4,8 +4,8 @@ import ts from 'typescript'
 import * as tokens from '@/constants/tokens'
 
 export function documentWorkerScript(): string {
-    const source = readFileSync('app/+html.tsx', 'utf8')
-    const tree = ts.createSourceFile('app/+html.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const source = readFileSync('web/document.tsx', 'utf8')
+    const tree = ts.createSourceFile('web/document.tsx', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
     const declarations = tree.statements.filter(ts.isVariableStatement).flatMap(statement => statement.declarationList.declarations)
     const declaration = declarations.find(item => ts.isIdentifier(item.name) && item.name.text === 'SW_REGISTER')
     if (!declaration?.initializer) throw new Error('The document worker script is missing.')

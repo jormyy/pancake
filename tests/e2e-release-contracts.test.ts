@@ -40,8 +40,8 @@ const WORKER_TEMPLATE = [
 ].join('\n')
 
 const SHELL_HTML =
-  '<html><head><meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/_expo/static/css/app.css"></head><body><img src="/boot-logo.png">' +
-  '<script src="/_expo/static/js/web/entry-abc.js" defer></script>' +
+  '<html><head><meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/assets/main-abc.css"></head><body><img src="/boot-logo.png">' +
+  '<script type="module" src="/assets/main-abc.js"></script>' +
   '<script src="//cdn.example.com/off-origin.js" defer></script>' +
   '<script src="https://cdn.example.com/absolute.js" defer></script>' +
   '</body></html>'
@@ -144,7 +144,7 @@ describe('release E2E contracts', () => {
     await writeFile(path.join(root, 'dist', 'sw.js'), "const VERSION = 'pancake-dev'\n")
     await writeFile(path.join(root, 'dist', 'index.html'), SHELL_HTML)
     await Promise.all([
-      writeFile(path.join(root, 'app.json'), '{}\n'),
+      writeFile(path.join(root, 'vite.config.mts'), '{}\n'),
       writeFile(path.join(root, 'package.json'), '{}\n'),
       writeFile(path.join(root, 'package-lock.json'), '{}\n'),
       writeFile(path.join(root, 'vercel.json'), '{}\n'),
@@ -162,10 +162,10 @@ describe('release E2E contracts', () => {
     await writeFile(path.join(root, 'dist', 'sw.js'), WORKER_TEMPLATE)
     await writeFile(path.join(root, 'dist', 'index.html'), SHELL_HTML)
     for (const [file, body] of Object.entries({
-      '_expo/static/js/web/entry-abc.js': 'console.log("boot")',
-      'sign-in.html': '<script src="/_expo/static/js/web/sign-in-abc.js"></script>',
-      '_expo/static/js/web/sign-in-abc.js': 'console.log("public login")',
-      '_expo/static/css/app.css': 'body{margin:0}',
+      'assets/main-abc.js': 'console.log("boot")',
+      'sign-in.html': '<script src="/assets/sign-in-abc.js"></script>',
+      'assets/sign-in-abc.js': 'console.log("public login")',
+      'assets/main-abc.css': 'body{margin:0}',
       'manifest.webmanifest': '{}',
       'pwa-192.png': 'fixture image',
       'boot-logo.png': 'fixture boot image',
@@ -177,9 +177,9 @@ describe('release E2E contracts', () => {
     await writeFile(path.join(root, 'dist', 'assets', 'fonts', 'MaterialIcons.abc123.ttf'), 'font')
     await writeFile(path.join(root, 'dist', 'assets', 'fonts', 'Outfit_900Black.def456.ttf'), 'font')
     await mkdir(path.join(root, 'app'), { recursive: true })
-    await writeFile(path.join(root, 'app', '_layout.tsx'), "import MaterialIcons from '@expo/vector-icons/MaterialIcons'\n")
+    await writeFile(path.join(root, 'app', '_layout.tsx'), "import MaterialIcons from '@/components/ui/MaterialIcons'\n")
     await Promise.all([
-      writeFile(path.join(root, 'app.json'), '{}\n'),
+      writeFile(path.join(root, 'vite.config.mts'), '{}\n'),
       writeFile(path.join(root, 'package.json'), '{}\n'),
       writeFile(path.join(root, 'package-lock.json'), '{}\n'),
       writeFile(path.join(root, 'vercel.json'), '{}\n'),
@@ -189,7 +189,7 @@ describe('release E2E contracts', () => {
     expect(marker).toEqual({
       commitSha: 'a'.repeat(40),
       bundleDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
-      deploymentInputs: ['app.json', 'package.json', 'package-lock.json', 'vercel.json'],
+      deploymentInputs: ['package.json', 'package-lock.json', 'vercel.json', 'vite.config.mts'],
       artifact: expect.objectContaining({ version: 1, files: expect.any(Array), inputs: expect.any(Array) }),
     })
     expect(await digestReleaseBundle(root)).toBe(marker.bundleDigest)
@@ -202,11 +202,10 @@ describe('release E2E contracts', () => {
     const bootLogo = addressed('boot-logo', 'png', 'fixture boot image')
     const installIcon = addressed('pwa-192', 'png', 'fixture image')
     const manifest = addressed('manifest', 'webmanifest', '{}')
-    const entry = addressed('entry-abc', 'js', 'console.log("boot")')
     expect(publicAssets).toEqual([
-      '/_expo/static/css/app.css', '/_expo/static/js/web/entry-abc.js', '/_expo/static/js/web/sign-in-abc.js',
+      '/assets/main-abc.css', '/assets/main-abc.js', '/assets/sign-in-abc.js',
       '/assets/fonts/MaterialIcons.abc123.ttf', '/assets/fonts/Outfit_900Black.def456.ttf',
-      bootLogo, installIcon, manifest, entry, '/boot-logo.png', '/manifest.webmanifest', '/pwa-192.png',
+      bootLogo, installIcon, manifest, '/boot-logo.png', '/manifest.webmanifest', '/pwa-192.png',
     ].sort())
     const publicHashes = JSON.parse(/const PUBLIC_ASSET_HASHES = (\{[^\n]*\})/.exec(firstWorker)![1])
     expect(Object.keys(publicHashes)).toEqual(['/', ...publicAssets])
@@ -218,8 +217,8 @@ describe('release E2E contracts', () => {
     expect(firstWorker).toMatch(/pancake-aaaaaaaaaaaa-[a-f0-9]{12}/)
     expect(firstWorker).toContain(
       `const PRECACHE_URLS = ${JSON.stringify([
-        '/', '/_expo/static/css/app.css', '/_expo/static/js/web/sign-in-abc.js',
-        '/assets/fonts/MaterialIcons.abc123.ttf', bootLogo, manifest, entry,
+        '/', '/assets/main-abc.css', '/assets/sign-in-abc.js',
+        '/assets/fonts/MaterialIcons.abc123.ttf', '/assets/main-abc.js', bootLogo, manifest,
       ].sort())}`,
     )
     await writeFile(path.join(root, 'dist', 'app.js'), 'console.log("rebuilt release")\n')
@@ -234,11 +233,10 @@ describe('release E2E contracts', () => {
     expect(routingDigest).not.toBe(rebuiltMarker.bundleDigest)
     await writeFile(path.join(root, 'package-lock.json'), '{"lockfileVersion":3}\n')
     expect(await digestReleaseBundle(root)).not.toBe(routingDigest)
-    await rm(path.join(root, 'dist', '_expo/static/js/web/sign-in-abc.js'))
+    await rm(path.join(root, 'dist', 'assets/sign-in-abc.js'))
     await expect(stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })).rejects.toThrow(/Required boot asset is missing/)
-    await writeFile(path.join(root, 'dist', '_expo/static/js/web/sign-in-abc.js'), 'console.log("public login")')
-    await rm(path.join(root, 'dist', '_expo/static/js/web/entry-abc.js'))
-    await rm(path.join(root, 'dist', entry))
+    await writeFile(path.join(root, 'dist', 'assets/sign-in-abc.js'), 'console.log("public login")')
+    await rm(path.join(root, 'dist', 'assets/main-abc.js'))
     await expect(stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })).rejects.toThrow(/Required boot asset is missing/)
   })
 

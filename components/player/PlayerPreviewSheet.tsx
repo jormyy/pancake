@@ -2,7 +2,7 @@ import { LockedActionExplanation } from '@/components/roster/LockedAssetNotice'
 import { rosterActionDisabledStyle } from '@/components/roster/RosterItems'
 import type { AssetLock } from '@/lib/locked-assets'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import type { ComponentProps } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 

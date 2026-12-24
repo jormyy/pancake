@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Platform } from 'react-native'
-import { useGlobalSearchParams, useRouter, type Href } from 'expo-router'
+import { useGlobalSearchParams, useRouter, type Href } from '@/lib/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'

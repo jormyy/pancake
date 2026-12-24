@@ -10,7 +10,7 @@ vi.mock('react-native', () => ({
     Platform: { get OS() { return environment.platform } },
     StyleSheet: { create: (styles: unknown) => styles }, useWindowDimensions: () => ({ width: 390 }),
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'Icon' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => environment.reduced }))
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))

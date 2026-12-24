@@ -8,7 +8,7 @@ import { trade } from '../../helpers/fixtures'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member-a' }, currentLeague: { id: 'league' } }) }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: 'MultiTeamTradeOverview' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null, yearShort: String }))
 vi.mock('@/lib/trades', () => ({ needsMemberAcceptance: () => false }))

@@ -22,57 +22,43 @@
   "workspace": {
     "packageJson": {
       "dependencies": [
-        "npm:@expo-google-fonts/outfit@~0.4.3",
-        "npm:@expo/metro-config@54.0.17",
-        "npm:@expo/vector-icons@^15.0.3",
-        "npm:@react-navigation/native@^7.1.8",
+        "npm:@babel/core@^7.29.21",
+        "npm:@rolldown/plugin-babel@~0.3.2",
         "npm:@shopify/flash-list@2.0.2",
         "npm:@supabase/supabase-js@^2.98.0",
         "npm:@types/node@24",
         "npm:@types/react-dom@19.1",
         "npm:@types/react-test-renderer@^19.1.0",
         "npm:@types/react@19.1",
+        "npm:@vitejs/plugin-react@^6.4.0",
         "npm:agent-browser@~0.25.4",
+        "npm:babel-plugin-react-compiler@1",
         "npm:cheerio@^1.2.0",
         "npm:eslint-config-expo@10.0",
         "npm:eslint@^9.25.0",
-        "npm:expo-constants@~18.0.13",
-        "npm:expo-font@~14.0.11",
-        "npm:expo-haptics@~15.0.8",
-        "npm:expo-image-picker@~17.0.11",
-        "npm:expo-linking@~8.0.12",
-        "npm:expo-modules-core@3.0.30",
-        "npm:expo-router@~6.0.23",
-        "npm:expo@~54.0.34",
         "npm:knip@^6.24.0",
+        "npm:lightningcss@^1.33.0",
         "npm:playwright@1.64.1",
         "npm:prettier@^3.8.1",
         "npm:react-dom@19.1.0",
         "npm:react-native-safe-area-context@5.6",
-        "npm:react-native-screens@4.16",
         "npm:react-native-url-polyfill@3",
         "npm:react-native-web@0.21",
         "npm:react-native@0.81.5",
+        "npm:react-router@^7.18.8",
         "npm:react-test-renderer@^19.1.0",
         "npm:react@19.1.0",
+        "npm:rolldown@^1.5.1",
         "npm:typescript@~5.9.2",
+        "npm:vite@^8.4.5",
         "npm:vitest@^4.1.9",
         "npm:ws@^8.21.3"
       ],
       "overrides": {
-        "@expo/cli@54": {
-          "tar@7": "file:packages/expo-cli-tar"
-        },
         "@xmldom/xmldom": "0.8.15",
         "fast-uri": "3.1.2",
         "js-yaml": "4.3.2",
-        "metro@0.83.3": {
-          "image-size@1": "file:packages/image-size-cjs"
-        },
         "postcss": "8.5.26",
-        "query-string@7": {
-          "decode-uri-component@0.2": "file:packages/decode-uri-component-cjs"
-        },
         "semver@7": "7.8.6",
         "uuid": "11.1.1"
       }
@@ -83,27 +69,6 @@
           "dependencies": [
             "npm:typescript@^5.7.3",
             "npm:vitest@^4.1.9"
-          ]
-        }
-      },
-      "packages/decode-uri-component-cjs": {
-        "packageJson": {
-          "dependencies": [
-            "npm:decode-uri-component@0.5.1"
-          ]
-        }
-      },
-      "packages/expo-cli-tar": {
-        "packageJson": {
-          "dependencies": [
-            "npm:tar@8.1.9"
-          ]
-        }
-      },
-      "packages/image-size-cjs": {
-        "packageJson": {
-          "dependencies": [
-            "npm:image-size@2.4.0"
           ]
         }
       }

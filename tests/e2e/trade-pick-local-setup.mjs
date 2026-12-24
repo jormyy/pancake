@@ -27,7 +27,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     FROM public.league_members ON CONFLICT(id) DO NOTHING;
     INSERT INTO public.profiles(id,username,display_name) SELECT user_id, 'pick_' || replace(id::text,'-',''),team_name FROM public.league_members ON CONFLICT(id) DO UPDATE SET display_name=EXCLUDED.display_name;
     `], { stdio: 'inherit' })
-    if (process.argv.includes('--build')) execFileSync('npx', ['expo', 'export', '--platform', 'web', '--clear'], {
-        stdio: 'inherit', env: { ...process.env, ...env, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1', CI: '1' },
+    if (process.argv.includes('--build')) execFileSync('npx', ['vite', 'build'], {
+        stdio: 'inherit', env: { ...process.env, ...env, CI: '1' },
     })
 }

@@ -25,7 +25,7 @@ function setupProfile() {
   writeFileSync('.env', Object.entries(values).map(([key, value]) => `${key}=${value}`).join('\n') + '\n')
   console.log('Private local environment created.')
   if (process.argv.includes('--build')) {
-    execFileSync('npx', ['expo', 'export', '--platform', 'web', '--clear'], { stdio: 'inherit', env: { ...process.env, ...values, EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1', CI: '1' } })
+    execFileSync('npx', ['vite', 'build'], { stdio: 'inherit', env: { ...process.env, ...values, CI: '1' } })
   }
 }
 

@@ -3,9 +3,9 @@ import { vi } from 'vitest'
 
 const navigation = vi.hoisted(() => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: () => false }))
 
-vi.mock('expo-router', () => ({ useRouter: () => navigation }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation, useIsFocused: () => true }))
 
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 

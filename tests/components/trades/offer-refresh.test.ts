@@ -6,7 +6,7 @@ import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
 const reads = vi.hoisted(() => ({ roster: vi.fn(), preview: vi.fn(), accept: vi.fn(), focused: true }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => reads.focused }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => reads.focused }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/roster', () => ({ getRoster: reads.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: reads.preview }))

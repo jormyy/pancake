@@ -13,7 +13,7 @@ function sourceFiles(directory) {
 }
 
 function collectMaterialIconNames(root, files = sourceDirectories.flatMap(directory => sourceFiles(path.join(root, directory)))) {
-  const glyphFile = require.resolve('@expo/vector-icons/build/vendor/react-native-vector-icons/glyphmaps/MaterialIcons.json', { paths: [root] })
+  const glyphFile = path.join(root, 'assets/fonts/MaterialIcons.full-glyphs.json')
   const glyphs = JSON.parse(readFileSync(glyphFile, 'utf8'))
   const configFile = ts.readConfigFile(path.join(root, 'tsconfig.json'), ts.sys.readFile)
   const config = ts.parseJsonConfigFileContent(configFile.config, ts.sys, root)
@@ -50,23 +50,13 @@ function collectMaterialIconNames(root, files = sourceDirectories.flatMap(direct
   for (const file of files) {
     const source = program.getSourceFile(file)
     const components = new Set()
-    const namespaces = new Set()
     for (const statement of source.statements) {
       if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
       const module = statement.moduleSpecifier.text
       const clause = statement.importClause
-      if (module === '@expo/vector-icons/MaterialIcons' && clause?.name) components.add(clause.name.text)
-      if (module !== '@expo/vector-icons') continue
-      if (clause?.namedBindings && ts.isNamespaceImport(clause.namedBindings)) namespaces.add(clause.namedBindings.name.text)
-      if (clause?.namedBindings && ts.isNamedImports(clause.namedBindings)) {
-        for (const specifier of clause.namedBindings.elements) {
-          if ((specifier.propertyName ?? specifier.name).text === 'MaterialIcons') components.add(specifier.name.text)
-        }
-      }
+      if (module === '@/components/ui/MaterialIcons' && clause?.name) components.add(clause.name.text)
     }
-    const isMaterialIcons = tag => ts.isIdentifier(tag) ? components.has(tag.text)
-      : ts.isPropertyAccessExpression(tag) && ts.isIdentifier(tag.expression)
-        && namespaces.has(tag.expression.text) && tag.name.text === 'MaterialIcons'
+    const isMaterialIcons = tag => ts.isIdentifier(tag) && components.has(tag.text)
     const inspect = node => {
       if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
         const material = isMaterialIcons(node.tagName)

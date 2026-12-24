@@ -10,7 +10,7 @@ const runtime = vi.hoisted(() => ({ visibility: 'visible', state: vi.fn(), close
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (_scope: unknown, options?: { force?: boolean }) => runtime.state(options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => runtime.saved, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/draft', () => ({
     subscribeToDraft: vi.fn(() => ({})), unsubscribeFromDraft: vi.fn(async () => {}),

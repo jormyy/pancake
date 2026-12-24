@@ -16,11 +16,10 @@ const mocks = vi.hoisted(() => ({
     startDraft: vi.fn(),
     startRookieDraft: vi.fn(),
 }))
-vi.mock('@react-navigation/native', async () => {
+vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
-    return { useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
+    return { useRouter: () => ({ push: mocks.push }), useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
 })
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push }) }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: vi.fn() }))
 vi.mock('@/components/league/DraftChips', () => ({ normalizeDraftTimerSeconds: (value: number) => value }))
 vi.mock('@/lib/draft', () => ({

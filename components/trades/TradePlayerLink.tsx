@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { PlayerRowContent, type PlayerRowContentProps } from '@/components/player/PlayerRowContent'
 import { tradePlayerDetailRoute, type TradePlayerIdentity } from '@/components/player/navigation'
 import { colors, controlSize, radii } from '@/constants/tokens'

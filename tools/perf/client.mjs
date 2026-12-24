@@ -20,7 +20,7 @@ async function filesIn(directory) {
 export async function buildClient(db) {
   const output = path.join(cache, 'web')
   note('Building production web assets.')
-  const log = await command(process.execPath, ['node_modules/expo/bin/cli', 'export', '--platform', 'web', '--output-dir', output], { env: { NODE_ENV: 'production', CI: '1', EXPO_NO_TELEMETRY: '1', EXPO_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${port}`, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: db.values.ANON_KEY }, timeout: 300000 })
+  const log = await command(process.execPath, ['node_modules/vite/bin/vite.js', 'build', '--outDir', output], { env: { NODE_ENV: 'production', CI: '1', EXPO_PUBLIC_SUPABASE_URL: `http://127.0.0.1:${port}`, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: db.values.ANON_KEY }, timeout: 300000 })
   await writeFile(path.join(cache, 'build.log'), log)
   const scripts = []
   for (const file of (await filesIn(output)).filter(file => file.endsWith('.js'))) scripts.push({ path: path.relative(output, file).replaceAll('\\', '/'), bytes: (await stat(file)).size, sha256: digest(await readFile(file)) })

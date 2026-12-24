@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: () => mocks.getDraftState() }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('react-native', () => ({
     AppState: { currentState: 'active', addEventListener: () => ({ remove: vi.fn() }) },
 }))

@@ -5,7 +5,7 @@ import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
 
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: (styles: unknown) => styles } }))
-vi.mock('@react-navigation/native', () => ({ useFocusEffect: (callback: React.EffectCallback) => React.useEffect(callback, [callback]) }))
+vi.mock('@/lib/navigation', () => ({ useFocusEffect: (callback: React.EffectCallback) => React.useEffect(callback, [callback]) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer, visible: boolean, online: boolean

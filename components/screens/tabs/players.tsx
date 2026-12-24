@@ -4,7 +4,7 @@ import { readScreenSection, saveScreenSection } from '@/lib/screen-section'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
 import {
     View,
     Text,
@@ -14,7 +14,6 @@ import {
     useWindowDimensions,
 } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
-import { useLocalSearchParams, useRouter } from 'expo-router'
 import { type OwnedEntry } from '@/lib/roster'
 import { useLeagueContext } from '@/contexts/league-context'
 import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'

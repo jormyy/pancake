@@ -1,5 +1,5 @@
 import { ReactNode } from 'react'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native'
 import { SafeAreaView } from 'react-native-safe-area-context'
 import { breakpoints, colors, controlSize, componentTokens, layout, motion, radii, spacing, srOnly, textStyles } from '@/constants/tokens'

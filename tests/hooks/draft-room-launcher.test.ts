@@ -10,9 +10,8 @@ const mocks = vi.hoisted(() => ({
     showAlert: vi.fn(),
 }))
 
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: mocks.push, dismissTo: mocks.dismissTo }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push, dismissTo: mocks.dismissTo }) }))
 vi.mock('@/lib/draft', () => ({ acquireJoinableDraft: (...args: unknown[]) => ({ promise: mocks.getJoinableDraft(...args), release: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null }) }))
 vi.mock('@/lib/alert', () => ({

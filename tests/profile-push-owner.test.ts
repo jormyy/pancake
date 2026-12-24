@@ -13,16 +13,15 @@ import { showAlert, confirmAction } from '@/lib/alert'
 
 const auth = vi.hoisted(() => ({ user: { id: 'owner-a', email: 'synthetic@example.invalid' }, ready: true, tradeEnabled: true }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => auth }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value },
     View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable',
     ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator',
 }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
 vi.mock('expo-image-picker', () => ({}))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/ui', () => ({
     Button: 'Button', ErrorBanner: 'ErrorBanner', Page: 'Page', PageHeader: 'PageHeader',

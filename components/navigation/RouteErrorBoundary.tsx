@@ -1,4 +1,4 @@
-import type { ErrorBoundaryProps } from 'expo-router'
+import type { ErrorBoundaryProps } from '@/lib/navigation'
 import { requestPwaReload } from '@/lib/pwa-update-guard'
 import { EmptyState } from '@/components/EmptyState'
 

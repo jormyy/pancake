@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
     back: vi.fn(), replace: vi.fn(), dismissTo: vi.fn(), canGoBack: vi.fn(),
     settings: vi.fn(), admin: vi.fn(),
 }))
-vi.mock('expo-router', () => ({ useRouter: () => mocks }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => mocks }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'owner' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' }, isCommissioner: true, refresh: vi.fn() }) }))
 vi.mock('@/hooks/use-commissioner-settings-resource', () => ({ useCommissionerSettingsResource: mocks.settings }))

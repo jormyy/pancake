@@ -40,7 +40,7 @@ set -a
 . ../local/local-stack.env
 set +a
 PANCAKE_RELEASE_SHA="$(git rev-parse HEAD)" \
-  EXPO_UNSTABLE_METRO_OPTIMIZE_GRAPH=1 npm run build:web:release
+  npm run build:web:release
 nohup node tests/e2e/static-web-server.mjs --root=dist --port=56190 \
   > ../evidence/before/server.log 2>&1 < /dev/null &
 echo $! > ../local/server.pid

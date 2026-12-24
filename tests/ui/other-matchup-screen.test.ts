@@ -19,7 +19,7 @@ vi.mock('react-native', async () => ({ ...await vi.importActual('react-native-we
 vi.mock('@/components/Motion', async () => { const { View, Pressable } = await vi.importActual<typeof import('react-native')>('react-native-web'); return { MotionView: View, MotionPressable: Pressable, LivePulse: View } })
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('react-native-safe-area-context', async () => { const { View } = await vi.importActual<typeof import('react-native')>('react-native-web'); return { SafeAreaView: View, useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) } })
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => ({ matchupId: 'other' }), useRouter: () => ({ back: state.back, replace: state.replace, push: state.push, canGoBack: () => state.canBack }) }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => ({ matchupId: 'other' }), useRouter: () => ({ back: state.back, replace: state.replace, push: state.push, canGoBack: () => state.canBack }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'actor' }, currentLeague: { id: 'league', ir_slots: 0, taxi_slots: 0, scoring_settings: { points: 1 } }, membershipValidated: true }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'account' } }) }))
 vi.mock('@/hooks/use-matchup-data', () => ({ useMatchupData: () => payload() }))

@@ -5,7 +5,7 @@ import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { holdPwaUpdate, isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 
 const focus = vi.hoisted(() => ({ value: true }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => focus.value }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => focus.value }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function Form({ dirty }: { dirty: boolean }) {

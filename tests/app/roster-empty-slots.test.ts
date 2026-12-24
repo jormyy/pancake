@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
     league: { id: 'league-a', roster_size: 20, ir_slots: 2, taxi_slots: 2, status: 'active', waiver_mode: 'rolling' },
 }))
 
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'web', select: (options: Record<string, unknown>) => options.web ?? options.default },
     View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
@@ -44,8 +44,7 @@ vi.mock('@shopify/flash-list', async () => {
         }),
     }
 })
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 'Medium' } }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }))

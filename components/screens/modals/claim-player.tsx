@@ -25,8 +25,8 @@ import {
     type ViewStyle,
 } from 'react-native'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import MaterialIcons from '@/components/ui/MaterialIcons'
+import { useLocalSearchParams } from '@/lib/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -531,7 +531,6 @@ export default function ClaimPlayerScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: 'Waiver Claim', presentation: 'modal', headerShown: false }} />
             <ScreenFrame style={styles.container} edges={['bottom']}>
                 <View style={{ flex: 1 }} aria-busy={loading} accessibilityState={{ busy: loading }}>
                 {renderScreenHeader()}

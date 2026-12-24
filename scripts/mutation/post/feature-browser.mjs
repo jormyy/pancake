@@ -20,8 +20,8 @@ async function runBrowser() {
   process.env.PATH=path.join(process.cwd(),'node_modules/.bin')+':'+process.env.PATH
   const env={...process.env,EXPO_PUBLIC_SUPABASE_URL:keys.API_URL,EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY:keys.ANON_KEY,EXPO_PUBLIC_API_URL:keys.API_URL+'/functions/v1/api'}
   const started=performance.now()
-  const build=spawnSync('npx',['expo','export','--clear','--platform','web','--output-dir',path.join(lane,'web-review8')],{env,encoding:'utf8',timeout:180000,maxBuffer:16*1024*1024})
-  writeFileSync(path.join(lane,'evidence/review8/browser-build.log'),`npx expo export --platform web --output-dir <own lane>/web-review8\n${build.stdout}${build.stderr}\nexit=${build.status} seconds=${((performance.now()-started)/1000).toFixed(2)}\n`)
+  const build=spawnSync('npx',['vite','build','--outDir',path.join(lane,'web-review8')],{env,encoding:'utf8',timeout:180000,maxBuffer:16*1024*1024})
+  writeFileSync(path.join(lane,'evidence/review8/browser-build.log'),`npx vite build --outDir <own lane>/web-review8\n${build.stdout}${build.stderr}\nexit=${build.status} seconds=${((performance.now()-started)/1000).toFixed(2)}\n`)
   assert.equal(build.status,0)
   const files = directory => readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?files(path.join(directory,entry.name)):[path.join(directory,entry.name)])
   const sources = files(path.join(lane,'web-review8')).filter(file=>file.endsWith('.js')).map(file=>readFileSync(file,'utf8'))

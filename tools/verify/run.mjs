@@ -127,8 +127,7 @@ async function dependencyDirectories(source) {
 }
 
 export async function copyDependencies(source, work) {
-  // Metro resolves from the importer's real path. Linking query-string back to the checkout
-  // bypasses the copied decoder, even when its workspace link in the copy is correct.
+  // Copy links verbatim so workspace packages resolve inside the copy rather than the checkout.
   for (const dir of await dependencyDirectories(source)) {
     const installed = path.join(source, dir)
     if (dir !== 'node_modules' && !existsSync(installed)) continue
@@ -213,7 +212,7 @@ async function startWebkit(run) {
 
 async function launch() {
   assert.equal(Number(process.versions.node.split('.')[0]), 22, 'Put Node 22 on PATH before launch')
-  await access(path.join(repo, 'node_modules/.bin/expo'))
+  await access(path.join(repo, 'node_modules/.bin/vite'))
   output('docker', ['info', '--format', '{{.ServerVersion}}'])
   const id = `pancake-verify-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
   const dir = path.resolve(target ?? path.join(os.homedir(), 'Documents/pancake-verify-evidence', id))
@@ -312,7 +311,7 @@ async function rebuild(run) {
   }
   await doctor(run)
   assert.equal(run.work, path.join(run.dir, 'work'))
-  const files = output('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'app', 'components', 'constants', 'contexts', 'hooks', 'lib', 'types', 'core', 'public', 'scripts', 'supabase/functions']).split('\0').filter(Boolean)
+  const files = output('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z', 'app', 'web', 'vite.config.mts', 'assets', 'components', 'constants', 'contexts', 'hooks', 'lib', 'types', 'core', 'public', 'scripts', 'supabase/functions']).split('\0').filter(Boolean)
   await stopFunctions(run)
   await refreshAppSources(repo, run.work, files)
   run.sha = output('git', ['rev-parse', 'HEAD'])

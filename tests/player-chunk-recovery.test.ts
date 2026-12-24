@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { expect, it, vi } from 'vitest'
 
-const script = readFileSync('app/+html.tsx', 'utf8').split("const SW_REGISTER = process.env.NODE_ENV === 'production' ? `")[1].split('` : `')[0]
+const script = readFileSync('web/document.tsx', 'utf8').split("const SW_REGISTER = process.env.NODE_ENV === 'production' ? `")[1].split('` : `')[0]
     .replace(/\$\{[^}]+\}/g, 'inherit')
 
 function boot({ held = false, recoverable = false, online = true, previous = null as string | null, worker = false } = {}) {

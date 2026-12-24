@@ -10,7 +10,7 @@ import {
     ScrollView,
     StyleSheet,
 } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { countLabel } from '@/lib/format'

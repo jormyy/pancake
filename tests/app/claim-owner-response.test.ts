@@ -13,8 +13,8 @@ vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season'
 
 const state=vi.hoisted(()=>({owner:'a',waiverMode:'rolling',balance:vi.fn(),claim:vi.fn(),success:vi.fn(),report:vi.fn(),back:vi.fn(),player:vi.fn(),members:vi.fn()}))
 vi.mock('react-native',()=>({ Image: 'Image',View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ScrollView:'ScrollView',Platform:{OS:'web'},StyleSheet:{create:(styles:unknown)=>styles},useWindowDimensions:()=>({width:1280,height:900})}))
-vi.mock('@expo/vector-icons/MaterialIcons',()=>({default:'Icon'}))
-vi.mock('expo-router',()=>({Stack:{Screen:()=>null},useLocalSearchParams:()=>({playerId:'target'}),useRouter:()=>({push:vi.fn()})}))
+vi.mock('@/components/ui/MaterialIcons', ()=>({default:'Icon'}))
+vi.mock('@/lib/navigation', ()=>({Stack:{Screen:()=>null},useLocalSearchParams:()=>({playerId:'target'}),useRouter:()=>({push:vi.fn()})}))
 vi.mock('@/hooks/use-auth',()=>({useAuth:()=>({user:{id:state.owner}})}))
 vi.mock('@/contexts/league-context',()=>({useLeagueContext:()=>({current:{id:'member-'+state.owner},currentLeague:{id:'league-'+state.owner,roster_size:20,ir_slots:2,taxi_slots:0,waiver_mode:state.waiverMode}})}))
 vi.mock('@/hooks/use-online-status',()=>({useOnlineStatus:()=>true}))

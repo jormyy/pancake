@@ -1,4 +1,4 @@
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused } from '@/lib/navigation'
 import { tradeRosterPlanKey } from '@/lib/trade-roster-preview'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Modal, StyleSheet } from 'react-native'

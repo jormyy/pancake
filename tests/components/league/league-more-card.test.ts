@@ -7,7 +7,7 @@ vi.mock('react-native', () => ({
     Pressable: 'Pressable', Text: 'Text', Platform: { OS: 'web' },
     StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/ui/Card', () => ({ Card: 'Card' }))
 vi.mock('@/components/ui/SectionBand', () => ({ SectionBand: 'SectionBand' }))
 

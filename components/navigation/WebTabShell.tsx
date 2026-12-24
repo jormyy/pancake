@@ -1,9 +1,9 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { StackRouter } from '@react-navigation/native'
+import MaterialIcons from '@/components/ui/MaterialIcons'
+import { Outlet } from 'react-router'
 import { ComponentProps, startTransition, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { createPortal } from 'react-dom'
-import { Link, Navigator, useGlobalSearchParams, usePathname, useRouter } from 'expo-router'
+import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
@@ -11,6 +11,7 @@ import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss } f
 import { hasShellBackHeader, SHELL_SECTION_CHILDREN } from '@/constants/navigation'
 import { Sheet } from '@/components/ui/Sheet'
 import { styles } from './webTabShellStyles'
+import pancakeLogo from '@/assets/images/pancake_logo.png'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
 type RouteHref = '/' | '/players' | '/roster' | '/trades' | '/league' | '/profile'
@@ -89,20 +90,6 @@ function isPlainTabPress(event: unknown) {
     return true
 }
 
-const webStackRouter: typeof StackRouter = (options) => {
-    const router = StackRouter(options)
-
-    return {
-        ...router,
-        getRehydratedState(partialState, routeOptions) {
-            if (partialState == null) {
-                return router.getInitialState(routeOptions)
-            }
-            return router.getRehydratedState(partialState, routeOptions)
-        },
-    }
-}
-
 type PressableState = { hovered?: boolean; pressed?: boolean }
 
 function tradesNavLabel(label: string, pendingCount: number) {
@@ -145,7 +132,7 @@ function useDocumentTitle() {
 function BrandMark({ compact = false }: { compact?: boolean }) {
     return (
         <Image
-            source={require('@/assets/images/pancake_logo.png')}
+            source={{ uri: pancakeLogo }}
             style={compact ? styles.brandMarkCompact : styles.brandMark}
             testID={compact ? 'pancake-brand' : undefined}
             resizeMode="contain"
@@ -571,16 +558,5 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
 }
 
 export default function WebTabsLayout() {
-    return (
-        <Navigator router={webStackRouter} initialRouteName="index">
-            <Navigator.Screen name="index" />
-            <Navigator.Screen name="players" />
-<Navigator.Screen name="dynasty" />
-            <Navigator.Screen name="roster" />
-            <Navigator.Screen name="trades" />
-            <Navigator.Screen name="league" />
-            <Navigator.Screen name="profile" />
-            <Navigator.Slot />
-        </Navigator>
-    )
+    return <Outlet />
 }

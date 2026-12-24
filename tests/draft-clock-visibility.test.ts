@@ -13,7 +13,7 @@ const runtime = vi.hoisted(() => ({
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (scope: { params: { draftId: string } }, options?: { checkVersion: boolean }) => scope.params.draftId === 'auction' ? runtime.auction() : options?.checkVersion === false ? Promise.resolve({ prospects: [] }) : runtime.rookie() }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league' } }) }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/draft', () => ({
     getDraftState: runtime.auction, getDraftPollRevision: vi.fn(async () => 'stable'),

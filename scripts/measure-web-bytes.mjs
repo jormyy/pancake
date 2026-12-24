@@ -85,7 +85,7 @@ async function measureExport(root, moduleFile) {
       const row = JSON.parse(line)
       for (const body of moduleBodies(row.code)) functions.set(body.hash, row.path)
     }
-    for (const file of files.filter(file => file.endsWith('.js') && file.startsWith('_expo/'))) {
+    for (const file of files.filter(file => file.endsWith('.js') && file.startsWith('assets/'))) {
       const source = await readFile(path.join(root, file), 'utf8')
       const rows = moduleBodies(source).map(({ id, hash, raw }) => ({ id, raw,
         path: functions.get(hash) ?? names.get(id) ?? `unknown:${id}`, sourceMatched: functions.has(hash) }))

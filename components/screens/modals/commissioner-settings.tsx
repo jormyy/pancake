@@ -9,7 +9,7 @@ import {
     useWindowDimensions,
     type ViewStyle,
 } from 'react-native'
-import { Stack } from 'expo-router'
+
 import type { ReactNode } from 'react'
 import type { TradeVetoMode, WaiverMode } from '@/lib/league'
 import { colors, controlSize, spacing } from '@/constants/tokens'
@@ -70,7 +70,6 @@ export default function CommissionerSettingsScreen() {
     if ((!hasDraft && loadState !== 'ready') || loadState === 'unauthorized') {
 
         return <>
-            <Stack.Screen options={{ title: 'League Settings', presentation: 'modal', headerShown: false }} />
             {frame(<View style={styles.loadingFrame} aria-busy={loadState === 'loading'} accessibilityState={{ busy: loadState === 'loading' }}>
                 {loadState === 'error' ? <ErrorBanner message={`${loadError ?? 'Could not load league settings.'} Tap to retry.`} onRetry={retryLoad} /> : null}
                 {loadState === 'unauthorized' || loadState === 'error' ? (
@@ -113,7 +112,6 @@ export default function CommissionerSettingsScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: 'League Settings', presentation: 'modal', headerShown: false }} />
             {frame(
                 <ScrollView
                     aria-busy={!authorityReady}

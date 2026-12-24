@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useLeagueScreenState } from '@/hooks/use-league-screen-state'
 
 const boundary = vi.hoisted(() => ({ params: {} as { tab?: string }, push: vi.fn(), setParams: vi.fn() }))
-vi.mock('expo-router', () => ({ useLocalSearchParams: () => boundary.params, useRouter: () => ({ push: boundary.push, setParams: boundary.setParams }) }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => boundary.params, useRouter: () => ({ push: boundary.push, setParams: boundary.setParams }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' }, membershipValidated: true }) }))
 vi.mock('@/hooks/use-league-tab-resources', () => ({ useLeagueTabResources: () => ({ activeDraftLoaded: true }) }))
 vi.mock('@/hooks/use-league-draft-controller', () => ({ useLeagueDraftController: () => ({}) }))

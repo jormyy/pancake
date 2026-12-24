@@ -12,7 +12,7 @@ const boundary = vi.hoisted(() => ({
     listeners: new Map<string, Set<(snapshot: { version: string; changes: { version: string; topic: string; scope: Record<string, unknown>; created_at: string }[] }) => void>>(),
 }))
 export { boundary }
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => boundary.focused }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => boundary.focused }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => boundary.online }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => boundary.owner, sessionGeneration: () => boundary.generation, onSessionCachesCleared: () => {} }))

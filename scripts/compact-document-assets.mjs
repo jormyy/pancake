@@ -1,25 +1,18 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
-import { createRequire } from 'node:module'
 import path from 'node:path'
+import { transform as transformCss } from 'lightningcss'
+import { minifySync } from 'rolldown/experimental'
 
-const require = createRequire(import.meta.url)
 const pattern = /<(style|script)([^>]*)>([\s\S]*?)<\/\1>/g
 
 const compactScript = async code => {
-  const config = require('expo/metro-config').getDefaultConfig(process.cwd())
-  const minifier = require(config.transformer.minifierPath)
-  return (await minifier({ code, filename: 'document.js', reserved: [],
-    config: { compress: true, mangle: true, output: { comments: false, inline_script: true } } })).code
+  const result = minifySync('document.js', code, { compress: true, mangle: { toplevel: false }, codegen: { removeWhitespace: true } })
+  if (result.errors?.length) throw new Error(`Could not minify document script: ${result.errors[0].message}`)
+  return result.code
 }
 
-const compactStyle = async code => {
-  const config = require('expo/metro-config').getDefaultConfig(process.cwd())
-  const result = await require(config.transformerPath).transform(config.transformer, process.cwd(), 'document.css', Buffer.from(code), {
-    dev: false, minify: true, platform: 'web', type: 'module', customTransformOptions: {},
-  })
-  return result.output[0].data.css.code
-}
+const compactStyle = async code => transformCss({ filename: 'document.css', code: Buffer.from(code), minify: true }).code.toString()
 
 async function htmlFiles(directory) {
   return (await Promise.all((await readdir(directory, { withFileTypes: true })).map(entry => {
@@ -34,7 +27,7 @@ export async function compactDocumentAssets(root) {
   for (const { html } of documents) {
     for (const match of html.matchAll(pattern)) {
       const [, kind, attributes, source] = match
-      if (kind !== 'script' || source.length < 1024 || /\bsrc\s*=/.test(attributes) || source.includes('__EXPO_ROUTER_HYDRATE__')) continue
+      if (kind !== 'script' || source.length < 1024 || /\bsrc\s*=/.test(attributes)) continue
       if (/\btype\s*=/.test(attributes)) continue
       const item = shared.get(match[0]) ?? { attributes, source, count: 0 }
       item.count++
@@ -56,7 +49,7 @@ export async function compactDocumentAssets(root) {
     for (const match of html.matchAll(pattern)) {
       const [original, kind, attributes, source] = match
       if (kind !== 'style' || replacements.has(original)) continue
-      if (!attributes.includes('expo-generated-fonts') && !/\[data-auth-(?:hero|scroll)\]/.test(source)) continue
+      if (!/\[data-auth-(?:hero|scroll)\]/.test(source)) continue
       replacements.set(original, `<style${attributes}>${await compactStyle(source)}</style>`)
     }
   }

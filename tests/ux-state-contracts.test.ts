@@ -6,13 +6,7 @@ import { colors, controlSize, fontFamily, shadows } from '@/constants/tokens'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
-vi.mock('expo-router', () => ({ usePathname: () => '/' }))
 vi.mock('@/components/auth/AuthDocumentForm', () => ({ AuthDocumentForm: () => null }))
-vi.mock('expo-router/html', () => ({ ScrollViewStyleReset: () => null }))
-vi.mock('expo-asset', () => ({ Asset: { fromModule: (uri: string) => ({ uri }) } }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: { font: { material: '/icons.woff2' } } }))
-vi.mock('@expo-google-fonts/outfit', () => ({ Outfit_500Medium: '/medium.woff2', Outfit_600SemiBold: '/semibold.woff2', Outfit_700Bold: '/bold.woff2' }))
-vi.mock('expo-font', () => ({ useFonts: () => [true], FontDisplay: { OPTIONAL: 'optional', SWAP: 'swap', BLOCK: 'block' } }))
 
 
 describe('service worker registration cadence', () => {
@@ -20,11 +14,11 @@ describe('service worker registration cadence', () => {
     beforeAll(async () => {
         await import('react/jsx-dev-runtime')
         vi.stubEnv('NODE_ENV', 'production')
-        let Root: typeof import('@/app/+html')['default']
+        let Document: typeof import('@/web/document')['Document']
         try {
-            Root = (await import('@/app/+html')).default
+            Document = (await import('@/web/document')).Document
         } finally { vi.unstubAllEnvs() }
-        const html = renderToStaticMarkup(React.createElement(Root))
+        const html = renderToStaticMarkup(React.createElement(Document, { pathname: '/', assets: { script: '/assets/main.js', modulePreloads: [], stylesheets: [], fonts: [] } }))
         const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1])
         script = scripts.find(value => value.includes('navigator.serviceWorker.register'))!
         expect(script).toBeTruthy()

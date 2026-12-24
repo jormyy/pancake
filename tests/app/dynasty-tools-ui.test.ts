@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
     },
 }))
 
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: () => null }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: () => null }))
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
@@ -59,7 +59,7 @@ vi.mock('react-native', () => ({
     useWindowDimensions: () => ({ width: 1_024, height: 768 }),
 }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({

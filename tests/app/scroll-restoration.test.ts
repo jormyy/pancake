@@ -6,7 +6,7 @@ import { clearSessionCaches } from '@/lib/session-cache-registry'
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 
 const state = vi.hoisted(() => ({ focused: true, scrollTo: vi.fn(), scrollToOffset: vi.fn() }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => state.focused }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => state.focused }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let handlers: ReturnType<typeof useScrollRestoration>
 let screen: ReactTestRenderer | undefined

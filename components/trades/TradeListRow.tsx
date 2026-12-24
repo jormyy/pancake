@@ -5,7 +5,7 @@ import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { memo, useState, type ReactNode } from 'react'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 
 
 import { TradeCard } from '@/components/trades/TradeCard'

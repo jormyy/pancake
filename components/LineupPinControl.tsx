@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { MotionPressable } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import { colors, componentTokens, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'

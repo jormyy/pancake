@@ -1,4 +1,4 @@
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams } from '@/lib/navigation'
 import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'

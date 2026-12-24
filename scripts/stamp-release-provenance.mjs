@@ -76,7 +76,7 @@ const bootAssets = (html, assets) => {
   return [...urls].sort()
 }
 
-const FONT_SOURCE_ROOTS = ['app', 'components', 'constants', 'hooks', 'lib']
+const FONT_SOURCE_ROOTS = ['app', 'web', 'components', 'constants', 'hooks', 'lib']
 
 const sourceText = async (dir) => {
   const parts = []
@@ -169,10 +169,6 @@ const contentAddressPublicFiles = async (root) => {
   for (const file of ['boot-logo.png', 'pwa-192.png', 'pwa-512.png', 'pwa-512-maskable.png', 'apple-touch-icon.png', 'favicon.ico']) {
     const bytes = await readFile(path.join(dist, file)).catch(() => null)
     if (bytes) await emit(file, bytes)
-  }
-  const scripts = path.join(dist, '_expo/static/js/web')
-  for (const file of await readdir(scripts).catch(() => [])) {
-    if (/^entry-[^.]+\.js$/.test(file)) await emit(`_expo/static/js/web/${file}`, await readFile(path.join(scripts, file)))
   }
   const manifestFile = await readFile(path.join(dist, 'manifest.webmanifest'), 'utf8').catch(() => null)
   if (manifestFile) {

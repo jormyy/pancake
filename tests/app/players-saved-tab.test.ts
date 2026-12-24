@@ -14,9 +14,8 @@ const savedApi = vi.hoisted(() => ({
 }))
 
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Image: 'Image', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
-vi.mock('expo-router', () => ({ useRouter: () => router, useLocalSearchParams: () => ({}) }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => router, useLocalSearchParams: () => ({}) }))
 vi.mock('@shopify/flash-list', () => ({
     FlashList: ({ data, renderItem, ListEmptyComponent, ListFooterComponent }: { data: unknown[]; renderItem: (x: unknown) => React.ReactNode; ListEmptyComponent: React.ReactNode; ListFooterComponent: React.ReactNode }) =>
         React.createElement(React.Fragment, null, data.length ? data.map((item, idx) => React.createElement(React.Fragment, { key: idx }, renderItem({ item }))) : ListEmptyComponent, ListFooterComponent),

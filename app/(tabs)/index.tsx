@@ -12,7 +12,7 @@ import {
     RefreshControl,
     useWindowDimensions,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WeekOffNotice } from '@/components/WeekOffNotice'
 import { EmptyState } from '@/components/EmptyState'

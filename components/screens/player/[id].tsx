@@ -30,7 +30,7 @@ import { loadPickupState } from '@/lib/roster-add-flow'
 import { showAlert, confirmAction } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { type MemberTransactionState } from '@/lib/league'
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
     ScrollView,
@@ -340,7 +340,6 @@ export default function PlayerDetailScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: player.display_name, headerShown: false }} />
             <Page title={player.display_name}>
                 <View key={ownerIdentity} style={styles.initialSlot}>
                 <PlayerHeader locks={locks}

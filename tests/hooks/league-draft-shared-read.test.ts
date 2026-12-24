@@ -12,18 +12,18 @@ vi.mock('@/lib/realtime', () => ({ subscribeToTableChanges: vi.fn(), unsubscribe
 vi.mock('@/lib/rookieDraft', () => ({ getActiveRookieDraft: vi.fn(), reseedRookieDraftPicks: vi.fn(), startRookieDraft: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: boundary.alert, showSuccess: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => undefined, writePersistentCache: boundary.save }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: boundary.push }) }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: boundary.member, leagues: { id: 'league' } } }) }))
-vi.mock('react-native', () => ({ AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
-vi.mock('@react-navigation/native', async () => {
+vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
     return {
+        useRouter: () => ({ push: boundary.push }),
         useIsFocused: () => boundary.focused,
         useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(() => {
             if (boundary.focused) return callback()
         }, [callback, boundary.focused]),
     }
 })
+vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: boundary.member, leagues: { id: 'league' } } }) }))
+vi.mock('react-native', () => ({ AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

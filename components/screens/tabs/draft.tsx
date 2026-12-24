@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from '@/lib/navigation'
 import { EmptyState } from '@/components/EmptyState'
 import { ErrorBanner, LoadingState, Page, PageHeader } from '@/components/ui'
 import { useGoBack } from '@/components/ui/useGoBack'

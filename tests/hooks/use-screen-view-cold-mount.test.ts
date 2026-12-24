@@ -6,7 +6,7 @@ import { readScreenView, revalidateScreenVersion } from '@/lib/cache/screen-cach
 import { useScreenView } from '@/hooks/use-screen-view'
 
 const state = vi.hoisted(() => ({ online: true, generation: 0 }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/hooks/use-browser-read-activity', () => ({ useBrowserReadActivity: () => ({ active: true, revision: 0, isCurrent: () => true }) }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))

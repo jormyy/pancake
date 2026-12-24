@@ -63,7 +63,7 @@ The seeding and trigger helpers (`tools/verify/seed-auto-ir.mjs`, `tools/verify/
 
 Launch creates `~/Documents/pancake-verify-evidence/<run-id>/` by default.
 All compilation, generated seed files, database configuration, and logs stay there.
-Launch copies the installed root and workspace dependencies, preserving npm’s relative links so Metro resolves the local adapters inside the copy.
+Launch copies the installed root and workspace dependencies, preserving npm’s relative links so Vite resolves the local workspace packages inside the copy.
 It does not install packages again. Allow space for a second dependency tree on filesystems without copy-on-write support.
 The copy gets a unique project ID and unused ports; the original config stays unchanged, including on failure.
 Cron is disabled in the copy before fixtures so scheduled ingestion cannot call external providers.

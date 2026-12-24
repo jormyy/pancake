@@ -580,7 +580,7 @@ export async function smoke(ctx) {
   await verifyFrontend(ctx)
   const identity = resultOf(ctx, 'edge-restamp')
   await marker(ctx, edgeMarker(ctx), 'Edge', identity.commitSha, identity.edgeArtifactDigest)
-  const response = await checkedFetch(ctx, new URL(`/_expo/static/js/web/release-missing-${ctx.candidate}.js`, ctx.config.frontendUrl))
+  const response = await checkedFetch(ctx, new URL(`/assets/release-missing-${ctx.candidate}.js`, ctx.config.frontendUrl))
   requireValue(response.status === 404 && /(?:^|,)\s*no-store\s*(?:,|$)/i.test(response.headers.get('cache-control') ?? ''), 'Missing chunk must return 404 no-store')
   const rows = await sql(ctx, invocationQuery)
   requireValue(rows.length === 1 && Number(rows[0].errors) === 0, 'Edge invocation errors exist in the last 15 minutes')

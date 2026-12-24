@@ -1,11 +1,4 @@
-import { ScrollViewStyleReset } from 'expo-router/html'
-import { usePathname } from 'expo-router'
-import { type PropsWithChildren } from 'react'
 import { borderWidth, colors, controlSize, fontFamily, fontWeight, shadows, webChrome, radii, spacing, typeScale } from '@/constants/tokens'
-import { Asset } from 'expo-asset'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { FontDisplay, useFonts } from 'expo-font'
-import { criticalFonts } from '@/constants/fonts'
 import { BOOT_SHELL_CSS, BOOT_SHELL_HTML, BOOT_SHELL_SCRIPT } from '@/constants/boot-shell'
 import { THEME_BOOT_SCRIPT } from '@/lib/theme-preference'
 import { AUTH_SCAFFOLD_CSS } from '@/components/auth/authScaffoldCss'
@@ -216,19 +209,24 @@ const POINTER_FOCUS_SCRIPT = `
 `
 const FOCUS_CSS = 'input:focus,textarea:focus{outline:none;}html[data-pointer] :focus{outline:none;}'
 const SHELL_GEOMETRY_CSS = `.pbs-side .pbs-league{height:68px;flex-shrink:0}.pbs-side .pbs-league-name{font-family:${fontFamily.displayMedium};line-height:${typeScale.body.lineHeight}px}.pbs-side .pbs-league-meta{line-height:${typeScale.small.lineHeight}px}.pbs-brand-title{font-family:${fontFamily.display}}`
-const documentFonts = {
-    ...criticalFonts,
-    ...Object.fromEntries(Object.entries(MaterialIcons.font).map(([name, uri]) => [name, { uri, display: FontDisplay.BLOCK }])),
-}
+const SCROLL_VIEW_RESET_CSS = '#root,body,html{height:100%}body{overflow:hidden}#root{display:flex}'
 
 const SUPABASE_ORIGIN = process.env.EXPO_PUBLIC_SUPABASE_URL
     ? new URL(process.env.EXPO_PUBLIC_SUPABASE_URL).origin
     : 'https://ceeytbfmwsnzalxlkalc.supabase.co'
 const PUBLIC_PAGES = `${SUPABASE_ORIGIN}/functions/v1/api/public/web`
 
-export default function Root({ children }: PropsWithChildren) {
-    useFonts(documentFonts)
-    const pathname = usePathname()
+export type DocumentAssets = {
+    /** Entry module script URL. */
+    script: string
+    /** Modules the entry imports, preloaded alongside it. */
+    modulePreloads: string[]
+    stylesheets: string[]
+    /** Font files that must be ready before first paint. */
+    fonts: string[]
+}
+
+export function Document({ pathname, assets }: { pathname: string; assets: DocumentAssets }) {
     return (
         <html lang="en">
             <head>
@@ -239,8 +237,8 @@ export default function Root({ children }: PropsWithChildren) {
                     content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover"
                 />
                 <title>Pancake</title>
-                {Object.entries(documentFonts).map(([name, source]) => (
-                    <link key={name} rel="preload" href={Asset.fromModule(source.uri).uri} as="font" type="font/woff2" crossOrigin="anonymous" />
+                {assets.fonts.map(href => (
+                    <link key={href} rel="preload" href={href} as="font" type="font/woff2" crossOrigin="anonymous" />
                 ))}
                 <meta name="pancake-release" content="pancake-build" />
 
@@ -270,7 +268,10 @@ export default function Root({ children }: PropsWithChildren) {
                 <meta name="apple-mobile-web-app-title" content="Pancake" />
                 <link rel="alternate" type="text/markdown" title="Pancake public league data" href={PUBLIC_PAGES} />
 
-                <ScrollViewStyleReset />
+                <style id="expo-reset" dangerouslySetInnerHTML={{ __html: SCROLL_VIEW_RESET_CSS }} />
+                {assets.stylesheets.map(href => <link key={href} rel="stylesheet" href={href} />)}
+                {assets.modulePreloads.map(href => <link key={href} rel="modulepreload" href={href} crossOrigin="" />)}
+                <script type="module" crossOrigin="" src={assets.script} />
                 <script dangerouslySetInnerHTML={{ __html: SW_REGISTER }} />
             </head>
             <body>
@@ -286,7 +287,7 @@ export default function Root({ children }: PropsWithChildren) {
                 <div dangerouslySetInnerHTML={{ __html: BOOT_SHELL_HTML }} />
                 <script dangerouslySetInnerHTML={{ __html: BOOT_SHELL_SCRIPT }} />
                 <AuthDocumentForm pathname={pathname} />
-                {children}
+                <div id="root" />
             </body>
         </html>
     )

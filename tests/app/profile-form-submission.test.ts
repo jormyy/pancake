@@ -11,12 +11,12 @@ const mocks = vi.hoisted(() => ({
     updatePreferences: vi.fn(),
     getPreferences: vi.fn(),
     teamRenders: [] as { memberId: string; value: unknown }[],
-    permission: vi.fn(), pickImage: vi.fn(), uploadAvatar: vi.fn(),
+    pickImage: vi.fn(), uploadAvatar: vi.fn(),
     updateProfile: vi.fn(), updateTeamName: vi.fn(), success: vi.fn(), alert: vi.fn(),
     profile: { display_name: 'Manager', username: 'manager', avatar_url: null },
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
 vi.mock('react-native', () => ({
     Platform: { get OS() { return mocks.platform } }, View: 'View', Text: 'Text',
     TextInput: (props: Record<string, unknown>) => {
@@ -25,9 +25,8 @@ vi.mock('react-native', () => ({
     }, Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator',
     StyleSheet: { create: (value: unknown) => value },
 }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
-vi.mock('expo-image-picker', () => ({ requestMediaLibraryPermissionsAsync: mocks.permission, launchImageLibraryAsync: mocks.pickImage }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/lib/pick-image', () => ({ pickImage: mocks.pickImage }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: mocks.memberId, team_name: mocks.teamName }, currentLeague: { id: `league-${mocks.memberId}` }, refresh: mocks.refresh }) }))
 vi.mock('@/hooks/use-profile-resource', () => ({ useProfileResource: function useProfileResource() {
@@ -77,8 +76,7 @@ beforeEach(async () => {
     mocks.profile = { display_name: 'Manager', username: 'manager', avatar_url: null }
     mocks.refresh.mockImplementation(async () => { mocks.teamName = mocks.serverTeam })
     mocks.teamRenders = []
-    mocks.permission.mockResolvedValue({ status: 'granted' })
-    mocks.pickImage.mockResolvedValue({ canceled: false, assets: [{ uri: 'fixture.png', width: 1, height: 1 }] })
+    mocks.pickImage.mockResolvedValue({ uri: 'fixture.png', width: 1, height: 1, mimeType: 'image/png', fileSize: 1 })
     mocks.uploadAvatar.mockResolvedValue('http://127.0.0.1/avatar.png')
     mocks.updateProfile.mockResolvedValue(undefined)
     mocks.updateTeamName.mockResolvedValue(undefined)
@@ -213,26 +211,25 @@ it('does not leave the next account photo control busy after an old upload', asy
 })
 
 it('does not upload a photo selected after its account is replaced', async () => {
-    let choose!: (value: { canceled: boolean; assets: { uri: string; width: number; height: number }[] }) => void
+    let choose!: (value: { uri: string; width: number; height: number; mimeType: string; fileSize: number }) => void
     mocks.pickImage.mockReturnValueOnce(new Promise((resolve) => { choose = resolve }))
     let pending!: Promise<void>
     await act(async () => { pending = photo().props.onPress() })
     mocks.userId = 'next-user'
     await act(async () => { screen.update(React.createElement(ProfileScreen)) })
-    await act(async () => { choose({ canceled: false, assets: [{ uri: 'old.png', width: 1, height: 1 }] }); await pending })
+    await act(async () => { choose({ uri: 'old.png', width: 1, height: 1, mimeType: 'image/png', fileSize: 1 }); await pending })
     expect(mocks.uploadAvatar).not.toHaveBeenCalled()
     expect(photo().props.disabled).toBe(false)
 })
 
-it('admits one photo picker while permission is pending', async () => {
-    let allow!: (value: { status: string }) => void
-    mocks.permission.mockReturnValue(new Promise((resolve) => { allow = resolve }))
-    mocks.pickImage.mockResolvedValue({ canceled: true })
+it('admits one photo picker while the picker is open', async () => {
+    let cancel!: (value: null) => void
+    mocks.pickImage.mockReturnValue(new Promise((resolve) => { cancel = resolve }))
     let first!: Promise<void>
     let second!: Promise<void>
     await act(async () => { first = photo().props.onPress(); second = photo().props.onPress() })
-    const prompts = mocks.permission.mock.calls.length
-    await act(async () => { allow({ status: 'granted' }); await Promise.all([first, second]) })
+    const prompts = mocks.pickImage.mock.calls.length
+    await act(async () => { cancel(null); await Promise.all([first, second]) })
     expect(prompts).toBe(1)
     expect(photo().props.disabled).toBe(false)
     expect(mocks.uploadAvatar).not.toHaveBeenCalled()

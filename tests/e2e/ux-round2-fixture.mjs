@@ -67,8 +67,8 @@ await runWithScenarioResourceOwner('Round 2 UX', async () => {
     const state = path.join(args.output, 'fixture.json')
     await writeFile(state, JSON.stringify({ leagueId: fixture.league.id, users: fixture.users, password: fixture.password,
         playerId: freePlayer.id, playerName: freePlayer.display_name, playerIds: [...roster.map(player => player.id), freePlayer.id] }), { mode: 0o600 })
-    const build = () => run('npx', ['expo', 'export', '--platform', 'web', '--clear'], { env: { ...env, PATH: process.env.PATH,
-        EXPO_NO_TELEMETRY: '1', CI: '1', PANCAKE_PREVIOUS_RELEASE_ROOT: path.resolve('../../repo/dist') } })
+    const build = () => run('npx', ['vite', 'build'], { env: { ...env, PATH: process.env.PATH,
+        CI: '1', PANCAKE_PREVIOUS_RELEASE_ROOT: path.resolve('../../repo/dist') } })
     const capture = async (label, port) => {
         const server = spawn(process.execPath, ['tests/e2e/static-web-server.mjs', '--root=dist', `--port=${port}`, '--host=127.0.0.1'], { stdio: 'inherit' })
         const serverExited = new Promise(resolve => server.once('exit', resolve))

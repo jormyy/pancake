@@ -24,12 +24,9 @@ vi.mock('react-native', () => ({ Image: 'Image',
     useWindowDimensions: () => ({ width: 1200, height: 900 }),
     AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
 }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'Icon' }))
-vi.mock('expo-router', () => ({
-    Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: 'target' }),
-    useRouter: () => ({ replace: state.replace }),
-}))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: 'target' }),
+    useRouter: () => ({ replace: state.replace }) }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.user }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: state.member, currentLeague: state.league }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))

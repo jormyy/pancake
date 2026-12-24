@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ membershipStatus: 'loading', online: true, loa
 vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (styles: unknown) => styles },
 }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: state.push }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: state.push }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => state }))
 vi.mock('@/components/ui', () => ({ Button: 'Button', LoadingState: 'LoadingState' }))
 vi.mock('@/components/ui/PromptFrame', () => ({ PromptFrame: 'PromptFrame' }))

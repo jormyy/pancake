@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 import { FlashList } from '@shopify/flash-list'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { type RookieClassStatus, type RookieDestination, type RookieProspect, type SnakePick } from '@/lib/rookieDraft'
 import { type RookieSelection, type RookieSelectionOutcome } from '@/hooks/useRookieDraftRoomController'
@@ -115,7 +115,6 @@ export default function RookieDraftRoomScreen() {
     if (!state) {
         return (
             <>
-                <Stack.Screen options={{ title: 'Rookie Draft', presentation: 'modal', headerShown: false }} />
                 <ScreenFrame style={styles.container}>
                     <DraftScreenHeader title="Rookie Draft" onBack={() => navigateBackToDraftList()} />
                     {loading || loadError ? <View style={styles.center}>
@@ -161,7 +160,6 @@ export default function RookieDraftRoomScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: draftTitle, presentation: 'modal', headerShown: false }} />
 
             <Sheet visible={!!rosterOverflow} title="Roster Full"
                 onClose={() => { if (!resolvingOverflow) navigateBackToDraftList() }}>

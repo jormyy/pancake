@@ -14,12 +14,10 @@
   "ignoreDependencies": [
     "@babel/core",
     "agent-browser",
-    "babel-preset-expo",
     "cheerio",
-    "expo-asset",
-    "expo-updates",
     "npm",
-    "playwright-core"
+    "playwright-core",
+    "react-native-web"
   ],
   "ignoreBinaries": [
     "psql",
@@ -49,9 +47,10 @@
     "tests/db/lineup-draft-{mini,actions,http,http-edge,invocation-edge,report,verify}.mjs",
     "supabase/functions/refresh-views/scheduled.ts",
     "app/**/*.{ts,tsx}",
+    "web/main.tsx",
+    "web/render-document.tsx",
     "tests/**/*.test.ts",
     "tests/source-guard.ts",
-    "app.json",
     "public/sw.js",
     "supabase/functions/**/index.ts",
     "supabase/functions/**/*.test.ts",

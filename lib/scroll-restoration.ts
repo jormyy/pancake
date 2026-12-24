@@ -1,4 +1,4 @@
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused } from '@/lib/navigation'
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'

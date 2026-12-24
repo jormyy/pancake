@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { useFocusEffect } from '@react-navigation/native'
+import { useFocusEffect } from '@/lib/navigation'
 import { leagueResourceAffects, leagueSnapshotRevision, listenForLeagueChanges } from '@/lib/league-changes'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { todayLeague } from '@/lib/timezone'
