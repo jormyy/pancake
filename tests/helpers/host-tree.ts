@@ -1,0 +1,20 @@
+import type React from 'react'
+import type { ReactTestInstance } from 'react-test-renderer'
+
+// Queries for react-test-renderer trees that mix React Native hosts (mocked as 'View'/'Text') with converted DOM
+// components ('div'/'span'), while phase 3 of the DOM migration is in progress.
+
+const isHost = (node: ReactTestInstance) => typeof node.type === 'string'
+
+const testIdOf = (node: ReactTestInstance): unknown => node.props.testID ?? node.props['data-testid']
+export const labelOf = (node: ReactTestInstance): unknown => node.props.accessibilityLabel ?? node.props['aria-label']
+
+export const findAllByTestId = (root: ReactTestInstance, id: string) => root.findAll(node => isHost(node) && testIdOf(node) === id)
+export function findByTestId(root: ReactTestInstance, id: string) {
+    const found = findAllByTestId(root, id)
+    if (found.length !== 1) throw new Error(`Expected one host with test id "${id}", found ${found.length}`)
+    return found[0]
+}
+
+/** Text hosts: React Native Text and DOM spans. */
+export const textHosts = (root: ReactTestInstance) => root.findAll(node => node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType))

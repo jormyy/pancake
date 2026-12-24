@@ -1,0 +1,29 @@
+.anchor {
+    composes: view from './ui/base.module.css';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: calc(-1 * var(--pancake-space-xs));
+    align-items: center;
+    pointer-events: none;
+}
+
+.tag {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-white);
+    padding: 0 var(--pancake-space-xxs);
+    border-radius: var(--pancake-radius-sm);
+    overflow: hidden;
+}
+
+.large {
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    padding: 0 var(--pancake-space-xs);
+}
+
+.out { background-color: var(--pancake-injury-tag-out); }
+.dtd { background-color: var(--pancake-injury-tag-dtd); }

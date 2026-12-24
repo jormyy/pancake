@@ -1,0 +1,89 @@
+.badge {
+    composes: view from './base.module.css';
+    padding: var(--pancake-badge-standard-padding-vertical) var(--pancake-badge-standard-padding-horizontal);
+    border-radius: var(--pancake-badge-standard-border-radius);
+    overflow: hidden;
+}
+
+.inline {
+    min-height: var(--pancake-badge-inline-min-height);
+    padding: var(--pancake-badge-inline-padding-vertical) var(--pancake-badge-inline-padding-horizontal);
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.compact {
+    min-height: var(--pancake-type-micro-line);
+    padding: 0 var(--pancake-space-xxs);
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+.inlineCircle {
+    min-width: var(--pancake-badge-inline-min-height);
+    padding-left: 0;
+    padding-right: 0;
+    border-radius: var(--pancake-radius-full);
+    align-items: center;
+}
+
+.count {
+    min-width: var(--pancake-badge-count-min-width);
+    min-height: var(--pancake-badge-count-min-height);
+    padding: var(--pancake-badge-count-padding-vertical) var(--pancake-badge-count-padding-horizontal);
+    border-radius: var(--pancake-badge-count-border-radius);
+    justify-content: center;
+    align-items: center;
+}
+
+.status {
+    padding: var(--pancake-badge-status-padding-vertical) var(--pancake-badge-status-padding-horizontal);
+    border-radius: var(--pancake-badge-status-border-radius);
+}
+
+.small {
+    padding: var(--pancake-badge-small-padding-vertical) var(--pancake-badge-small-padding-horizontal);
+    border-radius: var(--pancake-badge-small-border-radius);
+}
+
+.outlined {
+    padding: var(--pancake-badge-outlined-padding-vertical) var(--pancake-badge-outlined-padding-horizontal);
+    border-radius: var(--pancake-badge-outlined-border-radius);
+    border-width: var(--pancake-badge-outlined-border-width);
+    border-color: var(--pancake-border-light);
+}
+
+.ownership {
+    min-height: var(--pancake-badge-ownership-min-height);
+    padding: var(--pancake-badge-ownership-padding-vertical) var(--pancake-badge-ownership-padding-horizontal);
+    border-radius: var(--pancake-badge-ownership-border-radius);
+    justify-content: center;
+    align-items: center;
+    flex-shrink: 0;
+}
+
+/* StyleSheet.absoluteFill under the label. */
+.tint {
+    composes: view from './base.module.css';
+    position: absolute;
+    inset: 0;
+}
+
+.text {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-badge-label-font-size);
+    line-height: var(--pancake-badge-label-line-height);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.inlineText { line-height: var(--pancake-type-small-line); }
+
+.countText {
+    font-size: var(--pancake-badge-count-label-font-size);
+    line-height: var(--pancake-badge-count-label-line-height);
+}
+
+.oneLine {
+    composes: oneLine from './base.module.css';
+}

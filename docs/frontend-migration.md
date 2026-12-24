@@ -22,6 +22,13 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 
 - Compose `view`, `text` or `button` from `components/ui/base.module.css`. Their rules have zero specificity (`:where`), so a component's own declarations always win, whatever order the bundler loads chunks in. They reproduce react-native-web's View and Text defaults (flex column, no shrink, system font, `pre-wrap`), so a converted component keeps its measurements next to unconverted neighbors.
 
+## Phase 3: components with React Native callers
+
+- Convert leaf components first, then feature areas. A converted component that still has React Native callers passing `style` accepts it through `domStyle` (`lib/dom-style.ts`), which flattens the style and expands `paddingHorizontal`-style shorthands; it throws on shadows and transforms. Drop that prop once every caller is DOM; phase 4 deletes `domStyle`.
+- A label nested inside a React Native `Text` should be a bare `span` that sets only what differs (color, weight), so it inherits the label's font the way a nested `Text` did.
+- Token groups that CSS needs become `--pancake-*` variables in `scaleVariables()`, for example `--pancake-badge-count-min-width`.
+- react-test-renderer tests that walk a mixed tree use `tests/helpers/host-tree.ts`: `findByTestId` matches `testID` and `data-testid`, `labelOf` reads `accessibilityLabel` or `aria-label`, and `textHosts` returns `Text` and `span` hosts. Class names in tests include composed base classes (`separator view`), so match them with `toContain`.
+
 ## Checking visual parity
 
 Write a cases file in `tools/parity/cases/` and run `node tools/parity/run.mjs tools/parity/cases/Name.tsx`. It renders every case with the base version (`--base`, default `origin/main`) and the working-tree version side by side in Chromium with the real tokens and fonts, and fails on any differing pixel (`--tolerance` allows a share). Screenshots and diffs go to a temporary directory it prints.

@@ -799,6 +799,8 @@ export function scaleVariables(): Record<string, string> {
     vars.scrim = scrim
     // White in both themes, like colors.textWhite.
     vars['text-white'] = colors.textWhite
+    vars['injury-tag-out'] = colors.injuryTagOut
+    vars['injury-tag-dtd'] = colors.injuryTagDtd
     vars['pressed-opacity'] = String(motion.pressedOpacity)
     Object.assign(vars, switchColors)
     add('shadow', shadows)
@@ -820,6 +822,7 @@ export function scaleVariables(): Record<string, string> {
         }
     }
     flatten('layout', layout)
+    flatten('badge', componentTokens.badge)
     return vars
 }
 

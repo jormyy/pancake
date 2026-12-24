@@ -9,6 +9,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
+import { findByTestId, labelOf } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -111,7 +112,7 @@ describe('player decision summary', () => {
         expect(text()).toContain('Player A')
         expect(text()).toContain('LAL')
         expect(playerAvailability(rosterStatus).label).toBe(status)
-        expect(screen.root.findByProps({ testID: 'injury-tag' }).props.children).toBe('IR')
+        expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')
         expect(positionLine()).toBe('LAL · PG · #1')
         expect(screen.root.findAllByType(type('Pressable')).map(node => node.props.accessibilityLabel)).toEqual(labels)
     })
@@ -124,7 +125,7 @@ describe('player decision summary', () => {
         expect(screen.root.findAllByType(Badge)).toHaveLength(0)
         expect(screen.root.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
         expect(screen.root.findAllByProps({ testID: 'player-rank-control' })).toHaveLength(0)
-        expect(screen.root.findByProps({ testID: 'injury-tag' }).props.accessibilityLabel).toBe('Injured reserve')
+        expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
         expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
         expect(screen.root.findByProps({ accessibilityLabel: 'Player A' }).props.numberOfLines).toBeUndefined()
     })
@@ -185,7 +186,7 @@ describe('player decision summary', () => {
         expect(core.findAllByProps({ testID: 'team-logo' })).toHaveLength(1)
         expect(core.findAllByType(Badge)).toHaveLength(0)
         expect(core.findAllByType(type('PosTag'))).toHaveLength(0)
-        expect(screen.root.findByProps({ testID: 'injury-tag' }).props.children).toBe('IR')
+        expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')
     })
 
     it('keeps the lock inline with the team line', async () => {

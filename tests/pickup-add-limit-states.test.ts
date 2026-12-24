@@ -50,7 +50,7 @@ describe('pickup entry points when the weekly add limit is reached', () => {
         const tree = await renderSearchItem({ waiverIds: new Set(['player-a']), waiverClearsAt: clearsAt })
         const claim = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
         expect(claim.props.disabled).toBe(false)
-        expect(tree.root.findAll((node) => String(node.type) === 'Text').map((node) => node.props.children)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
+        expect(tree.root.findAll((node) => ['Text', 'span'].includes(String(node.type))).map((node) => node.props.children)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
         const button = claim.find((node) => String(node.type) === 'View')
         expect(button.props.style).toContainEqual({ backgroundColor: colors.infoLight, borderColor: colors.info, borderWidth: 1 })
     })

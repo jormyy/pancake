@@ -5,6 +5,7 @@ import { MatchupRow, sameMatchupGame } from '@/components/MatchupRow'
 import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 import type { LiveStatLine } from '@/lib/games'
 import { componentTokens } from '@/constants/tokens'
+import { findAllByTestId, labelOf } from '../helpers/host-tree'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -95,7 +96,7 @@ it('keeps injuries beside names and games visible without no-game team text', as
     const props = rowProps()
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     const texts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
-    expect(screen.root.findAllByProps({ testID: 'injury-tag' }).map(tag => [tag.props.children, tag.props.accessibilityLabel])).toEqual([['DTD', 'Day-To-Day'], ['OUT', 'Out']])
+    expect(findAllByTestId(screen.root, 'injury-tag').map(tag => [tag.props.children, labelOf(tag)])).toEqual([['DTD', 'Day-To-Day'], ['OUT', 'Out']])
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
     expect(lines.map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['OKC'], ['TOR']])
