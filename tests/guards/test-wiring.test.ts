@@ -87,6 +87,7 @@ const EXCLUSIONS: Record<string, string> = {
     'supabase/functions/lineup-optimizer/refill.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/live-poll/cadence.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/live-poll/checkpoint.test.ts': 'not run on base d635efe5; outside this change.',
+    'supabase/functions/live-poll/checkpoint-work-context.test.ts': 'split from checkpoint.test.ts; like it, runs in the CI edge-runtime job, not on check:gate.',
     'supabase/functions/live-poll/contention.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/live-poll/espn.test.ts': 'not run on base d635efe5; outside this change.',
     'supabase/functions/live-poll/fallback.test.ts': 'not run on base d635efe5; outside this change.',

@@ -85,35 +85,6 @@ Deno.test('future scheduled work stays idle without a verified start',async()=>{
   assert.equal((await tick('holder')).keepRunning,false);assert.equal(imports,0)
 })
 
-Deno.test('expired provider work retains fair order through the real work context',async()=>{
-  const {withWorkContext,workFetch}=await import('../_shared/workContext.ts')
-  const original=globalThis.fetch
-  let now=start,healthy=0,controller=new AbortController()
-  const attempted=new Map<string,number>()
-  const games=Array.from({length:6},(_,index)=>({...row(`game-${index}`),checkpoint_at:null}))
-  globalThis.fetch=()=>Promise.resolve(Response.json({ok:true}))
-  const attempt=async(_holder:string,id:string)=>{await workFetch('http://database.invalid/attempt');attempted.set(id,now)}
-  const dependencies={now:()=>now,load:async()=>[...games].sort((a,b)=>(attempted.get(a.id)??0)-(attempted.get(b.id)??0)),
-    snapshot:async()=>{throw new Error('503')},attempt,
-    ingest:async(_holder:string,ids?:ReadonlySet<string>)=>{
-      const id=[...ids!][0]
-      if(id!=='game-5'){now+=18000;controller.abort();throw new Error('Provider deadline')}
-      healthy++;return result(id)
-    },record:async()=>{}}
-  try {
-    for(let worker=0;worker<3;worker++) {
-      const tick=createCheckpointPoller(dependencies)
-      for(let number=0;number<4;number++) {
-        controller=new AbortController()
-        await withWorkContext({signal:controller.signal},()=>tick('holder'))
-        now+=30000
-      }
-    }
-    assert.ok(healthy>0)
-    assert.ok(attempted.size===6)
-  }finally {globalThis.fetch=original}
-})
-
 Deno.test('all discovered starts precede a slow recovery import',async()=>{
   let now=start
   const calls:string[]=[]
