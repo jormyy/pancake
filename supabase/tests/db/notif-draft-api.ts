@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 
 const api = Deno.env.get('SUPABASE_URL')!
 const db = Deno.env.get('SUPABASE_DB_URL')!

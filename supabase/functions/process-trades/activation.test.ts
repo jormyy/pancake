@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 
 let workerHandler: ((request: Request) => Promise<Response>) | undefined
 

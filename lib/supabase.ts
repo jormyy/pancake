@@ -111,6 +111,8 @@ export const supabase = createClient<Database>(
             detectSessionInUrl: false,
             ...(typeof navigator !== 'undefined' && navigator.locks ? { lock: createAuthClientLock() } : {}),
         },
+        // PostgREST retries would resend a request the session fence rejected, with the previous user's headers.
+        db: { retry: false },
         global: { fetch: authStorage.fetch(fenceDataRequests(queuedRpcFetch(createMutationFetch((input, init) => fetch(input, init), sessionGeneration), resolvedSupabaseUrl, resolvedSupabasePublicKey))) },
     },
 )

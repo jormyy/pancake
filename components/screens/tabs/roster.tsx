@@ -1097,4 +1097,3 @@ const styles = StyleSheet.create({
     emptySlotText: { ...textStyles.meta, flexShrink: 1, minWidth: 0, color: colors.textPlaceholder, fontStyle: 'italic' },
 })
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'

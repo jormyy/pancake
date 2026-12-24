@@ -66,7 +66,7 @@ if (input.name==='sync-draft-order') {
 let response
 const headers={ 'content-type':'application/json',authorization:`Bearer ${input.jwt}`,'x-internal-function-token':'lineup-draft-private',...(!input.worker?{'x-request-id':'77777777-7777-4777-8777-777777777777'}:{}) }
 if (input.name==='slot-move-today') {
-  const clientModule='npm:@supabase/supabase-js@2.98.0'
+  const clientModule='npm:@supabase/supabase-js@2.121.0'
   const { createClient }=await import(clientModule)
   const client=createClient('http://127.0.0.1:64521',deno.env.get('PANCAKE_SUPABASE_SECRET_KEY'),{ global:{headers:{Authorization:`Bearer ${input.jwt}`,'x-request-id':headers['x-request-id']},fetch:globalThis.fetch} })
   const result=await client.rpc('set_player_slot_moves_atomic',input.args)

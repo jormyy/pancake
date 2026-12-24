@@ -232,7 +232,6 @@ const styles = StyleSheet.create({
     tabs: { flexWrap: 'nowrap' },
 })
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 export default function LeagueScreenWithStatus() {
     return <ScreenStatusProvider><LeagueScreen /></ScreenStatusProvider>

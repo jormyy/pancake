@@ -1,4 +1,4 @@
-import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.98.0'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.121.0'
 import type { Database } from '../_shared/database.ts'
 import type { OptimizerSetting } from './settings.ts'
 import { fetchAllPages } from '../_shared/fetchAllPages.ts'

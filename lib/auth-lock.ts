@@ -1,10 +1,13 @@
 import { NavigatorLockAcquireTimeoutError } from '@supabase/supabase-js'
 
+/** auth-js's documented lock deadline; supabase-js 2.121 passes undefined instead of applying it. */
+const AUTH_LOCK_ACQUIRE_TIMEOUT_MS = 5000
+
 export function createAuthClientLock(): typeof authNavigatorLock {
     let firstRequest = true
     return (name, acquireTimeout, fn) => {
 
-        const timeout = firstRequest ? -1 : acquireTimeout
+        const timeout = firstRequest ? -1 : acquireTimeout ?? AUTH_LOCK_ACQUIRE_TIMEOUT_MS
         firstRequest = false
         return authNavigatorLock(name, timeout, fn)
     }

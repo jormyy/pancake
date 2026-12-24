@@ -87,5 +87,8 @@
   ],
   "project": [
     "**/*.{js,mjs,ts,tsx}"
+  ],
+  "ignoreUnresolved": [
+    "./tests/e2e/release-soak-migration-plan.mjs"
   ]
 }

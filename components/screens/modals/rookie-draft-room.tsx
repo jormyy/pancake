@@ -439,7 +439,6 @@ export default function RookieDraftRoomScreen() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disabled: boolean; onPress: () => void }) {
     const info = player.players

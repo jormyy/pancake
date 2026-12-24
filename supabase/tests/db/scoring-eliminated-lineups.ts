@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 // eslint-disable-next-line import/no-unresolved
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { fantasyCalendar } from '../../functions/_shared/schedule.ts'
 import { virtualDate } from '../../../scripts/season-sim/virtual-clock.mjs'
 
