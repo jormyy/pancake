@@ -493,6 +493,17 @@ export const motion = {
     pressedOpacity: 0.76,
 } as const
 
+/** react-native-web's default Switch drawing, which the app's switches have always used. */
+const switchColors = {
+    'switch-track': '#939393',
+    'switch-track-on': '#A3D3CF',
+    'switch-track-disabled': '#D5D5D5',
+    'switch-thumb': '#FAFAFA',
+    'switch-thumb-on': '#009688',
+    'switch-thumb-disabled': '#BDBDBD',
+    'switch-thumb-shadow': '0px 1px 3px rgba(0,0,0,0.5)',
+} as const
+
 export const layout = {
     contentMaxWidth: 1280,
     formMaxWidth: 720,
@@ -785,6 +796,8 @@ export function scaleVariables(): Record<string, string> {
     // react-native-web's `System` font, which Text uses when it sets no family.
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
     vars.scrim = scrim
+    vars['pressed-opacity'] = String(motion.pressedOpacity)
+    Object.assign(vars, switchColors)
     add('shadow', shadows)
     for (const [name, step] of Object.entries(typeScale)) {
         vars[`type-${kebab(name)}-size`] = px(step.fontSize)

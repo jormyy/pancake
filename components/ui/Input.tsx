@@ -1,104 +1,111 @@
-import { ComponentProps, forwardRef, useState } from 'react'
-import { Platform, StyleSheet, Text, TextInput, View, type StyleProp, type ViewStyle } from 'react-native'
+import { ComponentProps, forwardRef, useState, type CSSProperties, type FocusEvent, type KeyboardEvent } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { colors, controlSize, fontFamily, fontWeight, radii, spacing, tracking, typeScale } from '@/constants/tokens'
+import { colors, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './Input.module.css'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
+type KeyboardType = 'default' | 'email-address' | 'numeric' | 'number-pad' | 'decimal-pad' | 'phone-pad' | 'web-search' | 'url'
 
-type Props = ComponentProps<typeof TextInput> & {
+/** Layout callers still set from React Native style objects; numbers are pixels. */
+type ContainerStyle = { flex?: number; minWidth?: number; maxWidth?: number }
+type TextStyle = { fontSize?: number; lineHeight?: number; fontWeight?: CSSProperties['fontWeight']; textAlign?: CSSProperties['textAlign'] }
+
+type Props = {
+    value?: string
+    onChangeText?: (text: string) => void
+    onSubmitEditing?: () => void
+    onFocus?: (event: FocusEvent<HTMLInputElement>) => void
+    onBlur?: (event: FocusEvent<HTMLInputElement>) => void
     label?: string
     error?: string | null
     hint?: string
     leftIcon?: IconName
-    containerStyle?: StyleProp<ViewStyle>
+    placeholder?: string
+    secureTextEntry?: boolean
+    keyboardType?: KeyboardType
+    returnKeyType?: 'done' | 'go' | 'next' | 'search' | 'send'
+    autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters'
+    autoCorrect?: boolean
+    autoComplete?: string
+    /** iOS-only in React Native; ignored on the web. */
+    textContentType?: string
+    autoFocus?: boolean
+    editable?: boolean
+    maxLength?: number
+    accessibilityLabel?: string
+    'aria-label'?: string
+    nativeID?: string
+    testID?: string
+    containerStyle?: ContainerStyle
+    style?: TextStyle
 }
 
-export const Input = forwardRef<TextInput, Props>(function Input(
-    { label, error, hint, leftIcon, containerStyle, style, onFocus, onBlur, ...rest },
-    ref,
-) {
-    const [focused, setFocused] = useState(false)
-    return (
-        <View style={[styles.container, containerStyle]}>
-            {label ? (
-                <Text style={styles.label} nativeID={rest.nativeID ? `${rest.nativeID}-label` : undefined}>
-                    {label}
-                </Text>
-            ) : null}
-            <View style={[styles.field, focused ? styles.fieldFocused : null, error ? styles.fieldError : null]}>
-                {leftIcon ? (
-                    <MaterialIcons name={leftIcon} size={18} color={focused ? colors.primary : colors.textMuted} style={styles.leftIcon} />
-                ) : null}
-                <TextInput
-                    ref={ref}
-                    placeholderTextColor={colors.inputPlaceholder}
-                    accessibilityLabel={rest.accessibilityLabel ?? label}
-                    style={[styles.input, leftIcon ? styles.inputWithIcon : null, style]}
-                    onFocus={(event) => {
-                        setFocused(true)
-                        onFocus?.(event)
-                    }}
-                    onBlur={(event) => {
-                        setFocused(false)
-                        onBlur?.(event)
-                    }}
-                    {...rest}
-                />
-            </View>
-            {error ? (
-                <Text style={styles.error} accessibilityLiveRegion="polite">
-                    {error}
-                </Text>
-            ) : hint ? (
-                <Text style={styles.hint}>{hint}</Text>
-            ) : null}
-        </View>
-    )
-})
+// react-native-web's keyboardType mapping to input type and inputmode.
+function inputKind(keyboardType: KeyboardType | undefined, secure: boolean) {
+    if (secure) return { type: 'password' }
+    switch (keyboardType) {
+        case 'email-address': return { type: 'email' }
+        case 'numeric': case 'number-pad': return { type: 'text', inputMode: 'numeric' as const }
+        case 'decimal-pad': return { type: 'text', inputMode: 'decimal' as const }
+        case 'phone-pad': return { type: 'tel' }
+        case 'web-search': return { type: 'search' }
+        case 'url': return { type: 'url' }
+        default: return { type: 'text' }
+    }
+}
 
-const styles = StyleSheet.create({
-    container: { gap: spacing.sm },
-    label: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.bold,
-        letterSpacing: tracking.table,
-        textTransform: 'uppercase',
-        color: colors.textMuted,
-    },
-    field: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: controlSize.field.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous',
-        backgroundColor: colors.bgCard,
-        paddingHorizontal: spacing.lg,
-    },
-    fieldFocused: {
-        borderColor: colors.primary,
-        ...(Platform.OS === 'web' ? { boxShadow: `0 0 0 2px ${colors.primaryLight}` } as ViewStyle : {}),
-    },
-    fieldError: { borderColor: colors.danger },
-    leftIcon: { marginRight: spacing.md },
-    input: {
-        flex: 1,
-        minHeight: controlSize.field.md,
-        fontSize: controlSize.field.fontSize,
-        fontFamily: fontFamily.control,
-        color: colors.textPrimary,
-        paddingVertical: spacing.lg,
-        ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}),
-    },
-    inputWithIcon: { paddingLeft: spacing.none },
-    error: {
-        ...typeScale.small,
-        color: colors.danger,
-        fontWeight: fontWeight.medium,
-    },
-    hint: {
-        ...typeScale.small,
-        color: colors.textMuted,
-    },
+const px = (style: TextStyle | undefined): CSSProperties | undefined => style && {
+    ...style,
+    ...(style.lineHeight != null ? { lineHeight: `${style.lineHeight}px` } : {}),
+}
+
+export const Input = forwardRef<HTMLInputElement, Props>(function Input({
+    value, onChangeText, onSubmitEditing, onFocus, onBlur, label, error, hint, leftIcon, placeholder,
+    secureTextEntry = false, keyboardType, returnKeyType, autoCapitalize = 'sentences', autoCorrect = true, autoComplete,
+    autoFocus, editable, maxLength, accessibilityLabel, 'aria-label': ariaLabel, nativeID, testID, containerStyle, style,
+}, ref) {
+    const [focused, setFocused] = useState(false)
+    const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.defaultPrevented || !onSubmitEditing) return
+        event.preventDefault()
+        onSubmitEditing()
+        const input = event.currentTarget
+        setTimeout(() => input.blur(), 0)
+    }
+    return (
+        <div className={styles.container} style={containerStyle}>
+            {label ? <span className={styles.label} id={nativeID ? `${nativeID}-label` : undefined}>{label}</span> : null}
+            <div className={cx(styles.field, focused && styles.focused, error && styles.error)}>
+                {leftIcon ? (
+                    <MaterialIcons name={leftIcon} size={18} color={focused ? colors.primary : colors.textMuted} style={{ marginRight: spacing.md }} />
+                ) : null}
+                <input
+                    ref={ref}
+                    className={cx(styles.input, leftIcon && styles.withIcon)}
+                    style={px(style)}
+                    {...inputKind(keyboardType, secureTextEntry)}
+                    value={value}
+                    onChange={event => onChangeText?.(event.currentTarget.value)}
+                    onKeyDown={onKeyDown}
+                    onFocus={event => { setFocused(true); onFocus?.(event) }}
+                    onBlur={event => { setFocused(false); onBlur?.(event) }}
+                    placeholder={placeholder}
+                    aria-label={ariaLabel ?? accessibilityLabel ?? label}
+                    id={nativeID}
+                    data-testid={testID}
+                    autoCapitalize={autoCapitalize}
+                    autoCorrect={autoCorrect ? 'on' : 'off'}
+                    spellCheck={autoCorrect}
+                    autoComplete={autoComplete}
+                    autoFocus={autoFocus}
+                    enterKeyHint={returnKeyType}
+                    readOnly={editable === false}
+                    maxLength={maxLength}
+                />
+            </div>
+            {error ? <span className={styles.errorText} aria-live="polite">{error}</span>
+                : hint ? <span className={styles.hint}>{hint}</span> : null}
+        </div>
+    )
 })

@@ -1,0 +1,54 @@
+.row {
+    composes: button from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+}
+
+.row:active { opacity: var(--pancake-pressed-opacity); }
+.row:disabled { opacity: 0.58; }
+
+/* react-native-web's Switch: a 40x20 control with a 70%-height track and a round thumb. */
+.switch {
+    composes: view from './base.module.css';
+    width: calc(var(--pancake-space-2xl) * 2);
+    height: var(--pancake-space-2xl);
+    user-select: none;
+    pointer-events: none;
+}
+
+.track {
+    composes: view from './base.module.css';
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 70%;
+    margin: auto;
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-switch-track);
+    forced-color-adjust: none;
+    transition-duration: 0.1s;
+}
+
+.thumb {
+    composes: view from './base.module.css';
+    align-self: flex-start;
+    width: var(--pancake-space-2xl);
+    height: var(--pancake-space-2xl);
+    border-radius: 100%;
+    background-color: var(--pancake-switch-thumb);
+    box-shadow: var(--pancake-switch-thumb-shadow);
+    transform: translateZ(0);
+    forced-color-adjust: none;
+    transition-duration: 0.1s;
+}
+
+.on .track { background-color: var(--pancake-switch-track-on); }
+.on .thumb {
+    inset-inline-start: 100%;
+    margin-inline-start: calc(var(--pancake-space-2xl) * -1);
+    background-color: var(--pancake-switch-thumb-on);
+}
+.disabled .track { background-color: var(--pancake-switch-track-disabled); }
+.disabled .thumb { background-color: var(--pancake-switch-thumb-disabled); }

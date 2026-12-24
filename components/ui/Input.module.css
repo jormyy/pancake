@@ -1,0 +1,77 @@
+.container {
+    composes: view from './base.module.css';
+    gap: var(--pancake-space-sm);
+}
+
+.label {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-bold);
+    letter-spacing: var(--pancake-tracking-table);
+    text-transform: uppercase;
+    color: var(--pancake-text-muted);
+}
+
+.field {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-field-height);
+    padding: 0 var(--pancake-space-lg);
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+}
+
+.focused {
+    border-color: var(--pancake-primary);
+    box-shadow: 0 0 0 var(--pancake-border-strong) var(--pancake-primary-light);
+}
+
+.error { border-color: var(--pancake-danger); }
+
+/* react-native-web's TextInput reset, then the field's type. */
+.input {
+    appearance: none;
+    -webkit-appearance: none;
+    -moz-appearance: textfield;
+    flex: 1;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: var(--pancake-field-height);
+    margin: 0;
+    padding: var(--pancake-space-lg) 0;
+    border: 0 solid;
+    border-radius: 0;
+    outline-width: 0;
+    background-color: transparent;
+    resize: none;
+    font-family: var(--pancake-font-control);
+    font-size: var(--pancake-field-font-size);
+    color: var(--pancake-text-primary);
+}
+
+.input::placeholder {
+    color: var(--pancake-input-placeholder);
+    opacity: 1;
+}
+
+.withIcon { padding-left: 0; }
+
+.message {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+}
+
+.errorText {
+    composes: message;
+    font-weight: var(--pancake-weight-medium);
+    color: var(--pancake-danger);
+}
+
+.hint {
+    composes: message;
+    color: var(--pancake-text-muted);
+}

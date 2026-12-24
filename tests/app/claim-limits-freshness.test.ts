@@ -35,7 +35,11 @@ vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: 'IRResolut
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 const type = (value: string) => value as React.ElementType
-const toggle = () => screen.root.findByType(type('Switch'))
+const toggle = () => {
+    const row = screen.root.find(node => node.type === 'button' && node.props.role === 'switch')
+    const value = row.props['aria-checked'] as boolean
+    return { props: { value, onValueChange: (next: boolean) => { if (next !== value) row.props.onClick() } } }
+}
 const submit = () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
 const fullLimits = { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 0, status: 'active' }
 const setLeague = (league: Record<string, unknown>) => { mocks.league = league }
