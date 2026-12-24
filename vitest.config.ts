@@ -10,7 +10,9 @@ export default defineConfig({
         env: {
             EXPO_PUBLIC_API_URL: 'http://127.0.0.1:54321/functions/v1/api',
         },
-        include: ['tests/**/*.test.ts', 'core/tests/**/*.test.ts'],
+        include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'core/tests/**/*.test.ts'],
+        // DOM tests opt in per file with `// @vitest-environment happy-dom`.
+        css: { include: [/\.module\.css$/], modules: { classNameStrategy: 'non-scoped' } },
     },
     resolve: {
         alias: {

@@ -764,11 +764,51 @@ export const WEB_THEME_VARS_DARK: Record<string, string> = {
     'pos-f': night.posSage,
 }
 
+const kebab = (name: string) => name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)
+const px = (value: number) => `${value}px`
+
+/** Theme-independent scale tokens as `--pancake-*` custom properties, for CSS Modules. */
+export function scaleVariables(): Record<string, string> {
+    const vars: Record<string, string> = {}
+    const add = (prefix: string, values: Record<string, number | string>, unit: (value: number) => string = px) => {
+        for (const [name, value] of Object.entries(values)) vars[`${prefix}-${kebab(name)}`] = typeof value === 'number' ? unit(value) : value
+    }
+    add('space', spacing)
+    add('space', spaceHierarchy)
+    add('radius', radii)
+    add('border', borderWidth)
+    add('font-size', fontSize)
+    add('line', lineHeight)
+    add('tracking', tracking)
+    add('weight', fontWeight)
+    add('font', fontFamily)
+    add('shadow', shadows)
+    for (const [name, step] of Object.entries(typeScale)) {
+        vars[`type-${kebab(name)}-size`] = px(step.fontSize)
+        vars[`type-${kebab(name)}-line`] = px(step.lineHeight)
+    }
+    vars.touch = px(controlSize.minTouch)
+    add('icon', controlSize.icon)
+    add('avatar', controlSize.avatar)
+    vars['badge-height'] = px(controlSize.badge.height)
+    for (const [size, button] of Object.entries(controlSize.button)) add(`button-${size}`, button)
+    vars['field-font-size'] = px(controlSize.field.fontSize)
+    vars['field-height'] = px(controlSize.field.md)
+    const flatten = (prefix: string, values: object) => {
+        for (const [name, value] of Object.entries(values)) {
+            if (typeof value === 'number') vars[`${prefix}-${kebab(name)}`] = px(value)
+            else if (value && typeof value === 'object') flatten(`${prefix}-${kebab(name)}`, value)
+        }
+    }
+    flatten('layout', layout)
+    return vars
+}
+
 export function themeVariablesCss(): string {
     const declarations = (vars: Record<string, string>) =>
         Object.entries(vars).map(([name, value]) => `--pancake-${name}:${value};`).join('')
     const dark = `${declarations(WEB_THEME_VARS_DARK)}color-scheme:dark;`
-    return `:root{${declarations(WEB_THEME_VARS)}color-scheme:light;}`
+    return `:root{${declarations(WEB_THEME_VARS)}${declarations(scaleVariables())}color-scheme:light;}`
         + `${darkThemeSelector(':root')}{${dark}}`
         + `@media (prefers-color-scheme: dark){${systemThemeSelector(':root')}{${dark}}}`
 }

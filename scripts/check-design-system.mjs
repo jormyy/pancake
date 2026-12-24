@@ -141,8 +141,32 @@ export function scanDesignSystem(source, file = 'app/fixture.tsx') {
     return [...violations.values()].sort((a, b) => a.start - b.start)
 }
 
+const cssTouch = /^(?:min-|max-)?(?:height|width|block-size|inline-size)$/
+
+/** CSS Modules follow the same rules as style objects: scale values and colors come from --pancake-* tokens. */
+export function scanCssModule(source, file = 'components/fixture.module.css') {
+    if (!/^(?:app|components)\//.test(file)) return []
+    const violations = []
+    const lineOf = index => source.slice(0, index).split('\n').length
+    const css = source.replace(/\/\*[\s\S]*?\*\//g, comment => comment.replace(/[^\n]/g, ' '))
+    for (const declaration of css.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)/g)) {
+        const [, property, raw] = declaration
+        const value = raw.replace(/var\([^()]*(?:\([^()]*\)[^()]*)*\)/g, match => ' '.repeat(match.length))
+        const at = declaration.index + declaration[0].indexOf(raw)
+        if (rawColor.test(value)) violations.push({ file, line: lineOf(at), kind: 'color', property, value: raw.trim() })
+        if (gradientLiteral.test(value)) violations.push({ file, line: lineOf(at), kind: 'gradient', property, value: raw.trim() })
+        const metric = new RegExp(cssMetric.source).test(`${property}: x`) || property === 'font-size'
+        for (const literal of value.matchAll(/(?<![\w.-])-?\d*\.?\d+(px|rem|em)\b/g)) {
+            if (Number.parseFloat(literal[0]) === 0) continue
+            if (metric) violations.push({ file, line: lineOf(at + literal.index), kind: 'css', property, value: literal[0] })
+            else if (cssTouch.test(property) && Number.parseFloat(literal[0]) === TOUCH) violations.push({ file, line: lineOf(at + literal.index), kind: 'touch', property, value: literal[0] })
+        }
+    }
+    return violations
+}
+
 const listSources = (root, folders) => folders.flatMap(folder => readdirSync(path.join(root, folder), { recursive: true })
-    .map(file => `${folder}/${String(file).split(path.sep).join('/')}`)).filter(file => /\.tsx?$/.test(file)).sort()
+    .map(file => `${folder}/${String(file).split(path.sep).join('/')}`)).filter(file => /\.tsx?$|\.module\.css$/.test(file)).sort()
 
 export const EXCEPTIONS = [
     { file: 'components/ui/Badge.tsx', property: 'fontSize', value: '9', reason: 'Compact eligibility tags (DTD, O, OUT, IR) sit one step below the 10px game line in Matchup and Roster rows; tests/components/player-eligibility-tags.test.ts pins it.' },
@@ -154,6 +178,7 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
     const violations = listSources(root, ['app', 'components'])
         .flatMap(file => {
             const source = readFileSync(path.join(root, file), 'utf8')
+            if (file.endsWith('.module.css')) return scanCssModule(source, file)
             return [...scanDesignSystem(source, file), ...gradientViolations(source, file)]
         })
         .filter(item => {

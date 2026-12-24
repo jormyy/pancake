@@ -1,46 +1,19 @@
-import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
-import { colors, layout, radii, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './LoadingState.module.css'
 
-export function LoadingState({ style }: { style?: StyleProp<ViewStyle> }) {
+/** Skeleton cards shown while a screen's first read is in flight. */
+export function LoadingState({ className }: { className?: string }) {
     return (
-        <View style={[styles.wrap, style]} aria-busy accessibilityState={{ busy: true }}>
-            <View style={styles.card}>
-                <View style={[styles.bar, styles.barWide]} />
-                <View style={[styles.bar, styles.barMid]} />
-                <View style={[styles.bar, styles.barShort]} />
-            </View>
-            <View style={styles.card}>
-                <View style={[styles.bar, styles.barFull]} />
-                <View style={[styles.bar, styles.barMid]} />
-            </View>
-        </View>
+        <div className={cx(styles.wrap, className)} aria-busy="true">
+            <div className={styles.card}>
+                <div className={cx(styles.bar, styles.wide)} />
+                <div className={cx(styles.bar, styles.mid)} />
+                <div className={cx(styles.bar, styles.short)} />
+            </div>
+            <div className={styles.card}>
+                <div className={cx(styles.bar, styles.full)} />
+                <div className={cx(styles.bar, styles.mid)} />
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    wrap: {
-        flex: 1,
-        minHeight: layout.loadingMinHeight,
-        alignSelf: 'stretch',
-        gap: spacing.lg,
-        paddingVertical: spacing.md,
-    },
-    card: {
-        backgroundColor: colors.bgCard,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous',
-        padding: spacing.xl,
-        gap: spacing.md,
-    },
-    bar: {
-        height: 12,
-        borderRadius: radii.sm,
-        backgroundColor: colors.bgSubtle,
-    },
-    barFull: { width: '92%' },
-    barWide: { width: '68%' },
-    barMid: { width: '52%' },
-    barShort: { width: '36%' },
-})
