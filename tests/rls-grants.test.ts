@@ -40,6 +40,10 @@ function finalAnonSelectTables(sql: string): string[] {
     return [...selectedTables].sort()
 }
 
+// Looking up a latest definition parses every migration again, so a test that looks up several takes over 5 s in the
+// full suite on a slow machine.
+const MIGRATION_SCAN_TIMEOUT_MS = 30_000
+
 describe('service-role-only RPCs are never granted to client roles', () => {
     const sql = allMigrationSql()
 
@@ -205,7 +209,7 @@ describe('waiver intent oracle closure', () => {
         expect(assertion).not.toMatch(/waiver_wire_log|waiver_claims|IF EXISTS/)
         expect(assertion).not.toContain('clears_at')
         expect(assertion).toContain("ERRCODE = 'PA002'")
-    })
+    }, MIGRATION_SCAN_TIMEOUT_MS)
 })
 
 describe('trade privacy policies', () => {
