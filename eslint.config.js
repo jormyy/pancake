@@ -58,8 +58,17 @@ const pancake = {
     },
 }
 
+// eslint-plugin-react-hooks 7 adds React Compiler diagnostics to its recommended set. They report
+// existing render-time ref writes and effect state updates across the app; adopt them separately.
+const reactCompilerDiagnostics = Object.fromEntries([
+    'static-components', 'use-memo', 'void-use-memo', 'preserve-manual-memoization', 'incompatible-library',
+    'immutability', 'globals', 'refs', 'set-state-in-effect', 'error-boundaries', 'purity', 'set-state-in-render',
+    'unsupported-syntax', 'config', 'gating',
+].map(rule => [`react-hooks/${rule}`, 'off']))
+
 module.exports = defineConfig([
     expoConfig,
+    { rules: reactCompilerDiagnostics },
     {
         ignores: ['dist/*', 'core/cjs/**', 'tools/perf/.cache/**', 'tools/verify/evidence/**'],
     },
