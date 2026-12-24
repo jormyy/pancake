@@ -5,7 +5,7 @@ The full journey instructions live in [verify-pancake](../../.claude/skills/veri
 
 ## Commands
 
-Use Node 22, Docker, Supabase CLI 2.122 or newer, a PostgreSQL client, Google Chrome, and the installed `agent-browser` CLI.
+Use Node 26, Docker, Supabase CLI 2.122 or newer, a PostgreSQL client, Google Chrome, and the installed `agent-browser` CLI.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

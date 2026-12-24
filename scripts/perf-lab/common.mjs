@@ -16,7 +16,7 @@ export const digest = value => createHash('sha256').update(value).digest('hex')
 export async function requireMini() {
   assert.equal(process.env.PERF_LAB_ON_MINI, '1', 'Run this command through perf:lab on the mini')
   assert.equal(await realpath(sourceRoot), path.join(labRoot, 'repo'), 'The lab must use its isolated mini checkout')
-  assert.equal(process.versions.node.split('.')[0], '22', 'The lab requires Node 22')
+  assert.equal(process.versions.node.split('.')[0], '26', 'The lab requires Node 26')
 }
 
 export async function json(file, value) {
