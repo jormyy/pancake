@@ -16,6 +16,10 @@ type Held = { resolve: () => void; reject: () => void }
 
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
+// Each seed drives hundreds of steps against a freshly imported queue: under 1 s alone, over 5 s for the first seed in the
+// full suite on a slow machine.
+const SEQUENCE_TIMEOUT_MS = 30_000
+
 it.each(seeds)('preserves queue invariants through seeded sequence %i', async seed => {
     vi.resetModules()
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -467,4 +471,4 @@ it.each(seeds)('preserves queue invariants through seeded sequence %i', async se
     for (const operation of ['enqueue', 'success', 'failure', 'hold', 'retry', 'writeFault', 'switch', 'reload']) expect(coverage[operation], String(seed)).toBeGreaterThan(0)
     for (const outcome of ['writeFailure', 'sendStarted', 'sendSuccess', 'sendFailure', 'retryAccepted', 'offlineFailure', 'tabStatusWrite', 'tabCompletion', 'malformedStart', 'unsavedRejectionSwitch', 'externalEnqueueApplied', 'staleWriteApplied', 'completionRaceApplied', 'offlineCompletedExitApplied', 'clockRollbackApplied', 'accountReturnReadFault', 'readFailure', 'transientCompletionWriteFault', 'completionWriteFailure', 'corruptinputApplied', 'corruptfailureApplied', 'corruptretryApplied', 'corruptcompletionApplied']) expect(coverage[outcome] ?? 0, `${seed}: ${outcome}`).toBeGreaterThan(0)
     console.log(JSON.stringify({ seed, steps: stepCount, actions: actions.size, sends: [...actions.values()].reduce((sum, action) => sum + action.sends, 0), coverage }))
-})
+}, SEQUENCE_TIMEOUT_MS)

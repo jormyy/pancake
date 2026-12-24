@@ -364,6 +364,9 @@ function requiresDatabaseFirst(mainMigrations: string, clientSource: string, not
     return (newRpc || newColumns || irArgument) && !section.includes('Database, then Edge, then merge the frontend.')
 }
 
+// Reads every migration and client source file, then checks them four times: over 5 s in the full suite on a slow machine.
+const RELEASE_SCAN_TIMEOUT_MS = 30_000
+
 it.skipIf(!available)('documents database-first release order for new client dependencies', () => {
     const notes = readFileSync('supabase/RELEASE-DB.md', 'utf8')
     const releaseSection = notes.match(/^## Release order for this release\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1] ?? ''
@@ -378,7 +381,7 @@ it.skipIf(!available)('documents database-first release order for new client dep
     expect(requiresDatabaseFirst(main, source, notes.replace(/^## Release order for this release$/m, '## Removed'), newest)).toBe(true)
     expect(requiresDatabaseFirst(main, source, notes.replaceAll(newest, 'removed'), newest)).toBe(true)
     expect(requiresDatabaseFirst(main, source, notes.replaceAll(productionHead, 'missing'), newest)).toBe(true)
-})
+}, RELEASE_SCAN_TIMEOUT_MS)
 
 function droppedObjectCalls(migration: string, consumers: { file: string; source: string; quotedNames?: boolean }[]) {
     const replaced = new Set([...latestFunctionDefinitionsInSource(migration).keys()].map(key => key.split('(')[0]))
