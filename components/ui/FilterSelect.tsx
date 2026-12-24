@@ -1,14 +1,15 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './FilterSelect.module.css'
 import { Sheet } from './Sheet'
 
 type FilterOption<T extends string> = { key: T; label: string }
 
 type Variant = 'field' | 'chip'
 
-type PressableState = { hovered?: boolean; pressed?: boolean }
+const caretStyle = { flexShrink: 0 }
 
 function FilterTrigger({
     variant,
@@ -25,37 +26,22 @@ function FilterTrigger({
 }) {
     if (variant === 'chip') {
         return (
-            <Pressable
-                style={({ hovered, pressed }: PressableState) => [
-                    styles.chip,
-                    active && styles.chipActive,
-                    hovered && !active && styles.chipHover,
-                    pressed && styles.pressed,
-                ]}
-                onPress={onPress}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}: ${summary}`}
-            >
-                <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
+            <button type="button" className={cx(styles.chip, active && styles.chipActive)} onClick={onPress} aria-label={`${label}: ${summary}`}>
+                <span className={cx(styles.chipText, styles.oneLine, active && styles.chipTextActive)}>
                     {active ? summary : label}
-                </Text>
-                <MaterialIcons name="expand-more" size={controlSize.icon.md} color={active ? colors.primaryDark : colors.textMuted} style={styles.caret} aria-hidden />
-            </Pressable>
+                </span>
+                <MaterialIcons name="expand-more" size={controlSize.icon.md} color={active ? colors.primaryDark : colors.textMuted} style={caretStyle} aria-hidden />
+            </button>
         )
     }
     return (
-        <View style={styles.fieldWrap}>
-            <Text style={textStyles.sectionLabel}>{label}</Text>
-            <Pressable
-                style={styles.fieldButton}
-                onPress={onPress}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}: ${summary}`}
-            >
-                <Text style={styles.fieldValue} numberOfLines={1}>{summary}</Text>
-                <MaterialIcons name="expand-more" size={controlSize.icon.md} color={colors.textMuted} style={styles.caret} aria-hidden />
-            </Pressable>
-        </View>
+        <div className={styles.fieldWrap}>
+            <span className={styles.fieldLabel}>{label}</span>
+            <button type="button" className={styles.fieldButton} onClick={onPress} aria-label={`${label}: ${summary}`}>
+                <span className={styles.fieldValue}>{summary}</span>
+                <MaterialIcons name="expand-more" size={controlSize.icon.md} color={colors.textMuted} style={caretStyle} aria-hidden />
+            </button>
+        </div>
     )
 }
 
@@ -85,28 +71,27 @@ export function FilterSelect<T extends string>({
                 onPress={() => setOpen(true)}
             />
             <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
-                <View style={styles.optionList}>
+                <div className={styles.optionList}>
                     {options.map((option) => {
                         const selected = option.key === value
                         return (
-                            <Pressable
+                            <button
+                                type="button"
                                 key={option.key}
-                                style={[styles.option, selected && styles.optionSelected]}
-                                onPress={() => {
+                                className={cx(styles.option, selected && styles.optionSelected)}
+                                onClick={() => {
                                     onChange(option.key)
                                     setOpen(false)
                                 }}
-                                accessibilityRole="button"
                                 aria-pressed={selected}
-                                accessibilityState={{ selected }}
                             >
-                                <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                                <span className={cx(styles.optionText, selected && styles.optionTextSelected)}>
                                     {option.label}
-                                </Text>
-                            </Pressable>
+                                </span>
+                            </button>
                         )
                     })}
-                </View>
+                </div>
             </Sheet>
         </>
     )
@@ -151,118 +136,36 @@ export function MultiSelect<T extends string>({
                 onPress={() => setOpen(true)}
             />
             <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
-                <View style={styles.multiGrid}>
+                <div className={styles.multiGrid}>
                     {options.map((option) => {
                         const active = selected.includes(option.key)
                         return (
-                            <Pressable
+                            <button
+                                type="button"
                                 key={option.key}
-                                style={[styles.multiChip, active && styles.chipActive]}
-                                onPress={() => toggle(option.key)}
-                                accessibilityRole="checkbox"
+                                className={cx(styles.multiChip, active && styles.chipActive)}
+                                onClick={() => toggle(option.key)}
+                                role="checkbox"
                                 aria-checked={active}
-                                accessibilityState={{ checked: active }}
-                                accessibilityLabel={option.label}
+                                aria-label={option.label}
                             >
                                 {renderLeading?.(option.key)}
-                                <Text style={[styles.chipText, active && styles.chipTextActive]}>{option.label}</Text>
-                            </Pressable>
+                                <span className={cx(styles.chipText, active && styles.chipTextActive)}>{option.label}</span>
+                            </button>
                         )
                     })}
-                </View>
-                <View style={styles.multiActions}>
+                </div>
+                <div className={styles.multiActions}>
                     {selected.length > 0 ? (
-                        <Pressable
-                            style={styles.multiClear}
-                            onPress={() => onChange([])}
-                            accessibilityRole="button"
-                            accessibilityLabel={clearAccessibilityLabel ?? `Clear ${label}`}
-                        >
-                            <Text style={styles.multiClearText}>Clear</Text>
-                        </Pressable>
+                        <button type="button" className={styles.multiClear} onClick={() => onChange([])} aria-label={clearAccessibilityLabel ?? `Clear ${label}`}>
+                            <span className={styles.multiClearText}>Clear</span>
+                        </button>
                     ) : null}
-                    <Pressable style={styles.multiDone} onPress={() => setOpen(false)} accessibilityRole="button" accessibilityLabel="Done">
-                        <Text style={styles.multiDoneText}>Done</Text>
-                    </Pressable>
-                </View>
+                    <button type="button" className={styles.multiDone} onClick={() => setOpen(false)} aria-label="Done">
+                        <span className={styles.multiDoneText}>Done</span>
+                    </button>
+                </div>
             </Sheet>
         </>
     )
 }
-
-const styles = StyleSheet.create({
-    pressed: { opacity: 0.76 },
-    chip: {
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.full,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    chipHover: { backgroundColor: colors.bgSubtle },
-    chipActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-    chipText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
-    chipTextActive: { color: colors.primaryDark },
-    caret: { flexShrink: 0 },
-    fieldWrap: { minWidth: 142, flexGrow: 1, flexBasis: 142, gap: spacing.xs },
-    fieldButton: {
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.md,
-        backgroundColor: colors.bgCard,
-        paddingHorizontal: spacing.md,
-    },
-    fieldValue: { ...typeScale.row, flex: 1, minWidth: 0, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    optionList: { gap: spacing.xxs },
-    option: {
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        paddingHorizontal: spacing.md,
-    },
-    optionSelected: { backgroundColor: colors.primaryLight },
-    optionText: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textSecondary },
-    optionTextSelected: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-    multiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-    multiChip: {
-        minWidth: 56,
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        gap: spacing.xs,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    multiActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.lg },
-    multiClear: {
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.xl,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    multiClearText: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.dangerDark },
-    multiDone: {
-        flex: 1,
-        minHeight: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        backgroundColor: colors.primary,
-    },
-    multiDoneText: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textWhite },
-})

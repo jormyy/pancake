@@ -1,0 +1,170 @@
+.chip {
+    composes: button from './base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    padding-left: var(--pancake-space-lg);
+    padding-right: var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-full);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+}
+
+.chip:hover { background-color: var(--pancake-bg-subtle); }
+
+.chipText {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}
+
+.chipTextActive { color: var(--pancake-primary-dark); }
+
+.oneLine {
+    composes: oneLine from './base.module.css';
+}
+
+.fieldWrap {
+    composes: view from './base.module.css';
+    min-width: var(--pancake-layout-filter-field-min-width);
+    flex-grow: 1;
+    flex-basis: var(--pancake-layout-filter-field-min-width);
+    gap: var(--pancake-space-xs);
+}
+
+.fieldLabel {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-extrabold);
+    letter-spacing: var(--pancake-tracking-caps);
+    text-transform: uppercase;
+    color: var(--pancake-text-muted);
+}
+
+.fieldButton {
+    composes: button from './base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-bg-card);
+    padding-left: var(--pancake-space-md);
+    padding-right: var(--pancake-space-md);
+}
+
+.fieldValue {
+    composes: text oneLine from './base.module.css';
+    flex: 1;
+    min-width: 0;
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.optionList {
+    composes: view from './base.module.css';
+    gap: var(--pancake-space-xxs);
+}
+
+.option {
+    composes: button from './base.module.css';
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    padding-left: var(--pancake-space-md);
+    padding-right: var(--pancake-space-md);
+}
+
+.optionSelected { background-color: var(--pancake-primary-light); }
+
+.optionText {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}
+
+.optionTextSelected {
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.multiGrid {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: var(--pancake-space-sm);
+}
+
+.multiChip {
+    composes: button from './base.module.css';
+    min-width: var(--pancake-layout-filter-multi-chip-min-width);
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    gap: var(--pancake-space-xs);
+    align-items: center;
+    justify-content: center;
+    padding-left: var(--pancake-space-md);
+    padding-right: var(--pancake-space-md);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+}
+
+/* After .multiChip, which shares it. */
+.chipActive,
+.chipActive:hover {
+    background-color: var(--pancake-primary-light);
+    border-color: var(--pancake-primary-border);
+}
+
+.multiActions {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    gap: var(--pancake-space-md);
+    margin-top: var(--pancake-space-lg);
+}
+
+.multiClear {
+    composes: button from './base.module.css';
+    min-height: var(--pancake-touch);
+    padding-left: var(--pancake-space-xl);
+    padding-right: var(--pancake-space-xl);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.multiDone {
+    composes: button from './base.module.css';
+    flex: 1;
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-primary);
+}
+
+.multiClearText {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-danger-dark);
+}
+
+.multiDoneText {
+    composes: multiClearText;
+    color: var(--pancake-text-white);
+}
+
+.chip:active { opacity: var(--pancake-pressed-opacity); }
