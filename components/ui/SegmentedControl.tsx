@@ -1,11 +1,10 @@
 import { Badge } from '@/components/ui/Badge'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef } from 'react'
-import { Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native'
-import { Pressable } from 'react-native'
-import { colors, componentTokens, fontWeight, motion, spacing } from '@/constants/tokens'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { colors, spacing, webMasks } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { nextRovingIndex } from '@/components/ui/rovingFocus'
-import { useEdgeFade } from '@/components/ui/useEdgeFade'
 import { scheduleWebFocusRecovery, shouldRecoverFocus } from '@/components/ui/webFocus'
+import styles from './SegmentedControl.module.css'
 
 export type SegmentOption<T extends string> = {
     label: string
@@ -24,28 +23,51 @@ type Props<T extends string> = {
     controlledPanelId?: string
     equalWidth?: boolean
     scrollable?: boolean
+    /** Keep every segment on one row instead of wrapping. */
+    noWrap?: boolean
 
     variant?: 'pills' | 'tabs'
-    style?: StyleProp<ViewStyle>
 }
 
-type PressableState = { hovered?: boolean; pressed?: boolean }
-type WebKeyboardEvent = {
-    key: string
-    preventDefault?: () => void
-}
-type WebKeyDownProps = {
-    onKeyDown?: (event: WebKeyboardEvent) => void
+type Edges = { left: boolean; right: boolean }
+
+const fadeMasks = {
+    both: { maskImage: webMasks.fadeBoth, WebkitMaskImage: webMasks.fadeBoth },
+    right: { maskImage: webMasks.fadeRight, WebkitMaskImage: webMasks.fadeRight },
+    left: { maskImage: webMasks.fadeLeft, WebkitMaskImage: webMasks.fadeLeft },
 }
 
-function focusSegment(idBase: string | undefined, value: string, shouldFocus: () => boolean): (() => void) | null {
-    if (!idBase || Platform.OS !== 'web' || typeof document === 'undefined') return null
+function focusSegment(idBase: string, value: string, shouldFocus: () => boolean): () => void {
+    if (typeof document === 'undefined') return () => {}
     const focus = () => {
         if (!shouldFocus()) return
         const target = document.getElementById(`${idBase}-${value}`)
         if (target instanceof HTMLElement && shouldRecoverFocus(target)) target.focus({ preventScroll: true })
     }
     return scheduleWebFocusRecovery(focus)
+}
+
+/** Which edges of a horizontal scroller hide content, so it can fade them. */
+function useScrollEdges(scrollable: boolean) {
+    const trackRef = useRef<HTMLDivElement>(null)
+    const [edges, setEdges] = useState<Edges>({ left: false, right: false })
+    const update = useCallback(() => {
+        const track = trackRef.current
+        if (!track) return
+        const left = track.scrollLeft > 1
+        const right = track.scrollWidth - track.scrollLeft - track.clientWidth > 1
+        setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
+    }, [])
+    useEffect(() => {
+        const track = trackRef.current
+        if (!scrollable || !track || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(update)
+        observer.observe(track)
+        if (track.firstElementChild) observer.observe(track.firstElementChild)
+        return () => observer.disconnect()
+    }, [scrollable, update])
+    const fade = edges.left && edges.right ? fadeMasks.both : edges.right ? fadeMasks.right : edges.left ? fadeMasks.left : undefined
+    return { trackRef, fade, onScroll: update }
 }
 
 export function SegmentedControl<T extends string>({
@@ -57,8 +79,8 @@ export function SegmentedControl<T extends string>({
     controlledPanelId,
     scrollable = false,
     equalWidth = false,
+    noWrap = false,
     variant = 'pills',
-    style,
 }: Props<T>) {
     const tabs = variant === 'tabs'
     const generatedId = useId().replace(/[^a-zA-Z0-9_-]/g, '')
@@ -66,6 +88,7 @@ export function SegmentedControl<T extends string>({
     const pendingFocusValue = useRef<T | null>(null)
     const focusRequestId = useRef(0)
     const cancelFocusRecovery = useRef<(() => void) | null>(null)
+    const { trackRef, fade, onScroll } = useScrollEdges(scrollable)
 
     const scheduleSegmentFocus = useCallback((nextValue: T) => {
         const requestId = ++focusRequestId.current
@@ -75,28 +98,10 @@ export function SegmentedControl<T extends string>({
 
     useEffect(() => () => cancelFocusRecovery.current?.(), [])
 
-    const scrollRef = useRef<ScrollView>(null)
-    const segmentLayouts = useRef<Record<string, { x: number; width: number }>>({})
-    const keepSelectedInView = useRef<() => void>(() => {})
-    const { fadeStyle, scrollProps, scrollX: edgeSizes } = useEdgeFade(() => keepSelectedInView.current())
-    const scrollIntoView = useCallback((target: T) => {
-        const box = segmentLayouts.current[target]
-        const { viewport, x } = edgeSizes.current
-        if (Platform.OS === 'web' || !scrollable || !box || viewport <= 0) return
-        const pad = spacing.xl
-        if (box.x < x + pad) {
-            scrollRef.current?.scrollTo({ x: Math.max(0, box.x - pad), animated: false })
-        } else if (box.x + box.width > x + viewport - pad) {
-            scrollRef.current?.scrollTo({ x: box.x + box.width - viewport + pad, animated: false })
-        }
-    }, [scrollable, edgeSizes])
-    keepSelectedInView.current = () => scrollIntoView(value)
-    useEffect(() => { scrollIntoView(value) }, [scrollIntoView, value])
-
+    // Scroll the selected segment into view before paint, and again whenever a hidden track gets a width.
     useLayoutEffect(() => {
-        if (Platform.OS !== 'web' || !scrollable || typeof document === 'undefined') return
-        const track = scrollRef.current?.getScrollableNode() as HTMLElement | undefined
-        if (!track) return
+        const track = trackRef.current
+        if (!scrollable || !track || typeof document === 'undefined') return
         let positionedWidth = 0
         const position = () => {
             const width = track.clientWidth
@@ -116,7 +121,7 @@ export function SegmentedControl<T extends string>({
         const observer = new ResizeObserver(position)
         observer.observe(track)
         return () => observer.disconnect()
-    }, [effectiveIdBase, scrollable, value])
+    }, [effectiveIdBase, scrollable, trackRef, value])
 
     useEffect(() => {
         if (pendingFocusValue.current !== value) return
@@ -130,11 +135,11 @@ export function SegmentedControl<T extends string>({
         scheduleSegmentFocus(nextValue)
     }
 
-    function handleKeyDown(event: WebKeyboardEvent, index: number) {
+    function handleKeyDown(event: KeyboardEvent, index: number) {
         const nextIndex = nextRovingIndex(index, event.key, options.length)
         if (nextIndex == null) return
 
-        event.preventDefault?.()
+        event.preventDefault()
         selectValue(options[nextIndex].value)
     }
 
@@ -145,34 +150,23 @@ export function SegmentedControl<T extends string>({
                 ? `${opt.label}, ${opt.badge}`
                 : opt.label
         )
-        const webKeyProps: WebKeyDownProps = Platform.OS === 'web'
-            ? { onKeyDown: (event) => handleKeyDown(event, index) }
-            : {}
         return (
-            <Pressable
+            <button
+                type="button"
                 key={opt.value}
-                nativeID={`${effectiveIdBase}-${opt.value}`}
-                onPress={() => selectValue(opt.value)}
+                id={`${effectiveIdBase}-${opt.value}`}
+                onClick={() => selectValue(opt.value)}
+                onKeyDown={(event) => handleKeyDown(event, index)}
                 role="tab"
                 aria-label={segmentLabel}
                 aria-selected={active}
                 aria-controls={controlledPanelId}
                 tabIndex={active ? 0 : -1}
-                accessibilityRole="tab"
-                accessibilityLabel={segmentLabel}
-                accessibilityState={{ selected: active }}
-                {...webKeyProps}
-                onLayout={scrollable ? (event: LayoutChangeEvent) => {
-                    segmentLayouts.current[opt.value] = { x: event.nativeEvent.layout.x, width: event.nativeEvent.layout.width }
-                    if (opt.value === value) scrollIntoView(value)
-                } : undefined}
-                style={({ hovered, pressed }: PressableState) => tabs
-                    ? [styles.tab, active && styles.tabActive, hovered && !active && styles.tabHover, pressed && styles.pressed]
-                    : [styles.segment, equalWidth && styles.equalSegment, active && styles.segmentActive, hovered && !active && styles.segmentHover, pressed && styles.pressed]}
+                className={cx(styles.segment, tabs ? styles.tab : styles.pill, !tabs && equalWidth && styles.equal, active && styles.active)}
             >
-                <Text style={tabs ? [styles.tabLabel, active && styles.tabLabelActive] : [styles.label, active && styles.labelActive]}>
+                <span className={cx(tabs ? styles.tabLabel : styles.pillLabel, active && styles.labelActive)}>
                     {opt.label}
-                </Text>
+                </span>
                 {opt.reserveBadge || typeof opt.badge === 'number' && opt.badge > 0 ? (
                     <Badge size="count" variant="solid" label={opt.badge}
                         color={tabs || active ? colors.primary : colors.bgCard}
@@ -180,93 +174,31 @@ export function SegmentedControl<T extends string>({
                         style={[opt.reserveBadge && { minWidth: 20 }, opt.reserveBadge && typeof opt.badge !== 'number' && { opacity: 0 }]}
                     />
                 ) : null}
-            </Pressable>
+            </button>
         )
     })
 
+    const trackClass = cx(styles.track, tabs && styles.tabTrack, (scrollable || noWrap) && styles.noWrap)
+
     if (scrollable) {
         return (
-            <ScrollView
-                ref={scrollRef}
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                style={[styles.scrollTrack, fadeStyle]}
-                {...scrollProps}
+            <div
+                ref={trackRef}
+                className={styles.scroller}
+                style={fade}
+                onScroll={onScroll}
                 role="tablist"
                 aria-label={accessibilityLabel}
                 aria-orientation="horizontal"
-                accessibilityRole="tablist"
-                accessibilityLabel={accessibilityLabel}
-                contentContainerStyle={[styles.track, tabs && styles.tabTrack, styles.trackScrollable, style]}
             >
-                {segments}
-            </ScrollView>
+                <div className={trackClass}>{segments}</div>
+            </div>
         )
     }
 
     return (
-        <View
-            style={[styles.track, tabs && styles.tabTrack, style]}
-            role="tablist"
-            aria-label={accessibilityLabel}
-            aria-orientation="horizontal"
-            accessibilityRole="tablist"
-            accessibilityLabel={accessibilityLabel}
-        >
+        <div className={trackClass} role="tablist" aria-label={accessibilityLabel} aria-orientation="horizontal">
             {segments}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    track: {
-        flexDirection: 'row',
-        gap: spacing.sm,
-        alignItems: 'center',
-        flexWrap: 'wrap',
-    },
-    trackScrollable: {
-        flexWrap: 'nowrap',
-    },
-
-    scrollTrack: { width: '100%', flexGrow: 0 },
-    segment: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.sm,
-        minHeight: componentTokens.segmentedControl.minHeight,
-        minWidth: componentTokens.segmentedControl.minWidth,
-        paddingHorizontal: componentTokens.segmentedControl.paddingHorizontal,
-        borderRadius: componentTokens.segmentedControl.radius,
-        backgroundColor: colors.bgMuted,
-        borderCurve: 'continuous',
-    },
-    equalSegment: { flex: 1, minWidth: 0, paddingHorizontal: spacing.sm },
-    segmentActive: {
-        backgroundColor: colors.primaryLight,
-    },
-    segmentHover: { backgroundColor: colors.bgSubtle },
-    pressed: { opacity: motion.pressedOpacity },
-    label: {
-        ...componentTokens.segmentedControl.pillLabel,
-    },
-    labelActive: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-    tabTrack: { gap: spacing.xs },
-    tab: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.sm,
-        minHeight: componentTokens.segmentedControl.minHeight,
-        minWidth: componentTokens.segmentedControl.minWidth,
-        paddingHorizontal: componentTokens.segmentedControl.paddingHorizontal,
-        borderRadius: componentTokens.segmentedControl.radius,
-    },
-    tabActive: { backgroundColor: colors.primaryLight },
-    tabHover: { backgroundColor: colors.bgSubtle },
-    tabLabel: {
-        ...componentTokens.segmentedControl.tabLabel,
-    },
-    tabLabelActive: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-})

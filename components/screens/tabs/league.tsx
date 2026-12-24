@@ -193,7 +193,7 @@ function LeagueScreen() {
                         accessibilityLabel="League sections"
                         idBase="league-tab"
                         controlledPanelId={activePanelId}
-                        style={styles.tabs}
+                        noWrap
                     />
                 ) : undefined}
             />
@@ -229,7 +229,6 @@ const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },
     freshness: { ...typeScale.small, color: colors.textSecondary, padding: spacing.md },
     panel: { flex: 1, minHeight: 0 },
-    tabs: { flexWrap: 'nowrap' },
 })
 
 

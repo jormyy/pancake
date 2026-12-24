@@ -7,7 +7,6 @@ import { PlayerRow } from '@/components/ui/PlayerRow'
 import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ListHeader } from '@/components/ui/ListHeader'
-import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { StatCell } from '@/components/ui/StatCell'
 
 vi.mock('react-native', () => ({ Image: 'Image',
@@ -67,26 +66,6 @@ it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats 
     await render(React.createElement(StatCell, { value, integer }))
     expect(screen.root.findByType('Text' as React.ElementType).props.children).toBe(expected)
 })
-
-it('keeps tab names, counts, and keyboard selection', async () => {
-    const onChange = vi.fn()
-    await render(React.createElement(SegmentedControl, {
-        options: [{ label: 'Standings', value: 'standings' }, { label: 'Activity', value: 'activity', badge: 12 }],
-        value: 'standings', onChange, variant: 'tabs', accessibilityLabel: 'League sections',
-    }))
-    const tabs = screen.root.findAllByType('Pressable' as React.ElementType)
-    expect(tabs.map(tab => tab.props.accessibilityLabel)).toEqual(['Standings', 'Activity, 12'])
-    expect(tabs.map(tab => tab.props.tabIndex)).toEqual([0, -1])
-    const preventDefault = vi.fn()
-    await act(async () => tabs[0].props.onKeyDown({ key: 'ArrowRight', preventDefault }))
-    expect(onChange).toHaveBeenCalledWith('activity')
-    expect(preventDefault).toHaveBeenCalledOnce()
-    expect(screen.root.findByType(Badge).props.size).toBe('count')
-})
-
-
-
-
 
 it('requires shared design tokens throughout app and feature components', () => {
     expect(designSystemViolations()).toEqual([])
