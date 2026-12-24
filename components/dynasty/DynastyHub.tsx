@@ -8,6 +8,8 @@ import MaterialIcons from '@/components/ui/MaterialIcons'
 import { FlashList } from '@shopify/flash-list'
 import type { FlashListRef } from '@shopify/flash-list'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useScrollRestoration } from '@/lib/scroll-restoration'
+import { useRememberedState } from '@/lib/view-memory'
 import {
     Pressable,
     ScrollView,
@@ -129,7 +131,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const { user } = useAuth()
     const { current, currentLeague } = useLeagueContext()
     const [feed, setFeed] = useState<NewsFeed>('news')
-    const { data: decisionMembers } = useFocusAsyncData(
+    const { data: decisionMembers, error: membersError } = useFocusAsyncData(
         () => currentLeague ? getLeagueMembers(currentLeague.id) : Promise.resolve([]),
         [currentLeague?.id],
         { staleMs: 5 * 60_000, enabled: section === 'rankings' },
@@ -142,7 +144,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
         scoringSettings: currentLeague?.scoring_settings,
         teamCount: Math.max(4, decisionMembers?.length ?? 12),
     })
-    const [teamId, setTeamId] = useState(ALL_TEAMS)
+    const [teamId, setTeamId] = useRememberedState(JSON.stringify(['rankings', user?.id, current?.id, currentLeague?.id]), 'team', ALL_TEAMS)
     // An id picked in another league matches no member here, which reads as all teams.
     const team = decisionMembers?.find((member) => member.id === teamId)
     const teamName = team?.team_name ?? 'Unnamed team'
@@ -160,12 +162,14 @@ export function DynastyHub({ section }: { section: DynastySection }) {
         [team?.id, currentLeague?.id, user?.id],
         { staleMs: 5 * 60_000, enabled: section === 'rankings' && Boolean(team) },
     )
+    // A remembered team is known before its roster is; showing everyone meanwhile would lose the scroll position.
+    const teamLoading = team ? !teamPlayerIds && !teamError : teamId !== ALL_TEAMS && !decisionMembers && !membersError
     const shownPlayers = useMemo(() => {
+        if (teamLoading) return []
         if (!team) return rankings.players
         const rostered = new Set(teamPlayerIds ?? [])
         return rankings.players.filter((player) => player.playerId != null && rostered.has(player.playerId))
-    }, [rankings.players, team, teamPlayerIds])
-    const teamLoading = Boolean(team) && !teamPlayerIds && !teamError
+    }, [rankings.players, team, teamLoading, teamPlayerIds])
     // A search narrows the list too, so the count is only the team's own gap without one.
     const unlistedCount = team && teamPlayerIds && !rankings.loading && !rankings.query.trim()
         ? teamPlayerIds.length - shownPlayers.length
@@ -181,9 +185,14 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     ), [handleOpenRankedPlayer])
     const rankingListRef = useRef<FlashListRef<DynastyRankPlayer>>(null)
     const rankingView = rankings.view
+    const shownRanking = useRef({ rankingView, teamId })
     useEffect(() => {
+        // Only a new view or team starts at the top; mounting again must keep the restored position.
+        if (shownRanking.current.rankingView === rankingView && shownRanking.current.teamId === teamId) return
+        shownRanking.current = { rankingView, teamId }
         rankingListRef.current?.scrollToOffset({ offset: 0, animated: false })
-    }, [rankingView, team?.id])
+    }, [rankingView, teamId])
+    const rankingScroll = useScrollRestoration(JSON.stringify(['rankings', user?.id, current?.id, currentLeague?.id]), rankingListRef)
     const cachedNews = readPersistentCache<DynastyNewsCache>(dynastyNewsCacheKey(user?.id, current?.id, currentLeague?.id)) ?? undefined
     const { data: newsData, loading: newsLoading, error: newsError, refresh: refreshNews } = useFocusAsyncData(
         async () => {
@@ -287,6 +296,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                             <Card padding="none" elevated="none" style={styles.rankingCard}>
                                 <SectionBand label="Dynasty rankings" detail={<Text style={styles.bandDetail} numberOfLines={1}>{shownPlayers.length}</Text>} />
                                 <FlashList
+                                    {...rankingScroll}
                                     ref={rankingListRef}
                                     style={styles.list}
                                     data={shownPlayers}

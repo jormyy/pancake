@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useFocusEffect } from '@/lib/navigation'
+import { useRememberedState } from '@/lib/view-memory'
 import { leagueResourceAffects, leagueSnapshotRevision, listenForLeagueChanges } from '@/lib/league-changes'
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { todayLeague } from '@/lib/timezone'
@@ -305,8 +306,9 @@ export function useDynastyRankings({
 }: UseDynastyRankingsArgs) {
     const panelActive = usePanelActivity()
     const active = enabled && panelActive
-    const [query, setQuery] = useState('')
-    const [view, setView] = useState<DynastyRankingView>('five-year')
+    const memoryKey = JSON.stringify(['rankings', userId, memberId, leagueId])
+    const [query, setQuery] = useRememberedState(memoryKey, 'query', '')
+    const [view, setView] = useRememberedState<DynastyRankingView>(memoryKey, 'view', 'five-year')
     const generation = sessionGeneration()
     const scopeIdentity = `${userId}:${memberId}:${leagueId}:${generation}`
     const scoringSignature = dynastyScoringSignature(scoringSettings)
@@ -571,5 +573,5 @@ export function useDynastyRankings({
         loadMore: () => {},
         retryLoadMore: () => {},
         refresh: () => load(true),
-    }), [error, load, loading, ownsScope, players, query, refreshing, view])
+    }), [error, load, loading, ownsScope, players, query, refreshing, setQuery, setView, view])
 }

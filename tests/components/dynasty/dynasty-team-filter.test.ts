@@ -38,7 +38,7 @@ vi.mock('react-native', () => ({
     Platform: { OS: 'web' },
     StyleSheet: { create: <Value,>(value: Value) => value },
 }))
-vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => true }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'u1' } }) }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/New_York' }))
 vi.mock('@/contexts/league-context', () => ({
@@ -114,5 +114,15 @@ describe('dynasty board league team filter', () => {
 
         await pick('all')
         expect(rows()).toEqual(everyone)
+    })
+
+    // Intent (user's report): a filter is lost after opening a player profile, which unmounts the screen.
+    it('keeps the picked team when the board is mounted again', async () => {
+        mocks.players = [ranked(1, 'p-wembanyama', 'Victor Wembanyama'), ranked(2, 'p-doncic', 'Luka Doncic')]
+        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
+        await pick('m-rival')
+        await act(async () => { renderer!.unmount() })
+        await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
+        expect(rows()).toEqual(['Open Victor Wembanyama'])
     })
 })
