@@ -1,0 +1,75 @@
+.track {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    gap: var(--pancake-space-sm);
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.tabTrack { gap: var(--pancake-space-xs); }
+.noWrap { flex-wrap: nowrap; }
+
+/* react-native-web's horizontal ScrollView without a scroll indicator. */
+.scroller {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    flex-grow: 0;
+    flex-shrink: 1;
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    transform: translateZ(0);
+    scrollbar-width: none;
+}
+
+.segment {
+    composes: button from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-sm);
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    padding-left: var(--pancake-space-lg);
+    padding-right: var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-3xl);
+}
+
+.pill { background-color: var(--pancake-bg-muted); }
+
+.equal {
+    flex: 1;
+    min-width: 0;
+    padding-left: var(--pancake-space-sm);
+    padding-right: var(--pancake-space-sm);
+}
+
+/* react-native-web reports hover only for a mouse, so a tap leaves no hover color. */
+@media (hover: hover) {
+    .segment:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.segment.active { background-color: var(--pancake-primary-light); }
+.segment:active { opacity: var(--pancake-pressed-opacity); }
+
+.pillLabel {
+    composes: text from './base.module.css';
+    font-family: var(--pancake-font-display-medium);
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-secondary);
+}
+
+.tabLabel {
+    composes: text from './base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-muted);
+}
+
+.labelActive {
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-bold);
+}
