@@ -46,7 +46,7 @@
         "npm:react-native-url-polyfill@3",
         "npm:react-native-web@~0.21.4",
         "npm:react-native@0.81.5",
-        "npm:react-router@^7.18.8",
+        "npm:react-router@^8.5.5",
         "npm:react-test-renderer@^19.3.1",
         "npm:react@^19.3.1",
         "npm:rolldown@^1.6.0",
