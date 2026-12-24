@@ -86,7 +86,7 @@ To measure growth, capture `node scripts/db-health/index.mjs --output <file>` tw
 | Source | Supplies | Healthy when |
 | --- | --- | --- |
 | NBA CDN | Schedule, scoreboard, box scores, final stats, NBA IDs | Recent `sync_runs` success |
-| ESPN public JSON | Names, teams, positions, injuries, news, birthdates | Daily player sync succeeds |
+| ESPN public JSON | Names, teams, positions, jersey numbers, injuries, news, birthdates | Daily player sync succeeds |
 | Sleeper (RotoWire) | Primary per-game projections | Success within eight days; 300 players covered in season |
 | FantasyPros | Backup projections | All three types attempted within 48 hours |
 | Hashtag Basketball | Rankings | Each view meets its row floor |

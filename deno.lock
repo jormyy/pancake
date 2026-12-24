@@ -24,35 +24,36 @@
       "dependencies": [
         "npm:@babel/core@^7.29.21",
         "npm:@rolldown/plugin-babel@~0.3.2",
-        "npm:@shopify/flash-list@2.0.2",
-        "npm:@supabase/supabase-js@^2.98.0",
-        "npm:@types/node@24",
-        "npm:@types/react-dom@19.1",
-        "npm:@types/react-test-renderer@^19.1.0",
-        "npm:@types/react@19.1",
+        "npm:@shopify/flash-list@^2.3.3",
+        "npm:@supabase/supabase-js@^2.121.0",
+        "npm:@types/node@^24.19.5",
+        "npm:@types/react-dom@^19.3.0",
+        "npm:@types/react-test-renderer@^19.3.1",
+        "npm:@types/react@^19.3.4",
+        "npm:@types/ws@^8.18.2",
         "npm:@vitejs/plugin-react@^6.4.0",
-        "npm:agent-browser@~0.25.4",
+        "npm:agent-browser@~0.25.5",
         "npm:babel-plugin-react-compiler@1",
         "npm:cheerio@^1.2.0",
-        "npm:eslint-config-expo@10.0",
-        "npm:eslint@^9.25.0",
-        "npm:knip@^6.24.0",
+        "npm:eslint-config-expo@^58.0.4",
+        "npm:eslint@^9.39.5",
+        "npm:knip@^6.58.0",
         "npm:lightningcss@^1.33.0",
-        "npm:playwright@1.64.1",
-        "npm:prettier@^3.8.1",
-        "npm:react-dom@19.1.0",
-        "npm:react-native-safe-area-context@5.6",
+        "npm:playwright@^1.66.1",
+        "npm:prettier@^3.10.3",
+        "npm:react-dom@^19.3.1",
+        "npm:react-native-safe-area-context@^5.11.1",
         "npm:react-native-url-polyfill@3",
-        "npm:react-native-web@0.21",
+        "npm:react-native-web@~0.21.4",
         "npm:react-native@0.81.5",
-        "npm:react-router@^7.18.8",
-        "npm:react-test-renderer@^19.1.0",
-        "npm:react@19.1.0",
-        "npm:rolldown@^1.5.1",
+        "npm:react-router@^8.5.5",
+        "npm:react-test-renderer@^19.3.1",
+        "npm:react@^19.3.1",
+        "npm:rolldown@^1.6.0",
         "npm:typescript@~5.9.2",
-        "npm:vite@^8.4.5",
-        "npm:vitest@^4.1.9",
-        "npm:ws@^8.21.3"
+        "npm:vite@^8.4.6",
+        "npm:vitest@^5.1.2",
+        "npm:ws@^8.23.4"
       ],
       "overrides": {
         "@xmldom/xmldom": "0.8.15",
@@ -68,7 +69,7 @@
         "packageJson": {
           "dependencies": [
             "npm:typescript@^5.7.3",
-            "npm:vitest@^4.1.9"
+            "npm:vitest@^5.1.2"
           ]
         }
       }
