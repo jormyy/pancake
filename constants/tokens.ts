@@ -525,6 +525,7 @@ export const layout = {
     auth: { maxWidth: unit(112), markSize: foundation.minTouch, heroMarkSize: unit(24) },
     gameCard: { width: unit(24), compactWidth: unit(22), scoreWidth: unit(6) },
     sheet: { maxWidth: unit(140), headerHeight: unit(13), grabberWidth: unit(9), grabberHeight: unit(1) },
+    filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
 } as const
 
 export const componentTokens = {
@@ -796,6 +797,8 @@ export function scaleVariables(): Record<string, string> {
     // react-native-web's `System` font, which Text uses when it sets no family.
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
     vars.scrim = scrim
+    // White in both themes, like colors.textWhite.
+    vars['text-white'] = colors.textWhite
     vars['pressed-opacity'] = String(motion.pressedOpacity)
     Object.assign(vars, switchColors)
     add('shadow', shadows)
