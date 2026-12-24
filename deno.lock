@@ -50,7 +50,7 @@
         "npm:react-test-renderer@^19.3.1",
         "npm:react@^19.3.1",
         "npm:rolldown@^1.6.0",
-        "npm:typescript@~5.9.2",
+        "npm:typescript@~6.0.3",
         "npm:vite@^8.4.6",
         "npm:vitest@^5.1.2",
         "npm:ws@^8.23.4"
@@ -68,7 +68,7 @@
       "core": {
         "packageJson": {
           "dependencies": [
-            "npm:typescript@^5.7.3",
+            "npm:typescript@~6.0.3",
             "npm:vitest@^5.1.2"
           ]
         }
