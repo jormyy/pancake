@@ -1,12 +1,13 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { ReactNode, useEffect, useId, useRef } from 'react'
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { useWindowDimensions } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { breakpoints, colors, controlSize, componentTokens, elevation, radii, scrim, spacing } from '@/constants/tokens'
-import { trapDialogTabFocus, type DialogKeyboardEvent } from './dialogFocus'
+import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { trapDialogTabFocus } from './dialogFocus'
+import { ModalLayer } from './ModalLayer'
 import { keepScrollOnFocusReturn, scheduleWebFocusRecovery } from './webFocus'
-
-type WebKeyDownProps = { onKeyDown?: (event: DialogKeyboardEvent) => void }
+import styles from './Sheet.module.css'
 
 export function Sheet({
     visible,
@@ -30,7 +31,7 @@ export function Sheet({
     const dialogId = `sheet-${id}`
     const titleId = `sheet-title-${id}`
     const shown = visible && !suspended
-    const scrollRef = useRef<ScrollView>(null)
+    const scrollRef = useRef<HTMLDivElement>(null)
     const scrollY = useRef(0)
     const restoreY = useRef<number | null>(null)
 
@@ -42,7 +43,7 @@ export function Sheet({
     }, [visible, suspended])
 
     useEffect(() => {
-        if (!shown || Platform.OS !== 'web' || typeof document === 'undefined') return
+        if (!shown) return
         return scheduleWebFocusRecovery(() => {
             const dialog = document.getElementById(dialogId)
             if (dialog instanceof HTMLElement && !dialog.contains(document.activeElement)) dialog.focus()
@@ -50,110 +51,49 @@ export function Sheet({
     }, [shown, dialogId])
 
     useEffect(() => {
-        if (!visible || Platform.OS !== 'web' || typeof document === 'undefined') return
+        if (!visible) return
         const opener = document.activeElement
         return () => { if (opener instanceof HTMLElement && opener !== document.body) keepScrollOnFocusReturn(opener) }
     }, [visible])
 
-    const keyProps: WebKeyDownProps = Platform.OS === 'web'
-        ? { onKeyDown: (event) => trapDialogTabFocus(dialogId, event) }
-        : {}
-
-    const modalLabel = Platform.OS === 'web'
-        ? (title ? { 'aria-labelledby': titleId } : { 'aria-label': accessibilityLabel }) as object
-        : { accessibilityLabel: accessibilityLabel ?? title }
+    // Restore the scroll position a suspended sheet had once its content lays out again.
+    useEffect(() => {
+        const body = scrollRef.current
+        const y = restoreY.current
+        if (!shown || !body || y == null) return
+        restoreY.current = null
+        body.scrollTop = y
+    }, [shown])
 
     return (
-        <Modal visible={shown} transparent animationType={Platform.OS === 'web' ? 'none' : bottomSheet ? 'slide' : 'fade'} onRequestClose={onClose} {...modalLabel}>
-            <View style={[styles.scrim, bottomSheet ? styles.scrimBottom : styles.scrimCenter]}>
-                <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close" />
-                <View
-                    nativeID={dialogId}
+        <ModalLayer visible={shown} onRequestClose={onClose} {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': accessibilityLabel })}>
+            <div className={cx(styles.scrim, bottomSheet ? styles.scrimBottom : styles.scrimCenter)}>
+                <button type="button" className={styles.backdrop} onClick={onClose} aria-label="Close" />
+                <div
+                    id={dialogId}
                     tabIndex={-1}
-                    accessibilityViewIsModal
-                    style={[
-                        styles.panel,
-                        bottomSheet
-                            ? [styles.panelBottom, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]
-                            : styles.panelCenter,
-                    ]}
-                    {...keyProps}
+                    className={cx(styles.panel, bottomSheet ? styles.panelBottom : styles.panelCenter)}
+                    style={bottomSheet ? { paddingBottom: Math.max(insets.bottom, spacing.lg) } : undefined}
+                    onKeyDown={event => trapDialogTabFocus(dialogId, event)}
                 >
-                    {bottomSheet ? <View style={styles.grabber} aria-hidden /> : null}
-                    {title || !bottomSheet ? <View style={styles.header}>
-                        <Text nativeID={titleId} style={[componentTokens.sheet.title, styles.title]}>{title}</Text>
-                        <Pressable
-                            onPress={onClose}
-                            style={styles.close}
-                            accessibilityRole="button"
-                            accessibilityLabel="Close"
-                        >
-                            <MaterialIcons name="close" size={controlSize.icon.md} color={colors.textSecondary} />
-                        </Pressable>
-                    </View> : null}
-                    <ScrollView
+                    {bottomSheet ? <div className={styles.grabber} aria-hidden /> : null}
+                    {title || !bottomSheet ? (
+                        <div className={styles.header}>
+                            <span id={titleId} className={styles.title}>{title}</span>
+                            <button type="button" className={styles.close} onClick={onClose} aria-label="Close">
+                                <MaterialIcons name="close" size={controlSize.icon.md} color={colors.textSecondary} />
+                            </button>
+                        </div>
+                    ) : null}
+                    <div
                         ref={scrollRef}
-                        style={styles.body}
-                        contentContainerStyle={styles.bodyContent}
-                        scrollEventThrottle={16}
-                        onScroll={(event) => { if (restoreY.current == null) scrollY.current = event.nativeEvent.contentOffset.y }}
-                        onContentSizeChange={() => {
-                            const y = restoreY.current
-                            if (y == null) return
-                            restoreY.current = null
-                            scrollRef.current?.scrollTo({ y, animated: false })
-                        }}
+                        className={styles.body}
+                        onScroll={event => { if (restoreY.current == null) scrollY.current = event.currentTarget.scrollTop }}
                     >
-                        {children}
-                    </ScrollView>
-                </View>
-            </View>
-        </Modal>
+                        <div className={styles.bodyContent}>{children}</div>
+                    </div>
+                </div>
+            </div>
+        </ModalLayer>
     )
 }
-
-const styles = StyleSheet.create({
-    scrim: { flex: 1, backgroundColor: scrim },
-    scrimBottom: { justifyContent: 'flex-end', padding: spacing.lg },
-    scrimCenter: { justifyContent: 'center', alignItems: 'center', padding: spacing['2xl'] },
-    panel: {
-        backgroundColor: colors.bgCard,
-        overflow: 'hidden',
-
-        ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
-        ...elevation('xl'),
-    },
-    panelBottom: {
-        width: '100%',
-        maxHeight: componentTokens.sheet.phoneMaxHeight,
-        borderRadius: componentTokens.sheet.phoneRadius,
-    },
-    panelCenter: {
-        width: '100%',
-        maxWidth: componentTokens.sheet.maxWidth,
-        maxHeight: componentTokens.sheet.desktopMaxHeight,
-        borderRadius: componentTokens.sheet.desktopRadius,
-    },
-    grabber: {
-        alignSelf: 'center',
-        width: componentTokens.sheet.grabberWidth,
-        height: componentTokens.sheet.grabberHeight,
-        borderRadius: radii.full,
-        backgroundColor: colors.border,
-        marginTop: spacing.sm,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        paddingLeft: spacing.xl,
-        paddingRight: spacing.sm,
-        minHeight: componentTokens.sheet.headerHeight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.borderLight,
-    },
-    title: { flex: 1, minWidth: 0 },
-    close: { width: controlSize.minTouch, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md },
-    body: { flexGrow: 0, flexShrink: 1, minHeight: 0 },
-    bodyContent: { padding: componentTokens.sheet.contentPadding },
-})

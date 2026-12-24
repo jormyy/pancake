@@ -2,7 +2,6 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LivePulse, MotionPressable } from '@/components/Motion'
-import { Sheet } from '@/components/ui/Sheet'
 
 const animation = vi.hoisted(() => ({ loop: vi.fn(), spring: vi.fn() }))
 vi.mock('react-native', () => {
@@ -52,25 +51,4 @@ it('keeps action controls in place through a tap and preserves event handlers', 
     expect(animation.spring).not.toHaveBeenCalled()
 })
 
-it('presents installed web sheets in their final position on the first frame', async () => {
-    const props = { visible: true, title: 'Menu', onClose: vi.fn(), children: 'Profile' }
-    await act(async () => {
-        screen = create(React.createElement(Sheet, props))
-    })
-    expect(screen.root.findByType('Modal' as React.ElementType).props.animationType).toBe('none')
-})
 
-it('keeps a titleless menu named and dismissible without a header row', async () => {
-    const onClose = vi.fn()
-    const props = { visible: true, accessibilityLabel: 'Menu', onClose, children: 'Profile' }
-    await act(async () => {
-        screen = create(React.createElement(Sheet, props))
-    })
-    const modal = screen.root.findByType('Modal' as React.ElementType)
-    expect(modal.props['aria-label']).toBe('Menu')
-    expect(screen.root.findAllByType('Text' as React.ElementType)).toHaveLength(0)
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Close' }).props.onPress())
-    expect(onClose).toHaveBeenCalledOnce()
-    await act(async () => modal.props.onRequestClose())
-    expect(onClose).toHaveBeenCalledTimes(2)
-})

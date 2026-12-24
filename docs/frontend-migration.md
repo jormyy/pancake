@@ -15,11 +15,12 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 - Put styles in a co-located `Name.module.css` and join class names with `cx` from `lib/cx.ts`.
 - react-native-web's `View` defaults to `display: flex; flex-direction: column`. Set the layout you need explicitly, or nested layouts shift.
 - Use `var(--pancake-*)` for every color, spacing, type, radius and control size. `themeVariablesCss()` and `scaleVariables()` in `constants/tokens.ts` define them, and the boot shell emits them before first paint. `npm run check:design-system` rejects raw colors, literal px/rem/em scale values, a literal 44px touch size and gradients in `.module.css` files under `app/` and `components/`.
+- Dialogs and sheets render through `ModalLayer` (`components/ui/ModalLayer.tsx`), which replaces react-native-web's Modal: a body portal, Escape to close, a focus trap, and focus returned to the opener.
 - Media queries cannot read custom properties; use the `breakpoints` values from `constants/tokens.ts` as literals.
 - Keep a shared component's public props while its callers still use React Native. Replace a `style` prop with `className` only when no caller passes `style`; typecheck shows any that do.
 - State that must survive leaving a screen belongs in `useRememberedState` (`lib/view-memory.ts`), and scroll position in `useScrollRestoration` (`lib/scroll-restoration.ts`), because only the active route is mounted.
 
-- Compose `view`, `text` or `button` from `components/ui/base.module.css`. They reproduce react-native-web's View and Text defaults (flex column, no shrink, system font, `pre-wrap`), so a converted component keeps its measurements next to unconverted neighbors.
+- Compose `view`, `text` or `button` from `components/ui/base.module.css`. Their rules have zero specificity (`:where`), so a component's own declarations always win, whatever order the bundler loads chunks in. They reproduce react-native-web's View and Text defaults (flex column, no shrink, system font, `pre-wrap`), so a converted component keeps its measurements next to unconverted neighbors.
 
 ## Checking visual parity
 

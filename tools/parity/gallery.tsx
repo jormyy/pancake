@@ -4,7 +4,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { themeVariablesCss } from '@/constants/tokens'
 import '@/web/fonts.css'
 
-export type ParityCase<M> = { name: string; width?: number; render: (module: M) => ReactNode }
+/** `portal` cases render alone on their own page at `viewport`, and the runner compares the whole viewport. */
+export type ParityCase<M> = { name: string; width?: number; portal?: { width: number; height: number }; render: (module: M) => ReactNode }
 export type ParitySuite<M> = { before: () => Promise<M>; after: () => Promise<M>; cases: ParityCase<M>[] }
 
 const baseModules = import.meta.glob('/tools/parity/base/**/*.{ts,tsx}')
@@ -34,11 +35,17 @@ function Gallery() {
     }, [])
     if (!loaded) return null
     const { suite, modules } = loaded
+    const params = new URLSearchParams(location.search)
+    const only = suite.cases.find(item => item.name === params.get('case'))
+    if (only) {
+        const side = params.get('side') === 'after' ? 1 : 0
+        return <div data-parity-ready="true">{only.render(modules[side] as never)}</div>
+    }
     return (
         <div data-parity-ready="true">
             {suite.cases.map(item => (
                 <div key={item.name} style={{ display: 'flex', gap: 24, marginBottom: 24, alignItems: 'flex-start' }}>
-                    {(['before', 'after'] as const).map((side, index) => (
+                    {item.portal ? <div data-case={item.name} data-side="before" data-portal={JSON.stringify(item.portal)} /> : (['before', 'after'] as const).map((side, index) => (
                         <div key={side} data-case={item.name} data-side={side} style={{ width: item.width ?? 358, display: 'flex', flexDirection: 'column' }}>
                             {item.render(modules[index] as never)}
                         </div>

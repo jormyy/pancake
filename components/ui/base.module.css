@@ -4,7 +4,7 @@
  * into component classes: `composes: view from './base.module.css';`
  */
 
-.view {
+:where(.view) {
     display: flex;
     flex-direction: column;
     flex-basis: auto;
@@ -23,7 +23,7 @@
     z-index: 0;
 }
 
-.text {
+:where(.text) {
     display: inline;
     position: relative;
     box-sizing: border-box;
@@ -44,6 +44,9 @@
 /* A native button with the browser's control styling removed and View's layout. */
 .button {
     composes: view;
+}
+
+:where(.button) {
     background: none;
     color: inherit;
     font: inherit;
@@ -52,6 +55,6 @@
     -webkit-tap-highlight-color: transparent;
 }
 
-.button:disabled {
+:where(.button:disabled) {
     cursor: default;
 }

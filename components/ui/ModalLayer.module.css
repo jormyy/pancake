@@ -1,0 +1,20 @@
+.trap {
+    composes: view from './base.module.css';
+}
+
+.layer {
+    composes: view from './base.module.css';
+    position: fixed;
+    inset: 0;
+    background-color: transparent;
+}
+
+.content {
+    composes: view from './base.module.css';
+    top: 0;
+    flex: 1;
+}
+
+.bracket {
+    outline: none;
+}

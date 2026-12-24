@@ -37,6 +37,20 @@ export function useDynasty(resume: () => void) {
     expect(messages[0]).toContain('Use onLifecycle from lib/lifecycle')
 })
 
+it('allows capture-phase element focus listeners that keep focus inside a dialog', async () => {
+    expect(await lifecycleMessages(`export function trap(keep: () => void) {
+    document.addEventListener('focus', keep, true)
+    document.addEventListener('focus', keep, { capture: true })
+}
+`)).toEqual([])
+    expect(await lifecycleMessages(`export function resume(refresh: () => void) {
+    document.addEventListener('focus', refresh)
+    window.addEventListener('focus', refresh, true)
+    document.addEventListener('focus', refresh, { capture: false })
+}
+`)).toHaveLength(3)
+})
+
 it('rejects native AppState listeners', async () => {
     expect(await lifecycleMessages(`import { AppState } from 'react-native'
 export const stop = AppState.addEventListener('change', () => {})

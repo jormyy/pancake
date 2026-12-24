@@ -1,0 +1,99 @@
+.scrim {
+    composes: view from './base.module.css';
+    flex: 1;
+    background-color: var(--pancake-scrim);
+}
+
+.scrimBottom {
+    justify-content: flex-end;
+    padding: var(--pancake-space-lg);
+}
+
+.scrimCenter {
+    justify-content: center;
+    align-items: center;
+    padding: var(--pancake-space-2xl);
+}
+
+.backdrop {
+    composes: button from './base.module.css';
+    position: absolute;
+    inset: 0;
+}
+
+.panel {
+    composes: view from './base.module.css';
+    width: 100%;
+    overflow: hidden;
+    outline: none;
+    background-color: var(--pancake-bg-card);
+    box-shadow: var(--pancake-shadow-xl);
+}
+
+.panelBottom {
+    max-height: 88%;
+    border-radius: var(--pancake-radius-3xl);
+}
+
+.panelCenter {
+    max-width: var(--pancake-layout-sheet-max-width);
+    max-height: 86%;
+    border-radius: var(--pancake-radius-2xl);
+}
+
+.grabber {
+    composes: view from './base.module.css';
+    align-self: center;
+    width: var(--pancake-layout-sheet-grabber-width);
+    height: var(--pancake-layout-sheet-grabber-height);
+    margin-top: var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-border);
+}
+
+.header {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-layout-sheet-header-height);
+    padding-left: var(--pancake-space-xl);
+    padding-right: var(--pancake-space-sm);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.title {
+    composes: text from './base.module.css';
+    flex: 1;
+    min-width: 0;
+    font-family: var(--pancake-font-display);
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}
+
+.close {
+    composes: button from './base.module.css';
+    width: var(--pancake-touch);
+    height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+}
+
+/* react-native-web's vertical ScrollView, with the sheet's own sizing. */
+.body {
+    composes: view from './base.module.css';
+    flex-grow: 0;
+    flex-shrink: 1;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    transform: translateZ(0);
+}
+
+.bodyContent {
+    composes: view from './base.module.css';
+    padding: var(--pancake-space-xl);
+}

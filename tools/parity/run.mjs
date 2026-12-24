@@ -43,17 +43,31 @@ try {
     page.on('pageerror', error => errors.push(error.message))
     page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
     await page.goto(`${server.resolvedUrls.local[0]}tools/parity/?suite=${encodeURIComponent(path.basename(casesFile, path.extname(casesFile)))}`)
-    await page.waitForSelector('[data-parity-ready]', { timeout: 60000 }).catch(error => {
+    await page.waitForSelector('[data-parity-ready]', { state: 'attached', timeout: 60000 }).catch(error => {
         throw new Error(`Gallery did not render: ${errors.join('\n') || error.message}`)
     })
     await page.evaluate(() => document.fonts.ready)
     await mkdir(out, { recursive: true })
-    const names = await page.$$eval('[data-side="before"]', nodes => nodes.map(node => node.getAttribute('data-case')))
-    for (const name of names) {
+    const cases = await page.$$eval('[data-side="before"]', nodes => nodes.map(node => ({ name: node.getAttribute('data-case'), portal: node.getAttribute('data-portal') })))
+    const suiteUrl = page.url()
+    for (const { name, portal } of cases) {
         const shots = {}
         for (const side of ['before', 'after']) {
-            const element = page.locator(`[data-case="${name}"][data-side="${side}"]`)
-            shots[side] = PNG.sync.read(await element.screenshot({ path: path.join(out, `${name}-${side}.png`), animations: 'disabled' }))
+            const file = path.join(out, `${name}-${side}.png`)
+            if (portal) {
+                const viewport = JSON.parse(portal)
+                const sidePage = await browser.newPage({ viewport, deviceScaleFactor: 2 })
+                sidePage.on('pageerror', error => errors.push(`${name} ${side}: ${error.message}`))
+                await sidePage.goto(`${suiteUrl}&case=${encodeURIComponent(name)}&side=${side}`)
+                await sidePage.waitForSelector('[data-parity-ready]', { state: 'attached', timeout: 60000 })
+                await sidePage.evaluate(() => document.fonts.ready)
+                await sidePage.waitForTimeout(150)
+                shots[side] = PNG.sync.read(await sidePage.screenshot({ path: file, animations: 'disabled' }))
+                await sidePage.close()
+            } else {
+                const element = page.locator(`[data-case="${name}"][data-side="${side}"]`)
+                shots[side] = PNG.sync.read(await element.screenshot({ path: file, animations: 'disabled' }))
+            }
         }
         const { before: a, after: b } = shots
         if (a.width !== b.width || a.height !== b.height) {
