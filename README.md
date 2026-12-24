@@ -12,7 +12,7 @@ The client is a React PWA built with Vite and React Router, with TypeScript. Com
 
 ## Local development
 
-Requires Node 22.12+, npm, Docker, and Supabase CLI 2.122 or newer.
+Requires Node 26 (see `.nvmrc`), npm, Docker, and Supabase CLI 2.122 or newer.
 
 ```sh
 npm ci && cp .env.example .env

@@ -390,7 +390,7 @@
   "devDependencies": {
     "@babel/core": "^7.29.21",
     "@rolldown/plugin-babel": "^0.3.2",
-    "@types/node": "^24.19.5",
+    "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/react-test-renderer": "^19.3.1",
@@ -423,5 +423,8 @@
   "private": true,
   "workspaces": [
     "core"
-  ]
+  ],
+  "engines": {
+    "node": "26.x"
+  }
 }

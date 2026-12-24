@@ -211,7 +211,7 @@ async function startWebkit(run) {
 }
 
 async function launch() {
-  assert.equal(Number(process.versions.node.split('.')[0]), 22, 'Put Node 22 on PATH before launch')
+  assert.equal(Number(process.versions.node.split('.')[0]), 26, 'Put Node 26 on PATH before launch')
   await access(path.join(repo, 'node_modules/.bin/vite'))
   output('docker', ['info', '--format', '{{.ServerVersion}}'])
   const id = `pancake-verify-${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`
