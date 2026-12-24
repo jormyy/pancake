@@ -1,0 +1,97 @@
+.screen {
+    composes: view from './base.module.css';
+    flex: 1;
+    background-color: var(--pancake-bg-screen);
+}
+
+.column {
+    composes: view from './base.module.css';
+    flex: 1;
+    width: 100%;
+    min-height: 0;
+    align-self: center;
+}
+
+.content { max-width: var(--pancake-layout-content-max-width); }
+.form { max-width: var(--pancake-layout-form-max-width); }
+
+.heading {
+    composes: text srOnly from './base.module.css';
+}
+
+.header {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    margin-bottom: var(--pancake-space-md);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.standard {
+    min-height: var(--pancake-layout-page-header-height);
+    padding-top: var(--pancake-space-xs);
+    padding-bottom: var(--pancake-space-xs);
+}
+
+.compact {
+    min-height: calc(var(--pancake-layout-page-header-height) - var(--pancake-space-md));
+    padding-top: var(--pancake-space-xxs);
+    padding-bottom: var(--pancake-space-xxs);
+}
+
+.borderless { border-bottom-width: 0; }
+
+.backSlot {
+    composes: view from './base.module.css';
+    align-self: center;
+}
+
+.main {
+    composes: view from './base.module.css';
+    flex: 1;
+    min-width: 0;
+}
+
+.title {
+    composes: text oneLine from './base.module.css';
+    font-family: var(--pancake-font-display);
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}
+
+.titleCompact {
+    font-size: var(--pancake-font-size-lg);
+    line-height: var(--pancake-font-size-2xl);
+}
+
+.meta {
+    composes: text oneLine from './base.module.css';
+    min-height: var(--pancake-type-small-line);
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-muted);
+}
+
+.actions {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    align-self: center;
+    flex-shrink: 0;
+    gap: var(--pancake-space-md);
+}
+
+.back {
+    composes: button from './base.module.css';
+    width: var(--pancake-touch);
+    height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-bg-muted);
+}
+
+.back:active { opacity: var(--pancake-pressed-opacity); }
