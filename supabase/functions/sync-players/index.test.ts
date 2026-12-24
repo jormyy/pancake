@@ -22,7 +22,8 @@ const codes = ['ATL', 'BOS', 'BKN', 'CHA', 'CHI', 'CLE', 'DAL', 'DEN', 'DET', 'G
   'MIA', 'MIL', 'MIN', 'NO', 'NY', 'OKC', 'ORL', 'PHI', 'PHX', 'POR', 'SAC', 'SA', 'TOR', 'UTAH', 'WSH']
 const healthyInjuries = { injuries: [{ injuries: [{ status: 'Out', athlete: { displayName: 'Team0 Player0' } }] }] }
 
-async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, injuryStatus = 200, earlierWorkMs = 0, sleeperUnavailable = false, identityBridge = false, singleOwner = false) {
+async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, injuryStatus = 200, earlierWorkMs = 0, sleeperUnavailable = false, identityBridge = false, singleOwner = false,
+  numbered?: { athletes: Record<string, unknown>[]; indexRows: unknown[][]; players: Record<string, unknown>[] }) {
   const originalFetch = globalThis.fetch
   const originalNow = performance.now.bind(performance)
   const nowDescriptor = Object.getOwnPropertyDescriptor(performance, 'now')
@@ -31,6 +32,7 @@ async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, inj
   const requests: URL[] = []
   const imports: { metadata: Record<string, unknown> }[] = []
   const runs: Record<string, unknown>[] = []
+  const jerseyWrites: Record<string, string> = {}
   globalThis.fetch = async (input, init) => {
     const request = new Request(input, init)
     const url = new URL(request.url)
@@ -38,15 +40,16 @@ async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, inj
     if (url.hostname === 'espn.invalid') {
       if (url.pathname === '/teams') return Response.json({ sports: [{ leagues: [{ teams: codes.map((abbreviation, index) => ({ team: { id: String(index), abbreviation } })) }] }] })
       const team = url.pathname.match(/^\/teams\/(\d+)\/roster$/)?.[1]
-      if (team) return Response.json({ athletes: Array.from({ length: 12 }, (_, index) => ({
+      if (team) return Response.json({ athletes: [...(team === '0' ? numbered?.athletes ?? [] : []), ...Array.from({ length: 12 }, (_, index) => ({
         id: identityBridge && team === '0' && index === 0 ? '800' : `${team}-${index}`, firstName: identityBridge && team === '0' && index === 0 ? 'Bridge' : `Team${team}`, lastName: identityBridge && team === '0' && index === 0 ? 'Person' : `Player${index}`,
         experience: { years: 1 }, dateOfBirth: '1998-09-02T07:00Z', position: { abbreviation: 'PG' }, status: { type: 'active' },
-      })) })
+      }))] })
       if (url.pathname === '/injuries') return Response.json(injuries, { status: injuryStatus })
       if (url.pathname === '/news') { elapsed = earlierWorkMs; return Response.json({ articles: [] }) }
     }
     if (url.hostname === 'nba.invalid') return Response.json({ resultSets: [{
-      headers: ['PERSON_ID', 'PLAYER_FIRST_NAME', 'PLAYER_LAST_NAME', 'ROSTER_STATUS', 'TEAM_ABBREVIATION'], rowSet: identityBridge ? [['900', 'Bridge', 'Person', 1, 'ATL']] : [],
+      headers: ['PERSON_ID', 'PLAYER_FIRST_NAME', 'PLAYER_LAST_NAME', 'ROSTER_STATUS', 'TEAM_ABBREVIATION', 'JERSEY_NUMBER'],
+      rowSet: numbered?.indexRows ?? (identityBridge ? [['900', 'Bridge', 'Person', 1, 'ATL']] : []),
     }] })
     if (url.hostname === 'career.invalid') return Response.json({ unavailable: true })
     if (url.hostname === 'sleeper.invalid') return new Response(null, { status: 503 })
@@ -68,7 +71,13 @@ async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, inj
     if (url.pathname === '/rest/v1/rpc/merge_duplicate_players') return Response.json(0)
     if (url.pathname === '/rest/v1/roster_players') return Response.json([])
     assert.equal(url.pathname, '/rest/v1/players')
-    if (request.method === 'PATCH') return Response.json([{ id: url.searchParams.get('id')?.slice(3) }])
+    if (request.method === 'PATCH') {
+      const id = url.searchParams.get('id')!.slice(3)
+      const { jersey_number } = await request.json()
+      if (jersey_number !== undefined) jerseyWrites[id] = jersey_number
+      return Response.json([{ id }])
+    }
+    if (numbered) return Response.json(numbered.players)
     return Response.json([
       ...(identityBridge ? [{ id: 'bridge', display_name: 'Bridge Person', nba_id: '900', espn_id: null, nba_team: singleOwner ? 'BOS' : null, career_regular_season_games: 100, career_games_base: 100 }, ...(singleOwner ? [] : [{ id: 'legacy', display_name: 'Bridge Person', nba_id: null, espn_id: null, sleeper_id: '700', nba_team: null, career_regular_season_games: 100, career_games_base: 100 }])] : []),
       { id: 'rookie', display_name: 'Unknown Rookie', espn_id: 'rookie', nba_id: null, nba_team: 'BOS', years_exp: 0, career_regular_season_games: 0, sleeper_id: sleeperUnavailable ? null : 'fixture-rookie', position: 'G', career_games_base: 0, career_games_base_attempted_at: null, injury_status: 'Out' },
@@ -79,7 +88,7 @@ async function sync(body: unknown = {}, injuries: unknown = healthyInjuries, inj
     const response = await handler!(new Request('http://function.invalid', {
       method: 'POST', headers: { 'x-internal-function-token': 'fixture-token' }, body: JSON.stringify(body),
     }))
-    return { response, result: await response.json(), requests, imports, runs }
+    return { response, result: await response.json(), requests, imports, runs, jerseyWrites }
   } finally {
     globalThis.fetch = originalFetch
     if (nowDescriptor) Object.defineProperty(performance, 'now', nowDescriptor)
@@ -153,4 +162,40 @@ Deno.test('a known NBA owner is linked before an ESPN team change can create a d
   const bridge = result.requests.findIndex(url => url.pathname.endsWith('/link_player_sources_atomic'))
   const imported = result.requests.findIndex(url => url.pathname.endsWith('/resolve_player_imports_atomic'))
   assert.ok(bridge >= 0 && bridge < imported)
+})
+
+// PANC-111: ESPN's jersey number wins and the NBA index only fills where ESPN has none; 0 and 00 differ.
+// Numbers are the ESPN, NBA and stored readings of December 2026.
+Deno.test('a full sync writes ESPN jersey numbers over the NBA index', async () => {
+  const listed = (id: string, firstName: string, lastName: string, jersey?: string) => ({
+    id, firstName, lastName, jersey, position: { abbreviation: 'G' }, status: { type: 'active' } })
+  const stored = (id: string, display_name: string, espn_id: string | null, nba_id: string | null, jersey_number: string | null) => ({
+    id, display_name, espn_id, nba_id, jersey_number, nba_team: 'DEN', years_exp: 5, sleeper_id: `sleeper-${id}`,
+    career_regular_season_games: 100, career_games_base: 100 })
+  const result = await sync({}, healthyInjuries, 200, 0, false, false, false, {
+    athletes: [
+      listed('3936099', 'Derrick', 'Jones Jr.', '24'),
+      listed('4431941', 'RayJ', 'Dennis', '10'),
+      listed('2528426', 'Jordan', 'Clarkson', '00'),
+      listed('6606', 'Damian', 'Lillard', '0'),
+      listed('4684443', 'Rafael', 'Castro', '30'),
+      listed('4432185', 'Micah', 'Peavy'),
+    ],
+    indexRows: [
+      ['1627884', 'Derrick', 'Jones Jr.', 1, 'DEN', '5'],
+      ['1642484', 'RayJ', 'Dennis', 1, 'ATL', '00'],
+      ['1630173', 'Precious', 'Achiuwa', 1, 'SAC', '9'],
+    ],
+    players: [
+      stored('jones', 'Derrick Jones Jr.', '3936099', '1627884', '5'),
+      stored('dennis', 'RayJ Dennis', '4431941', '1642484', '00'),
+      stored('clarkson', 'Jordan Clarkson', '2528426', null, null),
+      stored('lillard', 'Damian Lillard', '6606', null, null),
+      stored('castro', 'Rafael Castro', '4684443', null, null),
+      stored('peavy', 'Micah Peavy', '4432185', null, null),
+      stored('achiuwa', 'Precious Achiuwa', null, '1630173', null),
+    ],
+  })
+  assert.equal(result.response.status, 200)
+  assert.deepEqual(result.jerseyWrites, { jones: '24', dennis: '10', clarkson: '00', lillard: '0', castro: '30', achiuwa: '9' })
 })
