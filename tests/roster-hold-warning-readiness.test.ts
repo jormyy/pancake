@@ -8,6 +8,7 @@ import { useRosterHoldCheck } from '@/hooks/use-roster-hold-check'
 import { useTradeActions } from '@/hooks/use-trade-actions'
 import { RequestError } from '@/lib/shared/errors'
 import { trade } from './helpers/fixtures'
+import { labelOf, press, pressables } from './helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ apiPost: vi.fn(), apiReadPost: vi.fn(), confirm: vi.fn(), alert: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn(), canGoBack: () => false }) }))
@@ -24,8 +25,7 @@ vi.mock('@/components/Avatar', () => ({ Avatar: (props: Record<string, unknown>)
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: () => null }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 
-const type = (value: string) => value as React.ElementType
-const labelsOf = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('Pressable')).map(node => node.props.accessibilityLabel)
+const labelsOf = (renderer: ReactTestRenderer) => pressables(renderer.root).map(labelOf)
 const flush = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
 
 const offerFor = (acceptedMember: string, waitingMember: string) => trade({
@@ -116,8 +116,8 @@ describe('ready backend with the roster-hold endpoints', () => {
         await flush()
         expect(labelsOf(renderer!)).toContain('Undo your acceptance of the trade with 3-team trade')
         await act(async () => {
-            renderer!.root.findAllByType(type('Pressable'))
-                .find(node => node.props.accessibilityLabel === 'Undo your acceptance of the trade with 3-team trade')!
+            pressables(renderer!.root)
+                .find(node => labelOf(node) === 'Undo your acceptance of the trade with 3-team trade')!
                 .props.onPress()
         })
         await flush()
@@ -138,9 +138,8 @@ describe('ready backend with the roster-hold endpoints', () => {
         expect(JSON.stringify(renderer!.toJSON())).toContain(conflict.message)
         expect(labelsOf(renderer!)).toContain('Undo acceptance of the trade with Team B')
         await act(async () => {
-            renderer!.root.findAllByType(type('Pressable'))
-                .find(node => node.props.accessibilityLabel === 'Undo acceptance of the trade with Team B')!
-                .props.onPress()
+            press(pressables(renderer!.root)
+                .find(node => labelOf(node) === 'Undo acceptance of the trade with Team B')!)
         })
         await flush()
         expect(mocks.apiPost).toHaveBeenCalledWith('/trades/trade-1/retract-acceptance', { memberId: 'ready-a', version: 2 })

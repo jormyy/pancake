@@ -10,7 +10,7 @@ import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registr
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
-import { findAllByLabel, findByLabel, labelOf, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findByLabel, labelOf, pressables, textHosts } from '@/tests/helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn(), cancel: vi.fn(), edit: vi.fn(), reorder: vi.fn(), viewRead: vi.fn(), width: 358, online: true,
     view: { data: null as RosterView | null, loading: false, refreshing: false, error: null, refresh: vi.fn() },
@@ -119,13 +119,14 @@ it('keeps the Waivers copy and touch target sizes with the shared view', async (
     expect(text).toContain('Next run ')
     expect(text).toContain('Pickups 0/2 this week')
     expect(text).not.toMatch(/Dropped players wait|Bids stay private|Higher bids go first|Claim order decides|Successful pickups|scoring week/)
-    const targets = screen.root.findAllByType(Button).flatMap(button => button.findAllByType('Pressable' as React.ElementType))
+    const targets = screen.root.findAllByType(Button).flatMap(button => pressables(button))
     expect(targets.length).toBeGreaterThan(0)
+    const { controlSize } = await import('@/constants/tokens')
     for (const target of targets) {
-        const style = Object.assign({}, ...target.props.style({}).flat(Infinity).filter(Boolean))
-        expect(style.minHeight).toBeGreaterThanOrEqual(44)
+        expect(target.props.className).toMatch(/\b(sm|md|lg|inlineTarget)\b/)
+        expect(Math.min(controlSize.button.sm.height, controlSize.button.md.height, controlSize.button.lg.height, controlSize.minTouch)).toBeGreaterThanOrEqual(44)
     }
-    expect(targets.find(target => target.props.accessibilityLabel === 'Find a player to claim')?.props.style({}).flat(Infinity)).toContainEqual({ width: '100%' })
+    expect(targets.find(target => labelOf(target) === 'Find a player to claim')?.props.className).toContain('fullWidth')
 })
 
 it.each(['cancel', 'edit', 'reorder'])('refreshes the shared Waivers view after %s', async operation => {

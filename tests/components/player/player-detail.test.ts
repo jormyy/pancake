@@ -9,7 +9,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByTestId, findByTestId, labelOf, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByTestId, findByTestId, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -63,7 +63,7 @@ describe('season dropdown', () => {
         expect(select.findAllByType('option').map(node => node.props.value)).toEqual([2027, 2026, 2025])
         await act(async () => select.props.onChange({ currentTarget: { value: '2026' } }))
         expect(onSelect).toHaveBeenCalledWith(2026)
-        expect(screen.root.findAllByType(type('Pressable'))).toHaveLength(0)
+        expect(pressables(screen.root)).toHaveLength(0)
     })
 
     it('uses at least 16-pixel select text to avoid iPhone focus zoom', async () => {
@@ -114,7 +114,7 @@ describe('player decision summary', () => {
         expect(playerAvailability(rosterStatus).label).toBe(status)
         expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')
         expect(positionLine()).toBe('LAL · PG · #1')
-        expect(screen.root.findAllByType(type('Pressable')).map(node => node.props.accessibilityLabel)).toEqual(labels)
+        expect(pressables(screen.root).map(labelOf)).toEqual(labels)
     })
 
     it('keeps full names visible without layout measurements', async () => {
@@ -143,12 +143,12 @@ describe('player decision summary', () => {
                 ...props, rosterStatus: { status: 'free_agent' }, action: { label: 'Add to IR', onPress, disabled: false, busy },
             })))
             expect(slot().props.style).toEqual(initialStyle)
-            const buttons = screen.root.findAllByType(type('Pressable'))
+            const buttons = pressables(screen.root)
             expect(buttons).toHaveLength(1)
             expect(buttons[0].props.disabled).toBe(busy)
             expect(text()).toContain('Add to IR')
         }
-        await act(async () => screen.root.findByType(type('Pressable')).props.onPress())
+        await act(async () => press(pressables(screen.root)[0]))
         expect(onPress).toHaveBeenCalledOnce()
     })
 
@@ -167,11 +167,11 @@ describe('player decision summary', () => {
         }))
         expect(playerAvailability(status).label).toBe(label)
         const bar = findByTestId(screen.root, 'player-action-slot')
-        const buttons = bar.findAllByType(type('Pressable')).filter(node => node.props.accessibilityLabel === action)
+        const buttons = pressables(bar).filter(node => labelOf(node) === action)
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
         if (status.status === 'free_agent') {
-            await act(async () => button.props.onPress())
+            await act(async () => press(button))
             expect(onAdd).toHaveBeenCalledOnce()
         }
     })
@@ -231,13 +231,13 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(text()).toContain('45')
     expect(text()).toContain('DNP')
     expect(text()).not.toContain('99')
-    const more = screen.root.findByType(type('Pressable'))
+    const more = pressables(screen.root)[0]
     await act(async () => more.props.onPress())
     expect(onLoadMore).toHaveBeenCalledOnce()
     await act(async () => screen.update(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
     })))
-    expect(screen.root.findByType(type('Pressable')).props.disabled).toBe(true)
+    expect(pressables(screen.root)[0].props.disabled).toBe(true)
 })
 
 it('shows the owning team as the availability for your player', async () => {

@@ -801,6 +801,7 @@ export function scaleVariables(): Record<string, string> {
     vars['text-white'] = colors.textWhite
     vars['injury-tag-out'] = colors.injuryTagOut
     vars['injury-tag-dtd'] = colors.injuryTagDtd
+    vars['primary-hover'] = colors.primaryHover
     vars['pressed-opacity'] = String(motion.pressedOpacity)
     Object.assign(vars, switchColors)
     add('shadow', shadows)

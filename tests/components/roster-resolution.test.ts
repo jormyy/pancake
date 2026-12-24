@@ -6,6 +6,7 @@ import { RosterPlayerSheet } from '@/components/roster/RosterPlayerSheet'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '../helpers/fixtures'
+import { labelOf, press, pressables } from '../helpers/host-tree'
 
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
 let screen: ReactTestRenderer
@@ -43,7 +44,7 @@ it('offers direct Drop and Move to IR fixes for taxi and active overflow togethe
 it('puts taxi before drop choices and includes Add only with active room', async () => {
     const props = { visible: true, title: 'Add', roster: [rosterPlayer()], dropping: null, onDrop: vi.fn(), onAddToTaxi: vi.fn(), onAdd: vi.fn(), onCancel: vi.fn() }
     await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
-    const actions = () => screen.root.findAllByType('Pressable' as React.ElementType).map(node => node.props.accessibilityLabel ?? node.findAllByType('Text' as React.ElementType).map(text => text.props.children).join(''))
+    const actions = () => pressables(screen.root).map(node => labelOf(node) ?? node.findAllByType('Text' as React.ElementType).map(text => text.props.children).join(''))
     expect(actions()).toEqual(['Add', 'Add to taxi', 'Drop Player A'])
     await act(async () => screen.update(React.createElement(DropPlayerPickerModal, { ...props, onAdd: undefined })))
     expect(actions()).toEqual(['Add to taxi', 'Drop Player A'])
@@ -58,7 +59,7 @@ it.each([true, false])('describes the add destination accurately with active roo
     const text = screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
     expect(text).toContain(canAddActive ? 'Choose where to add this player.' : 'Roster full')
     if (canAddActive) expect(text).not.toContain('Roster full')
-    await act(async () => screen.root.findAllByType('Pressable' as React.ElementType).find(node => node.props.accessibilityLabel === 'Add to taxi')!.props.onPress())
+    await act(async () => press(pressables(screen.root).find(node => labelOf(node) === 'Add to taxi')!))
     expect(taxi).toHaveBeenCalledOnce()
     expect(add).not.toHaveBeenCalled()
 })
@@ -90,8 +91,8 @@ it('labels Taxi drops and offers replacement when Active cannot accept the picku
         destinations: () => ({ active: false, taxi: true, ir: false }),
     })) })
     expect(JSON.stringify(screen.toJSON())).toContain('Taxi')
-    const buttons = screen.root.findAllByType('Pressable' as React.ElementType)
-    expect(buttons.find(node => node.props.accessibilityLabel === 'Drop Taxi A')!.props.disabled).toBe(true)
-    await act(async () => buttons.find(node => node.props.accessibilityLabel === 'Drop Taxi A and add to Taxi')!.props.onPress())
+    const buttons = pressables(screen.root)
+    expect(buttons.find(node => labelOf(node) === 'Drop Taxi A')!.props.disabled).toBe(true)
+    await act(async () => press(buttons.find(node => labelOf(node) === 'Drop Taxi A and add to Taxi')!))
     expect(drop).toHaveBeenCalledExactlyOnceWith(taxi, 'taxi')
 })
