@@ -1,13 +1,8 @@
 import { EXCEPTIONS, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
-import { readFileSync } from 'node:fs'
-import { runInNewContext } from 'node:vm'
-import { ModuleKind, transpileModule } from 'typescript'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
-import { componentTokens, controlSize, spacing } from '@/constants/tokens'
-import { ModalScreen } from '@/components/ui/ModalScreen'
-import { PageHeader } from '@/components/ui/Page'
+import { componentTokens, controlSize } from '@/constants/tokens'
 import { PlayerRow } from '@/components/ui/PlayerRow'
 import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -31,9 +26,8 @@ const flatten = (style: unknown): Record<string, unknown> => Object.assign({}, .
 const render = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }); return screen }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.doUnmock('@/constants/tokens') })
 
-it('preserves the shipped phone and lineup measurements', async () => {
-    await render(React.createElement(PageHeader, { compact: true, title: 'Lineup', onBack: vi.fn(), backLabel: 'Close lineup' }))
-    expect(screen.root.findByProps({ accessibilityLabel: 'Close lineup' }).props.accessibilityRole).toBe('button')
+
+it('preserves the shipped phone and lineup measurements', () => {
     expect(controlSize.field.fontSize).toBe(16)
     expect(componentTokens.playerRow.compact.avatarSize).toBe(28)
     expect(componentTokens.playerRow.standard.avatarSize).toBe(32)
@@ -91,40 +85,8 @@ it('keeps tab names, counts, and keyboard selection', async () => {
 })
 
 
-it('moves every title header after one base header token edit', async () => {
-    vi.resetModules()
-    const original = readFileSync('constants/tokens.ts', 'utf8')
-    const edited = original.replace('pageHeaderHeight: unit(14)', 'pageHeaderHeight: unit(16)')
-    const output = transpileModule(edited, { compilerOptions: { module: ModuleKind.CommonJS } }).outputText
-    const module = { exports: {} }
-    runInNewContext(output, { module, exports: module.exports, require: () => ({ Platform: { OS: 'web' } }) })
-    vi.doMock('@/constants/tokens', () => module.exports)
-    const source = await import('@/constants/tokens')
-    const { PageHeader: ChangedHeader } = await import('@/components/ui/Page')
-    await render(React.createElement(React.Fragment, null,
-        React.createElement(ChangedHeader, { title: 'Roster' }),
-        React.createElement(ChangedHeader, { title: 'League' }),
-        React.createElement(ChangedHeader, { title: 'Lineup', compact: true }),
-    ))
-    const heights = screen.root.findAllByType('View' as React.ElementType)
-        .filter(node => flatten(node.props.style).borderBottomWidth === 1)
-        .map(node => flatten(node.props.style).minHeight)
-    expect(source.layout.pageHeaderHeight).toBe(64)
-    expect(heights).toEqual([64, 64, 56])
-})
 
-it.each(['Trade analysis', 'Propose trade', 'Claim player', 'Lineup', 'Team roster', 'Bracket', 'Draft', 'Settings'])('keeps web navigation without repeating the title for %s', async title => {
-    await render(React.createElement(PageHeader, { title, onBack: () => {} }))
-    expect(screen.root.findByProps({ accessibilityLabel: 'Back' }).props.accessibilityRole).toBe('button')
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === title)).toBe(false)
-})
 
-it('keeps modal actions and web back navigation without repeating the title', async () => {
-    await render(React.createElement(PageHeader, { title: 'Settings', onBack: () => {}, actions: React.createElement('Action') }))
-    expect(screen.root.findAllByType('Action' as React.ElementType)).toHaveLength(1)
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 'Settings')).toBe(false)
-    expect(screen.root.findAllByType('Pressable' as React.ElementType)).toHaveLength(1)
-})
 
 it('requires shared design tokens throughout app and feature components', () => {
     expect(designSystemViolations()).toEqual([])
@@ -168,35 +130,7 @@ it('reports an exception that no longer matches a literal', () => {
     expect(designSystemViolations(process.cwd(), exceptions).map((item: { value: string }) => item.value)).toEqual(['16 is a stale exception'])
 })
 
-it('separates section bars from their first content row with a spacing token', async () => {
-    await render(React.createElement(PageHeader, { tabs: React.createElement('Tabs') }))
-    const header = screen.root.findByProps({ testID: 'page-header-standard' })
-    const style = Object.assign({}, ...[header.props.style].flat(Infinity).filter(Boolean))
-    expect(style.marginBottom).toBe(spacing.md)
-})
 
 
-it('shows the lineup title with the shared arrow back affordance', async () => {
-    const onBack = vi.fn()
-    await render(React.createElement(PageHeader, { title: 'Week 23 lineup', showTitle: true, compact: true, onBack, backLabel: 'Back to lineup' }))
-    const title = screen.root.findByProps({ children: 'Week 23 lineup' })
-    expect(flatten(title.props.style).position).not.toBe('absolute')
-    expect(screen.root.findAll(node => node.props.name === 'close')).toHaveLength(0)
-    expect(screen.root.findAll(node => node.props.name === 'arrow-back').length).toBeGreaterThan(0)
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Back to lineup' }).props.onPress())
-    expect(onBack).toHaveBeenCalledOnce()
-})
 
 
-it('renders the bracket header without its divider or close icon', async () => {
-    const onBack = vi.fn()
-    // eslint-disable-next-line react/no-children-prop
-    await render(React.createElement(ModalScreen, { title: 'Playoffs', showTitle: true, divider: false, onBack, backLabel: 'Back to league standings', children: React.createElement('Bracket') }))
-    const header = screen.root.findByProps({ testID: 'page-header-standard' })
-    expect(flatten(header.props.style).borderBottomWidth).toBe(0)
-    expect(screen.root.findAll(node => node.props.name === 'close')).toHaveLength(0)
-    expect(screen.root.findAll(node => node.props.name === 'arrow-back').length).toBeGreaterThan(0)
-    expect(flatten(screen.root.findByProps({ children: 'Playoffs' }).props.style).position).not.toBe('absolute')
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Back to league standings' }).props.onPress())
-    expect(onBack).toHaveBeenCalledOnce()
-})

@@ -58,3 +58,22 @@
 :where(.button:disabled) {
     cursor: default;
 }
+
+/* react-native-web's Text numberOfLines={1}. Compose after `text`. */
+:where(.oneLine) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    overflow-wrap: normal;
+}
+
+/* Present for assistive technology, invisible on screen (srOnly in constants/tokens.ts). */
+:where(.srOnly) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: calc(-1 * var(--pancake-border-thin));
+    overflow: hidden;
+    opacity: 0;
+}
