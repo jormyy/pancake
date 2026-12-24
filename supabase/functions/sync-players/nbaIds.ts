@@ -73,7 +73,7 @@ export async function prepareEspnIdentities(records: Parameters<typeof corrobora
   return { data, linked }
 }
 
-export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise<{ mapped: number; merged: number; failures: string[]; roster: { provider_id: string; nba_team: string }[]; rosterGaps: string[]; draftsUpdated: number; draftUnlisted: string[] }> {
+export async function syncNBAIds(now = new Date(), prepared?: NbaIndex, espnListed: { espn_id: string; jersey: string | null }[] = []): Promise<{ mapped: number; merged: number; failures: string[]; roster: { provider_id: string; nba_team: string }[]; rosterGaps: string[]; draftsUpdated: number; draftUnlisted: string[] }> {
   console.log('[sync-players] Syncing NBA person IDs from CDN index...')
 
   const data = prepared ?? await fetchNbaIndex()
@@ -182,22 +182,31 @@ export async function syncNBAIds(now = new Date(), prepared?: NbaIndex): Promise
     }
   }
 
+  // Jersey numbers stay text: 0 and 00 are different numbers.
+  const isJersey = (value: string) => /^\d{1,2}$/.test(value)
   const jerseyIndex = headers.indexOf('JERSEY_NUMBER')
-  const jerseys = new Map<string, string>()
+  const indexJerseys = new Map<string, string>()
   if (jerseyIndex >= 0) {
     for (const row of rows) {
       const jersey = String(row[jerseyIndex] ?? '').trim()
-      if (row[statusIdx] === 1 && /^\d{1,2}$/.test(jersey)) jerseys.set(String(row[pidIdx]), jersey)
+      if (row[statusIdx] === 1 && isJersey(jersey)) indexJerseys.set(String(row[pidIdx]), jersey)
     }
   }
-  if (jerseys.size > 0) {
-    const current = await fetchAllPlayers<{ id: string; nba_id: string | null; jersey_number: string | null }>(supabase, 'id, nba_id, jersey_number')
+  const espnJerseys = new Map<string, string>()
+  for (const { espn_id, jersey } of espnListed) {
+    if (jersey && isJersey(jersey)) espnJerseys.set(espn_id, jersey)
+  }
+  if (indexJerseys.size > 0 || espnJerseys.size > 0) {
+    const current = await fetchAllPlayers<{ id: string; espn_id: string | null; nba_id: string | null; jersey_number: string | null }>(supabase, 'id, espn_id, nba_id, jersey_number')
     for (const player of current) {
-      const jersey = player.nba_id ? jerseys.get(player.nba_id) : undefined
+      // ESPN wins: the NBA index keeps a player's old number long after it changes.
+      const espn = player.espn_id ? espnJerseys.get(player.espn_id) : undefined
+      const jersey = espn ?? (player.nba_id ? indexJerseys.get(player.nba_id) : undefined)
       if (!jersey || player.jersey_number === jersey) continue
-      const { error } = await supabase.from('players').update({ jersey_number: jersey })
-        .eq('id', player.id).eq('nba_id', player.nba_id!)
-      if (error) failures.push(`NBA jersey ${player.id}: ${error.message}`)
+      // The second filter skips a row relinked to another identity since it was read.
+      const { error } = await supabase.from('players').update({ jersey_number: jersey }).eq('id', player.id)
+        .eq(espn ? 'espn_id' : 'nba_id', (espn ? player.espn_id : player.nba_id)!)
+      if (error) failures.push(`jersey ${player.id}: ${error.message}`)
     }
   }
 

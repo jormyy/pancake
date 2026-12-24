@@ -25,7 +25,7 @@ serveInternal('sync-players', async (req) => {
     const prepared = listing ? await prepareEspnIdentities(listing.records) : null
     const imported = listing ? await importPlayersFromEspn(listing) : await syncPlayers()
 
-    const nbaIds = await syncNBAIds(new Date(), prepared?.data)
+    const nbaIds = await syncNBAIds(new Date(), prepared?.data, listing?.records)
     const players = await releaseEspnOmissions(imported, nbaIds.failures)
     const cycle = imported.listing ? await completeRosterCycle(imported.listing.records, imported.listing.gaps, [...imported.failures, ...nbaIds.failures], nbaIds, startedAt) : { released: 0, failure: null }
     players.released += cycle.released

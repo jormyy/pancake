@@ -19,7 +19,7 @@ import { useRouter } from '@/lib/navigation'
 
 import { EmptyState } from '@/components/EmptyState'
 import { ItemSeparator } from '@/components/ItemSeparator'
-import { Button, Card, ErrorBanner, Input, SegmentedControl } from '@/components/ui'
+import { Button, Card, ErrorBanner, FilterSelect, Input, SegmentedControl } from '@/components/ui'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { usePageMetrics } from '@/components/ui/Page'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
@@ -37,6 +37,7 @@ import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cach
 
 type DynastySection = 'rankings' | 'news'
 const EMPTY_NEWS: DynastyNewsItem[] = []
+const ALL_TEAMS = 'all'
 const DYNASTY_NEWS_CACHE_PREFIX = 'pancake:dynasty-news:v1:'
 
 const dynastyNewsCacheKey = (userId?: string, memberId?: string, leagueId?: string) =>
@@ -141,6 +142,34 @@ export function DynastyHub({ section }: { section: DynastySection }) {
         scoringSettings: currentLeague?.scoring_settings,
         teamCount: Math.max(4, decisionMembers?.length ?? 12),
     })
+    const [teamId, setTeamId] = useState(ALL_TEAMS)
+    // An id picked in another league matches no member here, which reads as all teams.
+    const team = decisionMembers?.find((member) => member.id === teamId)
+    const teamName = team?.team_name ?? 'Unnamed team'
+    const teamOptions = useMemo(() => [
+        { key: ALL_TEAMS, label: 'All teams' },
+        ...[...(decisionMembers ?? [])]
+            .sort((left, right) => Number(right.id === current?.id) - Number(left.id === current?.id))
+            .map((member) => {
+                const name = member.team_name ?? 'Unnamed team'
+                return { key: member.id, label: member.id === current?.id ? `${name} (you)` : name }
+            }),
+    ], [current?.id, decisionMembers])
+    const { data: teamPlayerIds, error: teamError, refresh: refreshTeam } = useFocusAsyncData(
+        () => team && currentLeague ? getMyDynastyNewsPlayerIds(team.id, currentLeague.id) : Promise.resolve([]),
+        [team?.id, currentLeague?.id, user?.id],
+        { staleMs: 5 * 60_000, enabled: section === 'rankings' && Boolean(team) },
+    )
+    const shownPlayers = useMemo(() => {
+        if (!team) return rankings.players
+        const rostered = new Set(teamPlayerIds ?? [])
+        return rankings.players.filter((player) => player.playerId != null && rostered.has(player.playerId))
+    }, [rankings.players, team, teamPlayerIds])
+    const teamLoading = Boolean(team) && !teamPlayerIds && !teamError
+    // A search narrows the list too, so the count is only the team's own gap without one.
+    const unlistedCount = team && teamPlayerIds && !rankings.loading && !rankings.query.trim()
+        ? teamPlayerIds.length - shownPlayers.length
+        : 0
     const handleOpenRankedPlayer = useCallback((player: DynastyRankPlayer) => {
         if (player.playerId) router.push(`/player/${player.playerId}`)
     }, [router])
@@ -154,7 +183,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const rankingView = rankings.view
     useEffect(() => {
         rankingListRef.current?.scrollToOffset({ offset: 0, animated: false })
-    }, [rankingView])
+    }, [rankingView, team?.id])
     const cachedNews = readPersistentCache<DynastyNewsCache>(dynastyNewsCacheKey(user?.id, current?.id, currentLeague?.id)) ?? undefined
     const { data: newsData, loading: newsLoading, error: newsError, refresh: refreshNews } = useFocusAsyncData(
         async () => {
@@ -180,8 +209,19 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const myNewsPlayerIds = useMemo(() => new Set(rosterPlayerIds ?? []), [rosterPlayerIds])
     const activeNewsHydrated = activeNews.length > 0 || (!newsLoading && !newsError && newsFeedReady(newsData, feed))
     const emptyNewsMessage = feed === 'my-news' ? 'No news for your players.' : 'No dynasty news yet.'
+    const searchText = rankings.query.trim()
+    const emptyRankings = rankings.loading || teamLoading || (team && teamError && !teamPlayerIds)
+        ? null
+        : searchText
+            ? <EmptyState message={team ? `No players on ${teamName} match "${searchText}".` : `No ranked players match "${searchText}".`} actionLabel="Clear search" onAction={() => rankings.setQuery('')} fullScreen={false} />
+            : <EmptyState message={team ? `No ${teamName} players in this view.` : 'No ranked players in this view.'} fullScreen={false} />
     const rankingFooter = (
         <View>
+            {unlistedCount > 0 ? (
+                <Text style={styles.unlistedText}>
+                    {unlistedCount === 1 ? '1 rostered player is not in this view.' : `${unlistedCount} rostered players are not in this view.`}
+                </Text>
+            ) : null}
             {rankings.loadMoreError ? (
                 <Pressable style={styles.footerRetry} onPress={() => void rankings.retryLoadMore()} accessibilityRole="button" accessibilityLabel="Retry rankings">
                     <MaterialIcons name="refresh" size={controlSize.icon.sm} color={colors.primaryDark} />
@@ -221,7 +261,19 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 accessibilityLabel="Search dynasty rankings"
                                 containerStyle={styles.searchField}
                             />
+                            {decisionMembers?.length ? (
+                                <View style={styles.teamFilter}>
+                                    <FilterSelect
+                                        label="League team"
+                                        variant="chip"
+                                        value={team ? team.id : ALL_TEAMS}
+                                        options={teamOptions}
+                                        onChange={setTeamId}
+                                    />
+                                </View>
+                            ) : null}
                         </View>
+                        {team && teamError ? <ErrorBanner message={`Could not load the ${teamName} roster. Tap to retry.`} onRetry={() => void refreshTeam()} /> : null}
                         {rankings.error && rankings.players.length > 0 ? <ErrorBanner message="Rankings could not refresh. Tap to retry." onRetry={() => void rankings.refresh()} /> : null}
                         <DeferredContent ready={!rankings.loading || rankings.players.length > 0 || Boolean(rankings.error)}>
                         {rankings.error && rankings.players.length === 0 ? (
@@ -233,20 +285,16 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                             </View>
                         ) : (
                             <Card padding="none" elevated="none" style={styles.rankingCard}>
-                                <SectionBand label="Dynasty rankings" detail={<Text style={styles.bandDetail} numberOfLines={1}>{rankings.players.length}</Text>} />
+                                <SectionBand label="Dynasty rankings" detail={<Text style={styles.bandDetail} numberOfLines={1}>{shownPlayers.length}</Text>} />
                                 <FlashList
                                     ref={rankingListRef}
                                     style={styles.list}
-                                    data={rankings.players}
+                                    data={shownPlayers}
                                     keyExtractor={(player) => player.rankingId}
                                     ItemSeparatorComponent={ItemSeparator}
-                                    contentContainerStyle={rankings.players.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
+                                    contentContainerStyle={shownPlayers.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
                                     renderItem={renderRankingRow}
-                                    ListEmptyComponent={rankings.loading
-                                        ? null
-                                        : rankings.query.trim()
-                                            ? <EmptyState message={`No ranked players match "${rankings.query.trim()}".`} actionLabel="Clear search" onAction={() => rankings.setQuery('')} fullScreen={false} />
-                                        : <EmptyState message="No ranked players in this view." fullScreen={false} />}
+                                    ListEmptyComponent={emptyRankings}
                                     ListFooterComponent={rankingFooter}
                                     onEndReached={rankings.loadMore}
                                     onEndReachedThreshold={0.4}
@@ -321,6 +369,8 @@ const styles = StyleSheet.create({
         gap: spacing.lg,
     },
     searchField: { flex: 1, maxWidth: 420 },
+    teamFilter: { flexShrink: 0, maxWidth: '45%' },
+    unlistedText: { ...textStyles.meta, padding: spacing.md, textAlign: 'center' },
     searchRow: {
         flexDirection: 'row',
         alignItems: 'center',
