@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { LeaguePlayoffs } from '@/components/league/LeaguePlayoffs'
 import type { StandingRow } from '@/lib/scoring'
+import { findByLabel, textHosts } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({ getBracket: vi.fn() }))
 
@@ -28,7 +29,7 @@ const matchup = (id: string, homeName: string, awayName: string, week: number, e
     homeId: 'member', homeName, homePoints, awayId: 'other', awayName, awayPoints, winnerId: null, isFinalized,
 })
 
-const texts = (screen: ReactTestRenderer) => screen.root.findAllByType('Text' as React.ElementType).map(node => (node.children as unknown[]).join(''))
+const texts = (screen: ReactTestRenderer) => textHosts(screen.root).map(node => (node.children as unknown[]).join(''))
 
 it('shows each round once and one single-line row per matchup', async () => {
     state.getBracket.mockResolvedValue({
@@ -45,8 +46,8 @@ it('shows each round once and one single-line row per matchup', async () => {
         expect(screen.root.findAllByProps({ children: 'Weeks 20–21' })).toHaveLength(0)
         expect(screen.root.findAllByProps({ children: 'Championship · Week 22' })).toHaveLength(1)
         expect(screen.root.findAllByType('Badge' as React.ElementType).map(node => node.props.label)).toEqual(['Live', 'Upcoming'])
-        expect(screen.root.findByProps({ accessibilityLabel: 'Open Owls versus Foxes' })).toBeTruthy()
-        expect(screen.root.findByProps({ accessibilityLabel: 'Open Hawks versus Jays' })).toBeTruthy()
+        expect(findByLabel(screen.root, 'Open Owls versus Foxes')).toBeTruthy()
+        expect(findByLabel(screen.root, 'Open Hawks versus Jays')).toBeTruthy()
         const all = texts(screen)
         expect(all).toContain('112.4 – 98.2')
         expect(all.filter(text => text.includes('Weeks 20–21'))).toHaveLength(1)

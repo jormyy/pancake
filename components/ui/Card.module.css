@@ -1,0 +1,15 @@
+.card {
+    composes: view from './base.module.css';
+    border-color: var(--pancake-border-light);
+}
+
+.pressable {
+    composes: button from './base.module.css';
+}
+
+/* react-native-web reports hover only for a mouse. */
+@media (hover: hover) {
+    .pressable:hover { border-color: var(--pancake-border); }
+}
+
+.pressable:active { opacity: var(--pancake-pressed-opacity); }

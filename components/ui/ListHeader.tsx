@@ -1,22 +1,19 @@
-import type { ComponentProps } from 'react'
-import { View, StyleSheet } from 'react-native'
-import { borderWidth, colors, componentTokens } from '@/constants/tokens'
+import type { ReactNode } from 'react'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './ListHeader.module.css'
 
-type Props = ComponentProps<typeof View> & { interactive?: boolean }
-
-export function ListHeader({ children, interactive = false, style, ...props }: Props) {
-    return <View {...props} style={[styles.row, interactive && styles.interactive, style]}>{children}</View>
+type Props = {
+    children?: ReactNode
+    interactive?: boolean
+    /** A React Native style from a caller that has not converted yet. */
+    style?: Parameters<typeof domStyle>[0]
+    testID?: string
+    role?: string
+    'aria-label'?: string
+    accessibilityLabel?: string
 }
 
-const styles = StyleSheet.create({
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: componentTokens.listHeader.minHeight,
-        paddingHorizontal: componentTokens.listHeader.paddingHorizontal,
-        backgroundColor: componentTokens.listHeader.backgroundColor,
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.borderLight,
-    },
-    interactive: { minHeight: componentTokens.segmentedControl.minHeight },
-})
+export function ListHeader({ children, interactive = false, style, testID, role, accessibilityLabel, 'aria-label': ariaLabel }: Props) {
+    return <div data-testid={testID} role={role} aria-label={ariaLabel ?? accessibilityLabel} className={cx(styles.row, interactive && styles.interactive)} style={domStyle(style)}>{children}</div>
+}

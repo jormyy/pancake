@@ -824,6 +824,8 @@ export function scaleVariables(): Record<string, string> {
     flatten('layout', layout)
     flatten('badge', componentTokens.badge)
     flatten('player-row', componentTokens.playerRow)
+    flatten('table', table)
+    flatten('section-band', componentTokens.sectionBand)
     return vars
 }
 

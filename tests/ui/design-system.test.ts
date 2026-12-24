@@ -22,7 +22,6 @@ vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer
-const flatten = (style: unknown): Record<string, unknown> => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
 const render = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }); return screen }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.doUnmock('@/constants/tokens') })
 
@@ -49,10 +48,12 @@ it('keeps action bands and sortable headers at the minimum target size', async (
         React.createElement(SectionBand, { label: 'Starters', variant: 'action', detail: 'Auto-set' }),
         React.createElement(ListHeader, { interactive: true }, 'Sort by points'),
     ))
-    const rows = screen.root.findAllByType('View' as React.ElementType)
-    expect(flatten(rows[0].props.style).minHeight).toBeGreaterThanOrEqual(44)
-    expect(flatten(rows[2].props.style).minHeight).toBeGreaterThanOrEqual(44)
-    expect(rows[0].props.accessibilityLabel).toBe('Starters')
+    const [band, header] = screen.root.findAllByType('div' as React.ElementType).filter(node => /\b(band|row)\b/.test(node.props.className))
+    expect(band.props.className).toContain('action')
+    expect(header.props.className).toContain('interactive')
+    expect(componentTokens.sectionBand.actionHeight).toBeGreaterThanOrEqual(44)
+    expect(controlSize.minTouch).toBeGreaterThanOrEqual(44)
+    expect(band.props['aria-label']).toBe('Starters')
 })
 
 it('retains badge labels and allows enlarged text to increase its height', async () => {
@@ -66,7 +67,7 @@ it('retains badge labels and allows enlarged text to increase its height', async
 
 it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats %s with integer=%s as %s', async (value, integer, expected) => {
     await render(React.createElement(StatCell, { value, integer }))
-    expect(screen.root.findByType('Text' as React.ElementType).props.children).toBe(expected)
+    expect(screen.root.findByType('span' as React.ElementType).props.children).toBe(expected)
 })
 
 it('requires shared design tokens throughout app and feature components', () => {

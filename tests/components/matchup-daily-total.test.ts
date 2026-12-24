@@ -6,6 +6,7 @@ import { matchupDailyTotal } from '@/lib/matchup-daily-total'
 import { colors, layout, radii } from '@/constants/tokens'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
+import { findAllByTestId, findByTestId, textHosts } from '../helpers/host-tree'
 
 vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
@@ -60,7 +61,7 @@ const props = (): React.ComponentProps<typeof MatchupLineupView> => ({
     teamMatchups: new Map(), statColumns: null, onOpenDetails: vi.fn(), onOpenPlayer: vi.fn(),
     capacity: { bench: 1, ir: 0, taxi: 0 }, compact: true, dense: true,
 })
-const totals = () => ['left', 'right'].map(side => screen.root.findByProps({ testID: `matchup-daily-total-${side}` }).props.children)
+const totals = () => ['left', 'right'].map(side => findByTestId(screen.root, `matchup-daily-total-${side}`).props.children)
 const flatStyle = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
 const sectionStyles = () => screen.root.findAllByType('View' as React.ElementType)
     .map(node => flatStyle(node.props.style))
@@ -68,9 +69,9 @@ const sectionStyles = () => screen.root.findAllByType('View' as React.ElementTyp
 
 it('puts one band after the starters and before the bench, with matching row totals', async () => {
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
-    expect(screen.root.findAllByProps({ testID: 'matchup-daily-total' })).toHaveLength(1)
+    expect(findAllByTestId(screen.root, 'matchup-daily-total')).toHaveLength(1)
     expect(totals()).toEqual(['24', '-2'])
-    const texts = screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const texts = textHosts(screen.root).map(node => node.props.children)
     expect(texts.indexOf('Daily Total')).toBeGreaterThan(texts.indexOf('Out'))
     expect(texts.indexOf('Daily Total')).toBeLessThan(texts.indexOf('Bench'))
     expect(texts).toContain('16')
@@ -95,7 +96,7 @@ it('updates both sides with score revisions, selected-day data, and starter move
 })
 
 it('hides lineup slot counts when viewing another team', async () => {
-    const counts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).filter(text => typeof text === 'string' && /^\d+\/\d+$/.test(text))
+    const counts = () => textHosts(screen.root).map(node => node.props.children).filter(text => typeof text === 'string' && /^\d+\/\d+$/.test(text))
     await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
     expect(counts().length).toBeGreaterThan(0)
     await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), hideSlotCounts: true })))

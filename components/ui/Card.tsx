@@ -1,6 +1,8 @@
-import { type ReactNode } from 'react'
-import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native'
-import { colors, elevation, motion, radii, spacing, type ElevationLevel } from '@/constants/tokens'
+import { type CSSProperties, type ReactNode } from 'react'
+import { colors, radii, shadows, spacing, type ElevationLevel } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './Card.module.css'
 
 type CardSurface = 'card' | 'screen' | 'muted' | 'subtle'
 
@@ -12,7 +14,8 @@ type Props = {
     padding?: keyof typeof spacing | number
     radius?: keyof typeof radii
     onPress?: () => void
-    style?: StyleProp<ViewStyle>
+    /** A React Native style from a caller that has not converted yet. */
+    style?: Parameters<typeof domStyle>[0]
     accessibilityLabel?: string
 }
 
@@ -23,21 +26,19 @@ const SURFACE_BG: Record<CardSurface, string> = {
     subtle: colors.bgSubtle,
 }
 
-type PressableState = { hovered?: boolean; pressed?: boolean }
+const BASE_STYLE_CACHE = new Map<string, CSSProperties>()
 
-const BASE_STYLE_CACHE = new Map<string, StyleProp<ViewStyle>>()
-
-function cachedCardBase(surface: CardSurface, elevated: ElevationLevel, bordered: boolean, pad: number, radius: keyof typeof radii): StyleProp<ViewStyle> {
+function cachedCardBase(surface: CardSurface, elevated: ElevationLevel, bordered: boolean, pad: number, radius: keyof typeof radii): CSSProperties {
     const key = `${surface}:${elevated}:${bordered ? 1 : 0}:${pad}:${radius}`
     let cached = BASE_STYLE_CACHE.get(key)
     if (!cached) {
-        const dynamic: ViewStyle = {
+        cached = {
             backgroundColor: SURFACE_BG[surface],
             borderWidth: bordered ? 1 : 0,
             borderRadius: radii[radius],
             padding: pad,
+            ...(elevated !== 'none' ? { boxShadow: shadows[elevated] } : null),
         }
-        cached = elevated !== 'none' ? [styles.base, dynamic, elevation(elevated) as ViewStyle] : [styles.base, dynamic]
         BASE_STYLE_CACHE.set(key, cached)
     }
     return cached
@@ -56,33 +57,16 @@ export function Card({
 }: Props) {
     const pad = typeof padding === 'number' ? padding : spacing[padding]
     const cached = cachedCardBase(surface, elevated, bordered, pad, radius)
-    const base: StyleProp<ViewStyle> = style ? [cached, style] : cached
+    const extra = domStyle(style)
+    const base = extra ? { ...cached, ...extra } : cached
 
     if (onPress) {
         return (
-            <Pressable
-                onPress={onPress}
-                accessibilityRole="button"
-                accessibilityLabel={accessibilityLabel}
-                style={({ hovered, pressed }: PressableState) => [
-                    base,
-                    hovered && styles.hover,
-                    pressed && styles.pressed,
-                ]}
-            >
+            <button type="button" onClick={onPress} aria-label={accessibilityLabel} className={cx(styles.card, styles.pressable)} style={base}>
                 {children}
-            </Pressable>
+            </button>
         )
     }
 
-    return <View style={base}>{children}</View>
+    return <div className={styles.card} style={base}>{children}</div>
 }
-
-const styles = StyleSheet.create({
-    base: {
-        borderColor: colors.borderLight,
-        borderCurve: 'continuous',
-    },
-    hover: { borderColor: colors.border },
-    pressed: { opacity: motion.pressedOpacity },
-})

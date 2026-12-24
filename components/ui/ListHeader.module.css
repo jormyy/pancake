@@ -1,0 +1,11 @@
+.row {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-table-header-height);
+    padding: 0 var(--pancake-table-cell-pad-x);
+    background-color: var(--pancake-bg-subtle);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.interactive { min-height: var(--pancake-touch); }

@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeCardFrame, TradeEmptyRow, TradeOfferRow, TradeSectionRow } from '@/components/trades/TradeListRow'
+import { headingHosts, textHosts } from '../../helpers/host-tree'
 
 const cardProps: Record<string, unknown>[] = []
 
@@ -31,10 +32,10 @@ it('keeps a section band and its empty row inside one card', async () => {
             React.createElement(TradeEmptyRow, { item: { _type: 'empty', key: 'incoming-offers', message: 'No incoming offers.' } })))
     })
     const card = screen!.root.findByType(TradeCardFrame)
-    const texts = card.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const texts = textHosts(card).map(node => node.props.children)
     expect(texts).toContain('Incoming')
     expect(texts).toContain('No incoming offers.')
-    expect(card.findAllByProps({ accessibilityRole: 'header' })).toHaveLength(1)
+    expect(headingHosts(card)).toHaveLength(1)
 })
 
 it('renders a list trade as an embedded row inside the section card', async () => {
@@ -63,6 +64,6 @@ it('keeps a standalone band for the wide grid', async () => {
     await act(async () => {
         screen = create(React.createElement(TradeSectionRow, { item: { _type: 'header', label: 'League listings' }, standalone: true }))
     })
-    const texts = screen!.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const texts = textHosts(screen!.root).map(node => node.props.children)
     expect(texts).toContain('League listings')
 })
