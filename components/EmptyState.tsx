@@ -1,9 +1,10 @@
 import { ComponentProps } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { colors, controlSize, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, spacing } from '@/constants/tokens'
 import { Button } from '@/components/ui'
 import { PromptFrame } from '@/components/ui/PromptFrame'
+import { cx } from '@/lib/cx'
+import styles from './EmptyState.module.css'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
 
@@ -26,87 +27,46 @@ export function StatusEmptyState({ loading = false, message, description, access
     nativeID?: string
 }) {
     return (
-        <View
-            nativeID={nativeID}
-            role="status"
-            aria-live="polite"
-            aria-busy={loading ? true : undefined}
-            aria-label={accessibilityLabel}
-            accessibilityLabel={accessibilityLabel}
-            accessibilityLiveRegion="polite"
-            accessibilityState={{ busy: loading }}
-        >
-            <View style={styles.statusSlot}>{!loading ? <EmptyState message={message} description={description} fullScreen={false} /> : null}</View>
-        </View>
+        <div id={nativeID} className={styles.status} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={accessibilityLabel}>
+            <div className={styles.statusSlot}>{!loading ? <EmptyState message={message} description={description} fullScreen={false} /> : null}</div>
+        </div>
     )
 }
 
 export function EmptyState({ message, description, icon, actionLabel, onAction, fullScreen = true, framed, reserveCopy }: Props) {
     if (!fullScreen) {
         return (
-            <View style={styles.inline}>
-                <Text style={styles.inlineText}>{message}</Text>
-                {description ? <Text style={styles.description}>{description}</Text> : null}
+            <div className={styles.inline}>
+                <span className={styles.inlineText}>{message}</span>
+                {description ? <span className={styles.description}>{description}</span> : null}
                 {actionLabel && onAction ? <Button title={actionLabel} variant="outline" size="sm" onPress={onAction} /> : null}
-            </View>
+            </div>
         )
     }
 
     return (
         <PromptFrame fullScreen={fullScreen} framed={framed}>
             {icon ? (
-                <View style={styles.iconCircle}>
+                <div className={styles.iconCircle}>
                     <MaterialIcons name={icon} size={controlSize.icon.lg} color={colors.primary} />
-                </View>
+                </div>
             ) : null}
             {reserveCopy ? (
-                <View style={styles.reservedTitle}>
-                    <Text style={[styles.title, styles.copyMeasure]} aria-hidden accessibilityElementsHidden>{reserveCopy.message}</Text>
-                    <Text style={[styles.title, styles.copyOverlay]}>{message}</Text>
-                </View>
-            ) : <Text style={styles.title}>{message}</Text>}
+                <div className={styles.reserved}>
+                    <span className={cx(styles.title, styles.measure)} aria-hidden>{reserveCopy.message}</span>
+                    <span className={cx(styles.title, styles.overlay)}>{message}</span>
+                </div>
+            ) : <span className={styles.title}>{message}</span>}
             {description ? reserveCopy ? (
-                <View style={styles.reservedDescription}>
-                    <Text style={[styles.description, styles.copyMeasure]} aria-hidden accessibilityElementsHidden>{reserveCopy.description}</Text>
-                    <Text style={[styles.description, styles.copyOverlay]}>{description}</Text>
-                </View>
-            ) : <Text style={styles.description}>{description}</Text> : null}
+                <div className={styles.reservedDescription}>
+                    <span className={cx(styles.description, styles.measure)} aria-hidden>{reserveCopy.description}</span>
+                    <span className={cx(styles.description, styles.overlay)}>{description}</span>
+                </div>
+            ) : <span className={styles.description}>{description}</span> : null}
             {actionLabel && onAction ? (
-                <Button title={actionLabel} variant="outline" onPress={onAction} style={styles.action} />
+                <Button title={actionLabel} variant="outline" onPress={onAction} style={{ marginTop: spacing.sm }} />
             ) : null}
         </PromptFrame>
     )
 }
 
-const styles = StyleSheet.create({
-    statusSlot: { minHeight: 320 },
-    inline: { alignItems: 'center', paddingVertical: spacing.lg, gap: spacing.sm },
-    inlineText: { ...textStyles.body, color: colors.textMuted, textAlign: 'center' },
-    iconCircle: {
-        width: controlSize.minTouch,
-        height: controlSize.minTouch,
-        borderRadius: radii.full,
-        backgroundColor: colors.primaryLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: spacing.sm,
-    },
-    title: {
-        ...typeScale.row,
-        color: colors.textSecondary,
-        fontFamily: fontFamily.display,
-        fontWeight: fontWeight.black,
-        textAlign: 'center',
-    },
-    description: {
-        ...typeScale.body,
-        color: colors.textMuted,
-        textAlign: 'center',
-        maxWidth: 320,
-    },
-    reservedTitle: { width: '100%' },
-    reservedDescription: { width: '100%', maxWidth: 320 },
-    copyMeasure: { opacity: 0 },
-    copyOverlay: { position: 'absolute', top: spacing.none, left: spacing.none, right: spacing.none },
-    action: { marginTop: spacing.sm },
-})

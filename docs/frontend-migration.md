@@ -19,6 +19,12 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 - Keep a shared component's public props while its callers still use React Native. Replace a `style` prop with `className` only when no caller passes `style`; typecheck shows any that do.
 - State that must survive leaving a screen belongs in `useRememberedState` (`lib/view-memory.ts`), and scroll position in `useScrollRestoration` (`lib/scroll-restoration.ts`), because only the active route is mounted.
 
+- Compose `view`, `text` or `button` from `components/ui/base.module.css`. They reproduce react-native-web's View and Text defaults (flex column, no shrink, system font, `pre-wrap`), so a converted component keeps its measurements next to unconverted neighbors.
+
+## Checking visual parity
+
+Write a cases file in `tools/parity/cases/` and run `node tools/parity/run.mjs tools/parity/cases/Name.tsx`. It renders every case with the base version (`--base`, default `origin/main`) and the working-tree version side by side in Chromium with the real tokens and fonts, and fails on any differing pixel (`--tolerance` allows a share). Screenshots and diffs go to a temporary directory it prints.
+
 ## Testing a DOM component
 
 Add `// @vitest-environment happy-dom` at the top of a `.test.tsx` file and use `@testing-library/react` (add `@testing-library/user-event` with the first test that types or clicks). CSS Module class names are unscoped in tests, so `styles.card` renders as `card`. Existing react-test-renderer tests keep the default Node environment until their components convert.

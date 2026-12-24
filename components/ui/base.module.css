@@ -1,0 +1,57 @@
+/*
+ * Layout and text defaults matching react-native-web's View and Text, so converted components keep
+ * their measurements while their neighbors still render through react-native-web. Compose these
+ * into component classes: `composes: view from './base.module.css';`
+ */
+
+.view {
+    display: flex;
+    flex-direction: column;
+    flex-basis: auto;
+    flex-shrink: 0;
+    align-items: stretch;
+    align-content: flex-start;
+    position: relative;
+    box-sizing: border-box;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+    list-style: none;
+    text-decoration: none;
+    z-index: 0;
+}
+
+.text {
+    display: inline;
+    position: relative;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+    font-family: var(--pancake-font-system);
+    font-size: var(--pancake-font-size-2md);
+    text-align: start;
+    text-decoration: none;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+}
+
+/* A native button with the browser's control styling removed and View's layout. */
+.button {
+    composes: view;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.button:disabled {
+    cursor: default;
+}
