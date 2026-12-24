@@ -124,7 +124,7 @@ try {
       await check(`${timer}/${scenario}/paused`, async () => assert.equal(count('draft_on_clock'), scenario === 'after' ? 1 : 0))
       if (scenario === 'before' && timer === 60 && Deno.env.get('NOTIF_PAUSE_SKIP_CRON') !== '1') {
         await sql(`SELECT cron.alter_job(${minute.jobid},active:=true)`)
-        const run = Number(await sql(`SELECT COALESCE(max(runid),0) FROM cron.job_run_details WHERE jobid=${minute.jobid}`))
+        const run: number = Number(await sql(`SELECT COALESCE(max(runid),0) FROM cron.job_run_details WHERE jobid=${minute.jobid}`))
         const until = Date.now() + 65000
         while (Number(await sql(`SELECT COALESCE(max(runid),0) FROM cron.job_run_details WHERE jobid=${minute.jobid} AND end_time IS NOT NULL`)) <= run && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 250))
         assert.ok(Number(await sql(`SELECT COALESCE(max(runid),0) FROM cron.job_run_details WHERE jobid=${minute.jobid} AND end_time IS NOT NULL`)) > run, 'Real minute cron must run while paused')
