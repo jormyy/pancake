@@ -56,10 +56,11 @@ it('keeps action bands and sortable headers at the minimum target size', async (
 
 it('retains badge labels and allows enlarged text to increase its height', async () => {
     await render(React.createElement(Badge, { label: 'DTD', accessibilityLabel: 'Day-To-Day', inline: true }))
-    const badge = screen.root.findByType('View' as React.ElementType)
-    expect(badge.props.accessibilityLabel).toBe('Day-To-Day')
-    expect(flatten(badge.props.style).height).toBeUndefined()
-    expect(flatten(badge.props.style).minHeight).toBe(16)
+    const badge = screen.root.findByType('div' as React.ElementType)
+    expect(badge.props['aria-label']).toBe('Day-To-Day')
+    expect(badge.props.className).toContain('inline')
+    expect(badge.props.style.height).toBeUndefined()
+    expect(componentTokens.badge.inline.minHeight).toBe(16)
 })
 
 it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats %s with integer=%s as %s', async (value, integer, expected) => {

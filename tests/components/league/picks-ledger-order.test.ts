@@ -6,6 +6,7 @@ import { PicksBankList } from '@/components/league/LeaguePicksBank'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { storedDraftYear } from '@/lib/picks'
+import { borderWidth } from '@/constants/tokens'
 
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
@@ -87,7 +88,8 @@ it('separates years with a gap and rounds with a rule on a phone, each heavier t
         'year gap',
         '2028 Round 1', 'line', '2028 Round 1', 'line', '2028 Round 1',
     ])
-    const line = height(screen.root.findAllByType(ItemSeparator)[0].findByType('View' as React.ElementType))
+    expect(screen.root.findAllByType(ItemSeparator)[0].findByType('div' as React.ElementType).props.className).toContain('separator')
+    const line = borderWidth.thin
     const roundRule = height(screen.root.findByProps({ testID: 'pick-round-divider' }))
     const yearGap = height(screen.root.findByProps({ testID: 'pick-year-divider' }))
     expect(roundRule).toBeGreaterThan(line)

@@ -13,7 +13,6 @@ import { LeagueTradeHistory } from '@/components/league/LeagueTradeHistory'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
-import { colors, fontWeight } from '@/constants/tokens'
 import { storedDraftYear } from '@/lib/picks'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
@@ -126,7 +125,7 @@ describe('slot beside every pick', () => {
         )
     }
     const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
-    const slotNodes = () => screen.root.findAll(node => node.type === ('Text' as React.ElementType) && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
+    const slotNodes = () => screen.root.findAll(node => node.type === ('span' as React.ElementType) && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
     const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
     const shownText = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shownText(child)).join('')
 
@@ -136,7 +135,7 @@ describe('slot beside every pick', () => {
         expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj.\u00a01.04)'))
         for (const node of slots) {
             expect(node.parent?.type).toBe('Text')
-            expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+            expect(node.props.className).toBe('slot')
         }
         expect(spokenLabels()).toEqual(expect.arrayContaining([
             '2028 Round 1 (projected pick 4 of round 1)',
@@ -220,7 +219,7 @@ describe('slot beside every pick', () => {
         })) })
         const slots = slotNodes()
         expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)', '(2.07)'])
-        for (const node of slots) expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+        for (const node of slots) expect(node.props.className).toBe('slot')
         const line = slots[0].parent!
         expect(slots[1].parent).toBe(line)
         expect(shownText(line)).toBe('Received 2028 Round 1 (proj.\u00a01.04) (orig. B) · 2028 Round 2 (2.07) (orig. B) · $5 FAAB')
@@ -240,7 +239,7 @@ describe('slot beside every pick', () => {
         ] } })) })
         const slots = slotNodes()
         expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)', '(2.07)'])
-        for (const node of slots) expect(node.props.style).toEqual({ color: colors.textMuted, fontWeight: fontWeight.regular })
+        for (const node of slots) expect(node.props.className).toBe('slot')
         expect(slots.map(node => shownText(node.parent!))).toEqual(['2028 Round 1 (proj.\u00a01.04) · A', '2028 Round 2 (2.07) · A'])
         expect(slots.map(node => node.parent!.props.accessibilityLabel)).toEqual(['2028 Round 1 (projected pick 4 of round 1) · A', '2028 Round 2 (pick 7 of round 2) · A'])
         expect(text()).toContain('2029 Round 1 · B')

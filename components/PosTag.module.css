@@ -1,0 +1,14 @@
+.pill {
+    composes: view from './ui/base.module.css';
+    min-height: var(--pancake-badge-position-min-height);
+    padding: var(--pancake-badge-position-padding-vertical) var(--pancake-badge-position-padding-horizontal);
+    border-radius: var(--pancake-badge-position-border-radius);
+}
+
+.label {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-badge-position-label-font-size);
+    line-height: var(--pancake-badge-position-label-line-height);
+    letter-spacing: var(--pancake-badge-position-label-letter-spacing);
+    font-weight: var(--pancake-weight-black);
+}

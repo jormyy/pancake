@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
+import { textHosts } from '../../helpers/host-tree'
 
 vi.mock('@/components/ui', () => ({ Button: 'Button' }))
 
@@ -13,7 +14,7 @@ afterEach(async () => {
     screen = null
 })
 
-const texts = () => screen!.root.findAllByType('Text' as React.ElementType)
+const texts = () => textHosts(screen!.root)
     .map(node => React.Children.toArray(node.props.children).join(''))
 const button = () => screen!.root.findAllByType('Button' as React.ElementType)[0]
 

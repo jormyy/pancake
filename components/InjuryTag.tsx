@@ -1,6 +1,6 @@
 import { memo } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { colors, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './InjuryTag.module.css'
 
 export function injuryTagKind(status: string | null | undefined): 'out' | 'ir' | 'dtd' | null {
     if (!status) return null
@@ -13,21 +13,10 @@ export function injuryTagKind(status: string | null | undefined): 'out' | 'ir' |
 
 const LARGE_AVATAR = 48
 
-const baseTag = { ...typeScale.micro, fontWeight: fontWeight.extrabold, color: colors.textWhite, paddingHorizontal: spacing.xxs, borderRadius: radii.sm, overflow: 'hidden' as const }
-const largeTag = { ...baseTag, ...typeScale.caption, paddingHorizontal: spacing.xs }
-
-const styles = StyleSheet.create({
-    anchor: { position: 'absolute', left: spacing.none, right: spacing.none, bottom: -spacing.xs, alignItems: 'center' },
-    out: { ...baseTag, backgroundColor: colors.injuryTagOut },
-    outLarge: { ...largeTag, backgroundColor: colors.injuryTagOut },
-    dtd: { ...baseTag, backgroundColor: colors.injuryTagDtd },
-    dtdLarge: { ...largeTag, backgroundColor: colors.injuryTagDtd },
-})
-
 const TAGS = {
-    out: { text: 'OUT', label: 'Out', style: styles.out, largeStyle: styles.outLarge },
-    ir: { text: 'IR', label: 'Injured reserve', style: styles.out, largeStyle: styles.outLarge },
-    dtd: { text: 'DTD', label: 'Day-To-Day', style: styles.dtd, largeStyle: styles.dtdLarge },
+    out: { text: 'OUT', label: 'Out', tone: styles.out },
+    ir: { text: 'IR', label: 'Injured reserve', tone: styles.out },
+    dtd: { text: 'DTD', label: 'Day-To-Day', tone: styles.dtd },
 } as const
 
 export const InjuryTag = memo(function InjuryTag({ status, avatarSize }: { status: string | null | undefined; avatarSize: number }) {
@@ -35,10 +24,10 @@ export const InjuryTag = memo(function InjuryTag({ status, avatarSize }: { statu
     if (!kind) return null
     const tag = TAGS[kind]
     return (
-        <View style={styles.anchor} pointerEvents="none">
-            <Text testID="injury-tag" accessibilityLabel={tag.label} style={avatarSize >= LARGE_AVATAR ? tag.largeStyle : tag.style}>
+        <div className={styles.anchor}>
+            <span data-testid="injury-tag" aria-label={tag.label} className={cx(styles.tag, avatarSize >= LARGE_AVATAR && styles.large, tag.tone)}>
                 {tag.text}
-            </Text>
-        </View>
+            </span>
+        </div>
     )
 })

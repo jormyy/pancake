@@ -10,6 +10,7 @@ import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registr
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
+import { labelOf } from '@/tests/helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn(), cancel: vi.fn(), edit: vi.fn(), reorder: vi.fn(), viewRead: vi.fn(), width: 358, online: true,
     view: { data: null as RosterView | null, loading: false, refreshing: false, error: null, refresh: vi.fn() },
@@ -194,7 +195,7 @@ it.each(['start', 'bench', null] as const)('shows the today pin on wide Roster r
             injury_status: null, nba_id: null, nba_draft_number: null, years_exp: 2 },
     }]
     await act(async () => { screen = create(React.createElement(RosterScreen)) })
-    const labels = screen.root.findAllByType('View' as React.ElementType).map(node => node.props.accessibilityLabel)
+    const labels = screen.root.findAll(node => typeof node.type === 'string').map(labelOf)
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')
     expect(labels.includes('Pinned to bench')).toBe(pin === 'bench')
 })

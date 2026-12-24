@@ -2,7 +2,6 @@ import React from 'react'
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { compactBadgeTokens } from '@/components/ui/Badge'
-import { palette } from '@/constants/tokens'
 import { Badge, InjuryBadge } from '@/components/Badge'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
@@ -15,6 +14,7 @@ import type { TradeItem } from '@/lib/trades'
 import { AssetList, tradeFlowItem } from '@/components/trades/TradeCard'
 import { isTaxiEligible } from '@pancake/core'
 import { playerRow, rosterPlayer } from '../helpers/fixtures'
+import { findByTestId, labelOf } from '../helpers/host-tree'
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
@@ -112,7 +112,7 @@ it('shows team, roles, and jersey number on the second line, and injuries on the
     expect(metadata.findAllByType(Badge)).toHaveLength(0)
     expect(metadata.findAllByProps({ testID: 'team-logo' })).toHaveLength(1)
     expect(screen.root.findByProps({ testID: 'player-name-line' }).props.children).toBe('A very long player name')
-    expect(screen.root.findByProps({ testID: 'player-row-avatar' }).findByProps({ testID: 'injury-tag' }).props.accessibilityLabel).toBe('Out')
+    expect(labelOf(findByTestId(screen.root.findByProps({ testID: 'player-row-avatar' }), 'injury-tag'))).toBe('Out')
     await act(async () => screen.unmount())
 })
 
@@ -125,29 +125,29 @@ it('skips unknown parts of the second line', async () => {
     await act(async () => screen.unmount())
 })
 
-it.each([['Out', 'OUT', 'Out', palette.red600], ['OUT', 'OUT', 'Out', palette.red600], [' gtd ', 'DTD', 'Day-To-Day', palette.amber600], ['Day-To-Day', 'DTD', 'Day-To-Day', palette.amber600], ['DTD', 'DTD', 'Day-To-Day', palette.amber600]])('marks injury %s with a %s tag on the header headshot instead of a badge', async (status, text, label, color) => {
+it.each([['Out', 'OUT', 'Out', 'out'], ['OUT', 'OUT', 'Out', 'out'], [' gtd ', 'DTD', 'Day-To-Day', 'dtd'], ['Day-To-Day', 'DTD', 'Day-To-Day', 'dtd'], ['DTD', 'DTD', 'Day-To-Day', 'dtd']])('marks injury %s with a %s tag on the header headshot instead of a badge', async (status, text, label, tone) => {
     const screen = await render(React.createElement(PlayerHeader, {
         player: { ...rosterPlayer().players, injury_status: status, years_exp: 2, career_regular_season_games: 100, jersey_number: null, dynasty_rank: null, headshot_url: null },
         rosterStatus: null, leagueActive: true,
     }))
     expect(screen.root.findAllByType(Badge).map(tag => tag.props.label)).not.toEqual(expect.arrayContaining([expect.stringMatching(/^(O|DTD)$/)]))
-    const tag = screen.root.findByProps({ testID: 'injury-tag' })
+    const tag = findByTestId(screen.root, 'injury-tag')
     expect(tag.props.children).toBe(text)
-    expect(tag.props.accessibilityLabel).toBe(label)
-    expect(Object.assign({}, ...[tag.props.style].flat().filter(Boolean))).toMatchObject({ backgroundColor: color })
+    expect(labelOf(tag)).toBe(label)
+    expect(tag.props.className).toContain(tone)
     await act(async () => screen.unmount())
 })
 
-it.each([['IR', 'IR', 'Injured reserve', palette.red600], ['ir', 'IR', 'Injured reserve', palette.red600]])('marks injury %s with a %s tag on the header headshot', async (status, text, label, color) => {
+it.each([['IR', 'IR', 'Injured reserve', 'out'], ['ir', 'IR', 'Injured reserve', 'out']])('marks injury %s with a %s tag on the header headshot', async (status, text, label, tone) => {
     const screen = await render(React.createElement(PlayerHeader, {
         player: { ...rosterPlayer().players, injury_status: status, years_exp: 2, career_regular_season_games: 100, jersey_number: null, dynasty_rank: null, headshot_url: null },
         rosterStatus: null, leagueActive: true,
     }))
     expect(labels(screen)).not.toContain('IR')
-    const tag = screen.root.findByProps({ testID: 'injury-tag' })
+    const tag = findByTestId(screen.root, 'injury-tag')
     expect(tag.props.children).toBe(text)
-    expect(tag.props.accessibilityLabel).toBe(label)
-    expect(Object.assign({}, ...[tag.props.style].flat().filter(Boolean))).toMatchObject({ backgroundColor: color })
+    expect(labelOf(tag)).toBe(label)
+    expect(tag.props.className).toContain(tone)
     await act(async () => screen.unmount())
 })
 
@@ -210,11 +210,11 @@ it('shows the same second line in the roster sheet, without age or experience', 
 
 it.each(['DTD', 'O', 'OUT', 'IR', 'R', 'T:1'])('renders %s below the game-line size with the compact token', async label => {
     const screen = await render(React.createElement(Badge, { label, size: 'compact' }))
-    const flat = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
-    const text = screen.root.findByType('Text' as React.ElementType)
-    const container = screen.root.findAllByType('View' as React.ElementType)[0]
-    expect(flat(container.props.style).minHeight).toBe(compactBadgeTokens.minHeight)
-    expect(flat(text.props.style).fontSize).toBe(compactBadgeTokens.fontSize)
+    const text = screen.root.findAllByType('span' as React.ElementType).at(-1)!
+    const container = screen.root.findByType('div' as React.ElementType)
+    expect(container.props.className).toContain('compact')
+    expect(text.props.style.fontSize).toBe(compactBadgeTokens.fontSize)
+    expect(text.props.children).toBe(label)
     expect(compactBadgeTokens.minHeight).toBe(12)
     expect(compactBadgeTokens.fontSize).toBe(9)
     await act(async () => screen.unmount())

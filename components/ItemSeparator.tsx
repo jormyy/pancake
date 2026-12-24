@@ -1,17 +1,5 @@
-import { View, StyleSheet } from 'react-native'
-import { colors } from '@/constants/tokens'
+import styles from './ItemSeparator.module.css'
 
 export function ItemSeparator() {
-    return (
-        <View
-            style={styles.separator}
-            aria-hidden
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-        />
-    )
+    return <div className={styles.separator} aria-hidden />
 }
-
-const styles = StyleSheet.create({
-    separator: { height: 1, backgroundColor: colors.separator },
-})

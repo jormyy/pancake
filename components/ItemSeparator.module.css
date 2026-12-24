@@ -1,0 +1,5 @@
+.separator {
+    composes: view from './ui/base.module.css';
+    height: var(--pancake-border-thin);
+    background-color: var(--pancake-separator);
+}
