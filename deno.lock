@@ -52,7 +52,7 @@
         "npm:rolldown@^1.6.0",
         "npm:typescript@~5.9.2",
         "npm:vite@^8.4.6",
-        "npm:vitest@^4.1.9",
+        "npm:vitest@^5.1.2",
         "npm:ws@^8.23.4"
       ],
       "overrides": {
@@ -69,7 +69,7 @@
         "packageJson": {
           "dependencies": [
             "npm:typescript@^5.7.3",
-            "npm:vitest@^4.1.9"
+            "npm:vitest@^5.1.2"
           ]
         }
       }
