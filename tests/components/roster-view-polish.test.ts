@@ -171,13 +171,12 @@ it('keeps offline claim actions available for the merged mutation queue', async 
 
 it('uses shared section borders around the pending heading and each claim', async () => {
     await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const { borderWidth, colors } = await import('@/constants/tokens')
     const heading = findByLabel(screen.root, 'Pending claims (1)')
     expect(heading.props.className).toContain('band')
     expect(heading.props.className).not.toContain('matchup')
     const section = screen.root.findAllByType(Card).find(card => findAllByLabel(card, 'Pending claims (1)').length > 0)!
     expect(section.props).toMatchObject({ padding: 'none', elevated: 'none', style: { overflow: 'hidden' } })
-    expect(screen.root.findByType(RosterClaimItem).parent!.props.style).toEqual(expect.objectContaining({ borderBottomWidth: borderWidth.thin, borderBottomColor: colors.separator }))
+    expect(screen.root.findByType(RosterClaimItem).parent!.props.className).toContain('claim')
 })
 
 it('shows one lock in roster table player metadata', async () => {

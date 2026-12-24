@@ -72,7 +72,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const hasLoadError = loadError != null
         return (
             <>
-                <ScreenFrame style={styles.container} edges={['bottom']}>
+                <ScreenFrame style={styles.container}>
                     <DraftScreenHeader title="Auction Draft" onBack={() => navigateBackToDraftList()} />
                     {loading && !hasLoadError ? <LoadingState /> : hasLoadError ? <View style={styles.draftEndedContainer}>
                         <Text style={styles.draftEndedTitle}>Could not load draft</Text>
@@ -104,7 +104,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const stopped = draft.status === 'cancelled'
         return (
             <>
-                <ScreenFrame style={styles.container} edges={['bottom']}>
+                <ScreenFrame style={styles.container}>
                     <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()} />
                     <View style={styles.draftEndedContainer}>
                         <Text style={styles.draftEndedTitle}>{stopped ? 'Draft Stopped' : 'Draft Complete'}</Text>
@@ -129,7 +129,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
 
     return (
         <>
-            <ScreenFrame style={styles.container} edges={['bottom']}>
+            <ScreenFrame style={styles.container}>
             <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
                 {isCommissioner && isDesktop ? (
                     <DraftAdminBar

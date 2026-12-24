@@ -1,0 +1,75 @@
+.frame {
+    flex: 1;
+    background-color: var(--pancake-bg-screen);
+}
+
+.content {
+    padding: var(--pancake-space-lg);
+    gap: var(--pancake-space-lg);
+    width: 100%;
+    max-width: var(--pancake-layout-form-max-width);
+    align-self: center;
+}
+
+.intro {
+    composes: view from '../ui/base.module.css';
+    gap: var(--pancake-space-sm);
+}
+
+.title {
+    composes: text from '../ui/base.module.css';
+    font-family: var(--pancake-font-display);
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}
+
+.body {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-secondary);
+}
+
+.error {
+    composes: view from '../ui/base.module.css';
+    gap: var(--pancake-space-sm);
+}
+
+.errorText {
+    composes: body;
+    color: var(--pancake-danger-dark);
+}
+
+.events {
+    composes: view from '../ui/base.module.css';
+}
+
+.event {
+    composes: view from '../ui/base.module.css';
+    border-left: var(--pancake-border-strong) solid var(--pancake-border-light);
+    padding-left: var(--pancake-space-lg);
+    padding-bottom: var(--pancake-space-xl);
+    gap: var(--pancake-space-sm);
+}
+
+.meta {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-muted);
+}
+
+.summary {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.reason {
+    composes: body;
+    color: var(--pancake-text-primary);
+}

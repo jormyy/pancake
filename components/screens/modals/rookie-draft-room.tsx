@@ -222,7 +222,7 @@ export default function RookieDraftRoomScreen() {
                 onConfirm={() => { void confirmSelection() }}
             />
 
-            <ScreenFrame style={styles.container} edges={['bottom']}>
+            <ScreenFrame style={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
                     {isCommissioner && !isDone && isDesktop ? (
                         <DraftAdminBar

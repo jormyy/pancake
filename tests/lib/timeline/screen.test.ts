@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { timelineMatches, timelineRelativeTime, type TimelineEvent } from '@/lib/timeline'
+import { textHosts } from '../../helpers/host-tree'
 
 vi.mock('react-native', () => ({
     Platform: { OS: 'web', select: (values: Record<string, unknown>) => values.web ?? values.default },
@@ -19,7 +20,7 @@ vi.mock('@/lib/timeline/useTeamTimeline', () => ({ useTeamTimeline: () => mocks.
 const makeEvent = (id: string, kind: string, summary: string, reason: string | null): TimelineEvent => ({
     id, createdAt: new Date().toISOString(), kind, summary, reason, memberId: 'a', entityId: id, detail: {},
 })
-function content(renderer: ReactTestRenderer) { return renderer.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join(' ') }
+function content(renderer: ReactTestRenderer) { return textHosts(renderer.root).map(node => node.props.children).flat().join(' ') }
 beforeEach(() => {
     mocks.state.events = [makeEvent('1', 'claim.failed', 'Waiver claim failed', 'Bid tied; the other team has priority.'),
         makeEvent('2', 'trade.executed', 'Trade executed', 'Review window completed.'),

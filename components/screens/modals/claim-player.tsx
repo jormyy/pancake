@@ -531,7 +531,7 @@ export default function ClaimPlayerScreen() {
 
     return (
         <>
-            <ScreenFrame style={styles.container} edges={['bottom']}>
+            <ScreenFrame style={styles.container}>
                 <View style={{ flex: 1 }} aria-busy={loading} accessibilityState={{ busy: loading }}>
                 {renderScreenHeader()}
                 {loadError ? (

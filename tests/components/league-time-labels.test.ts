@@ -6,6 +6,7 @@ import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { draftEventTime } from '@/lib/draft-display'
 import { trade } from '@/tests/helpers/fixtures'
+import { textHosts } from '../helpers/host-tree'
 
 const fixture = vi.hoisted(() => ({ timezone: 'America/Los_Angeles', instant: '2026-10-28T04:21:00Z' }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => fixture.timezone }))
@@ -25,7 +26,7 @@ let screen: ReactTestRenderer | undefined
 async function render(element: React.ReactElement): Promise<string> {
     if (screen) await act(async () => screen!.unmount())
     await act(async () => { screen = create(element) })
-    return screen!.root.findAllByType('Text' as React.ElementType).flatMap(node => [node.props.children].flat(8)).filter(value => typeof value === 'string' || typeof value === 'number').join(' ')
+    return textHosts(screen!.root).flatMap(node => [node.props.children].flat(8)).filter(value => typeof value === 'string' || typeof value === 'number').join(' ')
 }
 afterEach(async () => { if (screen) await act(async () => screen!.unmount()); screen = undefined; vi.useRealTimers() })
 
