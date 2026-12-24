@@ -27,15 +27,8 @@ async function main() {
 
   try {
     await writeFile(tempConfig, JSON.stringify({
-      extends: path.join(CORE, 'tsconfig.json'),
-      compilerOptions: {
-        module: 'CommonJS',
-        moduleResolution: 'Node',
-        declaration: false,
-        declarationMap: false,
-        outDir: tempOut,
-      },
-      exclude: ['node_modules', 'dist', 'cjs', 'tests'],
+      extends: path.join(CORE, 'tsconfig.cjs.json'),
+      compilerOptions: { outDir: tempOut },
     }, null, 2))
 
     const tsc = spawnSync('npx', ['tsc', '-p', tempConfig], {
