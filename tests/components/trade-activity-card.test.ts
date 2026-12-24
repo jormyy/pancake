@@ -8,6 +8,7 @@ import { tradePlayerDetailRoute } from '@/components/player/navigation'
 import { playerHeadshotUrl } from '@/lib/format'
 import type { TransactionRow } from '@/lib/transactions'
 import { storedDraftYear } from '@/lib/picks'
+import { findAllByTestId, labelOf, testIdOf, textHosts } from '../helpers/host-tree'
 
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
@@ -64,15 +65,15 @@ async function renderRow(event = item, myMemberId?: string) {
 }
 
 function renderedAssets(tree: ReactTestRenderer) {
-    return tree.root.findAll(node => node.type === ('Text' as React.ElementType)
-        && (node.props.testID === 'player-name-line' || /^\d{4} Round /.test(node.props.accessibilityLabel ?? '')))
+    return tree.root.findAll(node => (node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType))
+        && (testIdOf(node) === 'player-name-line' || /^\d{4} Round /.test(String(labelOf(node) ?? ''))))
         .map(node => React.Children.toArray(node.props.children).join(''))
 }
 
 it('shows a two-team trade with players first and picks ordered by year then round', async () => {
     const row = await renderRow()
-    expect(row.root.findAllByProps({ testID: 'trade-activity-completed' })).toHaveLength(1)
-    const texts = row.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    expect(findAllByTestId(row.root, 'trade-activity-completed')).toHaveLength(1)
+    const texts = textHosts(row.root).map(node => node.props.children)
     expect(texts).toContain('Owls receives')
     expect(texts).toContain('Foxes receives')
     expect(texts).not.toContain(item.body)
@@ -87,7 +88,7 @@ it('shows a two-team trade with players first and picks ordered by year then rou
         'High', 'Low', '2027 Round 1 (orig. Foxes)', '2027 Round 2 (orig. Foxes)',
         '2028 Round 1 (orig. Foxes)', '2029 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
     ])
-    expect(row.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join(''))).toContain('R1')
+    expect(textHosts(row.root).map(node => React.Children.toArray(node.props.children).join(''))).toContain('R1')
     await act(async () => links[0].props.onPress())
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'high', name: 'High', nbaId: '456', team: 'DEN', positions: ['C'] }))
 })
@@ -100,7 +101,7 @@ it('shows a three-team trade with players first and picks ordered by year then r
         ...item.tradePicks!,
         { kind: 'pick', pickId: 'bears-pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Bears', fromMemberId: 'c', toMemberId: 'a', fromTeamName: 'Bears', toTeamName: 'Owls' },
     ] }, 'a')
-    const labels = row.root.findAllByType('Text' as React.ElementType).map(node => node.props.accessibilityLabel).filter(Boolean)
+    const labels = textHosts(row.root).map(node => node.props.accessibilityLabel).filter(Boolean)
     expect(labels).toContain('2028 Round 1 (orig. Bears)')
     expect(labels.every(label => !label.includes(' — from '))).toBe(true)
     expect(renderedAssets(row)).toEqual([
@@ -110,7 +111,7 @@ it('shows a three-team trade with players first and picks ordered by year then r
     ])
     const text = JSON.stringify(row.toJSON())
     for (const team of ['Owls', 'Foxes', 'Bears']) expect(text).toContain(team)
-    expect(row.root.findAllByType('Text' as React.ElementType).filter(node => typeof node.props.children === 'string' && node.props.children.endsWith(' gets'))).toHaveLength(3)
+    expect(textHosts(row.root).filter(node => typeof node.props.children === 'string' && node.props.children.endsWith(' gets'))).toHaveLength(3)
     expect(row.root.findAllByType('Pressable' as React.ElementType)).toHaveLength(3)
 })
 

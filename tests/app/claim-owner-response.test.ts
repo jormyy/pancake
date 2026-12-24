@@ -4,6 +4,7 @@ import {act,create,type ReactTestRenderer} from 'react-test-renderer'
 import {afterEach,beforeEach,expect,it,vi} from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
+import { textHosts } from '../helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: await state.player(), roster: [], priority: 1, clearsAt: null,
@@ -50,7 +51,7 @@ it('keeps FAAB bidding visible and blocks claims until the balance retry succeed
     expect(submit().props.disabled).toBe(true)
     await act(async () => submit().props.onPress())
     expect(state.claim).not.toHaveBeenCalled()
-    expect(screen.root.findAllByType('Text' as React.ElementType).flatMap(node => node.props.children).join(' ')).not.toContain('of $0')
+    expect(textHosts(screen.root).flatMap(node => node.props.children).join(' ')).not.toContain('of $0')
     const retry = screen.root.findByProps({ accessibilityLabel: 'Retry FAAB balance' })
     state.balance.mockResolvedValue(memberTransactionState({ waiverMode: 'faab', faabBalance: 17 }))
     await act(async () => retry.props.onPress())
@@ -131,7 +132,7 @@ it('keeps the saved claim visible while a remount revalidates', async () => {
     state.player.mockReturnValue(new Promise(() => {}))
     await act(async () => { screen = create(render()) })
     expect(screen.root.findAllByType('LoadingState' as React.ElementType)).toHaveLength(0)
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 'Claim target')).toBe(true)
+    expect(textHosts(screen.root).some(node => node.props.children === 'Claim target')).toBe(true)
     expect(screen.root.findAll(node => node.props['aria-busy'] === true)).toHaveLength(1)
 })
 it('shows a retry after the first claim read fails and recovers without leaving the page', async () => {
@@ -145,6 +146,6 @@ it('shows a retry after the first claim read fails and recovers without leaving 
     expect(retry).toBeDefined()
     state.player.mockResolvedValue({ id: 'target', display_name: 'Claim target', nba_team: 'BOS', eligible_positions: ['PG'] })
     await act(async () => retry.props.onPress())
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 'Claim target')).toBe(true)
+    expect(textHosts(screen.root).some(node => node.props.children === 'Claim target')).toBe(true)
     error.mockRestore()
 })

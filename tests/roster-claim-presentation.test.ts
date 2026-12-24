@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { type WaiverClaim } from '@/lib/waivers'
 import { tradePlayerDetailRoute } from '@/components/player/navigation'
+import { findAllByTestId } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const claim: WaiverClaim = {
@@ -83,7 +84,7 @@ it('opens the claimed and dropped players from their names without touching clai
     const dropped = { ...claim, playerTeam: 'BOS', playerPosition: 'PG', dropPlayerId: 'drop', dropPlayerName: 'Player B', dropPlayerNbaId: '456' }
     await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim: dropped, cancellingId: null, waiverMode: 'faab', onCancel, onReorder, onEditBid })) })
     const claimed = renderer!.root.findByProps({ accessibilityLabel: 'View Player A stats' })
-    expect(claimed.findAllByProps({ testID: 'player-row-avatar' })).toHaveLength(1)
+    expect(findAllByTestId(claimed, 'player-row-avatar')).toHaveLength(1)
     await act(async () => claimed.props.onPress())
     await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'View Player B stats' }).props.onPress())
     expect(navigation.push.mock.calls).toEqual([

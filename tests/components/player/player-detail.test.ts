@@ -9,7 +9,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByTestId, findByTestId, labelOf } from '@/tests/helpers/host-tree'
+import { findAllByTestId, findByTestId, labelOf, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -29,7 +29,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 const type = (name: string) => name as React.ElementType
-const text = () => screen.root.findAllByType(type('Text')).map(node => node.props.children).flat().join(' ')
+const text = () => textHosts(screen.root).map(node => node.props.children).flat().join(' ')
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
 const render = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }) }
 
@@ -46,7 +46,7 @@ const game = (overrides: Partial<GameLogEntry> = {}): GameLogEntry => ({
     ftMade: 5, ftAttempted: 6, plusMinus: 8, doubleDouble: false, tripleDouble: false, ...overrides,
 })
 
-const positionLine = () => screen.root.findByProps({ testID: 'player-position-line' }).findAllByType('Text' as React.ElementType).map(node => node.props.children).join('')
+const positionLine = () => textHosts(findByTestId(screen.root, 'player-position-line')).map(node => node.props.children).join('')
 
 describe('season dropdown', () => {
     it.each([{ seasons: [] }, { seasons: [2027] }])('hides the control when there is no choice: %j', async ({ seasons }) => {
@@ -123,8 +123,8 @@ describe('player decision summary', () => {
             rosterStatus: { status: 'free_agent' }, leagueActive: true, compact: true,
         }))
         expect(screen.root.findAllByType(Badge)).toHaveLength(0)
-        expect(screen.root.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
-        expect(screen.root.findAllByProps({ testID: 'player-rank-control' })).toHaveLength(0)
+        expect(findAllByTestId(screen.root, 'player-summary-line')).toHaveLength(0)
+        expect(findAllByTestId(screen.root, 'player-rank-control')).toHaveLength(0)
         expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
         expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
         expect(screen.root.findByProps({ accessibilityLabel: 'Player A' }).props.numberOfLines).toBeUndefined()
@@ -133,7 +133,7 @@ describe('player decision summary', () => {
     it('reserves a fixed action slot from the first frame and takes its label from props', async () => {
         const props = { player: headerPlayer(), rosterStatus: null, leagueActive: true, compact: true }
         await render(React.createElement(PlayerHeader, props))
-        const slot = () => screen.root.findByProps({ testID: 'player-action-slot' })
+        const slot = () => findByTestId(screen.root, 'player-action-slot')
         const initialStyle = slot().props.style
         expect(slot().props['aria-busy']).toBe(true)
         expect(slot().findAllByType(type('View')).length).toBeGreaterThan(0)
@@ -166,7 +166,7 @@ describe('player decision summary', () => {
                 onPress: onAdd, disabled: false, busy: false, blockedReason: status.status === 'free_agent' ? 'Add limit reached' : null },
         }))
         expect(playerAvailability(status).label).toBe(label)
-        const bar = screen.root.findByProps({ testID: 'player-action-slot' })
+        const bar = findByTestId(screen.root, 'player-action-slot')
         const buttons = bar.findAllByType(type('Pressable')).filter(node => node.props.accessibilityLabel === action)
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
@@ -181,7 +181,7 @@ describe('player decision summary', () => {
             player: headerPlayer({ nba_team: 'LAC', eligible_positions: ['PG', 'SG', 'SF'], jersey_number: '30', dynasty_rank: 100, injury_status: 'IR' }),
             rosterStatus: { status: 'free_agent' }, leagueActive: true, compact: true,
         }))
-        const core = screen.root.findByProps({ testID: 'player-position-line' })
+        const core = findByTestId(screen.root, 'player-position-line')
         expect(positionLine()).toBe('LAC · PG, SG, SF · #30')
         expect(findAllByTestId(core, 'team-logo')).toHaveLength(1)
         expect(core.findAllByType(Badge)).toHaveLength(0)
@@ -196,7 +196,7 @@ describe('player decision summary', () => {
             rosterStatus: { status: 'mine', rosterPlayerId: 'roster' },
             leagueActive: true, locks,
         }))
-        const line = screen.root.findByProps({ testID: 'player-position-line' })
+        const line = findByTestId(screen.root, 'player-position-line')
         expect(line.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
     })
 
@@ -224,8 +224,8 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     }))
     expect(text()).toContain('MIN')
     expect(text()).toContain('34.5')
-    expect(screen.root.findByProps({ testID: 'game-minutes-missing' }).props.children).toBe('—')
-    expect(screen.root.findByProps({ testID: 'game-minutes-zero' }).props.children).toBe('0.0')
+    expect(findByTestId(screen.root, 'game-minutes-missing').props.children).toBe('—')
+    expect(findByTestId(screen.root, 'game-minutes-zero').props.children).toBe('0.0')
     expect(text()).toContain('0.0')
     expect(text().indexOf('FP')).toBeLessThan(text().indexOf('MIN'))
     expect(text()).toContain('45')
@@ -289,7 +289,7 @@ it('formats the last update in the league timezone', () => {
 
 it('opens the moved rank explanation on press only', async () => {
     await render(React.createElement(DynastyRankControl, { player: headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-10-27T23:00:00Z' }) }))
-    const control = screen.root.findByProps({ testID: 'player-rank-control' })
+    const control = findByTestId(screen.root, 'player-rank-control')
     expect(control.props.onFocus).toBeUndefined()
     expect(control.props.accessibilityLabel).toBe('Dynasty rank #12')
     expect(control.props.accessibilityHint).toContain('Pancake does not compute it.')

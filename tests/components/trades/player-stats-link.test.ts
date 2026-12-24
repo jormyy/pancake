@@ -8,6 +8,7 @@ import { TradeCard } from '@/components/trades/TradeCard'
 import { readPlayerHeader, tradePlayerDetailRoute } from '@/components/player/navigation'
 import { rosterPlayer, trade } from '../../helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
+import { findAllByTestId } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({ locks: [] as unknown[], loaded: true }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
@@ -41,7 +42,7 @@ it('opens a player with no stats from the name, photo, and row press target', as
     const targets = tree.root.findAllByType('Pressable' as React.ElementType)
     expect(targets).toHaveLength(1)
     expect(targets[0].props.accessibilityLabel).toBe('View No stats stats')
-    expect(targets[0].findAllByProps({ testID: 'player-row-avatar' })).toHaveLength(1)
+    expect(findAllByTestId(targets[0], 'player-row-avatar')).toHaveLength(1)
     await act(async () => targets[0].props.onPress())
     expect(push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'p', name: 'No stats' }))
 })

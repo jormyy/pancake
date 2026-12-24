@@ -3,8 +3,8 @@ import type { LineupPin } from '@/lib/lineup/pins'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import type { AssetLock } from '@/lib/locked-assets'
 import { memo, type ReactNode } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { colors, componentTokens, controlSize, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { componentTokens } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { playerHeadshotUrl } from '@/lib/format'
 import { useJerseyNumber } from '@/hooks/use-jersey-number'
 import { Avatar } from '@/components/Avatar'
@@ -14,6 +14,7 @@ import { PlayerEligibilityTags } from '@/components/player/PlayerEligibilityTags
 import { isTaxiEligible } from '@pancake/core'
 import { usePlayerAge } from '@/hooks/use-player-age'
 import { playerAgeDecimal, playerIsBirthdayToday } from '@/lib/player-context'
+import styles from './PlayerRow.module.css'
 
 export type PlayerRowProps = {
     lineupPin?: LineupPin
@@ -59,10 +60,10 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
     const avatarSize = componentTokens.playerRow[compact ? 'compact' : 'standard'].avatarSize
     const avatarUri = headshotUrl ?? (nbaId && NBA_ID_RE.test(nbaId) ? playerHeadshotUrl(nbaId) : null)
     const statsContent = typeof stats === 'string' || typeof stats === 'number'
-        ? <Text style={live ? styles.statLive : styles.statText} numberOfLines={compact ? undefined : 1}>{stats}</Text> : stats
+        ? <span className={cx(styles.statText, live && styles.statLive, !compact && styles.oneLine)}>{stats}</span> : stats
     const experienceTag = !showTags ? null
-        : yearsExp === 0 ? <View style={styles.rookiePill}><Text style={styles.rookieText} accessibilityLabel="Rookie" testID="player-experience-tag">R</Text></View>
-        : yearsExp != null && yearsExp > 0 ? <View style={styles.yearPill}><Text style={styles.yearText} accessibilityLabel={`Year ${yearsExp + 1}`} testID="player-experience-tag">{`Yr ${yearsExp + 1}`}</Text></View>
+        : yearsExp === 0 ? <div className={cx(styles.pill, styles.rookie)}><span className={styles.pillText} aria-label="Rookie" data-testid="player-experience-tag">R</span></div>
+        : yearsExp != null && yearsExp > 0 ? <div className={cx(styles.pill, styles.year)}><span className={styles.pillText} aria-label={`Year ${yearsExp + 1}`} data-testid="player-experience-tag">{`Yr ${yearsExp + 1}`}</span></div>
         : null
     let detailsNode: ReactNode
     if (showTags) {
@@ -77,36 +78,36 @@ function renderPlayerRow(props: PlayerRowProps, resolvedJersey: string | null | 
         detailsNode = <PlayerDetailsLine team={team} positions={positions} jersey={resolvedJersey} />
     }
     const showEligibility = showTags && (Boolean(onTaxi) || isTaxiEligible(yearsExp ?? null, careerGames ?? null))
-    const statsStyle = variant === 'table' ? styles.tableStats : showTags ? styles.statsWithTags : styles.stats
-    return <View style={compact ? styles.rowCompact : styles.row} testID="player-row-content">
-        <View testID="player-row-avatar"><BirthdayAvatar name={name} uri={avatarUri} size={avatarSize} birthdate={birthdate} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</View>
-        <View style={compact ? styles.copyCompact : styles.copy}>
-            {showTags ? <View style={styles.nameLine}>
-                <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>
+    const statsClass = variant === 'table' ? styles.tableStats : showTags ? styles.statsWithTags : styles.stats
+    return <div className={cx(styles.row, compact && styles.rowCompact)} data-testid="player-row-content">
+        <div className={styles.avatar} data-testid="player-row-avatar"><BirthdayAvatar name={name} uri={avatarUri} size={avatarSize} birthdate={birthdate} />{injuryStatus ? <InjuryTag status={injuryStatus} avatarSize={avatarSize} /> : null}</div>
+        <div className={cx(styles.copy, compact && styles.copyCompact)}>
+            {showTags ? <div className={styles.nameLine}>
+                <span className={styles.name} data-testid="player-name-line">{name}</span>
                 {experienceTag}
-            </View> : <Text style={styles.name} testID="player-name-line" numberOfLines={1}>{name}</Text>}
-            <View style={styles.metadata} testID="player-meta-line">
+            </div> : <span className={styles.name} data-testid="player-name-line">{name}</span>}
+            <div className={styles.metadata} data-testid="player-meta-line">
                 {detailsNode}
                 {locks.length > 0 ? <LockedAssetNotice locks={locks} /> : null}
                 {lineupPin ? <LineupPinTag pin={lineupPin} /> : null}
                 {metadata}
-            </View>
-            {stats != null || showEligibility ? <View style={statsStyle} testID="player-stats-line">
-                {stats == null ? null : showEligibility ? <View style={styles.statsContent}>{statsContent}</View> : statsContent}
+            </div>
+            {stats != null || showEligibility ? <div className={statsClass} data-testid="player-stats-line">
+                {stats == null ? null : showEligibility ? <div className={styles.statsContent}>{statsContent}</div> : statsContent}
                 {showEligibility ? <PlayerEligibilityTags yearsExp={yearsExp} careerGames={careerGames} onTaxi={onTaxi} separated={stats != null && variant !== 'table'} /> : null}
-            </View> : null}
-        </View>
-    </View>
+            </div> : null}
+        </div>
+    </div>
 }
 
 function BirthdayAvatar({ name, uri, size, birthdate }: { name: string; uri: string | null; size: number; birthdate?: string | null }) {
     const birthday = playerIsBirthdayToday(birthdate)
-    return <View>
+    return <div className={styles.avatar}>
         <Avatar name={name} uri={uri} size={size} />
-        {birthday ? <View accessible accessibilityLabel={`${birthdayPlayerName(name)} birthday today`} pointerEvents="none" style={styles.birthdayBadge}>
-            <Text style={styles.birthdayBadgeText}>🎂</Text>
-        </View> : null}
-    </View>
+        {birthday ? <div aria-label={`${birthdayPlayerName(name)} birthday today`} className={styles.birthdayBadge}>
+            <span className={styles.birthdayBadgeText}>🎂</span>
+        </div> : null}
+    </div>
 }
 
 export const PlayerRow = memo(function PlayerRow(props: PlayerRowProps) {
@@ -126,25 +127,3 @@ function DetailsWithFetchedAge({ team, positions, jersey, playerId, nbaId }: Pic
     const ageText = displayAge ? (displayAge.decimal ? displayAge.value.toFixed(1) : String(displayAge.value)) : null
     return <PlayerDetailsLine team={team} positions={positions} jersey={jersey} age={ageText} />
 }
-
-const styles = StyleSheet.create({
-    row: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.standard.gap },
-    rowCompact: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.compact.gap },
-    copy: { flex: 1, minWidth: 0, gap: componentTokens.playerRow.standard.copyGap },
-    copyCompact: { flex: 1, minWidth: 0, gap: componentTokens.playerRow.compact.copyGap },
-    name: { ...componentTokens.playerRow.name, flexShrink: 1, minWidth: 0 },
-    rookiePill: { ...componentTokens.badge.experience, flexShrink: 0, backgroundColor: colors.successLight },
-    rookieText: { ...componentTokens.badge.experienceLabel, color: colors.successText },
-    yearPill: { ...componentTokens.badge.experience, flexShrink: 0, backgroundColor: colors.primaryLight },
-    yearText: { ...componentTokens.badge.experienceLabel, color: colors.primaryDark },
-    nameLine: { flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minWidth: 0 },
-    metadata: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: componentTokens.playerRow.metadataGap, minHeight: componentTokens.badge.inline.minHeight, minWidth: 0, marginTop: spacing.xxs },
-    stats: { minHeight: textStyles.meta.lineHeight, minWidth: 0 },
-    statsWithTags: { minHeight: textStyles.meta.lineHeight, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.metadataGap },
-    tableStats: { flexDirection: 'row-reverse', justifyContent: 'space-between', alignItems: 'center' },
-    statsContent: { flexShrink: 1, minWidth: 0 },
-    statText: { ...componentTokens.playerRow.metadata, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
-    statLive: { ...componentTokens.playerRow.metadata, color: colors.success, fontVariant: ['tabular-nums'] },
-    birthdayBadge: { position: 'absolute', right: -spacing.xs, top: -spacing.xs, width: controlSize.badge.height, height: controlSize.badge.height, borderRadius: radii.full, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.warningDark },
-    birthdayBadgeText: { ...typeScale.micro },
-})

@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useTradeBlock } from '@/hooks/use-trade-block'
 import { TradeBlockListingRow } from '@/components/trades/TradeListRow'
 import type { TradeBlockItem } from '@/lib/trades'
+import { textHosts } from './helpers/host-tree'
 
 const state = vi.hoisted(() => ({ data: {} as Record<string, unknown> }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: state.data, loaded: true, refresh: vi.fn() }) }))
@@ -39,7 +40,7 @@ it.each([
     let renderer!: ReturnType<typeof create>
     try {
         await act(async () => { renderer = create(React.createElement(Probe)) })
-        const stats = renderer.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+        const stats = textHosts(renderer.root).map(node => node.props.children)
         expect(stats).toContain('37.3 FP · 24.7 mins')
     } finally {
         await act(async () => renderer?.unmount())
