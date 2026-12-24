@@ -767,7 +767,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 const styles = StyleSheet.create({
     preDraftHint: {

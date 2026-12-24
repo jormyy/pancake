@@ -49,7 +49,6 @@ import {
     type TradeListItem,
 } from '@/lib/trades-screen-model'
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 
 const STATIC_TRADE_LIMIT = 10

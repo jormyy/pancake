@@ -593,7 +593,6 @@ export default function ClaimPlayerScreen() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 const TWO_COLUMN_MIN = 900
 const NARROW_HEADER = 360

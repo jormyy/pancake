@@ -461,7 +461,6 @@ export default function CommissionerSettingsScreen() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 const saveStyles: { stable: ViewStyle } = {
     stable: { flexShrink: 0, minWidth: controlSize.minTouch + spacing['5xl'] },

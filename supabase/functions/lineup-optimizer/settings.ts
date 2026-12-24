@@ -1,4 +1,4 @@
-import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.98.0'
+import type { SupabaseClient } from 'npm:@supabase/supabase-js@2.121.0'
 import type { Database } from '../_shared/database.ts'
 
 export type OptimizerSetting = {

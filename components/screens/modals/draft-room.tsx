@@ -225,7 +225,6 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.bgScreen },

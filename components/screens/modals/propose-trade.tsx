@@ -761,7 +761,6 @@ export default function ProposeTradeScreen() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 function HeaderAction({ title, onPress, disabled = false, accessibilityLabel, targetId }: { title: string; onPress: () => void; disabled?: boolean; accessibilityLabel?: string; targetId?: string }) {
     return (

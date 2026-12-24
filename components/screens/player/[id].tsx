@@ -394,7 +394,6 @@ export default function PlayerDetailScreen() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 const styles = StyleSheet.create({
     newsItem: { paddingVertical: spacing.md, gap: spacing.xs },

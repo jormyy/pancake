@@ -676,7 +676,6 @@ const localStyles = StyleSheet.create({
     saveError: { ...typeScale.small, color: colors.dangerDark },
 })
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
 
 export default function PlayersScreenWithStatus() {
     return <ScreenStatusProvider><PlayersScreen /></ScreenStatusProvider>

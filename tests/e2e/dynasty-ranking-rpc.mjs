@@ -155,7 +155,7 @@ async function verifyRankings() {
   await must(supabase.from('league_seasons').insert({ league_id: leagueId, season_year: seasonYear, is_current: true }))
   await must(supabase.from('league_members').insert({ id: memberId, league_id: leagueId, user_id: userId,
     role: 'commissioner', team_name: 'Hashtag team' }))
-  const supabaseModule = 'npm:@supabase/supabase-js@2.98.0'
+  const supabaseModule = 'npm:@supabase/supabase-js@2.121.0'
   const { createClient } = await import(supabaseModule)
   const member = createClient(status.API_URL, status.PUBLISHABLE_KEY ?? status.ANON_KEY, { auth: { persistSession: false } })
   const session = await must(member.auth.signInWithPassword({ email, password }))

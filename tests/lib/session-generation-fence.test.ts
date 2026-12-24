@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase', async () => {
     })
     const data = createClient('http://fence.test', 'anon-key', {
         auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        db: { retry: false },
         global: { fetch: fenceDataRequests(heldFetch as typeof fetch) },
     })
     return {

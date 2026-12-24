@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert'
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import { base64UrlEncode } from '../../functions/_shared/webPush.ts'
 import type { Database } from '../../../types/database.ts'
 

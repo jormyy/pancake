@@ -5,11 +5,11 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const directory = path.dirname(fileURLToPath(import.meta.url))
+const directory = path.dirname(fileURLToPath(import.meta.url))
 export const root = path.resolve(directory, '../..')
 export const cache = path.join(directory, '.cache')
 export const digest = value => createHash('sha256').update(value).digest('hex')
-export const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.ceil((values.length - 1) * q)]
+const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.ceil((values.length - 1) * q)]
 export function summary(values) {
   assert.ok(values.length && values.every(value => Number.isFinite(value) && value >= 0), 'Invalid measurement')
   return { n: values.length, p50: quantile(values, 0.5), p95: quantile(values, 0.95), min: Math.min(...values), max: Math.max(...values) }

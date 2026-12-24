@@ -2,7 +2,6 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { supabase } from '@/lib/supabase'
 import { announceRejoin, onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { type FallbackTableChangeWatch, type TableChangeWatch } from '@/lib/realtime-config'
-export { type TableChangeWatch } from '@/lib/realtime-config'
 
 type TableChangeSubscription =
     | { mode: 'per-watch'; watches: TableChangeWatch[] }

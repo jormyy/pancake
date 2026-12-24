@@ -1,4 +1,4 @@
-import { createClient } from 'npm:@supabase/supabase-js@2.98.0'
+import { createClient } from 'npm:@supabase/supabase-js@2.121.0'
 import type { Database, Json } from './database.ts'
 import { requiredSecretKey } from './supabase.ts'
 import { workFetch } from './workContext.ts'
@@ -49,6 +49,7 @@ export function viewRequest(url: URL, screen: ScreenView) {
 export function viewClient(request: Request) {
   return createClient<Database>(Deno.env.get('SUPABASE_URL')!, requiredSecretKey(), {
     auth: { autoRefreshToken: false, persistSession: false },
+    db: { retry: false },
     global: { headers: { Authorization: request.headers.get('authorization')! }, fetch: workFetch },
   })
 }

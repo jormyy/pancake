@@ -56,4 +56,3 @@ export default function DraftRoomTab() {
     )
 }
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'

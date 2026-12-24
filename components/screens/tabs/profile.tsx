@@ -355,4 +355,3 @@ const styles = StyleSheet.create({
     },
 })
 
-export { ScreenErrorFallback as ErrorBoundary } from '@/components/ScreenErrorFallback'
