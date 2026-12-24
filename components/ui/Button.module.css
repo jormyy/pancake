@@ -1,0 +1,74 @@
+.button {
+    composes: button from './base.module.css';
+}
+
+.surface {
+    composes: view from './base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    border-width: 0;
+}
+
+.primary { background-color: var(--pancake-primary); }
+.danger { background-color: var(--pancake-danger); }
+.secondary {
+    background-color: var(--pancake-bg-muted);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+.outline {
+    background-color: transparent;
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+}
+.ghost { background-color: transparent; }
+
+/* Primary and danger buttons are raised, except inline and disabled ones. */
+.primary:not(.inlineSurface):not(:disabled),
+.danger:not(.inlineSurface):not(:disabled) { box-shadow: var(--pancake-shadow-sm); }
+
+/* react-native-web reports hover only for a mouse, and an inline button's surface never hovers. */
+@media (hover: hover) {
+    .primary:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-primary-hover); }
+    .danger:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-danger-dark); }
+    .secondary:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-bg-card); }
+    .outline:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-primary-light); }
+    .ghost:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-bg-muted); }
+}
+
+.inline, .sm, .md, .lg { min-height: var(--button-height); padding: 0 var(--button-pad-x); gap: var(--button-gap); }
+.inline { --button-height: var(--pancake-button-inline-height); --button-pad-x: var(--pancake-button-inline-pad-x); --button-gap: var(--pancake-button-inline-gap); --button-font: var(--pancake-button-inline-font); --button-line: var(--pancake-button-inline-line); }
+.sm { --button-height: var(--pancake-button-sm-height); --button-pad-x: var(--pancake-button-sm-pad-x); --button-gap: var(--pancake-button-sm-gap); --button-font: var(--pancake-button-sm-font); --button-line: var(--pancake-button-sm-line); }
+.md { --button-height: var(--pancake-button-md-height); --button-pad-x: var(--pancake-button-md-pad-x); --button-gap: var(--pancake-button-md-gap); --button-font: var(--pancake-button-md-font); --button-line: var(--pancake-button-md-line); }
+.lg { --button-height: var(--pancake-button-lg-height); --button-pad-x: var(--pancake-button-lg-pad-x); --button-gap: var(--pancake-button-lg-gap); --button-font: var(--pancake-button-lg-font); --button-line: var(--pancake-button-lg-line); }
+
+.inlineSurface { pointer-events: none; }
+
+.inlineTarget {
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+}
+
+.button:not(:disabled):active { opacity: var(--pancake-pressed-opacity); }
+.button:disabled { opacity: 0.5; }
+.inlineTarget:disabled { opacity: 1; }
+.inlineTarget:disabled .inlineSurface { opacity: 0.5; }
+
+.keepSize { flex-shrink: 0; }
+.fullWidth { width: 100%; }
+
+.label {
+    composes: text oneLine from './base.module.css';
+    font-family: var(--pancake-font-display-medium);
+    font-weight: var(--pancake-weight-bold);
+    font-size: var(--button-font);
+    line-height: var(--button-line);
+    letter-spacing: var(--pancake-tracking-none);
+}
+
+.inlineLabel {
+    font-family: var(--pancake-font-control);
+    font-weight: var(--pancake-weight-semibold);
+}

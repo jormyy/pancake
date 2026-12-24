@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { RosterTrimBanner } from '@/components/roster/RosterTrimBanner'
 import type { RosterPlayer } from '@/lib/roster'
+import { labelOf, press, pressables } from './helpers/host-tree'
 
 vi.mock('react-native', () => ({ Image: 'Image',
     Platform: { OS: 'ios' },
@@ -46,15 +47,15 @@ describe('roster overflow recovery ownership', () => {
             renderer = create(React.createElement(RosterTrimBanner, props))
         })
         const dropActions = renderer.root.findAll((node) =>
-            node.type === ('Pressable' as React.ElementType) && typeof node.props.accessibilityLabel === 'string' && node.props.accessibilityLabel.startsWith('Drop '))
+            (node.type === ('Pressable' as React.ElementType) || node.type === ('button' as React.ElementType)) && String(labelOf(node) ?? '').startsWith('Drop '))
 
         expect(dropActions).toHaveLength(2)
         expect(dropActions.every((node) => node.props.disabled === true)).toBe(true)
         await act(async () => { renderer.update(React.createElement(RosterTrimBanner, { ...props, busyId: null })) })
-        const ready = renderer.root.findAllByType('Pressable' as React.ElementType)
+        const ready = pressables(renderer.root)
         expect(ready).toHaveLength(2)
         expect(ready.every(node => node.props.disabled === false)).toBe(true)
-        await act(async () => { ready[1].props.onPress() })
+        await act(async () => { press(ready[1]) })
         expect(onDrop).toHaveBeenCalledWith(props.players[1])
         await act(async () => { renderer.unmount() })
     })

@@ -34,3 +34,9 @@ export function findByLabel(root: ReactTestInstance, label: string) {
 /** Heading hosts: React Native `accessibilityRole="header"` or `role="heading"`. */
 export const headingHosts = (root: ReactTestInstance) =>
     root.findAll(node => isHost(node) && (node.props.accessibilityRole === 'header' || node.props.role === 'heading'))
+
+/** Press targets: mocked React Native `Pressable` hosts and DOM buttons. */
+export const pressables = (root: ReactTestInstance) =>
+    root.findAll(node => node.type === ('Pressable' as React.ElementType) || node.type === ('button' as React.ElementType))
+/** Presses a target from `pressables`, whichever handler it has. */
+export const press = (node: ReactTestInstance) => (node.props.onPress ?? node.props.onClick)()
