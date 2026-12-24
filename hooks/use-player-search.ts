@@ -16,6 +16,7 @@ import { useLeagueDay } from '@/hooks/use-league-day'
 import { currentSeasonYear } from '@/lib/shared/season'
 import { activePlayerFilterCount, type PlayerAvailabilityFilter, type PlayerPlayingFilter, type PlayerSearchHealthFilter } from '@/lib/player-search-state'
 import { PLAYER_SEARCH_SORT_OPTIONS, readPlayerSort, savePlayerSort, compareDynastyPlayers, type PlayerSearchSortDir, type PlayerSearchSortMode } from '@/lib/player-search-sort'
+import { useRememberedState } from '@/lib/view-memory'
 import type { ScoringSettings } from '@pancake/core'
 
 export const SORT_OPTIONS = PLAYER_SEARCH_SORT_OPTIONS
@@ -26,25 +27,26 @@ function playerScoringSettings(value: unknown): ScoringSettings | null {
     return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, number] => typeof entry[1] === 'number' && Number.isFinite(entry[1])))
 }
 
-export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, OwnedEntry>, _waiverIds: Set<string>, currentMemberId?: string, options: { enabled?: boolean; online?: boolean; focused?: boolean; ownerId?: string; admitted?: boolean; initialLiveStats?: boolean; scoringSettings?: unknown; includePlayerIds?: string[]; defaultAvailability?: PlayerAvailabilityFilter } = {}) {
+export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, OwnedEntry>, _waiverIds: Set<string>, currentMemberId?: string, options: { enabled?: boolean; online?: boolean; focused?: boolean; ownerId?: string; admitted?: boolean; initialLiveStats?: boolean; scoringSettings?: unknown; includePlayerIds?: string[]; defaultAvailability?: PlayerAvailabilityFilter; memoryKey?: string } = {}) {
     const panelActive = usePanelActivity()
     const defaultAvailability = options.defaultAvailability ?? 'free_agents'
-    const [query, setQuery] = useState('')
-    const [position, setPosition] = useState('ALL')
-    const [selectedTeams, setSelectedTeams] = useState<string[]>([])
-    const [playingFilter, setPlayingFilter] = useState<PlayerPlayingFilter>('all')
+    const { memoryKey } = options
+    const [query, setQuery] = useRememberedState(memoryKey, 'query', '')
+    const [position, setPosition] = useRememberedState(memoryKey, 'position', 'ALL')
+    const [selectedTeams, setSelectedTeams] = useRememberedState<string[]>(memoryKey, 'teams', [])
+    const [playingFilter, setPlayingFilter] = useRememberedState<PlayerPlayingFilter>(memoryKey, 'playing', 'all')
     const [sortMode, setSortMode] = useState<PlayerSearchSortMode>(() => readPlayerSort().mode)
     const [sortDir, setSortDir] = useState<PlayerSearchSortDir>(() => readPlayerSort().dir)
     useEffect(() => { savePlayerSort({ mode: sortMode, dir: sortDir }) }, [sortMode, sortDir])
-    const [health, setHealth] = useState<PlayerSearchHealthFilter>('all')
-    const [availabilityFilter, setAvailabilityFilter] = useState<PlayerAvailabilityFilter>(defaultAvailability)
-    const [rookiesOnly, setRookiesOnly] = useState(false)
-    const [draftAgeBefore, setDraftAgeBefore] = useState<number | null>(null)
+    const [health, setHealth] = useRememberedState<PlayerSearchHealthFilter>(memoryKey, 'health', 'all')
+    const [availabilityFilter, setAvailabilityFilter] = useRememberedState<PlayerAvailabilityFilter>(memoryKey, 'availability', defaultAvailability)
+    const [rookiesOnly, setRookiesOnly] = useRememberedState(memoryKey, 'rookiesOnly', false)
+    const [draftAgeBefore, setDraftAgeBefore] = useRememberedState<number | null>(memoryKey, 'draftAgeBefore', null)
     const order = draftAgeBefore == null ? { sortBy: sortMode, sortDir } : { sortBy: 'draft_age', sortDir: 'asc', draftAgeBefore }
-    const [selectedStatsDays, setStatsDays] = useState<StatsWindowDays>(null)
+    const [selectedStatsDays, setStatsDays] = useRememberedState<StatsWindowDays>(memoryKey, 'statsDays', null)
     const statsDays = availabilityFilter === 'mine' ? null : selectedStatsDays
     const statsDate = useLeagueDay('America/New_York')
-    const [seasonYear, setSeasonYear] = useState<number | null>(null)
+    const [seasonYear, setSeasonYear] = useRememberedState<number | null>(memoryKey, 'seasonYear', null)
     const trimmedQuery = query.trim()
     const debouncedQuery = useDebouncedValue(trimmedQuery, 250)
     const localQuery = trimmedQuery.length > 0 && trimmedQuery !== debouncedQuery ? trimmedQuery.toLowerCase() : null
@@ -103,7 +105,7 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const support = useMemo(() => view.data ? playerSupportData(view.data) : null, [view.data])
     const totalsSnapshot = useMemo<PlayerTotalsSnapshot>(() => ({ key: JSON.stringify([JSON.stringify([options.ownerId, currentMemberId, leagueId]), leagueId, players[0]?.stats_season_year ?? seasonYear ?? currentSeasonYear()]), rows: new Map(players.map(player => [player.id, { row: totals.get(player.id) ?? null, readAt: Date.now() }])) }), [players, totals, options.ownerId, currentMemberId, leagueId, seasonYear])
     const activeFilterCount = useMemo(() => activePlayerFilterCount({ query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays }), [query, position, selectedTeams, playingFilter, availabilityFilter, defaultAvailability, rookiesOnly, draftAgeBefore, health, sortMode, seasonYear, statsDays])
-    const clearAllFilters = useCallback(() => { setQuery(''); setPosition('ALL'); setSelectedTeams([]); setPlayingFilter('all'); setAvailabilityFilter(defaultAvailability); setRookiesOnly(false); setDraftAgeBefore(null); setHealth('all'); setSortMode('fpts'); setSortDir('desc'); setSeasonYear(null); setStatsDays(null) }, [defaultAvailability])
+    const clearAllFilters = useCallback(() => { setQuery(''); setPosition('ALL'); setSelectedTeams([]); setPlayingFilter('all'); setAvailabilityFilter(defaultAvailability); setRookiesOnly(false); setDraftAgeBefore(null); setHealth('all'); setSortMode('fpts'); setSortDir('desc'); setSeasonYear(null); setStatsDays(null) }, [defaultAvailability, setAvailabilityFilter, setDraftAgeBefore, setHealth, setPlayingFilter, setPosition, setQuery, setRookiesOnly, setSeasonYear, setSelectedTeams, setStatsDays])
     const error = view.error ?? pageError
     return { search: { query, setQuery }, position: { value: position, setValue: setPosition }, teamPicker: { selectedTeams, setSelectedTeams }, availability: { weekDays: view.data?.weekDays ?? [] }, playing: { value: playingFilter, setValue: setPlayingFilter }, sort: { mode: sortMode, setMode: setSortMode, dir: sortDir, setDir: setSortDir }, health: { value: health, setValue: setHealth }, availabilityFilter: { value: availabilityFilter, setValue: setAvailabilityFilter }, draftAgeAvailable: view.data?.supportsDraftAge === true || draftAgeBefore != null, toggles: { rookiesOnly, setRookiesOnly, draftAgeBefore, setDraftAgeBefore }, season: { value: seasonYear, setValue: setSeasonYear }, statsWindow: { days: statsDays, setDays: setStatsDays, range: view.data?.statsWindow }, results: { players, totalsSnapshot, loading: view.loading, refreshing: view.refreshing, loadingMore, error, listRef, loadMore, retry, refreshIfChanged, isSnapshot: view.offline || !view.loaded || Boolean(error) || query.trim() !== debouncedQuery }, activeFilterCount, clearAllFilters, support, refresh: refreshView }
 }

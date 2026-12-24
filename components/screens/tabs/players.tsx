@@ -142,6 +142,7 @@ function PlayerSearchSection({
         online,
         focused,
         ownerId: user?.id,
+        memoryKey: JSON.stringify([user?.id, current?.id, leagueId, mode]),
         initialLiveStats: true,
         scoringSettings: currentLeague?.scoring_settings,
         ...(isSavedMode ? { includePlayerIds: savedPlayers.savedIdList, defaultAvailability: 'all' as const } : {}),
