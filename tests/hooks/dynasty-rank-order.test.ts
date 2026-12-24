@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
     getUnmatchedRookieRankings: vi.fn(),
 }))
 
-vi.mock('@react-navigation/native', () => ({ useFocusEffect: vi.fn() }))
+vi.mock('@/lib/navigation', () => ({ useFocusEffect: vi.fn() }))
 vi.mock('@/lib/shared/season', () => ({
     getCurrentSeason: mocks.getCurrentSeason,
     currentSeasonYear: () => 2026,

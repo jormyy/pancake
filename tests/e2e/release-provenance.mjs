@@ -7,11 +7,22 @@ import process from 'node:process'
 const provenanceCache = new Map()
 const RELEASE_MARKER = 'release-provenance.json'
 export const FRONTEND_DEPLOYMENT_INPUTS = Object.freeze([
+  'package.json',
+  'package-lock.json',
+  'vercel.json',
+  'vite.config.mts',
+])
+
+/** Inputs recorded by Expo-era releases, still accepted when recovering such a release as the predecessor. */
+const LEGACY_FRONTEND_DEPLOYMENT_INPUTS = Object.freeze([
   'app.json',
   'package.json',
   'package-lock.json',
   'vercel.json',
 ])
+
+export const isDeploymentInputList = (paths) => [FRONTEND_DEPLOYMENT_INPUTS, LEGACY_FRONTEND_DEPLOYMENT_INPUTS]
+  .some((inputs) => JSON.stringify(paths) === JSON.stringify(inputs))
 
 /** @typedef {{ commitSha: string, runId: string, bundleDigest: string }} ReleaseProvenance */
 
@@ -46,7 +57,7 @@ const repositoryCommit = (root) => {
   return selectRepositoryCommit({ headCommit, expectedCommit })
 }
 
-export const digestReleaseBundle = async (root) => {
+export const digestReleaseBundle = async (root, inputs = FRONTEND_DEPLOYMENT_INPUTS) => {
   const distRoot = path.join(root, 'dist')
   const files = (await listFiles(distRoot).catch((error) => {
     throw new Error(`Release provenance could not read production bundle: ${error instanceof Error ? error.message : String(error)}`)
@@ -59,7 +70,7 @@ export const digestReleaseBundle = async (root) => {
     hash.update(await readFile(file))
     hash.update('\0')
   }
-  for (const relativePath of FRONTEND_DEPLOYMENT_INPUTS) {
+  for (const relativePath of inputs) {
     const inputPath = path.join(root, relativePath)
     let contents
     try {

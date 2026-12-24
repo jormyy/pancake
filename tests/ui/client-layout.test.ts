@@ -22,8 +22,7 @@ vi.mock('react-native', async () => ({ ...await vi.importActual('react-native-we
 vi.mock('@/components/Motion', () => ({ MotionView: View, MotionPressable: View }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
-vi.mock('@react-navigation/native', () => ({ StackRouter: vi.fn() }))
-vi.mock('expo-router', () => ({
+vi.mock('@/lib/navigation', () => ({
     usePathname: () => '/players', useGlobalSearchParams: () => ({}), useRouter: () => ({ push: vi.fn(), dismissTo: vi.fn() }), Link: 'a', Navigator: 'div',
 }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => {

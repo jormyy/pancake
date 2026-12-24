@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { useRouter, type Href } from 'expo-router'
+import { useRouter, type Href } from '@/lib/navigation'
 
 export function useGoBack(fallback: Href) {
     const router = useRouter()

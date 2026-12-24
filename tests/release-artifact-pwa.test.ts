@@ -10,11 +10,11 @@ import { readPwaRelease } from './e2e/pwa-update-release.mjs'
 it('binds the page, worker and immutable public URLs to one repeatable release', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'pwa-release-'))
     try {
-        await mkdir(path.join(root, 'dist/_expo/static/js/web'), { recursive: true })
+        await mkdir(path.join(root, 'dist/assets'), { recursive: true })
         for (const input of FRONTEND_DEPLOYMENT_INPUTS) await writeFile(path.join(root, input), '{}')
-        const html = '<meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><img src="/boot-logo.png"><script src="/_expo/static/js/web/app.js"></script>'
+        const html = '<meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><img src="/boot-logo.png"><script src="/assets/main-app.js"></script>'
         for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
-        await writeFile(path.join(root, 'dist/_expo/static/js/web/app.js'), 'globalThis.release = true')
+        await writeFile(path.join(root, 'dist/assets/main-app.js'), 'globalThis.release = true')
         await writeFile(path.join(root, 'dist/boot-logo.png'), 'logo')
         await writeFile(path.join(root, 'dist/pwa-192.png'), 'icon')
         await writeFile(path.join(root, 'dist/manifest.webmanifest'), JSON.stringify({ id: '/', scope: '/', start_url: '/', icons: [{ src: '/pwa-192.png' }] }))
@@ -37,36 +37,34 @@ it('binds the page, worker and immutable public URLs to one repeatable release',
     } finally { await rm(root, { recursive: true, force: true }) }
 })
 
-it('changes the boot entry URL when Metro changes its route map under the same filename', async () => {
+it('boots from the bundler-hashed entry URL without re-addressing it', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'pwa-entry-'))
     try {
-        await mkdir(path.join(root, 'dist/_expo/static/js/web'), { recursive: true })
+        await mkdir(path.join(root, 'dist/assets'), { recursive: true })
         for (const input of FRONTEND_DEPLOYMENT_INPUTS) await writeFile(path.join(root, input), '{}')
         await writeFile(path.join(root, 'dist/manifest.webmanifest'), '{}')
-        const html = '<link rel="manifest" href="/manifest.webmanifest"><script src="/_expo/static/js/web/entry-same.js"></script>'
-        const entries: string[] = []
-        for (const routeMap of ['old-chunk.js', 'new-chunk.js']) {
-            await writeFile(path.join(root, 'dist/sw.js'), await readFile('public/sw.js'))
-            for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
-            await writeFile(path.join(root, 'dist/_expo/static/js/web/entry-same.js'), `globalThis.route = '${routeMap}'`)
-            await stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })
-            const exported = await readFile(path.join(root, 'dist/index.html'), 'utf8')
-            entries.push(/src="([^"]+)"/.exec(exported)![1])
-        }
-        expect(entries[0]).not.toBe(entries[1])
+        await writeFile(path.join(root, 'dist/sw.js'), await readFile('public/sw.js'))
+        const html = '<link rel="manifest" href="/manifest.webmanifest"><script type="module" src="/assets/main-Ab12_x.js"></script>'
+        for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
+        await writeFile(path.join(root, 'dist/assets/main-Ab12_x.js'), "import('./league-Cd34.js')")
+        await stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })
+        const exported = await readFile(path.join(root, 'dist/index.html'), 'utf8')
+        expect(/src="([^"]+)"/.exec(exported)![1]).toBe('/assets/main-Ab12_x.js')
+        const release = await readPwaRelease(path.join(root, 'dist'))
+        expect(Object.keys(release.bootHashes)).toContain('/assets/main-Ab12_x.js')
     } finally { await rm(root, { recursive: true, force: true }) }
 })
 
 it('includes shared document code in the verified boot and retained asset manifests', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'pwa-document-'))
     try {
-        await mkdir(path.join(root, 'dist/_expo/static/js/web'), { recursive: true })
+        await mkdir(path.join(root, 'dist/assets'), { recursive: true })
         for (const input of FRONTEND_DEPLOYMENT_INPUTS) await writeFile(path.join(root, input), '{}')
         const css = '.shared{color:red;}\n'.repeat(80)
         const script = `globalThis.booted = true;${'\n'.repeat(1100)}`
-        const html = `<meta name="pancake-release" content="pancake-build"><style id="react-native-stylesheet">${css}</style><script>${script}</script><script src="/_expo/static/js/web/app.js"></script>`
+        const html = `<meta name="pancake-release" content="pancake-build"><style id="react-native-stylesheet">${css}</style><script>${script}</script><script src="/assets/main-app.js"></script>`
         for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
-        await writeFile(path.join(root, 'dist/_expo/static/js/web/app.js'), 'globalThis.release = true')
+        await writeFile(path.join(root, 'dist/assets/main-app.js'), 'globalThis.release = true')
         await writeFile(path.join(root, 'dist/sw.js'), await readFile('public/sw.js'))
         const first = await stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })
         const release = await readPwaRelease(path.join(root, 'dist'))

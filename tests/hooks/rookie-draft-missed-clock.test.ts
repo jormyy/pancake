@@ -15,7 +15,7 @@ vi.mock('@/lib/cache/screen-cache', () => ({
         ? { prospects: [] } : structuredClone(server.board),
 }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/rookieDraft', () => ({
     getRookieDraftState: vi.fn(), getRookiePlayers: vi.fn(async () => []), getRookieDraftPollRevision: vi.fn(async () => 'stable'),
     subscribeToRookieDraft: vi.fn(() => ({})), unsubscribeFromRookieDraft: vi.fn(async () => {}),

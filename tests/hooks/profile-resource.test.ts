@@ -5,7 +5,7 @@ import { useProfileResource } from '@/hooks/use-profile-resource'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
 
 const state = vi.hoisted(() => ({ owner: 'a', generation: 0, read: vi.fn() }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) } } }))
 vi.mock('@/lib/notification-preferences', () => ({ DEFAULT_NOTIFICATION_PREFERENCES: { tradeEnabled: false, waiverEnabled: false, draftEnabled: false, activityEnabled: false } }))

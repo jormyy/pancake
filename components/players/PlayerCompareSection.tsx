@@ -1,7 +1,6 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
-import { useIsFocused } from '@react-navigation/native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import {
     Platform,

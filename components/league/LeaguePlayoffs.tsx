@@ -6,7 +6,7 @@ import {
     Text,
     StyleSheet,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { useEffect, useRef, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { getPlayoffBracket, PlayoffBracket, BracketMatchup } from '@/lib/bracket'

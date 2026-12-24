@@ -15,17 +15,16 @@ const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(
     view: { data: null as RosterView | null, loading: false, refreshing: false, error: null, refresh: vi.fn() },
 }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: (...args: unknown[]) => { mocks.viewRead(...args); return mocks.view } }))
-vi.mock('@react-navigation/native', async () => {
+vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
-    return { useIsFocused: () => true, useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
+    return { useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}), useIsFocused: () => true, useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
 })
 vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('react-native', () => ({ Image: 'Image',
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
     StyleSheet: { create: (styles: unknown) => styles },
 }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/lib/roster-locks', () => ({ getRosterStatusChangeLockMessage: async () => null }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 'Medium' } }))

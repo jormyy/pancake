@@ -7,7 +7,7 @@ import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
 vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: 'ErrorBanner', PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('View', null, title, actions) }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
@@ -16,7 +16,6 @@ vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeo
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', roster_size: 20, ir_slots: 2, taxi_slots: 3 } }) }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
 it.each(['member-a', 'member-b'])('allows only the proposer to cancel during review: %s', async memberId => {
     mocks.withdraw.mockClear()

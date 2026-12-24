@@ -64,7 +64,7 @@ vi.mock('react-native', () => ({
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }))
 vi.mock('expo-modules-core', () => ({ uuid: { v4: () => crypto.randomUUID() } }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId } }) }))
-vi.mock('expo-router', () => ({
+vi.mock('@/lib/navigation', () => ({
     useLocalSearchParams: () => mocks.params,
     useRouter: () => ({ back: mocks.back }),
 }))
@@ -175,7 +175,7 @@ vi.mock('@/components/trades/MultiTeamTradeBuilder', () => ({ MultiTeamTradeBuil
 vi.mock('@/components/trades/TradeAnalysisSummary', () => ({ TradeAnalysisSummary: 'TradeAnalysisSummary' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: () => null, PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('View', null, actions) }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: () => null }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: 'IRResolutionModal' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

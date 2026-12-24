@@ -31,12 +31,9 @@ vi.mock('react-native', () => ({
     StyleSheet: { create: (styles: unknown) => styles },
     useWindowDimensions: () => ({ width: 390, height: 844 }),
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('expo-router', () => ({
-    useLocalSearchParams: () => state.params,
-    useRouter: () => ({ push: vi.fn(), setParams: state.setParams }),
-}))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/lib/navigation', () => ({ useLocalSearchParams: () => state.params,
+    useRouter: () => ({ push: vi.fn(), setParams: state.setParams }), useIsFocused: () => true }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, loading: false }) }))
 vi.mock('@/contexts/league-context', () => ({
     useLeagueContext: () => ({

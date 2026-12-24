@@ -16,7 +16,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => {
 })
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     StyleSheet: { create: (styles: unknown) => styles }, useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
-vi.mock('expo-router', () => ({ Redirect: 'Redirect', Stack: { Screen: () => null }, useRouter: () => ({ replace: state.replace, dismissTo: state.dismissTo, push: state.push }) }))
+vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', Stack: { Screen: () => null }, useRouter: () => ({ replace: state.replace, dismissTo: state.dismissTo, push: state.push }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' } }) }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))

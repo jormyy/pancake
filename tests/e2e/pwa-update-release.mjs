@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFile, readdir } from 'node:fs/promises'
 import path from 'node:path'
-import { FRONTEND_DEPLOYMENT_INPUTS } from './release-provenance.mjs'
+import { isDeploymentInputList } from './release-provenance.mjs'
 
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const filesBelow = async (root, prefix = '') => {
@@ -24,7 +24,7 @@ export const readPwaRelease = async (root) => {
   }
   const files = (await filesBelow(root)).filter((name) => name !== 'release-provenance.json')
   if (!files.length || JSON.stringify(files) !== JSON.stringify(manifest.files.map((file) => file.path)) ||
-      JSON.stringify(manifest.inputs.map((input) => input.path)) !== JSON.stringify(FRONTEND_DEPLOYMENT_INPUTS)) {
+      !isDeploymentInputList(manifest.inputs.map((input) => input.path))) {
     throw new Error('Release manifest does not match the complete export')
   }
   const digest = createHash('sha256')

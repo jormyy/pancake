@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'

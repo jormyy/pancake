@@ -1,7 +1,7 @@
 import { TradeRemoveButton } from '@/components/trades/TradeRemoveButton'
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'

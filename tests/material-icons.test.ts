@@ -20,7 +20,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }))
 describe('MaterialIcons source discovery', () => {
     it('ignores cache keys, style values, and unrelated data strings', () => {
         expect(scan(`
-            import Icons from '@expo/vector-icons/MaterialIcons'
+            import Icons from '@/components/ui/MaterialIcons'
             const cache = { key: 'support', resource: 'inventory', icon: 'default' }
             const style = { cursor: 'default', display: 'block' }
             export const Page = () => <Icons name="home" style={style} />
@@ -30,7 +30,7 @@ describe('MaterialIcons source discovery', () => {
     it('keeps wrapper props, typed lookup values, aliases, and conditional names', () => {
         expect(scan(`
             import { ComponentProps } from 'react'
-            import { MaterialIcons as Icon } from '@expo/vector-icons'
+            import Icon from '@/components/ui/MaterialIcons'
             type Name = ComponentProps<typeof Icon>['name']
             function Button({ icon = 'info' }: { icon?: Name }) { return <Icon name={icon} /> }
             function Nav({ name = 'alarm' }: { name?: Name }) { return <Icon name={name} /> }
@@ -50,15 +50,15 @@ describe('MaterialIcons source discovery', () => {
 
     it('retains genuine glyphs that also occur as unrelated words', () => {
         expect(scan(`
-            import * as Icons from '@expo/vector-icons'
+            import Icons from '@/components/ui/MaterialIcons'
             const props = { name: 'alarm' as const }
-            export const Page = () => <><Icons.MaterialIcons name="support" /><Icons.MaterialIcons {...props} /></>
+            export const Page = () => <><Icons name="support" /><Icons {...props} /></>
         `)).toEqual(['alarm', 'support'])
     }, 30_000)
 
     it('rejects an unbounded computed MaterialIcons name', () => {
         expect(() => scan(`
-            import Icon from '@expo/vector-icons/MaterialIcons'
+            import Icon from '@/components/ui/MaterialIcons'
             export const Page = ({ input }: { input: any }) => <Icon name={input} />
         `)).toThrow('literal name choices')
     }, 30_000)

@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { clearScreenViews, saveScreenView, invalidateScreenViews, type ScreenScope } from '@/lib/cache/screen-cache'
 const state = vi.hoisted(() => ({ online: false, focused: true, generation: 0, requests: vi.fn(), clears: [] as (() => void)[] }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => state.focused }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => state.focused }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionGeneration: () => state.generation, sessionOwner: () => 'account', onSessionCachesCleared: (callback: () => void) => state.clears.push(callback) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'account' }, access_token: 'fixture' } } }) } }, readStoredAuthState: () => ({ session: null, status: 'missing' }) }))

@@ -11,7 +11,7 @@ import {
     useWindowDimensions,
 } from 'react-native'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
-import { Stack, useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { breakpoints, colors, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
 import { LoadingState, usePageMetrics } from '@/components/ui'
@@ -72,7 +72,6 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const hasLoadError = loadError != null
         return (
             <>
-                <Stack.Screen options={{ title: 'Draft Room', headerShown: false }} />
                 <ScreenFrame style={styles.container} edges={['bottom']}>
                     <DraftScreenHeader title="Auction Draft" onBack={() => navigateBackToDraftList()} />
                     {loading && !hasLoadError ? <LoadingState /> : hasLoadError ? <View style={styles.draftEndedContainer}>
@@ -105,7 +104,6 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const stopped = draft.status === 'cancelled'
         return (
             <>
-                <Stack.Screen options={{ title: 'Draft Room', headerShown: false }} />
                 <ScreenFrame style={styles.container} edges={['bottom']}>
                     <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()} />
                     <View style={styles.draftEndedContainer}>
@@ -131,7 +129,6 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
 
     return (
         <>
-            <Stack.Screen options={{ title: 'Draft Room', headerShown: false }} />
             <ScreenFrame style={styles.container} edges={['bottom']}>
             <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
                 {isCommissioner && isDesktop ? (

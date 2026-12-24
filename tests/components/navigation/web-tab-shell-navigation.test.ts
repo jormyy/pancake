@@ -15,9 +15,8 @@ vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value, flatten: (value: unknown) => value },
     useWindowDimensions: () => ({ width: state.width, height: 900 }),
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@react-navigation/native', () => ({ StackRouter: vi.fn() }))
-vi.mock('expo-router', () => ({
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/lib/navigation', () => ({
     usePathname: () => state.pathname, useGlobalSearchParams: () => ({}),
     useRouter: () => ({ dismissTo: state.dismissTo, push: vi.fn(), navigate: vi.fn() }),
     Link: ({ href, onPress, children }: { href: string; onPress?: (event: unknown) => void; children: React.ReactElement<{ onPress?: (event: unknown) => void }> }) =>

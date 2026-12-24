@@ -18,7 +18,7 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { par
     : await boundary.state(scope.params.draftId),
 }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/rookieDraft', () => ({
     getRookieDraftState: boundary.state, getRookiePlayers: boundary.prospects, getRookieDraftPollRevision: boundary.revision,
     subscribeToRookieDraft: boundary.subscribe, unsubscribeFromRookieDraft: boundary.unsubscribe,

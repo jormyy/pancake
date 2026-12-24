@@ -9,8 +9,7 @@ import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
-import { useLocalSearchParams } from 'expo-router'
-import { uuid } from 'expo-modules-core'
+import { useLocalSearchParams } from '@/lib/navigation'
 import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { MAX_TRADE_ITEMS, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
@@ -505,7 +504,7 @@ export default function ProposeTradeScreen() {
             let attempt = retainedAttemptRef.current
             if (attempt?.ownerIdentity !== ownerIdentity || attempt.intent !== intent) attempt = null
             if (!attempt) {
-                const requestId = uuid.v4()
+                const requestId = crypto.randomUUID()
                 let seasonId: string | null = null
                 const resolvedSeason = async () => {
                     if (!seasonId) seasonId = await getCurrentSeasonId(leagueId)

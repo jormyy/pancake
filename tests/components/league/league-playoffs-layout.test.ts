@@ -7,7 +7,7 @@ import type { StandingRow } from '@/lib/scoring'
 const state = vi.hoisted(() => ({ getBracket: vi.fn() }))
 
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', ScrollView: 'ScrollView', StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 } }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/league/draft-room/useDraftActivity', () => {
     const gate = { canRead: () => true, capture: () => 0, isCurrent: () => true }
     return { useDraftActivity: () => ({ ...gate, epoch: 0 }) }

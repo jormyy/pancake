@@ -9,7 +9,7 @@ import { useLeagueContext } from '@/contexts/league-context'
 import { pickLabel, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { View, Text, StyleSheet } from 'react-native'
 
 

@@ -8,7 +8,7 @@ import { tradePickContext, tradePickSpokenLabel, type TradePickContext } from '@
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { View, Text, StyleSheet } from 'react-native'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { TRADE_STATUS_COLORS, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { Trade, TradeItem, type TradeRosterPlan, needsMemberAcceptance } from '@/lib/trades'
 import { MotionPressable } from '@/components/Motion'

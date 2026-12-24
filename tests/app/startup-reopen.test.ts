@@ -27,18 +27,11 @@ vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, View: 'view', Text: 'text',
     StyleSheet: { create: (value: unknown) => value },
 }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true, DefaultTheme: { colors: {} }, ThemeProvider: ({ children }: React.PropsWithChildren) => children }))
-vi.mock('@expo-google-fonts/outfit', () => ({ useFonts: () => [], Outfit_500Medium: {}, Outfit_600SemiBold: {}, Outfit_700Bold: {} }))
-vi.mock('expo-font', () => ({ useFonts: () => [], FontDisplay: { SWAP: 'swap' } }))
-vi.mock('expo-status-bar', () => ({ StatusBar: () => null }))
-vi.mock('expo-router', () => ({
-    usePathname: () => mocks.route, useGlobalSearchParams: () => ({}),
-    useNavigationContainerRef: () => ({ addListener: () => () => {} }),
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, usePathname: () => mocks.route, useGlobalSearchParams: () => ({}),
+    onNavigationStart: () => () => {},
     useRouter: () => ({ replace: mocks.replace }),
-    useSegments: () => mocks.route === '/sign-in' ? ['(auth)'] : ['(tabs)'],
-    Link: 'link',
-    Stack: Object.assign(() => React.createElement(RouteProbe), { Screen: () => null }),
-}))
+    Link: 'link' }))
+vi.mock('react-router', () => ({ Outlet: () => React.createElement(RouteProbe) }))
 vi.mock('@/hooks/use-web-push-notifications', () => ({ useWebPushNotifications: () => {} }))
 vi.mock('@/components/ui/feedback', () => ({ FeedbackProvider: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({

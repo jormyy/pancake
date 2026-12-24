@@ -10,9 +10,9 @@ import {
     ActivityIndicator,
 } from 'react-native'
 import { useEffect, useRef, useState } from 'react'
-import { useRouter } from 'expo-router'
-import * as ImagePicker from 'expo-image-picker'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import { useRouter } from '@/lib/navigation'
+import { pickImage } from '@/lib/pick-image'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useAuth } from '@/hooks/use-auth'
 import { updateProfile, uploadAvatar, signOut } from '@/lib/auth'
 import { updateTeamName } from '@/lib/league'
@@ -142,20 +142,9 @@ export default function ProfileScreen() {
         pickingAvatarOwnersRef.current.add(ownerId)
         setAvatarOwners((current) => new Set(current).add(ownerId))
         try {
-            const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync()
-            if (activeUserIdRef.current !== ownerId) return
-            if (status !== 'granted') {
-                showAlert('Permission Required', 'Allow photo library access to change your profile picture.')
-                return
-            }
-            const result = await ImagePicker.launchImageLibraryAsync({
-                mediaTypes: 'images',
-                allowsEditing: true,
-                aspect: [1, 1],
-                quality: 0.8,
-            })
-            if (result.canceled || activeUserIdRef.current !== ownerId) return
-            const url = await uploadAvatar(ownerId, result.assets[0])
+            const image = await pickImage()
+            if (!image || activeUserIdRef.current !== ownerId) return
+            const url = await uploadAvatar(ownerId, image)
             if (activeUserIdRef.current !== ownerId) return
             setProfile((prev) => prev ? { ...prev, avatar_url: url } : prev)
         } catch (e) {

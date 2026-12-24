@@ -1,6 +1,6 @@
 import { ComponentProps, ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View, type AccessibilityState, type StyleProp, type ViewStyle, type TextStyle } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { colors, controlSize, elevation, fontFamily, fontWeight, motion, radii, tracking } from '@/constants/tokens'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']

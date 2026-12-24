@@ -1,6 +1,6 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { StyleSheet } from 'react-native'
-import { Stack } from 'expo-router'
+
 import { useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -67,7 +67,6 @@ export default function JoinLeagueScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: 'Join League', presentation: 'modal', headerShown: false }} />
             <ModalScreen
                 title="Join League"
                 onBack={() => goBack()}

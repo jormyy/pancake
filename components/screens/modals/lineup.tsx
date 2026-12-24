@@ -36,7 +36,7 @@ import { useScope, type ScopeTicket } from '@/hooks/use-scope'
 import { readLineupSnapshot, saveLineupSnapshot, discardLineupSnapshot, type LineupSnapshot } from '@/lib/lineup/snapshot'
 import { showAlert } from '@/lib/alert'
 import { rosterLimits } from '@/lib/roster-capacity'
-import { useLocalSearchParams } from 'expo-router'
+import { useLocalSearchParams } from '@/lib/navigation'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
     StyleSheet,

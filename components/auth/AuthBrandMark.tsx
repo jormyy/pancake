@@ -1,28 +1,18 @@
-import { Image, Platform, StyleSheet } from 'react-native'
+import { StyleSheet } from 'react-native'
+import pancakeLogo from '@/assets/images/pancake_logo.png'
 import { layout } from '@/constants/tokens'
 
 export function AuthBrandMark({ compact = false }: { compact?: boolean }) {
-    const source = require('@/assets/images/pancake_logo.png')
     const style = compact ? styles.markCompact : styles.mark
 
-    if (Platform.OS === 'web') {
-        return (
-            <img
-                src={source.uri}
-                alt=""
-                draggable={false}
-                width={style.width}
-                height={style.height}
-                style={{ ...style, display: 'block', objectFit: 'contain', flexShrink: 0 }}
-            />
-        )
-    }
-
     return (
-        <Image
-            source={source}
-            style={style}
-            resizeMode="contain"
+        <img
+            src={pancakeLogo}
+            alt=""
+            draggable={false}
+            width={style.width}
+            height={style.height}
+            style={{ ...style, display: 'block', objectFit: 'contain', flexShrink: 0 }}
         />
     )
 }

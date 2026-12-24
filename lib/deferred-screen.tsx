@@ -39,7 +39,12 @@ export function createDeferredScreen<P extends object>(load: () => Promise<Scree
         const [attempt, setAttempt] = useState(0)
 
         useEffect(() => {
-            if (loaded) return
+            // The import can settle after the first render but before this effect; adopt it instead of rendering nothing.
+            if (loaded) {
+                const ready = loaded
+                setComponent(() => ready)
+                return
+            }
             let active = true
             setFailed(false)
             preload()

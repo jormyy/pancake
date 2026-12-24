@@ -1,7 +1,7 @@
 import { useLeagueDay } from '@/hooks/use-league-day'
 import { leagueTimezone } from '@/lib/league-timezones'
 import { useBrowserReadActivity } from '@/hooks/use-browser-read-activity'
-import { useIsFocused } from '@react-navigation/native'
+import { useIsFocused } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { cachedScreenView, invalidateScreenView, invalidateScreenViews, readScreenView, revalidateScreenVersion, saveScreenView, screenCacheKey, subscribeScreenView, type ScreenScope, type ViewContext } from '@/lib/cache/screen-cache'

@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
-import { useFocusEffect } from '@react-navigation/native'
+import { useFocusEffect } from '@/lib/navigation'
 import { usePanelActivity } from '@/contexts/panel-activity'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 

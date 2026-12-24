@@ -1,14 +1,10 @@
 import React from 'react'
-import { createRequire } from 'node:module'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room'
 import DraftRoomScreen from '@/components/screens/modals/draft-room'
 import { confirmAction } from '@/lib/alert'
 import { RookiePickRow } from '@/components/league/draft-room/RookiePickRow'
-
-const navigationRequire = createRequire(import.meta.resolve('@react-navigation/native'))
-const { StackActions, StackRouter }: Pick<typeof import('@react-navigation/native'), 'StackActions' | 'StackRouter'> = navigationRequire('@react-navigation/routers')
 
 const mocks = vi.hoisted(() => ({
     replace: vi.fn(), dismissTo: vi.fn(), drop: vi.fn(), trim: vi.fn(),
@@ -30,7 +26,7 @@ vi.mock('react-native', () => ({ Image: 'Image',
 }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
-vi.mock('expo-router', () => ({ Redirect: 'Redirect', Stack: { Screen: 'StackScreen' }, useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }))
+vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 1 }, isCommissioner: mocks.isCommissioner,
 }) }))
@@ -259,26 +255,12 @@ it('does not call a failed prospect read an empty draft pool', async () => {
     expect(screen.root.findByType('FlashList' as React.ElementType).props.ListEmptyComponent).not.toBeNull()
 })
 
-it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as const)('returns from a draft to the original tabs tree: %s', async (_name, Room) => {
-    const router = StackRouter({ initialRouteName: '(tabs)' })
-    const options = { routeNames: ['(tabs)', '(modals)'], routeParamList: {}, routeGetIdList: {} }
-    let root = router.getInitialState(options)
-    const originalTabs = root.routes[0].key
-    const dispatch = (action: Parameters<typeof router.getStateForAction>[1]) => {
-        const next = router.getStateForAction(root, action, options)
-        if (next) root = router.getRehydratedState(next, options)
-    }
-    mocks.replace.mockImplementation(() => dispatch(StackActions.replace('(tabs)', { screen: 'league', params: { tab: 'draft' } })))
-    mocks.dismissTo.mockImplementation(() => dispatch(StackActions.popTo('(tabs)', { screen: 'league', params: { tab: 'draft' } })))
+it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as const)('returns from a draft by popping back to the league draft tab: %s', async (_name, Room) => {
     await act(async () => { screen = create(React.createElement(Room)) })
     for (let visit = 0; visit < 2; visit++) {
-        dispatch(StackActions.push('(modals)', { screen: 'draft-room' }))
         await act(async () => screen.root.findByType('DraftScreenHeader' as React.ElementType).props.onBack())
-        expect(root.routes.map(route => route.name)).toEqual(['(tabs)'])
-        expect(root.routes[0].key).toBe(originalTabs)
-        expect(root.routes[0].params).toEqual({ screen: 'league', params: { tab: 'draft' } })
-        expect(root.index).toBe(0)
     }
+    expect(mocks.dismissTo.mock.calls).toEqual([['/league?tab=draft'], ['/league?tab=draft']])
     expect(mocks.replace).not.toHaveBeenCalled()
 })
 

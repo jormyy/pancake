@@ -70,7 +70,7 @@ const applicationHashes = async (release) => {
         await readFile(path.join(release.root, 'release-provenance.json'), 'utf8'),
     )
     return marker.artifact.files
-        .filter((file) => file.path.startsWith('_expo/static/js/web/') && file.path.endsWith('.js'))
+        .filter((file) => file.path.startsWith('assets/') && !file.path.startsWith('assets/pwa/') && file.path.endsWith('.js'))
         .map((file) => file.sha256)
         .sort()
 }

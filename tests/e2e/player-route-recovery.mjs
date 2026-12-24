@@ -30,10 +30,10 @@ export async function verifyPlayerRouteRecovery() {
     try {
       const chunks = []
       page.on('request', request => {
-        if (request.url().includes('/_expo/static/js/web/[id]-') || request.url().includes('/_expo/static/js/web/%5Bid%5D-')) chunks.push(request.url())
+        if (request.url().includes('/assets/_id_-')) chunks.push(request.url())
       })
       if (process.env.PLAYER_ROUTE_SLOW_READS !== '0') {
-      await page.route(/\/_expo\/static\/js\/web\/(?:\[id\]|%5Bid%5D)-/, async route => { await pause(1500); await route.continue() })
+      await page.route(/\/assets\/_id_-/, async route => { await pause(1500); await route.continue() })
       await page.route(/\/rest\/v1\/(?:player_game_stats|roster_transactions|players)(?:\?|$)/, async route => { await pause(2000); await route.fallback() })
       await page.route(/\/rest\/v1\/rpc\/(?:get_league_projection_rows|get_player_roster_context)/, async route => { await pause(2000); await route.fallback() })
       }
@@ -64,7 +64,7 @@ export async function verifyPlayerRouteRecovery() {
           if (!navigator.serviceWorker.controller) await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }))
         })
       }
-      const missing = `${current}/_expo/static/js/web/stale-player.js`
+      const missing = `${current}/assets/stale-player.js`
       const response = await page.request.get(missing)
       assert.equal(response.status(), 404)
       assert.equal(response.headers()['cache-control'], 'no-store')

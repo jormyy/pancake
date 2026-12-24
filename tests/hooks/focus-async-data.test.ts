@@ -7,7 +7,7 @@ import { announceRejoin } from '@/lib/lifecycle'
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active' } }))
 
 const focusCallbacks: (() => void)[] = []
-vi.mock('@react-navigation/native', () => ({
+vi.mock('@/lib/navigation', () => ({
     useFocusEffect: (callback: () => void) => { focusCallbacks.push(callback) },
 }))
 

@@ -18,7 +18,7 @@ vi.mock('@/hooks/use-matchup-data', () => ({ useMatchupData: () => ({}) }))
 vi.mock('@/lib/cache/screen-cache', () => ({ clearScreenViews: () => {} }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: boundary.owner ? boundary.users[boundary.owner] : null }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => boundary.online }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true, useFocusEffect: (callback: () => void) => useEffect(callback, [callback]) }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useFocusEffect: (callback: () => void) => useEffect(callback, [callback]) }))
 vi.mock('@/lib/league', () => ({ fetchUserLeagues: boundary.fetch }))
 vi.mock('@/lib/scoring', () => ({ getMyMatchup: boundary.matchup, getLeagueWeekMatchups: async () => [] }))
 vi.mock('@/lib/lineup', () => ({

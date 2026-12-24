@@ -1,0 +1,23 @@
+@font-face {
+    font-family: 'Outfit_500Medium';
+    src: url('../assets/fonts/Outfit_500Medium.woff2') format('woff2');
+    font-display: optional;
+}
+
+@font-face {
+    font-family: 'Outfit_600SemiBold';
+    src: url('../assets/fonts/Outfit_600SemiBold.woff2') format('woff2');
+    font-display: optional;
+}
+
+@font-face {
+    font-family: 'Outfit_700Bold';
+    src: url('../assets/fonts/Outfit_700Bold.woff2') format('woff2');
+    font-display: optional;
+}
+
+@font-face {
+    font-family: 'material';
+    src: url('../assets/fonts/MaterialIcons.woff2') format('woff2');
+    font-display: block;
+}

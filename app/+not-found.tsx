@@ -1,4 +1,4 @@
-import { Stack, useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { EmptyState } from '@/components/EmptyState'
 import { Page, PageHeader } from '@/components/ui'
 import { useGoBack } from '@/components/ui/useGoBack'
@@ -8,7 +8,6 @@ export default function NotFoundScreen() {
     const goBack = useGoBack('/')
     return (
         <Page title="Page not found">
-            <Stack.Screen options={{ title: 'Not Found', headerShown: false }} />
             <PageHeader title="Page not found" onBack={goBack} />
             <EmptyState
                 icon="explore-off"

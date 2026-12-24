@@ -1,8 +1,7 @@
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useFocusEffect } from '@react-navigation/native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect , useRouter } from '@/lib/navigation'
 import {
     acquireJoinableDraft,
     NOMINATION_ORDER_MODE_LABELS,

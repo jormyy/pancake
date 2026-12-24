@@ -20,7 +20,7 @@ const mocks = vi.hoisted(() => ({
     subscribe: vi.fn(),
     unsubscribe: vi.fn(),
 }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('react-native', () => ({
     Alert: { alert: vi.fn() },
 }))

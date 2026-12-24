@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { colors, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
 
 type Props = {

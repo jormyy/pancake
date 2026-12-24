@@ -4,7 +4,7 @@ import { NewsRow } from './NewsRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { newsFeedReady, updateNewsCache, type DynastyNewsCache, type NewsFeed } from '@/components/dynasty/news-cache'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { FlashList } from '@shopify/flash-list'
 import type { FlashListRef } from '@shopify/flash-list'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -15,7 +15,7 @@ import {
     Text,
     View,
 } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 
 import { EmptyState } from '@/components/EmptyState'
 import { ItemSeparator } from '@/components/ItemSeparator'

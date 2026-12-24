@@ -8,7 +8,7 @@ import type { RookieDraftState } from '@/lib/rookieDraft'
 const runtime = vi.hoisted(() => ({ visibility: 'visible', state: vi.fn(), expired: vi.fn(), saved: null as { state: unknown } | null }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: (_scope: unknown, options?: { checkVersion?: boolean; force?: boolean }) => options?.checkVersion === false ? Promise.resolve({ prospects: [] }) : runtime.state(options) }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => true }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: (key: string) => key.endsWith(':prospects') ? null : runtime.saved, writePersistentCache: vi.fn() }))
 vi.mock('@/lib/rookieDraft', () => ({
     subscribeToRookieDraft: vi.fn(() => ({})), unsubscribeFromRookieDraft: vi.fn(async () => {}),

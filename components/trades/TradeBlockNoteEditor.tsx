@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { Button } from '@/components/ui/Button'
 import { borderWidth, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'

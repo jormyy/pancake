@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet } from 'react-native'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
-import { useRouter } from 'expo-router'
+import MaterialIcons from '@/components/ui/MaterialIcons'
+import { useRouter } from '@/lib/navigation'
 import { colors, elevation, fontFamily, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
 import { Button, LoadingState } from '@/components/ui'
 import { PromptFrame } from '@/components/ui/PromptFrame'

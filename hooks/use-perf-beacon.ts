@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { Platform } from 'react-native'
-import { usePathname, useNavigationContainerRef, useGlobalSearchParams } from 'expo-router'
-import appConfig from '@/app.json'
+import { onNavigationStart, usePathname, useGlobalSearchParams } from '@/lib/navigation'
+import { version as appVersion } from '@/package.json'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { API_URL } from '@/lib/shared/api'
@@ -20,7 +20,6 @@ function usePerfBeacon() {
     const params = useGlobalSearchParams()
     const paramsKey = JSON.stringify(Object.entries(params).sort(([left], [right]) => left.localeCompare(right)))
     const routeKey = `${path}:${paramsKey}`
-    const navigation = useNavigationContainerRef()
     const { session } = useAuth()
     const { current } = useLeagueContext()
     const collector = useRef<ReturnType<typeof createPerfBeacon> | null>(null)
@@ -36,8 +35,8 @@ function usePerfBeacon() {
 
     useEffect(() => {
         if (Platform.OS !== 'web') return
-        return navigation.addListener('state', () => { began.current = performance.now() })
-    }, [navigation])
+        return onNavigationStart(() => { began.current = performance.now() })
+    }, [])
 
     useEffect(() => {
         if (Platform.OS !== 'web' || typeof window === 'undefined' || !userId || !memberId) return
@@ -91,7 +90,7 @@ function usePerfBeacon() {
         const observation = collector.current.open(screen, start, {
             cold, device_class: matchMedia('(pointer: coarse)').matches ? (innerWidth < 768 ? 'phone' : 'tablet') : 'desktop',
             connection_type: connection === 'slow-2g' || connection === '2g' || connection === '3g' || connection === '4g' ? connection : 'unknown',
-            app_version: (appConfig.expo?.version ?? 'unknown').slice(0, 40),
+            app_version: appVersion.slice(0, 40),
         })
         if (!observation.selected) return
         return observeUsefulContent(screen, start, () => {

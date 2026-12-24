@@ -1,5 +1,5 @@
 import type { CommissionerAction } from '@/lib/commissioner-settings-policy'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { tradeVetoDescription } from '@/lib/commissioner-settings-policy'
 import { useCommissionerAdminActions } from '@/hooks/use-commissioner-admin-actions'

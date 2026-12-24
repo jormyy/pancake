@@ -1,4 +1,4 @@
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { StyleSheet } from 'react-native'
 import { Button } from '@/components/ui/Button'
 import { controlSize, radii } from '@/constants/tokens'

@@ -3,7 +3,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestPwaReload } from '@/lib/pwa-update-guard'
 
-const script = readFileSync('app/+html.tsx', 'utf8').split("const SW_REGISTER = process.env.NODE_ENV === 'production' ? `")[1].split('` : `')[0].replace(/\$\{[^}]+\}/g, 'inherit')
+const script = readFileSync('web/document.tsx', 'utf8').split("const SW_REGISTER = process.env.NODE_ENV === 'production' ? `")[1].split('` : `')[0].replace(/\$\{[^}]+\}/g, 'inherit')
 
 async function boot(waiting = true) {
     const window = new EventTarget() as EventTarget & { isSecureContext: boolean; location: { pathname: string; reload: ReturnType<typeof vi.fn> }; __pancakePwaHolds: Map<string, unknown> }

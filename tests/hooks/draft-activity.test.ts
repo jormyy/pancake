@@ -21,8 +21,7 @@ vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: async (scope: { par
     : options?.checkVersion === false ? { prospects: await mocks.pool(scope.params.draftId, scope.params.query) } : await mocks.rookie(),
 }))
 vi.mock('@/lib/league-version', () => ({ subscribeLeagueVersion: () => () => {} }))
-vi.mock('@react-navigation/native', () => ({ useIsFocused: () => mocks.focused }))
-vi.mock('expo-router', () => ({ useRouter: () => ({push:mocks.push}) }))
+vi.mock('@/lib/navigation', () => ({ useIsFocused: () => mocks.focused, useRouter: () => ({push:mocks.push}) }))
 vi.mock('@/lib/draft', () => ({getDraftState:mocks.auction,getDraftPollRevision:mocks.revision,searchPlayers:mocks.search,
     acquireJoinableDraft: () => ({promise:mocks.launch(),release:vi.fn()}),placeBid:mocks.bid,nominatePlayer:mocks.nominate,withdrawNomination:vi.fn(),closeExpiredNominations:mocks.expire,
     subscribeToDraft: (_id:unknown,_league:unknown,change:()=>void,status:(status:string)=>void,resume:()=>Promise<boolean>) => {

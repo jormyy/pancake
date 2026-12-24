@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from 'expo-router'
+import { useRouter } from '@/lib/navigation'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { acquireJoinableDraft, type Draft } from '@/lib/draft'
 import { useLeagueContext } from '@/contexts/league-context'

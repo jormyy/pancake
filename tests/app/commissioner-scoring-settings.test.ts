@@ -12,7 +12,7 @@ vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
     useWindowDimensions: () => ({ width: 390, height: 844 }),
 }))
-vi.mock('expo-router', () => ({ Stack: { Screen: () => null } }))
+vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null } }))
 vi.mock('@/constants/tokens', () => ({ colors: {}, controlSize: { minTouch: 44 }, spacing: { '5xl': 40 } }))
 vi.mock('@/components/commissioner/settings-styles', () => ({ styles: {} }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))

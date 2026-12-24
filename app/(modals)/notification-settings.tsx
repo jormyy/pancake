@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { Platform, ScrollView, StyleSheet } from 'react-native'
-import { Stack } from 'expo-router'
+
 import { useAuth } from '@/hooks/use-auth'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { NotificationSettings } from '@/components/settings/NotificationSettings'
@@ -44,7 +44,6 @@ export default function NotificationSettingsScreen() {
     }
     return (
         <>
-            <Stack.Screen options={{ headerShown: false }} />
             <ModalScreen title="Notifications" onBack={back}>
                 <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]} aria-busy={!profileLoaded && !profileError} accessibilityState={{ busy: !profileLoaded && !profileError }}>
                     {profileError ? <ErrorBanner message={profileError} onRetry={retryProfile} /> : null}

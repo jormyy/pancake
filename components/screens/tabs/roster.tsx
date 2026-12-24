@@ -13,7 +13,7 @@ import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import {
     View,
     Text,
@@ -24,9 +24,8 @@ import {
 import { showAlert, confirmAction } from '@/lib/alert'
 import { confirmRosterActivation } from '@/lib/roster-activation-confirm'
 import { getErrorMessage } from '@/lib/shared/errors'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useCallback, useEffect, useState, useMemo, useRef } from 'react'
-import * as Haptics from 'expo-haptics'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useOnlineStatus } from '@/hooks/use-online-status'
@@ -492,7 +491,7 @@ export default function RosterScreen() {
             showAlert('Offline', 'Connect to the internet to drop a player.')
             return
         }
-        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate([50])
         confirmAction(
             `Drop ${item.players.display_name}?`,
             'They will stay on waivers until the first league-local midnight after 48 hours.',

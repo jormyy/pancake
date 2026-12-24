@@ -5,7 +5,7 @@ import {
     Platform,
     ScrollView,
 } from 'react-native'
-import { Stack } from 'expo-router'
+
 import { useRef, useState } from 'react'
 import { changePassword } from '@/lib/auth'
 import { Input, Button, usePageMetrics } from '@/components/ui'
@@ -68,7 +68,6 @@ export default function ChangePasswordScreen() {
 
     return (
         <>
-        <Stack.Screen options={{ title: 'Change Password', headerShown: false }} />
         <ModalScreen
             title="Change Password"
             onBack={() => back()}

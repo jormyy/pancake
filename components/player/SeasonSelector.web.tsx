@@ -1,4 +1,4 @@
-import MaterialIcons from '@expo/vector-icons/MaterialIcons'
+import MaterialIcons from '@/components/ui/MaterialIcons'
 import { colors, controlSize, fontFamily, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
 
 type Props = {

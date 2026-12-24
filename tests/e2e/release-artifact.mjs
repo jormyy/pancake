@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { digestReleaseBundle, FRONTEND_DEPLOYMENT_INPUTS } from './release-provenance.mjs'
+import { digestReleaseBundle, FRONTEND_DEPLOYMENT_INPUTS, isDeploymentInputList } from './release-provenance.mjs'
 
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
 const markerName = 'release-provenance.json'
@@ -47,8 +47,7 @@ const validateManifest = (manifest) => {
     }
     previous = file.path
   }
-  if (!Array.isArray(manifest.inputs) ||
-      JSON.stringify(manifest.inputs.map((input) => input.path)) !== JSON.stringify(FRONTEND_DEPLOYMENT_INPUTS)) {
+  if (!Array.isArray(manifest.inputs) || !isDeploymentInputList(manifest.inputs.map((input) => input.path))) {
     throw new Error('Release artifact deployment inputs do not match the exact four-file contract')
   }
   for (const input of manifest.inputs) {
@@ -116,7 +115,7 @@ export const recoverReleaseArtifact = async ({
     await writeFile(path.join(root, input.path), Buffer.from(input.contentBase64, 'base64'), { flag: 'wx' })
   }
   await writeFile(path.join(root, 'dist', markerName), before, { flag: 'wx' })
-  const actual = await digestReleaseBundle(root)
+  const actual = await digestReleaseBundle(root, marker.artifact.inputs.map((input) => input.path))
   if (actual !== expectedBundleDigest) throw new Error('Complete recovered artifact digest does not match production')
   if (!(await get(markerName)).equals(before)) throw new Error('Published artifact changes during recovery')
   return { commitSha: marker.commitSha, bundleDigest: actual, files: marker.artifact.files.length, complete: true }

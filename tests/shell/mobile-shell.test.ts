@@ -2,10 +2,11 @@ import React from 'react'
 import Module from 'node:module'
 import { load as loadHtml } from 'cheerio'
 import { BOOT_SHELL_HTML } from '@/constants/boot-shell'
-import type { StackNavigationState } from '@react-navigation/native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
+
+type StackState = { stale: boolean; type: 'stack'; key: string; index: number; routeNames: string[]; routes: { key: string; name: string; params?: object }[]; preloadedRoutes: unknown[] }
 
 const state = vi.hoisted(() => {
     const current = { id: 'member-1', team_name: 'Team One', leagues: { id: 'league-1', name: 'Sunday Dynasty' } }
@@ -22,10 +23,9 @@ vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value, flatten: (value: unknown) => value },
     useWindowDimensions: () => ({ width: 402, height: 874 }),
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@react-navigation/native', () => ({ StackRouter: vi.fn() }))
-vi.mock('expo-router', () => ({
-    usePathname: () => state.pathname, useGlobalSearchParams: () => state.params, useRouter: () => ({ push: state.push, navigate: state.navigate, dismissTo: state.dismissTo }), Link: 'Link', Navigator: 'Navigator',
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/lib/navigation', () => ({
+    usePathname: () => state.pathname, useGlobalSearchParams: () => state.params, useRouter: () => ({ push: state.push, navigate: state.navigate, dismissTo: state.dismissTo }), Link: 'Link',
 }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ ...state, currentLeague: state.current.leagues, membershipStatus: 'ready', isCommissioner: false }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1' } }) }))
@@ -165,7 +165,7 @@ it.each([
 it('dismisses the trade detail when its already-selected tab is tapped', async () => {
     state.pathname = '/trades'
     state.params = { tradeId: 'incoming-trade' }
-    let tabs: StackNavigationState<Record<string, object | undefined>> = {
+    let tabs: StackState = {
         stale: false, type: 'stack', key: 'tabs', index: 1, routeNames: ['index', 'trades'],
         routes: [{ key: 'home', name: 'index' }, { key: 'trades', name: 'trades', params: state.params }],
         preloadedRoutes: [],
@@ -180,7 +180,7 @@ it('dismisses the trade detail when its already-selected tab is tapped', async (
 })
 
 it('reuses the original tabs tree after repeated root-level player visits', async () => {
-    let root: StackNavigationState<Record<string, object | undefined>> = {
+    let root: StackState = {
         stale: false, type: 'stack', key: 'root', index: 0, routeNames: ['(tabs)', 'player/[id]'],
         routes: [{ key: 'original-tabs', name: '(tabs)' }], preloadedRoutes: [],
     }

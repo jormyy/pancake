@@ -8,7 +8,7 @@ vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: (
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const { push } = vi.hoisted(() => ({ push: vi.fn() }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'PlayerRowContent' }))
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))

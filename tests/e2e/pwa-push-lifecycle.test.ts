@@ -6,7 +6,7 @@ import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
 const sync = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@/lib/web-push', () => ({ syncWebPushSubscription: sync }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'local-owner' } }) }))
-vi.mock('expo-router', () => ({ useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useGlobalSearchParams: () => ({}) }))
+vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useGlobalSearchParams: () => ({}) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [], current: null, setCurrent: vi.fn(), membershipValidated: true }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 

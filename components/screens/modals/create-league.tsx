@@ -1,6 +1,6 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { View, Text, StyleSheet } from 'react-native'
-import { Stack } from 'expo-router'
+
 import { useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -90,7 +90,6 @@ export default function CreateLeagueScreen() {
     if (inviteCode) {
         return (
             <>
-                <Stack.Screen options={{ title: 'Create League', presentation: 'modal', headerShown: false }} />
                 <ModalScreen title="League created" onBack={dismiss}>
                     <View style={[styles.successContainer, isCompactLandscape && styles.compactSuccessContainer]}>
                         <View style={[styles.successCopy, isCompactLandscape && styles.compactSuccessCopy]}>
@@ -147,7 +146,6 @@ export default function CreateLeagueScreen() {
 
     return (
         <>
-            <Stack.Screen options={{ title: 'Create League', presentation: 'modal', headerShown: false }} />
             <ModalScreen title="Create League" onBack={dismiss} actions={createButton}>
                 <ModalForm compact={isCompactLandscape} rowFields={[leagueField, teamField]} error={error}>{budgetField}</ModalForm>
             </ModalScreen>

@@ -1,4 +1,4 @@
-import { Link } from 'expo-router'
+import { Link } from '@/lib/navigation'
 import { StyleSheet, Text, View } from 'react-native'
 import { AuthScaffold } from '@/components/auth/AuthScaffold'
 import type { AuthHeroContent } from '@/components/auth/AuthHero'

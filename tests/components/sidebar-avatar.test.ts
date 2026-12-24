@@ -12,9 +12,8 @@ vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', Image: 'Image', ScrollView: 'ScrollView', Pressable: 'Pressable', Platform: { OS: 'web' },
     useWindowDimensions: () => ({ width: mocks.width, height: 900 }), StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown[]) => Object.assign({}, ...styles.filter(Boolean)) },
 }))
-vi.mock('@expo/vector-icons/MaterialIcons', () => ({ default: 'Icon' }))
-vi.mock('@react-navigation/native', () => ({ StackRouter: vi.fn() }))
-vi.mock('expo-router', () => ({ Link: 'Link', Navigator: {}, useGlobalSearchParams: () => ({}), usePathname: () => mocks.pathname, useRouter: () => ({ push: vi.fn() }) }))
+vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
+vi.mock('@/lib/navigation', () => ({ Link: 'Link', Navigator: {}, useGlobalSearchParams: () => ({}), usePathname: () => mocks.pathname, useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => mocks.league }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: mocks.userId } }) }))
 vi.mock('@/hooks/use-pending-trade-count', () => ({ usePendingTradeCount: () => 0 }))
