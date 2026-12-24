@@ -9,7 +9,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findByTestId, labelOf } from '@/tests/helpers/host-tree'
+import { findAllByTestId, findByTestId, labelOf } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -183,7 +183,7 @@ describe('player decision summary', () => {
         }))
         const core = screen.root.findByProps({ testID: 'player-position-line' })
         expect(positionLine()).toBe('LAC · PG, SG, SF · #30')
-        expect(core.findAllByProps({ testID: 'team-logo' })).toHaveLength(1)
+        expect(findAllByTestId(core, 'team-logo')).toHaveLength(1)
         expect(core.findAllByType(Badge)).toHaveLength(0)
         expect(core.findAllByType(type('PosTag'))).toHaveLength(0)
         expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')

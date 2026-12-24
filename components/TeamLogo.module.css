@@ -1,0 +1,10 @@
+/* react-native-web drew Image as a flex box, so never sit on a text baseline. */
+.logo {
+    display: block;
+    flex-shrink: 0;
+    object-fit: contain;
+}
+
+.fallback {
+    composes: text oneLine from './ui/base.module.css';
+}

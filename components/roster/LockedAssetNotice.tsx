@@ -16,7 +16,7 @@ export function LockedAssetNotice({ locks }: { locks: readonly AssetLock[] }) {
         accessibilityRole="button" accessibilityLabel={reason} accessibilityState={{ disabled: false }}
         onPress={event => { event.stopPropagation(); return explainLock(reason) }}
         onLongPress={event => { event.stopPropagation(); return explainLock(reason) }}>
-        <MaterialIcons name="lock" size={controlSize.icon.sm} color={colors.textMuted} accessible={false} />
+        <MaterialIcons name="lock" size={controlSize.icon.sm} color={colors.textMuted} aria-hidden />
     </Pressable>
 }
 

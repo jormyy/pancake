@@ -1,28 +1,17 @@
-import { memo, useEffect, useRef, useState } from 'react'
-import { View, Text, Image, StyleSheet, Platform, type ImageStyle, type TextStyle, type ViewStyle } from 'react-native'
-import { colors, controlSize, fontWeight, typeScale } from '@/constants/tokens'
+import { memo, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { colors, controlSize, typeScale } from '@/constants/tokens'
 import { getInitials } from '@/lib/format'
+import styles from './Avatar.module.css'
 
 const loadedImageUris = new Set<string>()
-const circleStyleCache = new Map<string, ViewStyle[]>()
-const textStyleCache = new Map<string, TextStyle>()
-const imageStyleCache = new Map<string, ImageStyle>()
-const sourceCache = new Map<string, { uri: string }>()
-const baseCircleStyle = StyleSheet.create({
-    circle: {
-        flexShrink: 0,
-        borderCurve: 'continuous',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-}).circle
+const circleStyleCache = new Map<string, CSSProperties>()
 
 let sharedObserver: IntersectionObserver | null = null
 let sharedObserverCtor: typeof IntersectionObserver | null = null
 const observerCallbacks = new WeakMap<Element, () => void>()
 
 function getSharedObserver(): IntersectionObserver | null {
-    if (Platform.OS !== 'web' || typeof IntersectionObserver === 'undefined') return null
+    if (typeof IntersectionObserver === 'undefined') return null
     if (typeof IntersectionObserver.prototype?.unobserve !== 'function') return null
     if (!sharedObserver || sharedObserverCtor !== IntersectionObserver) {
         sharedObserverCtor = IntersectionObserver
@@ -42,60 +31,19 @@ function getSharedObserver(): IntersectionObserver | null {
     return sharedObserver
 }
 
-function getCircleStyle(size: number, color: string): ViewStyle[] {
+function getCircleStyle(size: number, color: string): CSSProperties {
     const key = `${size}:${color}`
     let cached = circleStyleCache.get(key)
     if (!cached) {
-        cached = [baseCircleStyle, { width: size, height: size, borderRadius: size / 2, backgroundColor: color }]
+        cached = { width: size, height: size, borderRadius: size / 2, backgroundColor: color }
         if (circleStyleCache.size > 64) circleStyleCache.clear()
         circleStyleCache.set(key, cached)
     }
     return cached
 }
 
-function getTextStyle(fontSize: number, lineHeight: number, textColor: string): TextStyle {
-    const key = `${fontSize}:${lineHeight}:${textColor}`
-    let cached = textStyleCache.get(key)
-    if (!cached) {
-        cached = StyleSheet.create({
-            t: {
-                fontWeight: fontWeight.bold,
-                fontSize,
-                lineHeight,
-                color: textColor,
-            },
-        }).t
-        if (textStyleCache.size > 64) textStyleCache.clear()
-        textStyleCache.set(key, cached)
-    }
-    return cached
-}
-
-function getImageStyle(size: number, visible: boolean): ImageStyle {
-    const key = `${size}:${visible ? 1 : 0}`
-    let cached = imageStyleCache.get(key)
-    if (!cached) {
-        cached = StyleSheet.create({
-            i: { position: 'absolute', width: size, height: size, borderRadius: size / 2, opacity: visible ? 1 : 0 },
-        }).i
-        if (imageStyleCache.size > 64) imageStyleCache.clear()
-        imageStyleCache.set(key, cached)
-    }
-    return cached
-}
-
-function getImageSource(uri: string): { uri: string } {
-    let cached = sourceCache.get(uri)
-    if (!cached) {
-        if (sourceCache.size > 512) sourceCache.clear()
-        cached = { uri }
-        sourceCache.set(uri, cached)
-    }
-    return cached
-}
-
 function canLoadImmediately(uri: string | null | undefined): boolean {
-    return !uri || loadedImageUris.has(uri) || Platform.OS !== 'web' || typeof IntersectionObserver === 'undefined'
+    return !uri || loadedImageUris.has(uri) || typeof IntersectionObserver === 'undefined'
 }
 
 type Props = {
@@ -108,7 +56,7 @@ type Props = {
 
 export const Avatar = memo(function Avatar({ name, color = colors.bgMuted, textColor = colors.textSecondary, size = controlSize.avatar.md, uri }: Props) {
     const immediate = canLoadImmediately(uri)
-    const containerRef = useRef<View | null>(null)
+    const containerRef = useRef<HTMLDivElement | null>(null)
     const [visibleUri, setVisibleUri] = useState<string | null>(() => (uri && immediate ? uri : null))
     const [loadState, setLoadState] = useState<{ uri: string | null | undefined; status: 0 | 1 | 2 }>({ uri: null, status: 0 })
     const type = size <= 38 ? typeScale.small : size <= 44 ? typeScale.number : typeScale.heading
@@ -119,7 +67,7 @@ export const Avatar = memo(function Avatar({ name, color = colors.bgMuted, textC
             setVisibleUri(prev => (prev === uri ? prev : uri))
             return
         }
-        const container = containerRef.current as unknown as Element | null
+        const container = containerRef.current
         if (!container) return
         const observer = getSharedObserver()
         if (observer) {
@@ -152,13 +100,15 @@ export const Avatar = memo(function Avatar({ name, color = colors.bgMuted, textC
     const initials = (!loaded || failed) ? getInitials(name) : '?'
 
     return (
-        <View ref={containerRef} style={getCircleStyle(size, color)}>
-            {initials !== '?' ? <Text style={getTextStyle(type.fontSize, type.lineHeight, textColor)}>{initials}</Text> : null}
+        <div ref={containerRef} className={styles.circle} style={getCircleStyle(size, color)}>
+            {initials !== '?' ? <span className={styles.initials} style={{ fontSize: type.fontSize, lineHeight: `${type.lineHeight}px`, color: textColor }}>{initials}</span> : null}
             {activeUri && !failed ? (
-                <Image
-                    source={getImageSource(activeUri)}
-                    style={getImageStyle(size, loaded || isCached)}
-                    resizeMode="cover"
+                <img
+                    src={activeUri}
+                    alt=""
+                    draggable={false}
+                    className={styles.image}
+                    style={{ width: size, height: size, borderRadius: size / 2, opacity: loaded || isCached ? 1 : 0 }}
                     onLoad={() => {
                         loadedImageUris.add(activeUri)
                         if (loadedImageUris.size > 512) loadedImageUris.delete(loadedImageUris.values().next().value!)
@@ -170,7 +120,6 @@ export const Avatar = memo(function Avatar({ name, color = colors.bgMuted, textC
                     }}
                 />
             ) : null}
-        </View>
+        </div>
     )
 })
-
