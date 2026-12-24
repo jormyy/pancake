@@ -46,6 +46,7 @@ type SourcePlayerRecord = {
   nba_team: string | null
   position: string | null
   eligible_positions: string[]
+  jersey: string | null
   status: string | null
   injury_status?: string | null
   years_exp: number | null
@@ -81,6 +82,7 @@ type EspnAthlete = {
   lastName?: string
   fullName?: string
   position?: { abbreviation?: string }
+  jersey?: string
   status?: { type?: string }
   experience?: { years?: number }
   draft?: { year?: number }
@@ -196,6 +198,7 @@ function buildEspnRecords(
         nba_team: roster.teamCode,
         position,
         eligible_positions: eligibleForPosition(position),
+        jersey: athlete.jersey ?? null,
         status: athlete.status?.type === 'active' ? 'Active' : 'Inactive',
         ...(injuriesByName ? { injury_status: injuriesById.get(espnId) ?? (nameCounts.get(name) === 1 ? injuriesByName.get(name) ?? null : null) } : {}),
         years_exp: sourceYearsExperience(athlete, roster.seasonYear ?? currentSeasonYear()),
