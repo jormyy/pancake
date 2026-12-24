@@ -16,6 +16,12 @@ Start it with `npm run verify:launch`.
 - The full suite must report zero failures.
 - A report from another source version does not certify the candidate.
 
+## Edge runtime Deno
+
+The hosted Supabase Edge Runtime runs Deno 2.1.4 (`DENO_VERSION` in supabase/edge-runtime) and strips types without checking them.
+CI's `edge-runtime` job runs `npm run test:edge-runtime` on that Deno with `--no-check`; the gate job type-checks on a newer Deno.
+When Supabase moves the runtime to a new Deno, update the job's `deno-version` to match.
+
 ## Local stack
 
 Use Node 26, Docker, Supabase CLI 2.122 or newer (including 3.x), and PostgreSQL client 15 or newer.

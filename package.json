@@ -80,6 +80,7 @@
     "check:comprehensive": "npm run check:quality && npm run check:edge-functions && npm run check:database-types && npm run check:db-function-catalog",
     "check:gate": "node scripts/run-checks.mjs check:quality check:agent-docs test test:pick-workers test:bench:profile test:bench:oracle check:edge-functions check:attestations check:formal",
     "test:pick-workers": "deno test --no-lock --node-modules-dir=none --allow-env --allow-net=127.0.0.1,localhost --allow-read supabase/functions/_shared/pickWorkBatch.test.ts supabase/functions/api/pickPredictionWork.test.ts supabase/functions/api/pickSlotProjectionWork.test.ts",
+    "test:edge-runtime": "deno test --no-check --no-lock --node-modules-dir=none -A supabase/functions/",
     "test": "node scripts/run-checks.mjs test:vitest test:python test:node --",
     "test:db:waiver-backlog": "node scripts/db-local-guard.mjs && node tests/e2e/waiver-backlog-db.mjs",
     "test:db:trade-rule-transport": "node scripts/db-local-guard.mjs && node tests/e2e/trade-rule-transport.mjs",

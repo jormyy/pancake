@@ -38,3 +38,16 @@ jobs:
           key: pancake-formal-${{ hashFiles('tools/formal/*/coverage.json') }}
       - run: npm ci
       - run: npm run check:gate -- -- --install
+
+  edge-runtime:
+    # Runs Edge tests on the Deno that the hosted Supabase Edge Runtime ships (DENO_VERSION in
+    # supabase/edge-runtime). The runtime strips types without checking them, so these run with
+    # --no-check; the gate job type-checks on a newer Deno.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.1.4
+      - run: npm run test:edge-runtime
