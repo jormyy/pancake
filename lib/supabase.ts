@@ -1,5 +1,4 @@
 import { queuedRpcFetch } from '@/lib/cache/rpc-queue'
-import 'react-native-url-polyfill/auto'
 import { createClient, isAuthApiError, isAuthSessionMissingError } from '@supabase/supabase-js'
 import { Platform } from 'react-native'
 import { Database } from '@/types/database'
