@@ -26,7 +26,7 @@
         "npm:@rolldown/plugin-babel@~0.3.2",
         "npm:@shopify/flash-list@^2.3.3",
         "npm:@supabase/supabase-js@^2.121.0",
-        "npm:@types/node@^24.19.5",
+        "npm:@types/node@^26.6.12",
         "npm:@types/react-dom@^19.3.0",
         "npm:@types/react-test-renderer@^19.3.1",
         "npm:@types/react@^19.3.4",
