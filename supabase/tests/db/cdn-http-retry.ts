@@ -75,7 +75,7 @@ class SqlSession {
   async sql(statement: string): Promise<string> {
     const marker = crypto.randomUUID()
     await this.writer.write(new TextEncoder().encode(`${statement}; SELECT '${marker}';\n`))
-    let timer: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
       return await Promise.race([(async () => {
         while (!this.buffer.includes(marker)) {

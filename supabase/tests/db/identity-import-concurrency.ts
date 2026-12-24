@@ -23,7 +23,7 @@ class SqlSession {
   closed = false
   async sql(statement: string): Promise<string> {
     const marker = uuid()
-    let timer: number | undefined
+    let timer: ReturnType<typeof setTimeout> | undefined
     const work = async () => {
       await this.writer.write(new TextEncoder().encode(`${statement};\n\\echo ${marker}\n`))
       while (!this.buffer.includes(marker)) {
