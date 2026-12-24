@@ -14,7 +14,7 @@ import type { TradeItem } from '@/lib/trades'
 import { AssetList, tradeFlowItem } from '@/components/trades/TradeCard'
 import { isTaxiEligible } from '@pancake/core'
 import { playerRow, rosterPlayer } from '../helpers/fixtures'
-import { findByTestId, labelOf } from '../helpers/host-tree'
+import { findAllByTestId, findByTestId, labelOf } from '../helpers/host-tree'
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
@@ -110,7 +110,7 @@ it('shows team, roles, and jersey number on the second line, and injuries on the
     expect(details(screen)).toEqual(['LAL · PG, SG · #15'])
     const metadata = screen.root.findByProps({ testID: 'player-meta-line' })
     expect(metadata.findAllByType(Badge)).toHaveLength(0)
-    expect(metadata.findAllByProps({ testID: 'team-logo' })).toHaveLength(1)
+    expect(findAllByTestId(metadata, 'team-logo')).toHaveLength(1)
     expect(screen.root.findByProps({ testID: 'player-name-line' }).props.children).toBe('A very long player name')
     expect(labelOf(findByTestId(screen.root.findByProps({ testID: 'player-row-avatar' }), 'injury-tag'))).toBe('Out')
     await act(async () => screen.unmount())

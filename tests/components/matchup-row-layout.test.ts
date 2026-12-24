@@ -59,9 +59,9 @@ it('mirrors headshots to the outer edges with scores beside the slot', async () 
     expect(names.every(node => node.props.adjustsFontSizeToFit === false && node.props.numberOfLines === 1 && node.props.ellipsizeMode === 'clip')).toBe(true)
     expect(names.every(node => flatStyle(node.props.style).fontSize === typeScale.micro.fontSize)).toBe(true)
     expect(names.every(node => flatStyle(node.props.style).textOverflow === undefined)).toBe(true)
-    expect(names.map(name => name.parent!.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['TOR'], ['OKC']])
+    expect(names.map(name => name.parent!.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['TOR'], ['OKC']])
     const detail = screen.root.findAllByProps({ testID: 'matchup-game-line' })
-    expect(detail.map(line => line.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['OKC'], ['TOR']])
+    expect(detail.map(line => line.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['OKC'], ['TOR']])
     expect(Number(flatStyle(names[0].props.style).fontWeight)).toBeGreaterThan(Number(flatStyle(detail[0].findAllByType('Text' as React.ElementType)[0].props.style).fontWeight))
 })
 
@@ -176,7 +176,7 @@ it.each([
     const texts = screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
     const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
     expect(lines.map(line => line.props.accessibilityLabel)).toEqual([`TOR @ OKC${suffix}`, `OKC vs TOR${suffix}`])
-    expect(lines.every(line => line.findAllByType('Image' as React.ElementType).length === 1)).toBe(true)
+    expect(lines.every(line => line.findAllByType('img' as React.ElementType).length === 1)).toBe(true)
     expect(lines.every(line => String(line.type) === 'View' && flatStyle(line.props.style).alignItems === 'center')).toBe(true)
     const times = lines.flatMap(line => line.findAllByType('Text' as React.ElementType).filter(node => node.props.children === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
@@ -262,7 +262,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(detailRows.every(row => flatStyle(row.props.style).height === componentTokens.matchupRow.gameLineHeight)).toBe(true)
     const gameLines = screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => flatStyle(line.props.style))
     expect(gameLines.every(line => line.gap === componentTokens.matchupRow.compactGameLineGap)).toBe(true)
-    expect(screen.root.findAllByType('Image' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 14)).toBe(true)
+    expect(screen.root.findAllByType('img' as React.ElementType).every(logo => flatStyle(logo.props.style).width === 14)).toBe(true)
 })
 
 it.each([
@@ -445,7 +445,7 @@ it('shows the own team logo beside the name when the player has no game today', 
     const texts = screen.root.findAllByProps({ testID: 'matchup-player-text' })
     expect(texts.map(text => text.children.length)).toEqual([1, 1])
     const nameRows = screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!)
-    expect(nameRows.map(row => row.findAllByType('Image' as React.ElementType).map(logo => logo.props.accessibilityLabel))).toEqual([['TOR'], ['OKC']])
+    expect(nameRows.map(row => row.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['TOR'], ['OKC']])
     expect(nameRows.every(row => flatStyle(row.props.style).height === textStyles.rowTitle.lineHeight)).toBe(true)
 })
 

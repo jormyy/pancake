@@ -1,0 +1,18 @@
+.circle {
+    composes: view from './ui/base.module.css';
+    flex-shrink: 0;
+    justify-content: center;
+    align-items: center;
+}
+
+.initials {
+    composes: text from './ui/base.module.css';
+    font-weight: var(--pancake-weight-bold);
+}
+
+/* resizeMode="cover" */
+.image {
+    position: absolute;
+    display: block;
+    object-fit: cover;
+}

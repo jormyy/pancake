@@ -33,7 +33,16 @@ function preferBaseSources() {
 export default defineConfig({
     root,
     plugins: [preferBaseSources()],
-    define: { __DEV__: 'true', global: 'globalThis' },
+    // Shared modules read process.env like the app build. The gallery makes no requests, so placeholders do.
+    define: {
+        __DEV__: 'true',
+        global: 'globalThis',
+        'process.env.NODE_ENV': '"development"',
+        'process.env.EXPO_PUBLIC_SUPABASE_URL': '"http://127.0.0.1:9"',
+        'process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY': '"parity"',
+        'process.env.EXPO_PUBLIC_API_URL': '"http://127.0.0.1:9/functions/v1/api"',
+        'process.env': '{}',
+    },
     optimizeDeps: { rolldownOptions: { resolve: { extensions }, transform: { define: { global: 'globalThis' } } } },
     resolve: {
         extensions,

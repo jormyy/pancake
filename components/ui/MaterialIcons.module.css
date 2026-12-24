@@ -1,0 +1,7 @@
+.icon {
+    composes: text from './base.module.css';
+    font-family: material;
+    font-weight: normal;
+    font-style: normal;
+    user-select: none;
+}

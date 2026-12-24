@@ -1,9 +1,8 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it } from 'vitest'
 import { TeamLogo, teamLogoUrl } from '@/components/TeamLogo'
 
-vi.mock('react-native', () => ({ Image: 'Image', Text: 'Text' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer
@@ -19,16 +18,17 @@ it.each([null, undefined, '', 'FA', 'XYZ'])('has no logo for %s', team => {
 
 it('shows the logo at text size, labelled with the team', async () => {
     await act(async () => { screen = create(React.createElement(TeamLogo, { team: 'MEM', size: 14 })) })
-    const image = screen.root.findByType('Image' as React.ElementType)
-    expect(image.props.style).toEqual({ width: 14, height: 14, flexShrink: 0 })
-    expect(image.props.accessibilityLabel).toBe('MEM')
+    const image = screen.root.findByType('img' as React.ElementType)
+    expect(image.props.style).toEqual({ width: 14, height: 14 })
+    expect(image.props.className).toContain('logo')
+    expect(image.props.alt).toBe('MEM')
 })
 
 it('falls back to the abbreviation for unknown teams and failed images', async () => {
     await act(async () => { screen = create(React.createElement(TeamLogo, { team: 'XYZ', size: 14 })) })
-    expect(screen.root.findByType('Text' as React.ElementType).props.children).toBe('XYZ')
+    expect(screen.root.findByType('span' as React.ElementType).props.children).toBe('XYZ')
     await act(async () => screen.update(React.createElement(TeamLogo, { key: 'MEM', team: 'MEM', size: 14 })))
-    await act(async () => screen.root.findByType('Image' as React.ElementType).props.onError())
-    expect(screen.root.findByType('Text' as React.ElementType).props.children).toBe('MEM')
-    expect(screen.root.findAllByType('Image' as React.ElementType)).toHaveLength(0)
+    await act(async () => screen.root.findByType('img' as React.ElementType).props.onError())
+    expect(screen.root.findByType('span' as React.ElementType).props.children).toBe('MEM')
+    expect(screen.root.findAllByType('img' as React.ElementType)).toHaveLength(0)
 })

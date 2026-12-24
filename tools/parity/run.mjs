@@ -47,6 +47,9 @@ try {
         throw new Error(`Gallery did not render: ${errors.join('\n') || error.message}`)
     })
     await page.evaluate(() => document.fonts.ready)
+    // Remote images (team logos) finish loading before any screenshot.
+    await page.waitForLoadState('networkidle')
+    await page.waitForTimeout(300)
     await mkdir(out, { recursive: true })
     const cases = await page.$$eval('[data-side="before"]', nodes => nodes.map(node => ({ name: node.getAttribute('data-case'), portal: node.getAttribute('data-portal') })))
     const suiteUrl = page.url()
@@ -61,6 +64,7 @@ try {
                 await sidePage.goto(`${suiteUrl}&case=${encodeURIComponent(name)}&side=${side}`)
                 await sidePage.waitForSelector('[data-parity-ready]', { state: 'attached', timeout: 60000 })
                 await sidePage.evaluate(() => document.fonts.ready)
+                await sidePage.waitForLoadState('networkidle')
                 await sidePage.waitForTimeout(150)
                 shots[side] = PNG.sync.read(await sidePage.screenshot({ path: file, animations: 'disabled' }))
                 await sidePage.close()
