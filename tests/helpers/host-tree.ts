@@ -25,3 +25,12 @@ export const isOneLine = (node: ReactTestInstance) =>
 
 /** Hosts labelled `label` through `accessibilityLabel` or `aria-label`. */
 export const findAllByLabel = (root: ReactTestInstance, label: string) => root.findAll(node => isHost(node) && labelOf(node) === label)
+export function findByLabel(root: ReactTestInstance, label: string) {
+    const found = findAllByLabel(root, label)
+    if (found.length !== 1) throw new Error(`Expected one host labelled "${label}", found ${found.length}`)
+    return found[0]
+}
+
+/** Heading hosts: React Native `accessibilityRole="header"` or `role="heading"`. */
+export const headingHosts = (root: ReactTestInstance) =>
+    root.findAll(node => isHost(node) && (node.props.accessibilityRole === 'header' || node.props.role === 'heading'))

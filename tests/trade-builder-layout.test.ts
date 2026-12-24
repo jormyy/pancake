@@ -3,6 +3,7 @@ import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
+import { findAllByLabel, findAllByTestId, findByLabel } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -41,7 +42,7 @@ it('stacks one card per team, you first, then the offer terms', async () => {
     const renderer = await render()
     const panels = renderer.root.findAllByType('ParticipantTradePanel' as React.ElementType)
     expect(panels.map(panel => panel.props.participant.memberId)).toEqual(['me', 'them', 'other'])
-    const terms = renderer.root.findByProps({ accessibilityLabel: 'Offer terms' })
+    const terms = findByLabel(renderer.root, 'Offer terms')
     const stack = panels[0].parent!
     const children = stack.children.filter(child => typeof child !== 'string')
     expect(children.indexOf(panels[2])).toBeLessThan(children.findIndex(child => typeof child !== 'string' && child.findAll(node => node === terms).length > 0))
@@ -50,8 +51,8 @@ it('stacks one card per team, you first, then the offer terms', async () => {
 
 it('has no separate analyze step or sender tabs', async () => {
     const renderer = await render()
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Analyze trade proposal' })).toHaveLength(0)
+    expect(findAllByLabel(renderer.root, 'Analyze trade proposal')).toHaveLength(0)
     expect(renderer.root.findAll(node => node.props.accessibilityRole === 'tab')).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ testID: 'trade-deal-summary' })).toHaveLength(0)
+    expect(findAllByTestId(renderer.root, 'trade-deal-summary')).toHaveLength(0)
     await act(async () => renderer.unmount())
 })

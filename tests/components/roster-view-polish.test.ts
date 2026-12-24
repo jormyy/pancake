@@ -10,7 +10,7 @@ import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registr
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
-import { labelOf } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findByLabel, labelOf, textHosts } from '@/tests/helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn(), push: vi.fn(), cancel: vi.fn(), edit: vi.fn(), reorder: vi.fn(), viewRead: vi.fn(), width: 358, online: true,
     view: { data: null as RosterView | null, loading: false, refreshing: false, error: null, refresh: vi.fn() },
@@ -113,7 +113,7 @@ it('keeps the Waivers copy and touch target sizes with the shared view', async (
     await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
     expect(mocks.viewRead).toHaveBeenCalledWith(expect.objectContaining({ screen: 'roster', accountId: 'user', params: expect.objectContaining({ section: 'waivers' }) }), true)
     expect(mocks.claims).not.toHaveBeenCalled()
-    const text = screen.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join('')).join(' ')
+    const text = textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join('')).join(' ')
     expect(text).toContain('Available FAAB $100')
     expect(text).toContain('Priority #6')
     expect(text).toContain('Next run ')
@@ -152,8 +152,8 @@ it('shows pending and finished Waivers claims without a history control', async 
     expect(text).toContain('Finished Player')
     expect(text).toContain('Failed: outbid')
     expect(screen.root.findAllByType(RosterClaimItem)).toHaveLength(2)
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Cancel claim for Player' }).length).toBeGreaterThan(0)
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'What happened?' })).toHaveLength(0)
+    expect(findAllByLabel(screen.root, 'Cancel claim for Player').length).toBeGreaterThan(0)
+    expect(findAllByLabel(screen.root, 'What happened?')).toHaveLength(0)
     expect(text).not.toContain('What happened?')
 })
 
@@ -171,9 +171,10 @@ it('keeps offline claim actions available for the merged mutation queue', async 
 it('uses shared section borders around the pending heading and each claim', async () => {
     await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
     const { borderWidth, colors } = await import('@/constants/tokens')
-    const heading = screen.root.findByProps({ accessibilityLabel: 'Pending claims (1)' })
-    expect(heading.props.style).toContainEqual(expect.objectContaining({ borderBottomWidth: borderWidth.thin, borderBottomColor: colors.borderLight }))
-    const section = screen.root.findAllByType(Card).find(card => card.findAllByProps({ accessibilityLabel: 'Pending claims (1)' }).length > 0)!
+    const heading = findByLabel(screen.root, 'Pending claims (1)')
+    expect(heading.props.className).toContain('band')
+    expect(heading.props.className).not.toContain('matchup')
+    const section = screen.root.findAllByType(Card).find(card => findAllByLabel(card, 'Pending claims (1)').length > 0)!
     expect(section.props).toMatchObject({ padding: 'none', elevated: 'none', style: { overflow: 'hidden' } })
     expect(screen.root.findByType(RosterClaimItem).parent!.props.style).toEqual(expect.objectContaining({ borderBottomWidth: borderWidth.thin, borderBottomColor: colors.separator }))
 })
@@ -183,8 +184,8 @@ it('shows one lock in roster table player metadata', async () => {
     mocks.width = 1600
     mocks.view.data!.roster = [rosterPlayer({ assetLocks: [{ assetKind: 'player', assetId: 'player-a', sourceKind: 'trade', sourceId: 'hidden-id', reason: 'Locked by trade hidden-id. Resolve the trade.' }] })]
     await act(async () => { screen = create(React.createElement(RosterScreen)) })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
-    expect(screen.root.findAllByType('Text' as React.ElementType).map(node => typeof node.props.children === 'string' ? node.props.children : '').join(' ')).not.toContain('hidden-id')
+    expect(findAllByLabel(screen.root, 'Locked by a pending trade')).toHaveLength(1)
+    expect(textHosts(screen.root).map(node => typeof node.props.children === 'string' ? node.props.children : '').join(' ')).not.toContain('hidden-id')
 })
 
 it.each(['start', 'bench', null] as const)('shows the today pin on wide Roster rows: %s', async pin => {
@@ -206,7 +207,7 @@ it('shows processed result dates from processed_at with a process date fallback'
         { ...claim, id: 'lost', playerName: 'Lost Player', status: 'failed_priority', processedAt: null, processDate: '2026-12-05', submittedAt: '2026-11-01' },
     ]
     await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const statuses = screen.root.findAllByType('Text' as React.ElementType)
+    const statuses = textHosts(screen.root)
         .map(node => React.Children.toArray(node.props.children).join(''))
         .filter(text => text.startsWith('Succeeded') || text.startsWith('Failed'))
     expect(statuses).toEqual(['Succeeded · Dec 6', 'Failed: outbid · Dec 5'])

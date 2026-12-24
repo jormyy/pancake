@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeSectionRow } from '@/components/trades/TradeListRow'
+import { headingHosts, textHosts } from '../../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -20,7 +21,7 @@ it('gives every trade list section a titled band', async () => {
     await act(async () => {
         screen = create(React.createElement(TradeSectionRow, { item: { _type: 'header', label: 'Incoming' } }))
     })
-    const labels = screen!.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const labels = textHosts(screen!.root).map(node => node.props.children)
     expect(labels).toContain('Incoming')
-    expect(screen!.root.findAllByProps({ accessibilityRole: 'header' })).toHaveLength(1)
+    expect(headingHosts(screen!.root)).toHaveLength(1)
 })
