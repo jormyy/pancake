@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest'
 
+// Each of the first two tests reads and parses every migration: 1 to 2 s alone, over 5 s in the full suite on a slow machine.
+const MIGRATION_SCAN_TIMEOUT_MS = 30_000
+
 describe('canonical database function sources', () => {
     it('match the latest Supabase migration definitions', async () => {
         const { checkFunctionSources } = await import('../scripts/check-db-function-sources.mjs')
 
         expect(await checkFunctionSources()).toEqual([])
-    })
+    }, MIGRATION_SCAN_TIMEOUT_MS)
 
     it('excludes functions whose latest migration event is a drop', async () => {
         const { latestFunctionDefinitions, latestFunctionDefinition } = await import('../scripts/check-db-function-sources.mjs')
 
         expect((await latestFunctionDefinitions()).has('public.is_username_available')).toBe(false)
         await expect(latestFunctionDefinition('public', 'is_username_available')).rejects.toThrow(/dropped after its latest definition/)
-    })
+    }, MIGRATION_SCAN_TIMEOUT_MS)
 
     it('parses lifecycle DDL without treating comments, strings, or bodies as declarations', async () => {
         const { functionLifecycleEventsInSource } = await import('../scripts/check-db-function-sources.mjs')
