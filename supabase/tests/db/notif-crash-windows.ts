@@ -42,7 +42,7 @@ try {
       const process = child(phase, transport, id)
       const reader = process.stdout.getReader()
       let output = ''
-      let timer = 0
+      let timer: ReturnType<typeof setTimeout> | undefined
       try {
         await Promise.race([ (async () => {
           while (!output.includes('CRASH_WINDOW ' + phase)) {
