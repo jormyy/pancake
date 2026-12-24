@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react'
-import { Platform, View, type StyleProp, type ViewStyle } from 'react-native'
-import { SafeAreaView, type Edges } from 'react-native-safe-area-context'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './ScreenFrame.module.css'
 
-export function ScreenFrame({ children, style, edges }: {
+export function ScreenFrame({ children, style, className }: {
     children: ReactNode
-    style?: StyleProp<ViewStyle>
-    edges?: Edges
+    className?: string
+    /** A React Native style from a caller that has not converted yet. */
+    style?: Parameters<typeof domStyle>[0]
 }) {
-    return Platform.OS === 'web'
-        ? <View style={style}>{children}</View>
-        : <SafeAreaView style={style} edges={edges}>{children}</SafeAreaView>
+    return <div className={cx(styles.frame, className)} style={domStyle(style)}>{children}</div>
 }

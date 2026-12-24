@@ -5,6 +5,7 @@ import RosterScreen from '@/components/screens/tabs/roster'
 import { WaiversSection } from '@/components/waivers/WaiversSection'
 import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
+import { textHosts } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ roster: vi.fn(), claims: vi.fn(), post: vi.fn() }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: function useScreenView() {
@@ -112,7 +113,7 @@ it('keeps pending claims out of the Roster screen', async () => {
 
 it('keeps the Waivers budget, priority, next run and pickup count without explanatory prose', async () => {
     await act(async () => { screen = create(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const text = screen.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join('')).join(' ')
+    const text = textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join('')).join(' ')
     expect(text).toContain('Available FAAB $100')
     expect(text).toContain('Priority #6')
     expect(text).toContain('Next run ')
