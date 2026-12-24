@@ -1,0 +1,52 @@
+import { type ReactNode, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { SafeAreaProvider } from 'react-native-safe-area-context'
+import { themeVariablesCss } from '@/constants/tokens'
+import '@/web/fonts.css'
+
+export type ParityCase<M> = { name: string; width?: number; render: (module: M) => ReactNode }
+export type ParitySuite<M> = { before: () => Promise<M>; after: () => Promise<M>; cases: ParityCase<M>[] }
+
+const baseModules = import.meta.glob('/tools/parity/base/**/*.{ts,tsx}')
+const currentModules = import.meta.glob(['/app/**/*.{ts,tsx}', '/components/**/*.{ts,tsx}', '/hooks/**/*.ts', '/lib/**/*.{ts,tsx}'])
+const suites = import.meta.glob<{ default: ParitySuite<unknown> }>('/tools/parity/cases/*.tsx')
+
+/** Loads the base version of a source module (path without extension), or the current one when it is unchanged. */
+export function loadBefore<M>(source: string): Promise<M> {
+    for (const extension of ['tsx', 'ts']) {
+        const load = baseModules[`/tools/parity/base/${source}.${extension}`] ?? currentModules[`/${source}.${extension}`]
+        if (load) return load() as Promise<M>
+    }
+    return Promise.reject(new Error(`No module for ${source}`))
+}
+
+const theme = document.createElement('style')
+theme.textContent = themeVariablesCss()
+document.head.appendChild(theme)
+
+function Gallery() {
+    const [loaded, setLoaded] = useState<{ suite: ParitySuite<unknown>; modules: [unknown, unknown] } | null>(null)
+    useEffect(() => {
+        const name = new URLSearchParams(location.search).get('suite')
+        const load = suites[`/tools/parity/cases/${name}.tsx`]
+        if (!load) throw new Error(`Unknown parity suite ${name}`)
+        void load().then(async ({ default: suite }) => setLoaded({ suite, modules: await Promise.all([suite.before(), suite.after()]) }))
+    }, [])
+    if (!loaded) return null
+    const { suite, modules } = loaded
+    return (
+        <div data-parity-ready="true">
+            {suite.cases.map(item => (
+                <div key={item.name} style={{ display: 'flex', gap: 24, marginBottom: 24, alignItems: 'flex-start' }}>
+                    {(['before', 'after'] as const).map((side, index) => (
+                        <div key={side} data-case={item.name} data-side={side} style={{ width: item.width ?? 358, display: 'flex', flexDirection: 'column' }}>
+                            {item.render(modules[index] as never)}
+                        </div>
+                    ))}
+                </div>
+            ))}
+        </div>
+    )
+}
+
+createRoot(document.getElementById('root')!).render(<SafeAreaProvider><Gallery /></SafeAreaProvider>)
