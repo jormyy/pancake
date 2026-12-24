@@ -784,6 +784,7 @@ export function scaleVariables(): Record<string, string> {
     add('font', fontFamily)
     // react-native-web's `System` font, which Text uses when it sets no family.
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
+    vars.scrim = scrim
     add('shadow', shadows)
     for (const [name, step] of Object.entries(typeScale)) {
         vars[`type-${kebab(name)}-size`] = px(step.fontSize)

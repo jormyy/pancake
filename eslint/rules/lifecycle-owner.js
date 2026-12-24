@@ -13,6 +13,16 @@ function name(node) {
     return null
 }
 
+/** A capture-phase `focus` listener on document observes element focus (focus traps), not the app returning. */
+function capturesElementFocus(node, event, owner) {
+    if (event !== 'focus' || owner !== 'document') return false
+    const options = node.arguments[2]
+    if (!options) return false
+    if (options.type === 'Literal') return options.value === true
+    return options.type === 'ObjectExpression' && options.properties.some(property =>
+        property.type === 'Property' && name(property.key) === 'capture' && property.value.type === 'Literal' && property.value.value === true)
+}
+
 function target(node) {
     if (node.type === 'Identifier') return node.name
     if (node.type === 'MemberExpression' && !node.computed && node.object.type === 'Identifier' && browserTargets.has(node.object.name)) return name(node.property)
@@ -38,6 +48,7 @@ module.exports = {
                     return
                 }
                 const event = name(node.arguments[0])
+                if (capturesElementFocus(node, event, owner)) return
                 if (event && lifecycleEvents.has(event) && owner && browserTargets.has(owner)) context.report({ node, messageId: 'listener', data: { event } })
             },
         }

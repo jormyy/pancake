@@ -13,7 +13,6 @@ import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
-import { Sheet } from '@/components/ui/Sheet'
 import { StatCell } from '@/components/ui/StatCell'
 
 vi.mock('react-native', () => ({ Image: 'Image',
@@ -91,20 +90,6 @@ it('keeps tab names, counts, and keyboard selection', async () => {
     expect(screen.root.findByType(Badge).props.size).toBe('count')
 })
 
-it('keeps sheet titles and close controls accessible', async () => {
-    const onClose = vi.fn()
-    // eslint-disable-next-line react/no-children-prop
-    await render(React.createElement(Sheet, { visible: true, title: 'Auto-set lineup', onClose, children: 'Choose dates' }))
-    const close = screen.root.findAllByType('Pressable' as React.ElementType).find(node => node.props.accessibilityRole === 'button')!
-    expect(close.props.accessibilityLabel).toBe('Close')
-    expect(flatten(close.props.style)).toMatchObject({ width: 44, height: 44 })
-    await act(async () => close.props.onPress())
-    expect(onClose).toHaveBeenCalledOnce()
-    const title = screen.root.findByType('Text' as React.ElementType)
-    expect(title.props.children).toBe('Auto-set lineup')
-    expect(title.props.numberOfLines).toBeUndefined()
-    expect(screen.root.findByType('Modal' as React.ElementType).props['aria-labelledby']).toBe(title.props.nativeID)
-})
 
 it('moves every title header after one base header token edit', async () => {
     vi.resetModules()

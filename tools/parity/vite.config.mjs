@@ -8,7 +8,7 @@ const before = path.join(root, 'tools/parity/base')
 const extensions = ['.web.tsx', '.web.ts', '.tsx', '.ts', '.web.js', '.js', '.mjs', '.json']
 const sourceExtensions = ['.tsx', '.ts', '.module.css', '.css', '']
 
-/** Inside base/, `@/x` prefers the base version of x when one was materialized. */
+/** Inside base/, imports prefer the base version of a file when one was materialized, else the checkout's. */
 function preferBaseSources() {
     return {
         name: 'parity-prefer-base',
@@ -18,11 +18,14 @@ function preferBaseSources() {
             const relative = source.startsWith('@/') ? source.slice(2)
                 : source.startsWith('.') ? path.relative(before, path.resolve(path.dirname(importer), source)) : null
             if (!relative || relative.startsWith('..')) return null
-            for (const extension of sourceExtensions) {
-                const candidate = path.join(before, relative + extension)
-                if (existsSync(candidate) && !candidate.endsWith('/')) return candidate
+            for (const base of [before, root]) {
+                for (const extension of sourceExtensions) {
+                    const candidate = path.join(base, relative + extension)
+                    if (extension !== '' && existsSync(candidate)) return candidate
+                }
             }
-            return null
+            // Unchanged imports without a source extension (packages' subpaths, JSON) resolve from the checkout.
+            return this.resolve(source.startsWith('@/') ? source : path.join(root, relative), path.join(root, 'index.ts'), { skipSelf: true })
         },
     }
 }
