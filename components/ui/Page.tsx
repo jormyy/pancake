@@ -1,6 +1,6 @@
 import { ReactNode } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { useWindowDimensions } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, colors, controlSize, layout } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import styles from './Page.module.css'

@@ -28,6 +28,7 @@ vi.mock('@/components/ui', async () => {
 vi.mock('@/components/Avatar', () => ({ Avatar: () => null }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ItemSeparator', () => ({ ItemSeparator: () => null }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({
     ActivityIndicator: 'ActivityIndicator', Image: 'Image', Modal: 'Modal', Pressable: 'Pressable',
     ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View', NativeModules: {},

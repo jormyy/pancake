@@ -1,5 +1,6 @@
 import { createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Platform, ScrollView, StyleSheet, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, colors, layout, spacing, controlSize } from '@/constants/tokens'
 
 type StatusValue = { inset: number, bottom: number, setVisible: (visible: boolean) => void, setHeight: (height: number) => void }

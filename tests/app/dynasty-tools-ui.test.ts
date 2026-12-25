@@ -49,6 +49,7 @@ vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ItemSeparator', () => ({ ItemSeparator: () => null }))
 vi.mock('@/components/PosTag', () => ({ PosTag: () => null }))
 vi.mock('@/components/trades/MultiTeamTradeBuilder', () => ({ MultiTeamTradeBuilder: () => null }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
 vi.mock('react-native', () => ({
     ActivityIndicator: 'ActivityIndicator', Image: 'Image', Modal: 'Modal', Pressable: 'Pressable',
     ScrollView: 'ScrollView', Text: 'Text', TextInput: 'TextInput', View: 'View',

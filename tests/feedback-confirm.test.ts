@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 
 const environment = vi.hoisted(() => ({ reduced: false, platform: 'web' }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('react-native', () => ({
     Animated: { View: 'AnimatedView' }, Modal: 'Modal', Pressable: 'Pressable', Text: 'Text', View: 'View',
     Platform: { get OS() { return environment.platform } },

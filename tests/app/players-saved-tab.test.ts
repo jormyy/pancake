@@ -13,6 +13,7 @@ const savedApi = vi.hoisted(() => ({
     setPlayerSaved: vi.fn<(leagueId: string, playerId: string, saved: boolean) => Promise<boolean>>(),
 }))
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Image: 'Image', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => router, useLocalSearchParams: () => ({}) }))

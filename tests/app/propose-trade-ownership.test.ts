@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     tradeItems: [] as MockTradeItem[],
 }))
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({
     Modal: 'Modal',
     Platform: { OS: 'ios', select: <Value,>(options: { default?: Value; ios?: Value }) => options.ios ?? options.default },

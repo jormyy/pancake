@@ -4,6 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { ActiveDraftEntry } from '@/components/league/DraftActiveState'
 import type { Draft } from '@/lib/draft'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
 vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', Pressable: 'Pressable', Platform: { OS: 'web' },
     useWindowDimensions: () => ({ width: 393, height: 852 }), StyleSheet: { create: (value: unknown) => value },

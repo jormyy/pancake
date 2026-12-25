@@ -14,6 +14,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => {
         isCurrent: (epoch: number) => state.active && epoch === state.epoch }
     return { useDraftActivity: () => ({ ...gate, epoch: state.epoch }) }
 })
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'ios' }, View: 'View', Text: 'Text', ScrollView: 'ScrollView',
     StyleSheet: { create: (styles: unknown) => styles }, useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
 vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', Stack: { Screen: () => null }, useRouter: () => ({ replace: state.replace, dismissTo: state.dismissTo, push: state.push }) }))

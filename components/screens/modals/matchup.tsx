@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { ScrollView, View, useWindowDimensions } from 'react-native'
+import { ScrollView, View } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'

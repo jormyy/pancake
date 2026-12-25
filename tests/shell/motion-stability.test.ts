@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { LivePulse } from '@/components/Motion'
 
 const animation = vi.hoisted(() => ({ loop: vi.fn(), spring: vi.fn() }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('react-native', () => {
     const task = () => ({ start: vi.fn(), stop: vi.fn() })
     animation.loop.mockImplementation(task)

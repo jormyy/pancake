@@ -8,6 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { PageHeader } from '@/components/ui/Page'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, Text: 'span', StyleSheet: { create: (styles: unknown) => styles },
     View: ({ children }: React.PropsWithChildren) => React.createElement('div', {}, children),

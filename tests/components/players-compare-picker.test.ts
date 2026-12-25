@@ -21,6 +21,7 @@ const state = vi.hoisted(() => ({
     setSeason: vi.fn(),
 }))
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({
     View: 'View',
     Text: 'Text',

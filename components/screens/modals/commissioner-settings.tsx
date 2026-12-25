@@ -1,6 +1,6 @@
 import { FuturePickYearsSetting } from '@/components/commissioner/FuturePickYearsSetting'
 import { NotificationAnnouncementComposer } from '@/components/settings/NotificationAnnouncementComposer'
-import { useWindowDimensions } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 
 import type { ReactNode } from 'react'
 import type { TradeVetoMode, WaiverMode } from '@/lib/league'

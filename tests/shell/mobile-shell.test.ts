@@ -18,6 +18,7 @@ const state = vi.hoisted(() => {
 })
 
 vi.mock('react-dom', () => ({ createPortal: (children: React.ReactNode) => children }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
 vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
     Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value, flatten: (value: unknown) => value },

@@ -15,6 +15,7 @@ import { themeVariablesCss } from '@/constants/tokens'
 import type { Matchup } from '@/lib/scoring'
 
 const state = vi.hoisted(() => ({ back: vi.fn(), replace: vi.fn(), push: vi.fn(), setDate: vi.fn(), canBack: true }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', async () => ({ ...await vi.importActual('react-native-web'), useWindowDimensions: () => ({ width: 390, height: 844 }), Image: 'Image' }))
 vi.mock('@/components/Motion', async () => { const { View, Pressable } = await vi.importActual<typeof import('react-native')>('react-native-web'); return { MotionView: View, MotionPressable: Pressable, LivePulse: View } })
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
