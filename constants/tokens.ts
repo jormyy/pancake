@@ -545,6 +545,15 @@ export const componentTokens = {
         statCount: 10,
     },
     tradeAnalyzer: { builderWidth: unit(225), teamTabWidth: unit(24), pendingHeight: unit(16) },
+    trade: {
+        assetRowMinHeight: unit(8),
+        assetIconSize: unit(7),
+        statusMinHeight: unit(7),
+        pickBadgeSize: unit(9),
+        actionMinWidth: unit(24),
+        assetBlockBasis: unit(50),
+        overviewColumnBasis: unit(70),
+    },
     matchupRow: {
         rowHeight: unit(14),
         nameLineHeight: unit(9),
@@ -835,6 +844,7 @@ export function scaleVariables(): Record<string, string> {
     flatten('table', table)
     flatten('section-band', componentTokens.sectionBand)
     flatten('trade-analyzer', componentTokens.tradeAnalyzer)
+    flatten('trade', componentTokens.trade)
     return vars
 }
 
