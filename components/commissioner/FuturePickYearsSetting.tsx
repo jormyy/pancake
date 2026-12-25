@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { Text, TextInput, View } from 'react-native'
 import { useLeagueContext } from '@/contexts/league-context'
 import { Button, ErrorBanner } from '@/components/ui'
-import { styles } from '@/components/commissioner/settings-styles'
+import styles from '@/components/commissioner/settings.module.css'
+import { TextField } from '@/components/ui/TextField'
 import { getLeagueFuturePickYears, updateLeagueConfiguration } from '@/lib/league'
 import { getErrorMessage } from '@/lib/shared/errors'
 
@@ -45,21 +45,21 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
     }
 
     return <>
-        <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Future draft picks</Text>
-        <View style={styles.card}>
-            <View style={styles.row}>
-                <Text style={styles.rowLabel}>Future Draft Years (1–10)</Text>
-                <TextInput style={styles.scoreInput} accessibilityLabel="Future Draft Years (1–10)" keyboardType="numeric"
+        <span className={styles.sectionTitle} role="heading" aria-level={2}>Future draft picks</span>
+        <div className={styles.card}>
+            <div className={styles.row}>
+                <span className={styles.rowLabel}>Future Draft Years (1–10)</span>
+                <TextField className={styles.scoreInput} accessibilityLabel="Future Draft Years (1–10)" keyboardType="numeric"
                     value={value} editable={!disabled && baseline !== null && !saving}
                     onChangeText={text => { setValue(text); setSaved(false); setError(null) }} />
-            </View>
-            <Text style={styles.settingHint}>Increasing the window creates picks for every team. Lowering is blocked if a later pick has been traded or included in a trade.</Text>
+            </div>
+            <span className={styles.settingHint}>Increasing the window creates picks for every team. Lowering is blocked if a later pick has been traded or included in a trade.</span>
             {error ? <ErrorBanner message={error} onRetry={baseline === null ? () => setAttempt(attempt + 1) : save} /> : null}
-            {baseline === null && !error ? <Text style={styles.settingHint}>Loading future draft years…</Text> : null}
-            {saved ? <Text style={styles.settingHint} accessibilityLiveRegion="polite">Future draft years saved.</Text> : null}
+            {baseline === null && !error ? <span className={styles.settingHint}>Loading future draft years…</span> : null}
+            {saved ? <span className={styles.settingHint} aria-live="polite">Future draft years saved.</span> : null}
             <Button title={saving ? 'Saving…' : 'Save future draft years'} onPress={save}
                 disabled={disabled || saving || baseline === null || value === String(baseline)} accessibilityLabel="Save future draft years" />
-        </View>
+        </div>
     </>
 }
 
