@@ -11,7 +11,6 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: 'MultiTeamTradeOverview' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null, yearShort: String }))
-vi.mock('@/lib/trades', () => ({ needsMemberAcceptance: () => false }))
 
 let renderer: ReactTestRenderer | null = null
 afterEach(async () => {

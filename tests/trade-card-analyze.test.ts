@@ -13,8 +13,8 @@ vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: timelineNavigatio
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: () => null }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null, yearShort: String }))
 vi.mock('@/lib/player-context', () => ({ playerEligiblePositions: () => [], playerSeasonContextText: () => '' }))
-vi.mock('@/lib/trades', () => ({ needsMemberAcceptance: () => false }))
-vi.mock('@/lib/trade-perspective', () => ({
+vi.mock('@/lib/trade-perspective', async (importOriginal) => ({
+    ...await importOriginal<typeof import('@/lib/trade-perspective')>(),
     tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: 'You receive', giveLabel: 'You give' }),
 }))
 
