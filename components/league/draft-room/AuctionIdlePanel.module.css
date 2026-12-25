@@ -1,0 +1,92 @@
+.card {
+    composes: view from '../../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    padding: var(--pancake-space-xl);
+    gap: var(--pancake-space-md);
+}
+
+.cardCompact { padding: var(--pancake-space-md); gap: var(--pancake-space-sm); }
+.waitingRow { composes: view from '../../ui/base.module.css'; align-items: center; gap: var(--pancake-space-xs); padding-top: var(--pancake-space-md); padding-bottom: var(--pancake-space-md); }
+.waitingText { composes: body from '../../ui/text.module.css'; color: var(--pancake-text-muted); }
+
+.waitingTeam {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    max-width: 100%;
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-primary);
+}
+
+.oneLine { composes: oneLine from '../../ui/base.module.css'; }
+
+.yourTurnBanner {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-primary-dark);
+    text-align: center;
+}
+
+.nominationModeHint { composes: meta from '../../ui/text.module.css'; text-align: center; }
+.hint { width: 100%; text-align: left; }
+
+.nominateButton {
+    margin-top: var(--pancake-space-xs);
+    height: var(--pancake-button-md-height);
+    background-color: var(--pancake-primary);
+    border-radius: var(--pancake-radius-lg);
+    justify-content: center;
+    align-items: center;
+}
+
+.nominateButtonText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-text-white);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.searchInput {
+    height: var(--pancake-field-height);
+    background-color: var(--pancake-bg-input);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    padding: 0 var(--pancake-space-lg);
+    font-size: var(--pancake-field-font-size);
+    margin-top: var(--pancake-space-xs);
+}
+
+.results { composes: view from '../../ui/base.module.css'; }
+
+.playerResult {
+    min-height: var(--pancake-table-row-height);
+    flex-direction: row;
+    align-items: center;
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+    gap: var(--pancake-space-md);
+}
+
+.nominateLabel {
+    composes: text oneLine from '../../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex-shrink: 0;
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+}
+
+.emptySearch { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-placeholder); text-align: center; margin-top: var(--pancake-space-md); }
+.cancelButton { min-height: var(--pancake-touch); margin-top: var(--pancake-space-sm); align-items: center; justify-content: center; }
+
+.cancelText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-text-muted);
+    font-weight: var(--pancake-weight-semibold);
+}

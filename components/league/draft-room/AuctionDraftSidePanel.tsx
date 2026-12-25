@@ -1,16 +1,16 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { memo } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
-import { FlashList } from '@shopify/flash-list'
 
 import { MotionView } from '@/components/Motion'
 import { SegmentedControl } from '@/components/ui'
-import { colors, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { VirtualList } from '@/components/ui/VirtualList'
+import { cx } from '@/lib/cx'
 import { draftEventTime, draftPlayerMeta } from '@/lib/draft-display'
 
 import type { DraftBudget, DraftNomination } from '@/lib/draft'
 import type { DraftTab } from '@/hooks/useAuctionDraftRoomController'
+import styles from './AuctionDraftSidePanel.module.css'
 
 type Props = {
     tab: DraftTab
@@ -42,67 +42,66 @@ export const AuctionDraftSidePanel = memo(function AuctionDraftSidePanel({
 }: Props) {
     const timezone = useLeagueTimezone()
     const budgetsCard = budgets.length === 0 ? (
-        <View style={styles.empty}><Text style={styles.emptyText}>Budgets appear when the draft starts.</Text></View>
+        <div className={styles.empty}><span className={styles.emptyText}>Budgets appear when the draft starts.</span></div>
     ) : (
-        <MotionView style={[styles.card, compact && styles.cardCompact]} preset="rise" delay={80}>
+        <MotionView className={cx(styles.card, compact && styles.cardCompact)} preset="rise" delay={80}>
             {[...budgets]
                 .sort((left, right) => right.remaining - left.remaining)
                 .map((budget, index) => (
-                    <View key={budget.memberId} style={[styles.budgetRow, index > 0 && styles.divider]}>
-                        <Text style={[styles.budgetTeam, budget.memberId === myMemberId && styles.meAccent]} numberOfLines={1}>
+                    <div key={budget.memberId} className={cx(styles.budgetRow, index > 0 && styles.divider)}>
+                        <span className={cx(styles.budgetTeam, budget.memberId === myMemberId && styles.meAccent)}>
                             {budget.teamName}{budget.memberId === myMemberId ? ' (you)' : ''}
-                        </Text>
-                        <Text style={styles.budgetWon} numberOfLines={1}>{wonCountByMember.get(budget.memberId) ?? 0} won</Text>
-                        <Text style={[styles.budgetAmount, budget.memberId === myMemberId && styles.meAccent]} numberOfLines={1}>
+                        </span>
+                        <span className={styles.budgetWon}>{wonCountByMember.get(budget.memberId) ?? 0} won</span>
+                        <span className={cx(styles.budgetAmount, budget.memberId === myMemberId && styles.meAccent)}>
                             ${budget.remaining}
-                        </Text>
-                    </View>
+                        </span>
+                    </div>
                 ))}
         </MotionView>
     )
     const historyCard = closedNominations.length === 0 ? (
-        <View style={styles.empty}><Text style={styles.emptyText}>No players sold yet.</Text></View>
+        <div className={styles.empty}><span className={styles.emptyText}>No players sold yet.</span></div>
     ) : (
-        <MotionView style={[styles.card, styles.historyCard, compact && styles.cardCompact]} preset="rise" delay={80}>
-            <View style={{ height: historyListHeight }}>
-                <FlashList
+        <MotionView className={cx(styles.card, styles.historyCard, compact && styles.cardCompact)} preset="rise" delay={80}>
+            <div className={styles.historyFrame} style={{ height: historyListHeight }}>
+                <VirtualList
                     data={closedNominations}
                     keyExtractor={(nomination) => nomination.id}
-                    nestedScrollEnabled
                     renderItem={({ item, index }) => {
                         const winnerTeam = item.winningMemberId
                             ? budgetByMember.get(item.winningMemberId)?.teamName
                             : undefined
                         return (
-                            <View style={[styles.historyRow, index > 0 && styles.divider]}>
+                            <div className={cx(styles.historyRow, index > 0 && styles.divider)}>
                                 <PlayerRowContent name={item.player?.displayName ?? 'Unknown'} nbaId={item.player?.nbaId}
                                     team={item.player?.nbaTeam} age={item.player?.age} yearsExp={item.player?.yearsExp} careerGames={item.player?.careerGames} injuryStatus={item.player?.injuryStatus} positions={item.player?.position ? [item.player.position] : []}
                                     stats={draftPlayerMeta([`#${item.nominationOrder}`, draftEventTime(item.nominatedAt, timezone), item.status === 'sold' ? winnerTeam ?? '—' : 'No bid'])} />
-                                {item.status === 'sold' ? <Text style={styles.historyPrice} numberOfLines={1}>${item.finalPrice}</Text> : null}
-                                {item.status === 'no_bid' ? <Text style={styles.historyNoBid} numberOfLines={1}>FA</Text> : null}
-                            </View>
+                                {item.status === 'sold' ? <span className={styles.historyPrice}>${item.finalPrice}</span> : null}
+                                {item.status === 'no_bid' ? <span className={styles.historyNoBid}>FA</span> : null}
+                            </div>
                         )
                     }}
                 />
-            </View>
+            </div>
         </MotionView>
     )
 
     if (stacked) {
         return (
-            <View style={[styles.column, desktop && styles.columnDesktop]}>
-                <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>Budgets</Text>
+            <div className={cx(styles.column, desktop && styles.columnDesktop)}>
+                <span className={styles.heading} role="heading" aria-level={2}>Budgets</span>
                 {budgetsCard}
-                <Text style={[textStyles.sectionLabel, styles.stackedHeading]} role="heading" aria-level={2}>
+                <span className={cx(styles.heading, styles.stackedHeading)} role="heading" aria-level={2}>
                     History ({closedNominations.length})
-                </Text>
+                </span>
                 {historyCard}
-            </View>
+            </div>
         )
     }
 
     return (
-        <View style={[styles.column, compact && styles.columnCompact, desktop && styles.columnDesktop]}>
+        <div className={cx(styles.column, compact && styles.columnCompact, desktop && styles.columnDesktop)}>
             <SegmentedControl<DraftTab>
                 variant="tabs"
                 value={tab}
@@ -116,27 +115,6 @@ export const AuctionDraftSidePanel = memo(function AuctionDraftSidePanel({
             />
 
             {tab === 'budgets' ? budgetsCard : historyCard}
-        </View>
+        </div>
     )
-})
-
-const styles = StyleSheet.create({
-    column: { gap: spacing.md },
-    columnCompact: { gap: spacing.sm },
-    columnDesktop: { flex: 2, minWidth: 0 },
-    stackedHeading: { marginTop: spacing.md },
-    card: { backgroundColor: colors.bgCard, borderRadius: radii.lg, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
-    cardCompact: { paddingHorizontal: spacing.md },
-    historyCard: { paddingVertical: spacing.none },
-    budgetRow: { flexDirection: 'row', alignItems: 'center', minHeight: table.rowHeightCompact, gap: spacing.md },
-    divider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    budgetTeam: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    budgetAmount: { ...typeScale.title, flexShrink: 0, minWidth: table.statColWidth, textAlign: 'right', fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-    budgetWon: { ...textStyles.meta, flexShrink: 0, fontWeight: fontWeight.semibold },
-    meAccent: { color: colors.primaryDark },
-    historyRow: { flexDirection: 'row', alignItems: 'center', minHeight: table.rowHeight, gap: spacing.md },
-    historyPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-    historyNoBid: { ...typeScale.small, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textPlaceholder, backgroundColor: colors.bgMuted, paddingHorizontal: spacing.md, paddingVertical: spacing.xxs, borderRadius: radii.sm, borderCurve: 'continuous' },
-    empty: { alignItems: 'center', paddingVertical: spacing['2xl'] },
-    emptyText: { ...textStyles.meta, color: colors.textPlaceholder },
 })

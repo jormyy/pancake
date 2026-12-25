@@ -2,13 +2,13 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { AuctionIdlePanel } from '@/components/league/draft-room/AuctionIdlePanel'
+import { textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
     StyleSheet: { create: (value: unknown) => value },
 }))
-vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
 vi.mock('@/lib/draft', () => ({ NOMINATION_ORDER_MODE_LABELS: { user_nominated: "Manager's choice" } }))
@@ -23,7 +23,7 @@ it('keeps the nomination hint through first connection and reports a later conne
     const tree = () => React.createElement(AuctionIdlePanel, { controller: { ...controller }, memberId: 'me', compact: false })
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(tree()) })
-    const text = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const text = () => textHosts(screen.root).map(node => node.props.children)
     try {
         const first = text()
         expect(first).toContain("Nomination order: Manager's choice")

@@ -87,7 +87,8 @@
     "tools/parity/run.mjs",
     "tools/parity/gallery.tsx",
     "tools/parity/vite.config.mjs",
-    "tools/parity/cases/*.tsx"
+    "tools/parity/cases/*.tsx",
+    "tools/parity/stubs/*.ts"
   ],
   "project": [
     "**/*.{js,mjs,ts,tsx}"
