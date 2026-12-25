@@ -129,7 +129,7 @@ deno test --no-lock --node-modules-dir=none -A scripts/bench/profile-span-certif
 ```
 
 `npm run bench:pick-slots` runs the pick slot speed test ten times in fresh processes and fails unless 95% of all their timed calls take under 10 ms.
-Each of those runs, like the one in the quality gate, fails alone when its median reaches 10 ms or its 95th percentile reaches 15 ms.
+Each single run in `npm run test:bench:profile` holds the 10 ms median, 15 ms 95th percentile, and 75 ms first-call limits on hosted CI and faster machines, scaling them up only when an interleaved fixed reference loop measures a slower or CPU-throttled host.
 Run it after changing `core/src/picks/projectedSlots.ts` and before a release, with no competing workload.
 The database command requires the isolated migrated stack.
 The span profile reuses that stack and writes external evidence.
