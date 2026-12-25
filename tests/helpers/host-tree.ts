@@ -7,7 +7,7 @@ import type { ReactTestInstance } from 'react-test-renderer'
 const isHost = (node: ReactTestInstance) => typeof node.type === 'string'
 
 export const testIdOf = (node: ReactTestInstance): unknown => node.props.testID ?? node.props['data-testid']
-export const labelOf = (node: ReactTestInstance): unknown => node.props.accessibilityLabel ?? node.props['aria-label']
+export const labelOf = (node: ReactTestInstance): unknown => node.props?.accessibilityLabel ?? node.props?.['aria-label']
 
 export const findAllByTestId = (root: ReactTestInstance, id: string) => root.findAll(node => isHost(node) && testIdOf(node) === id)
 export function findByTestId(root: ReactTestInstance, id: string) {
@@ -42,7 +42,7 @@ export const pressables = (root: ReactTestInstance) =>
 export const press = (node: ReactTestInstance) => (node.props.onPress ?? node.props.onClick)()
 
 /** React Native's accessibilityState, or the same keys read back from a DOM host's aria attributes. */
-export function a11yState(node: ReactTestInstance): Record<string, unknown> | undefined {
+export function a11yState(node: ReactTestInstance): Record<string, unknown> {
     if (node.props.accessibilityState) return node.props.accessibilityState
     const state: Record<string, unknown> = {
         selected: node.props['aria-selected'] ?? node.props['aria-pressed'],
@@ -52,7 +52,14 @@ export function a11yState(node: ReactTestInstance): Record<string, unknown> | un
         busy: node.props['aria-busy'],
     }
     for (const key of Object.keys(state)) if (state[key] === undefined) delete state[key]
-    return Object.keys(state).length ? state : undefined
+    return state
 }
 /** React Native's accessibilityHint, or react-native-web's aria-description. */
 export const hintOf = (node: ReactTestInstance): unknown => node.props.accessibilityHint ?? node.props['aria-description']
+
+/** The nearest host ancestor, skipping the components in between. */
+export function hostParent(node: ReactTestInstance) {
+    let parent = node.parent
+    while (parent && !isHost(parent)) parent = parent.parent
+    return parent
+}

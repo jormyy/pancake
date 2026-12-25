@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { type WaiverClaim } from '@/lib/waivers'
 import { tradePlayerDetailRoute } from '@/components/player/navigation'
-import { findAllByTestId } from './helpers/host-tree'
+import { findAllByLabel, findAllByTestId, findByLabel, press } from './helpers/host-tree'
+import { TextField } from '@/components/ui/TextField'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const claim: WaiverClaim = {
@@ -27,10 +28,10 @@ it('shows the scheduled run without repeated priority or order and preserves cla
     expect(text).toContain('Bid $10')
     expect(text).not.toContain('Order ')
     expect(text).not.toContain('Waiver priority')
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Move Player A claim up' }).props.onPress() })
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Move Player A claim down' }).props.onPress() })
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Save bid for Player A' }).props.onPress() })
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Cancel claim for Player A' }).props.onPress() })
+    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim up')) })
+    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim down')) })
+    await act(async () => { press(findByLabel(renderer!.root, 'Save bid for Player A')) })
+    await act(async () => { press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
     expect(onReorder.mock.calls).toEqual([['claim', 'up'], ['claim', 'down']])
     expect(onEditBid).toHaveBeenCalledWith(claim, 10)
     expect(onCancel).toHaveBeenCalledWith('claim')
@@ -39,7 +40,7 @@ it('shows the scheduled run without repeated priority or order and preserves cla
 it.each([['succeeded', 'Succeeded'], ['failed_roster', 'Failed: roster full'], ['failed_priority', 'Failed: outbid']])('keeps the %s result text', async (status, expected) => {
     await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim: { ...claim, status }, cancellingId: null, onCancel: vi.fn(), onReorder: vi.fn(), onEditBid: vi.fn() })) })
     expect(JSON.stringify(renderer!.toJSON())).toContain(expected)
-    expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Cancel claim for Player A' })).toHaveLength(0)
+    expect(findAllByLabel(renderer!.root, 'Cancel claim for Player A')).toHaveLength(0)
 })
 
 it('keeps exact unfinished bid text after failure and releases a successful unchanged bid', async () => {
@@ -51,13 +52,13 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
     try {
         await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim, cancellingId: null, waiverMode: 'faab', onCancel: vi.fn(), onReorder: vi.fn(), onEditBid })) })
         expect(isPwaUpdateHeld()).toBe(false)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Bid for Player A' }).props.onChangeText('0010'))
+        await act(async () => renderer!.root.findAllByType(TextField).find(node => node.props.accessibilityLabel === 'Bid for Player A')!.props.onChangeText('0010'))
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Save bid for Player A' }).props.onPress())
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Bid for Player A' }).props.value).toBe('0010')
+        await act(async () => press(findByLabel(renderer!.root, 'Save bid for Player A')))
+        expect(findByLabel(renderer!.root, 'Bid for Player A').props.value).toBe('0010')
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Save bid for Player A' }).props.onPress())
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Bid for Player A' }).props.value).toBe('10')
+        await act(async () => press(findByLabel(renderer!.root, 'Save bid for Player A')))
+        expect(findByLabel(renderer!.root, 'Bid for Player A').props.value).toBe('10')
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {
         await act(async () => renderer?.unmount())
@@ -72,7 +73,7 @@ it('opens the history for a finished claim', async () => {
         claim: { ...claim, status: 'failed_priority' }, cancellingId: null, onCancel: vi.fn(),
         onReorder: vi.fn(), onEditBid: vi.fn(), onTimeline,
     })) })
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'What happened?' }).props.onPress() })
+    await act(async () => { press(findByLabel(renderer!.root, 'What happened?')) })
     expect(onTimeline).toHaveBeenCalledOnce()
 })
 
@@ -83,17 +84,17 @@ it('opens the claimed and dropped players from their names without touching clai
     const onCancel = vi.fn(), onReorder = vi.fn(), onEditBid = vi.fn()
     const dropped = { ...claim, playerTeam: 'BOS', playerPosition: 'PG', dropPlayerId: 'drop', dropPlayerName: 'Player B', dropPlayerNbaId: '456' }
     await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim: dropped, cancellingId: null, waiverMode: 'faab', onCancel, onReorder, onEditBid })) })
-    const claimed = renderer!.root.findByProps({ accessibilityLabel: 'View Player A stats' })
+    const claimed = findByLabel(renderer!.root, 'View Player A stats')
     expect(findAllByTestId(claimed, 'player-row-avatar')).toHaveLength(1)
-    await act(async () => claimed.props.onPress())
-    await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'View Player B stats' }).props.onPress())
+    await act(async () => press(claimed))
+    await act(async () => press(findByLabel(renderer!.root, 'View Player B stats')))
     expect(navigation.push.mock.calls).toEqual([
         [tradePlayerDetailRoute({ playerId: 'player', name: 'Player A', nbaId: null, team: 'BOS', positions: ['PG'], injuryStatus: undefined, yearsExp: undefined, careerGames: undefined })],
         [tradePlayerDetailRoute({ playerId: 'drop', name: 'Player B', nbaId: '456' })],
     ])
     navigation.push.mockClear()
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Cancel claim for Player A' }).props.onPress() })
-    await act(async () => { renderer!.root.findByProps({ accessibilityLabel: 'Move Player A claim up' }).props.onPress() })
+    await act(async () => { press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
+    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim up')) })
     expect(navigation.push).not.toHaveBeenCalled()
     expect(onCancel).toHaveBeenCalledWith('claim')
     expect(onReorder).toHaveBeenCalledWith('claim', 'up')

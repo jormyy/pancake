@@ -13,5 +13,5 @@ afterEach(async () => { await act(async () => screen?.unmount()); screen = undef
 
 it.each(['PG', 'UTIL', 'BE', 'IR', 'TX'])('labels the %s player slot with its short code', async slotType => {
     await act(async () => { screen = create(React.createElement(RosterSlotTag, { slotType })) })
-    expect(screen!.root.findByType('Text' as React.ElementType).props.children).toBe(slotType)
+    expect(screen!.root.findByType('span' as React.ElementType).props.children).toBe(slotType)
 })

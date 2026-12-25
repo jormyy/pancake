@@ -76,7 +76,7 @@ it('preserves trade player and pick disabled states with independently pressable
     for (let parent = icon.parent; parent; parent = parent.parent) {
         if (parent.type === 'Pressable' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
     }
-    await act(async () => await icon.props.onPress({ stopPropagation: noop }))
+    await act(async () => await icon.props.onClick({ stopPropagation: noop }))
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
 })
 

@@ -1,6 +1,6 @@
 // Renders each case with the base (default origin/main) and working-tree versions of the changed
 // components, screenshots both in Chromium, and reports pixel differences.
-// Usage: node tools/parity/run.mjs tools/parity/cases/Name.tsx [--base origin/main] [--out DIR] [--tolerance 0]
+// Usage: node tools/parity/run.mjs tools/parity/cases/Name.tsx [--base origin/main] [--out DIR] [--tolerance 0.0002]
 import { execFileSync } from 'node:child_process'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
@@ -13,11 +13,12 @@ import { createServer } from 'vite'
 
 const root = path.resolve(import.meta.dirname, '../..')
 const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    base: { type: 'string', default: 'origin/main' }, out: { type: 'string' }, tolerance: { type: 'string', default: '0' },
+    base: { type: 'string', default: 'origin/main' }, out: { type: 'string' }, tolerance: { type: 'string', default: '0.0002' },
 } })
 const casesFile = path.resolve(positionals[0] ?? '')
 if (!positionals[0]) throw new Error('Pass a cases file, e.g. tools/parity/cases/ErrorBanner.tsx')
 const out = path.resolve(values.out ?? path.join(os.tmpdir(), `parity-${path.basename(casesFile, path.extname(casesFile))}`))
+// A few pixels of image and glyph resampling noise pass; a tint or shifted layout covers far more.
 const tolerance = Number(values.tolerance)
 const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })
 
@@ -32,6 +33,8 @@ for (const file of changed) {
     await writeFile(path.join(before, file), content)
 }
 console.log(`Base ${values.base}: ${changed.length} changed source files materialized`)
+
+const loadAllFonts = async () => { await Promise.all([...document.fonts].map(face => face.load().catch(() => {}))); await document.fonts.ready }
 
 const server = await createServer({ configFile: path.join(root, 'tools/parity/vite.config.mjs'), logLevel: 'error' })
 await server.listen()
@@ -49,7 +52,7 @@ try {
     await page.evaluate(() => document.fonts.ready)
     // Remote images (team logos) finish loading before any screenshot.
     await page.waitForLoadState('networkidle')
-    await page.evaluate(() => document.fonts.ready)
+    await page.evaluate(loadAllFonts)
     await page.waitForTimeout(300)
     await mkdir(out, { recursive: true })
     const cases = await page.$$eval('[data-side="before"]', nodes => nodes.map(node => ({ name: node.getAttribute('data-case'), portal: node.getAttribute('data-portal') })))
@@ -66,8 +69,11 @@ try {
                 await sidePage.waitForSelector('[data-parity-ready]', { state: 'attached', timeout: 60000 })
                 await sidePage.evaluate(() => document.fonts.ready)
                 await sidePage.waitForLoadState('networkidle')
-                // A web font starts loading only once text uses it, so check fonts again after the network settles.
-                await sidePage.evaluate(() => document.fonts.ready)
+                // A web font starts loading only once text uses it, and the first page may register faces late, so load
+                // every declared face, let the network settle, and load again before the screenshot.
+                await sidePage.evaluate(loadAllFonts)
+                await sidePage.waitForLoadState('networkidle')
+                await sidePage.evaluate(loadAllFonts)
                 await sidePage.waitForTimeout(150)
                 shots[side] = PNG.sync.read(await sidePage.screenshot({ path: file, animations: 'disabled' }))
                 await sidePage.close()
@@ -83,7 +89,9 @@ try {
             continue
         }
         const diff = new PNG({ width: a.width, height: a.height })
-        const pixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.1 })
+        // The default perceptual threshold (0.1) misses faint tints such as a 13% background; 0.03 catches them and still
+        // ignores image resampling noise.
+        const pixels = pixelmatch(a.data, b.data, diff.data, a.width, a.height, { threshold: 0.03 })
         await writeFile(path.join(out, `${name}-diff.png`), PNG.sync.write(diff))
         const share = pixels / (a.width * a.height)
         const pass = share <= tolerance

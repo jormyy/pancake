@@ -1,0 +1,159 @@
+.slotTag {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-touch);
+    min-height: var(--pancake-layout-roster-tag-height);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-xs);
+}
+
+.slotTagText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-extrabold);
+}
+
+.slotTagTextStrong { font-weight: var(--pancake-weight-black); }
+
+.row {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-table-row-height);
+    padding: var(--pancake-player-row-compact-padding-vertical) var(--pancake-space-sm);
+    gap: var(--pancake-space-xs);
+}
+
+.stackedRow { flex-direction: column; align-items: stretch; }
+
+.rowMain {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+}
+
+.fullWidth { flex: 0; width: 100%; }
+
+.info { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.nameLine { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-xs); }
+.name { composes: rowTitle from '../ui/text.module.css'; flex-shrink: 1; }
+.meta { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
+.averages { composes: stat from '../ui/text.module.css'; }
+
+/* Nested in the averages line, so it inherits the line's font. */
+.fantasyPoints { font-weight: var(--pancake-weight-bold); color: var(--pancake-primary-dark); }
+
+.rowActions { composes: view from '../ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-sm); }
+
+.rosterActionTarget {
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.rosterAction {
+    composes: view from '../ui/base.module.css';
+    height: var(--pancake-layout-roster-tag-height);
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-xs);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    align-items: center;
+    justify-content: center;
+}
+
+.actionButton, .miniButton {
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    align-items: center;
+    justify-content: center;
+}
+
+.irButtonActive { background-color: var(--pancake-danger); border-color: var(--pancake-danger); }
+.taxiButtonActive { background-color: var(--pancake-info); border-color: var(--pancake-info); }
+
+.actionButtonText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-secondary);
+}
+
+.actionButtonTextActive { color: var(--pancake-on-accent); }
+
+.pickCircle {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-avatar-md);
+    height: var(--pancake-avatar-md);
+    border-radius: calc(var(--pancake-avatar-md) / 2);
+    background-color: var(--pancake-info);
+    justify-content: center;
+    align-items: center;
+}
+
+.pickCircleText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-on-accent);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.claimRow { padding: var(--pancake-space-sm) var(--pancake-space-lg); gap: var(--pancake-space-sm); }
+
+.claimTop {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-touch);
+    gap: var(--pancake-space-md);
+}
+
+.claimStats { composes: view from '../ui/base.module.css'; }
+.metaClamp { composes: meta; composes: multiLine from '../ui/base.module.css'; -webkit-line-clamp: 2; }
+.metaOneLine { composes: meta; composes: oneLine from '../ui/base.module.css'; }
+
+.claimDropLink {
+    composes: button from '../ui/base.module.css';
+    align-self: flex-start;
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    margin-left: calc(var(--pancake-player-row-standard-avatar-size) + var(--pancake-player-row-standard-gap));
+}
+
+.claimDropLink:active { opacity: var(--pancake-pressed-opacity); }
+
+/* Nested in the Drop line, so it inherits the line's font. */
+.claimDropName { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-semibold); text-decoration: underline; }
+
+.claimEditRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
+
+.claimBidInput {
+    width: var(--pancake-layout-roster-bid-input-width);
+    min-height: var(--pancake-touch);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-md);
+    padding: 0 var(--pancake-space-sm);
+    font-size: var(--pancake-field-font-size);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+    background-color: var(--pancake-bg-input);
+}
+
+.chevron {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    color: var(--pancake-text-placeholder);
+}
+.wrap { composes: view from '../ui/base.module.css'; }

@@ -14,6 +14,7 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { storedDraftYear } from '@/lib/picks'
+import { labelOf, pressables, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
@@ -30,7 +31,7 @@ const viewport = vi.hoisted(() => ({ viewportWidth: 390, viewportHeight: 844, co
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => viewport }))
 let screen: ReactTestRenderer
 const pick = { kind: 'pick' as const, id: 'pick', pickId: 'pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'A', originalOwnerMemberId: 'a', currentTeamName: 'A', currentOwnerMemberId: 'a', isUsed: false }
-const text = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join(' ')
+const text = () => textHosts(screen.root).map(node => node.props.children).flat().join(' ')
 afterEach(async () => {
     await act(async () => screen?.unmount())
     viewport.viewportWidth = 390
@@ -103,7 +104,7 @@ it('lets the trade builder select fifth-year picks at 390 pixels', async () => {
         onTogglePlayer: vi.fn(), onTogglePick, emptyText: 'None',
     })) })
     for (const year of [2028, 2029, 2030, 2031, 2032]) expect(text()).toContain(`${year} Round 3`)
-    const fifthYear = screen.root.findAllByType('Pressable' as React.ElementType).find(node => /Select 2032 Round 3 pick/.test(node.props.accessibilityLabel ?? ''))
+    const fifthYear = pressables(screen.root).find(node => /Select 2032 Round 3 pick/.test(node.props.accessibilityLabel ?? ''))
     expect(fifthYear).toBeDefined()
     await act(async () => fifthYear?.props.onPress())
     expect(onTogglePick).toHaveBeenCalledWith('2032-3')
@@ -126,7 +127,7 @@ describe('slot beside every pick', () => {
     }
     const ownText = (node: ReactTestInstance) => React.Children.toArray(node.props.children).filter(child => typeof child === 'string').join('')
     const slotNodes = () => screen.root.findAll(node => node.type === ('span' as React.ElementType) && /^\s*\((proj\.\u00a0)?\d+\.\d{2}\)$/.test(ownText(node)))
-    const spokenLabels = () => screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string').map(node => String(node.props.accessibilityLabel))
+    const spokenLabels = () => screen.root.findAll(node => typeof labelOf(node) === 'string').map(node => String(labelOf(node)))
     const shownText = (node: ReactTestInstance): string => node.children.map(child => typeof child === 'string' ? child : shownText(child)).join('')
 
     it('shows the projected slot muted inside the pick label on roster, league picks, trade and trade block screens', async () => {
@@ -134,7 +135,7 @@ describe('slot beside every pick', () => {
         const slots = slotNodes()
         expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj.\u00a01.04)'))
         for (const node of slots) {
-            expect(node.parent?.type).toBe('Text')
+            expect(['Text', 'span']).toContain(node.parent?.type)
             expect(node.props.className).toBe('slot')
         }
         expect(spokenLabels()).toEqual(expect.arrayContaining([

@@ -12,8 +12,10 @@ import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { TradePlayerLink, useTradePlayerNavigation } from '@/components/trades/TradePlayerLink'
 import { memo, useContext, useEffect, useState, type ReactNode } from 'react'
-import { View, Text, StyleSheet, TextInput, Pressable } from 'react-native'
-import { alpha, colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { alpha, colors, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { TextField } from '@/components/ui/TextField'
+import styles from './RosterItems.module.css'
 import { slotColor } from '@/constants/positions'
 import { isIREligible, RosterPlayer } from '@/lib/roster'
 import { getEligiblePositions } from '@/lib/players'
@@ -24,8 +26,6 @@ import { rosterLocation } from '@/lib/roster-capacity'
 
 import { MotionPressable, MotionView } from '@/components/Motion'
 
-const ROW_AVATAR = controlSize.avatar.md
-const ROSTER_TAG_HEIGHT = 22
 export const ROSTER_SLOT_TAG_WIDTH = controlSize.minTouch
 export const rosterActionDisabledStyle = { opacity: 0.5 }
 
@@ -34,9 +34,9 @@ export function RosterSlotTag({ slotType }: { slotType: string }) {
 
     const strong = slotType !== 'BE' && slotType !== 'TX'
     return (
-        <View style={[styles.slotTag, { backgroundColor: alpha(color, 0.13) }]}>
-            <Text style={[styles.slotTagText, strong && styles.slotTagTextStrong, { color }]}>{slotType}</Text>
-        </View>
+        <div className={styles.slotTag} style={{ backgroundColor: alpha(color, 0.13) }}>
+            <span className={cx(styles.slotTagText, strong && styles.slotTagTextStrong)} style={{ color }}>{slotType}</span>
+        </div>
     )
 }
 
@@ -45,11 +45,11 @@ export function RosterSectionBand({ label, detail, tone = 'default' }: { label: 
 }
 
 function PlayerStats({ avgFpts, avgMinutes }: { avgFpts?: number; avgMinutes?: number | null }) {
-    return <Text style={styles.averages}>
-        <Text style={styles.fantasyPoints}>{formatAvgPoints(avgFpts ?? 0)} FP</Text>
+    return <span className={styles.averages}>
+        <span className={styles.fantasyPoints}>{formatAvgPoints(avgFpts ?? 0)} FP</span>
         {' · '}
         {`${formatStat(avgMinutes ?? 0)} mins`}
-    </Text>
+    </span>
 }
 
 function RosterPlayerContent({ item, avgFpts, avgMinutes, metadata }: { item: RosterPlayer; avgFpts?: number; avgMinutes?: number | null; metadata?: ReactNode }) {
@@ -76,12 +76,12 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
         {leading}
         <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} metadata={metadata} />
     </>
-    return <View style={[styles.row, stackedActions && styles.stackedRow]}>
-        {onPress ? <MotionPressable style={styles.rowMain} onPress={onPress} onLongPress={onLongPress}
+    return <div className={cx(styles.row, stackedActions && styles.stackedRow)}>
+        {onPress ? <MotionPressable className={styles.rowMain} onPress={onPress} onLongPress={onLongPress}
             delayLongPress={400} accessibilityRole="button" accessibilityLabel={`Open ${player.display_name}`}>{content}</MotionPressable>
-            : <View style={[styles.rowMain, stackedActions && styles.fullWidth]}>{content}</View>}
+            : <div className={cx(styles.rowMain, stackedActions && styles.fullWidth)}>{content}</div>}
         {actions}
-    </View>
+    </div>
 }
 
 export const RosterClaimItem = memo(function RosterClaimItem({
@@ -126,48 +126,48 @@ export const RosterClaimItem = memo(function RosterClaimItem({
         : `${claim.status === 'succeeded' ? 'Succeeded' : claim.status === 'failed_roster' ? 'Failed: roster full' : 'Failed: outbid'} · ${claimResultDateLabel(claim, timezone)}`
     return (
 
-        <MotionView style={styles.claimRow} preset="rise">
-            <View style={styles.claimTop}>
+        <MotionView className={styles.claimRow} preset="rise">
+            <div className={styles.claimTop}>
                 <PendingMutationBadge rowId={claim.id} />
                 <TradePlayerLink name={claim.playerName} nbaId={claim.playerNbaId} team={claim.playerTeam} positions={claim.playerPosition ? [claim.playerPosition] : []} injuryStatus={claim.playerInjuryStatus}
                     playerId={claim.playerId} yearsExp={claim.playerYearsExp} careerGames={claim.playerCareerGames}
-                    stats={<View>
-                        <Text style={styles.meta} numberOfLines={2}>{[
+                    stats={<div className={styles.claimStats}>
+                        <span className={styles.metaClamp}>{[
                             claim.toTaxi ? 'To taxi' : claim.toIr ? 'To IR' : null,
                             usesFaab ? `Bid $${claim.bidAmount}` : null,
-                        ].filter(Boolean).join(' · ')}</Text>
-                        <Text style={[styles.meta, { color: statusColor }]}>{statusText}</Text>
-                        {claim.failureReason ? <Text style={[styles.meta, { color: colors.dangerDark }]}>{claim.failureReason}</Text> : null}
-                    </View>} />
+                        ].filter(Boolean).join(' · ')}</span>
+                        <span className={styles.meta} style={{ color: statusColor }}>{statusText}</span>
+                        {claim.failureReason ? <span className={styles.meta} style={{ color: colors.dangerDark }}>{claim.failureReason}</span> : null}
+                    </div>} />
                 <LockedAssetNotice locks={readAssetLocks(claim)} />
                 {editable ? (
                     <MotionPressable
-                        style={styles.actionButton}
+                        className={styles.actionButton}
                         onPress={() => onCancel(claim.id)}
                         disabled={disabled}
                         accessibilityRole="button"
                         accessibilityLabel={`Cancel claim for ${claim.playerName}`}
                     >
-                        <Text style={styles.actionButtonText}>Cancel</Text>
+                        <span className={styles.actionButtonText}>Cancel</span>
                     </MotionPressable>
                 ) : null}
-            </View>
-            {dropPlayer ? <Pressable style={styles.claimDropLink} accessibilityRole="button" accessibilityLabel={`View ${dropPlayer.name} stats`}
-                onPress={() => openPlayer(dropPlayer)}>
-                <Text style={styles.meta} numberOfLines={1}>Drop <Text style={styles.claimDropName}>{dropPlayer.name}</Text></Text>
-            </Pressable> : null}
-            {onTimeline ? <MotionPressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="What happened?" style={styles.actionButton}>
-                <Text style={styles.actionButtonText}>What happened?</Text>
+            </div>
+            {dropPlayer ? <button type="button" className={styles.claimDropLink} aria-label={`View ${dropPlayer.name} stats`}
+                onClick={() => openPlayer(dropPlayer)}>
+                <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span>
+            </button> : null}
+            {onTimeline ? <MotionPressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="What happened?" className={styles.actionButton}>
+                <span className={styles.actionButtonText}>What happened?</span>
             </MotionPressable> : null}
             {editable && taxiEligible && onEditTaxi ? <SwitchRow accessibilityLabel={`Place ${claim.playerName} on taxi`} value={claim.toTaxi ?? false} disabled={disabled}
-                onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} style={styles.claimEditRow}>
-                <Text style={styles.meta}>Place on taxi</Text>
+                onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} style={{ gap: spacing.sm }}>
+                <span className={styles.meta}>Place on taxi</span>
             </SwitchRow> : null}
             {editable ? (
-                <View style={styles.claimEditRow}>
+                <div className={styles.claimEditRow}>
                     {usesFaab ? (
-                        <TextInput
-                            style={styles.claimBidInput}
+                        <TextField
+                            className={styles.claimBidInput}
                             value={bidText}
                             editable={!disabled}
                             onChangeText={(value) => {
@@ -178,26 +178,26 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         />
                     ) : null}
                     <MotionPressable
-                        style={styles.miniButton}
+                        className={styles.miniButton}
                         disabled={disabled}
                         onPress={() => onReorder(claim.id, 'up')}
                         accessibilityRole="button"
                         accessibilityLabel={`Move ${claim.playerName} claim up`}
                     >
-                        <Text style={styles.miniButtonText}>↑</Text>
+                        <span className={styles.actionButtonText}>↑</span>
                     </MotionPressable>
                     <MotionPressable
-                        style={styles.miniButton}
+                        className={styles.miniButton}
                         disabled={disabled}
                         onPress={() => onReorder(claim.id, 'down')}
                         accessibilityRole="button"
                         accessibilityLabel={`Move ${claim.playerName} claim down`}
                     >
-                        <Text style={styles.miniButtonText}>↓</Text>
+                        <span className={styles.actionButtonText}>↓</span>
                     </MotionPressable>
                     {usesFaab ? (
                         <MotionPressable
-                            style={styles.miniButton}
+                            className={styles.miniButton}
                         disabled={disabled}
                             onPress={async () => {
                                 const submitted = bidText
@@ -207,10 +207,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                             accessibilityRole="button"
                             accessibilityLabel={`Save bid for ${claim.playerName}`}
                         >
-                            <Text style={styles.miniButtonText}>Save</Text>
+                            <span className={styles.actionButtonText}>Save</span>
                         </MotionPressable>
                     ) : null}
-                </View>
+                </div>
             ) : null}
         </MotionView>
     )
@@ -226,24 +226,24 @@ export const RosterPickItem = memo(function RosterPickItem({
     const isOwn = pick.originalTeamName === myTeamName
     const locks = readAssetLocks(pick)
     return (
-        <View><MotionView style={styles.row} preset="rise">
-            <View style={styles.pickCircle}>
-                <Text style={styles.pickCircleText}>
+        <div className={styles.wrap}><MotionView className={styles.row} preset="rise">
+            <div className={styles.pickCircle}>
+                <span className={styles.pickCircleText}>
                     &apos;{String(pick.seasonYear).slice(2)}
-                </Text>
-            </View>
-            <View style={styles.info}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
-                    <Text style={styles.name} accessibilityLabel={pickSpokenLabel(pick)}>
+                </span>
+            </div>
+            <div className={styles.info}>
+                <div className={styles.nameLine}>
+                    <span className={styles.name} aria-label={pickSpokenLabel(pick)}>
                         {pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}
-                    </Text>
+                    </span>
                     <LockedAssetNotice locks={locks} />
-                </View>
+                </div>
                 {!isOwn ? (
-                    <Text style={styles.meta}>via {pick.originalTeamName}</Text>
+                    <span className={styles.meta}>via {pick.originalTeamName}</span>
                 ) : null}
-            </View>
-        </MotionView></View>
+            </div>
+        </MotionView></div>
     )
 })
 
@@ -278,27 +278,27 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
 
     const locks = readAssetLocks(item)
     return (
-        <View><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
+        <div className={styles.wrap}><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
             leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} /></>}
             onPress={() => onPress(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
-                <View style={styles.rowActions}>
+                <div className={styles.rowActions}>
                     <MotionPressable
-                        style={styles.rosterActionTarget}
+                        className={styles.rosterActionTarget}
                         onPress={() => onToggleIR(item)}
                         disabled={isBusy || locks.length > 0}
                         accessibilityRole="button"
                         accessibilityLabel={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
                     >
-                        <View style={[styles.rosterAction, onIr && styles.irButtonActive]}>
-                            <Text style={[styles.actionButtonText, onIr && styles.actionButtonTextActive]}>
+                        <div className={cx(styles.rosterAction, onIr && styles.irButtonActive)}>
+                            <span className={cx(styles.actionButtonText, onIr && styles.actionButtonTextActive)}>
                                 {onIr ? 'Activate' : 'IR'}
-                            </Text>
-                        </View>
+                            </span>
+                        </div>
                     </MotionPressable>
-                </View>
+                </div>
             ) : null}
-        </>} /></View>
+        </>} /></div>
     )
 })
 
@@ -317,14 +317,14 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
 
     return (
         <MotionPressable
-            style={styles.row}
+            className={styles.row}
             onPress={onPress}
             accessibilityRole="button"
             accessibilityLabel={`Open ${player.display_name}`}
         >
             <PendingMutationBadge rowId={player.id} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
-            <Text style={styles.chevron} aria-hidden>›</Text>
+            <span className={styles.chevron} aria-hidden>›</span>
         </MotionPressable>
     )
 })
@@ -348,9 +348,9 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
 
     const locks = readAssetLocks(item)
     return (
-        <View><View style={styles.row}>
+        <div className={styles.wrap}><div className={styles.row}>
             <MotionPressable
-                style={styles.rowMain}
+                className={styles.rowMain}
                 onPress={() => onPress(item)}
                 accessibilityRole="button"
                 accessibilityLabel={`Open ${player.display_name}`}
@@ -361,120 +361,17 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
             </MotionPressable>
 
             <MotionPressable
-                style={styles.rosterActionTarget}
+                className={styles.rosterActionTarget}
                 onPress={() => onToggleTaxi(item)}
                 disabled={taxiingId === item.id || locks.length > 0}
                 accessibilityRole="button"
                 accessibilityLabel={`Activate ${player.display_name}`}
                 accessibilityState={{ disabled: taxiingId === item.id || locks.length > 0 }}
             >
-                <View style={[styles.rosterAction, styles.taxiButtonActive]}>
-                    <Text style={[styles.actionButtonText, styles.actionButtonTextActive]}>Activate</Text>
-                </View>
+                <div className={cx(styles.rosterAction, styles.taxiButtonActive)}>
+                    <span className={cx(styles.actionButtonText, styles.actionButtonTextActive)}>Activate</span>
+                </div>
             </MotionPressable>
-        </View></View>
+        </div></div>
     )
-})
-
-const styles = StyleSheet.create({
-    slotTag: {
-        width: ROSTER_SLOT_TAG_WIDTH,
-        minHeight: ROSTER_TAG_HEIGHT,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.xs,
-        borderCurve: 'continuous' as const,
-    },
-    slotTagText: { ...typeScale.micro, fontWeight: fontWeight.extrabold },
-    slotTagTextStrong: { fontWeight: fontWeight.black },
-
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: table.rowHeight,
-        paddingHorizontal: spacing.sm,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        gap: spacing.xs,
-    },
-    stackedRow: { flexDirection: 'column', alignItems: 'stretch' },
-    fullWidth: { flex: 0, width: '100%' },
-    rowMain: { flex: 1, minWidth: 0, minHeight: controlSize.minTouch, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-
-    info: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    name: { ...textStyles.rowTitle, flexShrink: 1 },
-    meta: { ...textStyles.meta, color: colors.textSecondary },
-    averages: { ...textStyles.stat },
-    fantasyPoints: { fontWeight: fontWeight.bold, color: colors.primaryDark },
-
-    rowActions: { flexDirection: 'row', gap: spacing.sm },
-
-    rosterActionTarget: { minHeight: controlSize.minTouch, minWidth: controlSize.minTouch, justifyContent: 'center', flexShrink: 0 },
-    rosterAction: {
-        height: ROSTER_TAG_HEIGHT,
-        minWidth: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.xs,
-        borderWidth: 1,
-        borderColor: colors.border,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    actionButton: {
-        minHeight: controlSize.minTouch,
-        minWidth: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.border,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    irButtonActive: { backgroundColor: colors.danger, borderColor: colors.danger },
-    taxiButtonActive: { backgroundColor: colors.info, borderColor: colors.info },
-    actionButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
-    actionButtonTextActive: { color: colors.onAccent },
-
-    pickCircle: {
-        width: ROW_AVATAR,
-        height: ROW_AVATAR,
-        borderRadius: ROW_AVATAR / 2,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.info,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
-
-    claimRow: { paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, gap: spacing.sm },
-    claimTop: { flexDirection: 'row', alignItems: 'center', minHeight: controlSize.minTouch, gap: spacing.md },
-    claimDropLink: { alignSelf: 'flex-start', minHeight: controlSize.minTouch, justifyContent: 'center', marginLeft: componentTokens.playerRow.standard.avatarSize + componentTokens.playerRow.standard.gap },
-    claimDropName: { color: colors.primaryDark, fontWeight: fontWeight.semibold, textDecorationLine: 'underline' },
-    claimEditRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    claimBidInput: {
-        width: 64,
-        minHeight: controlSize.minTouch,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.sm,
-        fontSize: controlSize.field.fontSize,
-        fontWeight: fontWeight.bold,
-        color: colors.textPrimary,
-        backgroundColor: colors.bgInput,
-    },
-    miniButton: {
-        minHeight: controlSize.minTouch,
-        minWidth: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.sm,
-    },
-    miniButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
-    chevron: { ...typeScale.heading, color: colors.textPlaceholder },
 })
