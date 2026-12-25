@@ -20,7 +20,6 @@ vi.mock('@/lib/navigation', async () => {
     const ReactModule = await import('react')
     return { useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}), useIsFocused: () => true, useFocusEffect: (callback: React.EffectCallback) => ReactModule.useEffect(callback, [callback]) }
 })
-vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('react-native', () => ({ Image: 'Image',
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',

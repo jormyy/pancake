@@ -5,6 +5,7 @@ import RookieDraftRoomScreen from '@/components/screens/modals/rookie-draft-room
 import DraftRoomScreen from '@/components/screens/modals/draft-room'
 import { confirmAction } from '@/lib/alert'
 import { RookiePickRow } from '@/components/league/draft-room/RookiePickRow'
+import { labelOf, textHosts } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     replace: vi.fn(), dismissTo: vi.fn(), drop: vi.fn(), trim: vi.fn(),
@@ -26,7 +27,7 @@ vi.mock('react-native', () => ({ Image: 'Image',
     useWindowDimensions: () => ({ width: 393, height: 852 }), StyleSheet: { create: (value: unknown) => value },
 }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView' }))
-vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
+vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
 vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', useLocalSearchParams: () => ({ draftId: 'draft' }), useRouter: () => ({ replace: mocks.replace, dismissTo: mocks.dismissTo }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
     current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 1 }, isCommissioner: mocks.isCommissioner,
@@ -90,7 +91,7 @@ it('explains the roster and deadline requirements before stopping a rookie draft
 it.each(['member', 'other'])('only offers a pick when the manager owns the turn: %s', async (nextMember) => {
     mocks.nextMember = nextMember
     await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const prospect = screen.root.findByType('FlashList' as React.ElementType).props.renderItem({
+    const prospect = screen.root.findByType('VirtualList' as React.ElementType).props.renderItem({
         item: { id: 'prospect', display_name: 'A rookie', nba_team: 'LAL', position: 'SG', nba_draft_number: 1 },
     })
     let row!: ReactTestRenderer
@@ -117,7 +118,7 @@ const selection = (overrides: Record<string, unknown> = {}) => ({
     expectedOverallPick: 1, destination: 'active', dropIds: [], roster: [rosterRow('a1', 'active'), rosterRow('t1', 'taxi')],
     rosterError: null, error: null, requestId: 'request', ...overrides,
 })
-const sheetText = (sheet: ReturnType<ReactTestRenderer['root']['findByType']>) => sheet.findAllByType('Text' as React.ElementType)
+const sheetText = (sheet: ReturnType<ReactTestRenderer['root']['findByType']>) => textHosts(sheet)
     .map((node) => [node.props.children].flat(3).join('')).join(' | ')
 const selectionSheet = () => screen.root.findAllByType('Sheet' as React.ElementType).find((node) => node.props.title === 'Draft A rookie')!
 
@@ -176,9 +177,9 @@ it('marks no team on the clock on a stopped draft board', async () => {
         pickedAt: null, skippedAt: null, skipReason: null, timerExpiresAt: null, player: null, swap: null }]
     await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
     let row!: ReactTestRenderer
-    await act(async () => { row = create(screen.root.findByType('FlashList' as React.ElementType).props.renderItem({ item: mocks.picks[0] })) })
+    await act(async () => { row = create(screen.root.findByType('VirtualList' as React.ElementType).props.renderItem({ item: mocks.picks[0] })) })
     try {
-        const cells = row.root.findAllByType('Text' as React.ElementType).map((node) => [node.props.children].flat().join(''))
+        const cells = textHosts(row.root).map((node) => [node.props.children].flat().join(''))
         expect(cells).toEqual(['1', 'Beta', '—'])
     } finally { await act(async () => row.unmount()) }
 })
@@ -190,8 +191,8 @@ it('shows who picks next after the team on the clock', async () => {
         { overallPick: 2, round: 1, pickInRound: 2, memberId: 'other', teamName: 'Beta', originalMemberId: 'other', originalTeamName: 'Beta', player: null, skippedAt: null },
     ]
     await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
-    const upNext = screen.root.findAllByType('Text' as React.ElementType).find((node) => [node.props.children].flat()[0] === 'Up next:')!
-    expect(upNext.findAllByType('Text' as React.ElementType).find((node) => node !== upNext)!.props.children).toEqual(['Beta', ''])
+    const upNext = textHosts(screen.root).find((node) => [node.props.children].flat()[0] === 'Up next:')!
+    expect(textHosts(upNext).find((node) => node !== upNext)!.props.children).toEqual(['Beta', ''])
 })
 
 it.each(['overflow', 'trim'] as const)('leaves the %s dialog without changing the required roster correction', async (kind) => {
@@ -247,13 +248,13 @@ it('does not call a failed prospect read an empty draft pool', async () => {
     const banners = screen.root.findAllByType('ErrorBanner' as React.ElementType)
     expect(banners).toHaveLength(1)
     expect(banners[0].props.message).toContain('Could not load prospects')
-    expect(screen.root.findByType('FlashList' as React.ElementType).props.ListEmptyComponent).toBeNull()
+    expect(screen.root.findByType('VirtualList' as React.ElementType).props.ListEmptyComponent).toBeNull()
     await act(async () => banners[0].props.onRetry())
     expect(mocks.refresh).toHaveBeenCalledTimes(1)
     mocks.prospectsLoadError = null
     await act(async () => screen.update(React.createElement(RookieDraftRoomScreen)))
     expect(screen.root.findAllByType('ErrorBanner' as React.ElementType)).toHaveLength(0)
-    expect(screen.root.findByType('FlashList' as React.ElementType).props.ListEmptyComponent).not.toBeNull()
+    expect(screen.root.findByType('VirtualList' as React.ElementType).props.ListEmptyComponent).not.toBeNull()
 })
 
 it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as const)('returns from a draft by popping back to the league draft tab: %s', async (_name, Room) => {
@@ -300,9 +301,9 @@ it.each([
         }))
     })
     try {
-        expect(row.root.findAllByType('Text' as React.ElementType).some((node) => [node.props.children].flat().join('') === 'via Alpha')).toBe(true)
-        const swap = row.root.findAllByType('Text' as React.ElementType).filter((node) => [node.props.children].flat().join('') === label)
+        expect(textHosts(row.root).some((node) => [node.props.children].flat().join('') === 'via Alpha')).toBe(true)
+        const swap = textHosts(row.root).filter((node) => [node.props.children].flat().join('') === label)
         expect(swap).toHaveLength(1)
-        expect(swap[0].props.accessibilityLabel).toBe(description)
+        expect(labelOf(swap[0])).toBe(description)
     } finally { await act(async () => row.unmount()) }
 })

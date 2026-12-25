@@ -1,9 +1,11 @@
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { View, Text, TextInput, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
-import { FlashList } from '@shopify/flash-list'
+import { VirtualList } from '@/components/ui/VirtualList'
+import { TextField } from '@/components/ui/TextField'
+import { cx } from '@/lib/cx'
+import styles from './rookie-draft-room.module.css'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -11,7 +13,7 @@ import { type RookieClassStatus, type RookieDestination, type RookieProspect, ty
 import { type RookieSelection, type RookieSelectionOutcome } from '@/hooks/useRookieDraftRoomController'
 import { SegmentedControl } from '@/components/ui/SegmentedControl'
 import { draftYearForSeason, leagueSeasonYear } from '@/lib/picks'
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { breakpoints, colors, spacing } from '@/constants/tokens'
 import { MotionPressable } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import { Button } from '@/components/ui/Button'
@@ -108,24 +110,24 @@ export default function RookieDraftRoomScreen() {
     if (!state) {
         return (
             <>
-                <ScreenFrame style={styles.container}>
+                <ScreenFrame className={styles.container}>
                     <DraftScreenHeader title="Rookie Draft" onBack={() => navigateBackToDraftList()} />
-                    {loading || loadError ? <View style={styles.center}>
+                    {loading || loadError ? <div className={styles.center}>
                         {loading ? <LoadingState /> : (
                             <ErrorBanner message="Could not load this draft. Tap to retry." onRetry={() => { void refresh() }} />
                         )}
-                    </View> : <DraftNotFoundState onBack={navigateBackToDraftList} />}
+                    </div> : <DraftNotFoundState onBack={navigateBackToDraftList} />}
                 </ScreenFrame>
             </>
         )
     }
 
     if (state.draft.leagueId !== currentLeague?.id) {
-        return <ScreenFrame style={styles.container}>
+        return <ScreenFrame className={styles.container}>
             <DraftScreenHeader title="Rookie Draft" onBack={() => navigateBackToDraftList()} />
-            <View style={styles.center}>
-                <Text style={styles.emptyText}>This draft belongs to another league. Select its league to continue.</Text>
-            </View>
+            <div className={styles.center}>
+                <span className={styles.emptyText}>This draft belongs to another league. Select its league to continue.</span>
+            </div>
         </ScreenFrame>
     }
 
@@ -156,50 +158,50 @@ export default function RookieDraftRoomScreen() {
 
             <Sheet visible={!!rosterOverflow} title="Roster Full"
                 onClose={() => { if (!resolvingOverflow) navigateBackToDraftList() }}>
-                <View style={styles.overflowCard}>
-                    <Text style={styles.overflowBody}>
+                <div className={styles.overflowCard}>
+                    <span className={styles.overflowBody}>
                         You drafted{' '}
-                        <Text style={{ fontWeight: fontWeight.bold }}>{rosterOverflow?.newPlayerName}</Text>
+                        <span className={styles.bold}>{rosterOverflow?.newPlayerName}</span>
                         {' '}but your active roster is over capacity. Drop a player before setting lineups or adding players.
-                    </Text>
+                    </span>
                     <Button variant="secondary" title="Back to League" accessibilityLabel="Back to League"
                         disabled={resolvingOverflow} onPress={() => navigateBackToDraftList()} />
                     {rosterForDrop.length > 0 && (
                         <>
-                            <Text style={styles.overflowDropLabel}>Drop a player:</Text>
-                            <View>
+                            <span className={styles.overflowDropLabel}>Drop a player:</span>
+                            <div className={styles.list}>
                                 {rosterForDrop.map((rp) => (
                                     <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onPress={() => resolveByDrop(rp.id)} />
                                 ))}
-                            </View>
+                            </div>
                         </>
                     )}
-                </View>
+                </div>
             </Sheet>
 
             <Sheet visible={!!trimOverflow || trimAwaitingLimits} title="Trim Your Roster"
                 onClose={() => { if (!trimmingId) navigateBackToDraftList() }}>
-                <View style={styles.overflowCard}>
+                <div className={styles.overflowCard}>
                     {trimOverflow ? (
-                        <Text style={styles.overflowBody}>
+                        <span className={styles.overflowBody}>
                             Your active roster is{' '}
-                            <Text style={{ fontWeight: fontWeight.bold }}>{trimOverflow.excess} over</Text>
+                            <span className={styles.bold}>{trimOverflow.excess} over</span>
                             {' '}the limit. Drop {countLabel(trimOverflow.excess, 'player')} before setting lineups or adding players.
-                        </Text>
+                        </span>
                     ) : (
-                        <Text style={styles.overflowBody} accessibilityLiveRegion="polite">
+                        <span className={styles.overflowBody} aria-live="polite">
                             Roster settings are loading. Drop choices return once the league limit is known.
-                        </Text>
+                        </span>
                     )}
                     <Button variant="secondary" title="Back to League" accessibilityLabel="Back to League"
                         disabled={!!trimmingId} onPress={() => navigateBackToDraftList()} />
-                    {trimOverflow ? <Text style={styles.overflowDropLabel}>Select a player to drop:</Text> : null}
-                    <View>
+                    {trimOverflow ? <span className={styles.overflowDropLabel}>Select a player to drop:</span> : null}
+                    <div className={styles.list}>
                         {trimOverflow?.dropList.map((rp) => (
                             <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onPress={() => handleTrimDrop(rp.id)} />
                         ))}
-                    </View>
-                </View>
+                    </div>
+                </div>
             </Sheet>
 
             <RookieSelectionSheet
@@ -215,7 +217,7 @@ export default function RookieDraftRoomScreen() {
                 onConfirm={() => { void confirmSelection() }}
             />
 
-            <ScreenFrame style={styles.container}>
+            <ScreenFrame className={styles.container}>
                 <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
                     {isCommissioner && !isDone && isDesktop ? (
                         <DraftAdminBar
@@ -244,81 +246,68 @@ export default function RookieDraftRoomScreen() {
                         accessory={<SettingsToggle on={draftToTaxi} />}
                     />
                 ) : null}
-                <KeyboardAvoidingView
-                    style={[styles.body, isDesktop && styles.bodyDesktop]}
-                    behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-                >
-                    <View style={[styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact]}>
-                        <View
-                            style={[
-                                styles.banner,
-                                compactLandscape && styles.bannerCompact,
-                                isDone && styles.bannerDone,
-                                isPaused && styles.bannerPaused,
-                            ]}
-                        >
+                <div className={cx(styles.body, isDesktop && styles.bodyDesktop)}>
+                    <div className={cx(styles.topDraftPanel, compactLandscape && styles.topDraftPanelCompact)}>
+                        <div className={cx(styles.banner, compactLandscape && styles.bannerCompact, isDone && styles.bannerDone, isPaused && styles.bannerPaused)}>
                             {isDone ? (
-                                <Text style={styles.bannerTitle} numberOfLines={compactLandscape ? 1 : undefined}>
+                                <span className={cx(styles.bannerTitle, compactLandscape && styles.oneLine)}>
                                     {stopped ? (draft.isMock ? 'Mock Draft Stopped' : 'Draft Stopped') : draft.isMock ? 'Mock Draft Complete' : 'Draft Complete'}
-                                </Text>
+                                </span>
                             ) : isPending ? (
                                 <>
-                                    <Text style={styles.bannerTitle} numberOfLines={compactLandscape ? 1 : undefined}>
+                                    <span className={cx(styles.bannerTitle, compactLandscape && styles.oneLine)}>
                                         Waiting to Start
-                                    </Text>
-                                    <Text style={styles.bannerSub} numberOfLines={compactLandscape ? 1 : undefined}>
+                                    </span>
+                                    <span className={cx(styles.bannerSub, compactLandscape && styles.oneLine)}>
                                         {draft.isMock
                                             ? 'Picks unlock when the room creator starts the draft.'
                                             : 'Picks unlock when the commissioner starts the draft.'}
-                                    </Text>
+                                    </span>
                                 </>
                             ) : isPaused ? (
                                 <>
-                                    <Text style={styles.bannerTitle} numberOfLines={compactLandscape ? 1 : undefined}>
+                                    <span className={cx(styles.bannerTitle, compactLandscape && styles.oneLine)}>
                                         {canCommissionerPick ? 'Commissioner Pick Needed' : 'Draft Paused'}
-                                    </Text>
-                                    <Text style={styles.bannerSub} numberOfLines={compactLandscape ? 1 : undefined}>
+                                    </span>
+                                    <span className={cx(styles.bannerSub, compactLandscape && styles.oneLine)}>
                                         {canCommissionerPick
                                             ? `Pick for ${nextPick?.teamName ?? 'the team on the clock'} to resume the draft.`
                                             : 'Commissioner will resume the pick clock.'}
-                                    </Text>
+                                    </span>
                                 </>
                             ) : (
                                 <>
-                                    <View style={styles.bannerRow}>
-                                        <Text style={styles.bannerTitle} numberOfLines={1}>
+                                    <div className={styles.bannerRow}>
+                                        <span className={cx(styles.bannerTitle, styles.oneLine)}>
                                             Round {currentRound} · Pick {madePicks + 1} of {totalPicks}
-                                        </Text>
+                                        </span>
                                         {secondsLeft != null && (
-                                            <Text style={[
-                                                styles.bannerClock,
-                                                secondsLeft <= 10 && styles.bannerClockUrgent,
-                                            ]} numberOfLines={1}>
+                                            <span className={cx(styles.bannerClock, secondsLeft <= 10 && styles.bannerClockUrgent)}>
                                                 {formatCountdown(secondsLeft)}
-                                            </Text>
+                                            </span>
                                         )}
-                                    </View>
+                                    </div>
                                     {nextPick && (
-                                        <Text style={styles.bannerSub} numberOfLines={1}>
+                                        <span className={cx(styles.bannerSub, styles.oneLine)}>
                                             On the clock:{' '}
-                                            <Text style={[styles.bannerSub, isMyTurn && styles.bannerMe]}>
+                                            <span className={cx(isMyTurn && styles.bannerMe)}>
                                                 {nextPick.teamName}
                                                 {isMyTurn ? ' (you)' : ''}
-                                            </Text>
-                                        </Text>
+                                            </span>
+                                        </span>
                                     )}
                                     {upNext ? (
-                                        <Text style={styles.bannerSub} numberOfLines={1}>
+                                        <span className={cx(styles.bannerSub, styles.oneLine)}>
                                             Up next:{' '}
-                                            <Text style={[styles.bannerSub, upNext.memberId === memberId && styles.bannerMe]}>
+                                            <span className={cx(upNext.memberId === memberId && styles.bannerMe)}>
                                                 {upNext.teamName}
                                                 {upNext.memberId === memberId ? ' (you)' : ''}
-                                            </Text>
-                                        </Text>
+                                            </span>
+                                        </span>
                                     ) : null}
                                 </>
                             )}
-                        </View>
+                        </div>
 
                         {isCommissioner && !isDone && !isDesktop ? (
                             <DraftAdminBar
@@ -330,77 +319,75 @@ export default function RookieDraftRoomScreen() {
                                 onResume={handleResumeDraft}
                                 onReset={handleResetDraft}
                                 onStop={handleStopDraft}
-                                style={compactLandscape ? styles.adminBarCompact : styles.adminBarWide}
+                                className={compactLandscape ? styles.adminBarCompact : styles.adminBarWide}
                             />
                         ) : null}
-                    </View>
+                    </div>
 
                     {selectionOutcome ? <SelectionOutcomeBanner outcome={selectionOutcome} /> : null}
                     {completionError ? <ErrorBanner
                         message={`Could not finish the roster check. ${completionError} Tap to retry.`}
                         onRetry={() => { void refresh() }} /> : null}
-                    <View style={styles.tabs}>
+                    <div className={styles.tabs}>
                         <MotionPressable
-                            style={[styles.tab, activeTab === 'prospects' && styles.tabActive]}
+                            className={cx(styles.tab, activeTab === 'prospects' && styles.tabActive)}
                             onPress={() => setActiveTab('prospects')}
-                            accessibilityRole="button"
                             accessibilityLabel="Show prospects"
                         >
-                            <Text style={[styles.tabText, activeTab === 'prospects' && styles.tabTextActive]}>
+                            <span className={cx(styles.tabText, activeTab === 'prospects' && styles.tabTextActive)}>
                                 Prospects
-                            </Text>
+                            </span>
                         </MotionPressable>
                         <MotionPressable
-                            style={[styles.tab, activeTab === 'board' && styles.tabActive]}
+                            className={cx(styles.tab, activeTab === 'board' && styles.tabActive)}
                             onPress={() => setActiveTab('board')}
-                            accessibilityRole="button"
                             accessibilityLabel="Show pick board"
                         >
-                            <Text style={[styles.tabText, activeTab === 'board' && styles.tabTextActive]}>
+                            <span className={cx(styles.tabText, activeTab === 'board' && styles.tabTextActive)}>
                                 Pick Board
-                            </Text>
+                            </span>
                         </MotionPressable>
-                    </View>
+                    </div>
 
                     {activeTab === 'prospects' ? (
                         <>
-                            <View style={[styles.searchContainer, compactLandscape && styles.searchContainerCompact]}>
-                                <TextInput
-                                    style={styles.searchInput}
+                            <div className={cx(styles.searchContainer, compactLandscape && styles.searchContainerCompact)}>
+                                <TextField
+                                    className={styles.searchInput}
                                     placeholder="Search prospects…"
                                     placeholderTextColor={colors.inputPlaceholder}
                                     value={query}
                                     onChangeText={setQuery}
                                     autoCorrect={false}
-                                    returnKeyType="search"
                                     accessibilityLabel="Search prospects"
                                 />
-                            </View>
+                            </div>
 
                             {pickError && (
-                                <View style={styles.pickErrorBanner}>
-                                    <Text style={styles.pickErrorText}>{pickError}</Text>
-                                </View>
+                                <div className={styles.pickErrorBanner}>
+                                    <span className={styles.pickErrorText}>{pickError}</span>
+                                </div>
                             )}
 
                             {prospectsLoadError ? <ErrorBanner message="Could not load prospects. Tap to retry." onRetry={() => { void refresh() }} /> : null}
                             {classNotice && !prospectsLoadError ? (
-                                <View style={[styles.classNotice, classNotice.tone === 'warning' && styles.classNoticeWarning]}>
-                                    <Text style={styles.classNoticeTitle}>{classNotice.title}</Text>
-                                    <Text style={styles.classNoticeBody}>{classNotice.body}</Text>
-                                </View>
+                                <div className={cx(styles.classNotice, classNotice.tone === 'warning' && styles.classNoticeWarning)}>
+                                    <span className={styles.classNoticeTitle}>{classNotice.title}</span>
+                                    <span className={styles.classNoticeBody}>{classNotice.body}</span>
+                                </div>
                             ) : null}
-                            <FlashList
+                            <VirtualList
+                                className={styles.list}
                                 data={prospects}
                                 keyExtractor={(p) => p.id}
                                 ItemSeparatorComponent={ItemSeparator}
                                 ListEmptyComponent={
                                     !prospectsLoading && !prospectsLoadError ? (
-                                        <View style={styles.emptyProspects}>
-                                            <Text style={styles.emptyText}>
+                                        <div className={styles.emptyProspects}>
+                                            <span className={styles.emptyText}>
                                                 {query.trim() ? 'No matching prospects' : classNotice?.empty ?? 'No prospects available'}
-                                            </Text>
-                                        </View>
+                                            </span>
+                                        </div>
                                     ) : null
                                 }
                                 renderItem={({ item }) => (
@@ -416,7 +403,8 @@ export default function RookieDraftRoomScreen() {
                             />
                         </>
                     ) : (
-                        <FlashList
+                        <VirtualList
+                            className={styles.list}
                             data={picks}
                             keyExtractor={(p) => String(p.overallPick)}
                             ItemSeparatorComponent={ItemSeparator}
@@ -426,7 +414,7 @@ export default function RookieDraftRoomScreen() {
                             )}
                         />
                     )}
-                </KeyboardAvoidingView>
+                </div>
             </ScreenFrame>
         </>
     )
@@ -437,9 +425,8 @@ function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disab
     const info = player.players
     return (
         <MotionPressable
-            accessibilityRole="button"
             accessibilityLabel={`Drop ${info?.display_name ?? 'Player'}`}
-            style={styles.overflowDropRow}
+            className={styles.overflowDropRow}
             onPress={onPress}
             disabled={disabled}
         >
@@ -465,7 +452,7 @@ function ProspectRow({
 }) {
     return (
         <MotionPressable
-            style={styles.resultRow}
+            className={styles.resultRow}
             onPress={!canPick || picking ? undefined : () => onPick(player)}
             disabled={!canPick || picking}
             accessibilityRole={canPick ? 'button' : 'text'}
@@ -475,7 +462,7 @@ function ProspectRow({
                 positions={player.position ? [player.position] : []} playerId={player.id} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status}
                 stats={prospectDraftLabel(player)} />
             {canPick && (
-                <Text style={styles.pickBtn} numberOfLines={1}>{actionLabel}</Text>
+                <span className={styles.pickBtn}>{actionLabel}</span>
             )}
         </MotionPressable>
     )
@@ -574,10 +561,10 @@ function RookieSelectionSheet({
     return (
         <Sheet visible={!!selection} title={player ? `Draft ${player.display_name}` : 'Draft'} onClose={() => { if (!picking) onCancel() }}>
             {selection && player ? (
-                <View style={styles.overflowCard}>
-                    <Text style={styles.overflowBody}>
+                <div className={styles.overflowCard}>
+                    <span className={styles.overflowBody}>
                         Pick {selection.expectedOverallPick}{prospectDraftLabel(player) ? ` · ${prospectDraftLabel(player)}` : ''}
-                    </Text>
+                    </span>
                     <SegmentedControl
                         options={options}
                         value={selection.destination}
@@ -585,16 +572,16 @@ function RookieSelectionSheet({
                         accessibilityLabel="Where the rookie goes"
                         equalWidth
                     />
-                    <Text style={styles.overflowBody}>{DESTINATION_COPY[selection.destination]}</Text>
-                    {selection.rosterError ? <Text style={styles.pickErrorText}>Could not load your roster. {selection.rosterError} Cancel and try again.</Text> : null}
+                    <span className={styles.overflowBody}>{DESTINATION_COPY[selection.destination]}</span>
+                    {selection.rosterError ? <span className={styles.pickErrorText}>Could not load your roster. {selection.rosterError} Cancel and try again.</span> : null}
                     {!roster && !selection.rosterError ? <LoadingState /> : null}
-                    {!limits && roster ? <Text style={styles.overflowBody}>Roster settings are loading.</Text> : null}
+                    {!limits && roster ? <span className={styles.overflowBody}>Roster settings are loading.</span> : null}
                     {plan?.dropChoices ? (
                         <>
-                            <Text style={styles.overflowDropLabel}>
+                            <span className={styles.overflowDropLabel}>
                                 {plan.dropChoices === 'active' ? 'Your active roster is full. Choose who to drop:' : 'Your taxi squad is full. Choose who to drop:'}
-                            </Text>
-                            <View>
+                            </span>
+                            <div className={styles.list}>
                                 {dropList.map(row => {
                                     const chosen = selection.dropIds.includes(row.id)
                                     return (
@@ -602,44 +589,43 @@ function RookieSelectionSheet({
                                             key={row.id}
                                             role="checkbox"
                                             aria-checked={chosen}
-                                            accessibilityRole="checkbox"
                                             accessibilityState={{ checked: chosen, disabled: picking }}
                                             accessibilityLabel={`Drop ${row.players?.display_name ?? 'Player'}`}
-                                            style={[styles.overflowDropRow, chosen && styles.dropRowChosen]}
+                                            className={cx(styles.overflowDropRow, chosen && styles.dropRowChosen)}
                                             onPress={() => onToggleDrop(row.id)}
                                             disabled={picking}
                                         >
                                             <PlayerRowContent name={row.players?.display_name ?? 'Player'} nbaId={row.players?.nba_id} team={row.players?.nba_team}
                                                 positions={row.players?.position ? [row.players.position] : []}
                                                 birthdate={row.players?.birthdate} yearsExp={row.players?.years_exp} careerGames={row.players?.career_regular_season_games} injuryStatus={row.players?.injury_status} />
-                                            <Text style={[styles.dropMark, chosen && styles.dropMarkChosen]}>{chosen ? 'Dropping' : 'Drop'}</Text>
+                                            <span className={cx(styles.dropMark, chosen && styles.dropMarkChosen)}>{chosen ? 'Dropping' : 'Drop'}</span>
                                         </MotionPressable>
                                     )
                                 })}
-                            </View>
+                            </div>
                         </>
                     ) : null}
                     {plan && limits ? (
-                        <View style={styles.preview} accessibilityLiveRegion="polite">
-                            <Text style={styles.previewTitle}>After this pick</Text>
-                            <Text style={[styles.previewLine, plan.activeOver > 0 && styles.previewOver]}>
+                        <div className={styles.preview} aria-live="polite">
+                            <span className={styles.previewTitle}>After this pick</span>
+                            <span className={cx(styles.previewLine, plan.activeOver > 0 && styles.previewOver)}>
                                 Active roster {plan.activeAfter} of {limits.rosterSize}{plan.activeOver > 0 ? ` · ${plan.activeOver} over` : ''}
-                            </Text>
-                            <Text style={[styles.previewLine, plan.taxiOver > 0 && styles.previewOver]}>
+                            </span>
+                            <span className={cx(styles.previewLine, plan.taxiOver > 0 && styles.previewOver)}>
                                 Taxi {plan.taxiAfter} of {limits.taxiSlots}{plan.taxiOver > 0 ? ` · ${plan.taxiOver} over` : ''}
-                            </Text>
-                            {droppedNames.length > 0 ? <Text style={styles.previewLine}>Dropping {droppedNames.join(', ')}</Text> : null}
-                            {selection.destination === 'drop' ? <Text style={styles.previewLine}>{player.display_name} goes to waivers</Text> : null}
-                        </View>
+                            </span>
+                            {droppedNames.length > 0 ? <span className={styles.previewLine}>Dropping {droppedNames.join(', ')}</span> : null}
+                            {selection.destination === 'drop' ? <span className={styles.previewLine}>{player.display_name} goes to waivers</span> : null}
+                        </div>
                     ) : null}
-                    {stale ? <Text style={styles.pickErrorText}>This pick is no longer yours to make. Cancel and check the board.</Text> : null}
-                    {selection.error ? <Text style={styles.pickErrorText} accessibilityLiveRegion="assertive">{selection.error}</Text> : null}
-                    <View style={styles.sheetActions}>
-                        <Button variant="secondary" title="Cancel" accessibilityLabel="Cancel this pick" disabled={picking} onPress={onCancel} style={styles.sheetAction} />
+                    {stale ? <span className={styles.pickErrorText}>This pick is no longer yours to make. Cancel and check the board.</span> : null}
+                    {selection.error ? <span className={styles.pickErrorText} aria-live="assertive">{selection.error}</span> : null}
+                    <div className={styles.sheetActions}>
+                        <Button variant="secondary" title="Cancel" accessibilityLabel="Cancel this pick" disabled={picking} onPress={onCancel} style={SHEET_ACTION} />
                         <Button title={picking ? 'Drafting…' : 'Confirm pick'} accessibilityLabel={`Confirm drafting ${player.display_name}`}
-                            disabled={!canConfirm} onPress={onConfirm} style={styles.sheetAction} />
-                    </View>
-                </View>
+                            disabled={!canConfirm} onPress={onConfirm} style={SHEET_ACTION} />
+                    </div>
+                </div>
             ) : null}
         </Sheet>
     )
@@ -649,204 +635,25 @@ function SelectionOutcomeBanner({ outcome }: { outcome: RookieSelectionOutcome }
     const where = outcome.destination === 'taxi' ? 'Added to your taxi squad.'
         : outcome.destination === 'drop' ? 'Released to waivers. The pick is used.' : 'Added to your active roster.'
     return (
-        <View style={styles.outcome} accessibilityLiveRegion="polite">
-            <Text style={styles.outcomeTitle}>You drafted {outcome.playerName} with pick {outcome.overallPick}</Text>
-            <Text style={styles.outcomeBody}>
+        <div className={styles.outcome} aria-live="polite">
+            <span className={styles.outcomeTitle}>You drafted {outcome.playerName} with pick {outcome.overallPick}</span>
+            <span className={styles.outcomeBody}>
                 {where}{outcome.droppedNames.length > 0 ? ` Dropped ${outcome.droppedNames.join(', ')}.` : ''}
-            </Text>
-        </View>
+            </span>
+        </div>
     )
 }
 
-const ItemSeparator = () => <View style={styles.separator} />
+const ItemSeparator = () => <div className={styles.separator} />
 
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-    body: { flex: 1, marginHorizontal: spacing.lg, marginBottom: spacing.lg, backgroundColor: colors.bgCard, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, overflow: 'hidden' },
-    bodyDesktop: {
-        width: '100%',
-        maxWidth: layout.formMaxWidth,
-        alignSelf: 'center',
-        marginHorizontal: spacing.none,
-        borderLeftWidth: 1,
-        borderRightWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    center: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-    emptyText: { ...textStyles.body, color: colors.textPlaceholder },
-
-    topDraftPanel: {},
-    topDraftPanelCompact: {
-        minHeight: 54,
-        flexDirection: 'row',
-        alignItems: 'stretch',
-        borderBottomWidth: 1,
-        borderBottomColor: colors.borderLight,
-    },
-
-    banner: {
-        backgroundColor: colors.primaryLight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.primaryBorderSoft,
-        paddingHorizontal: spacing.xl,
-        paddingVertical: spacing.lg,
-        gap: spacing.xs,
-    },
-    bannerCompact: {
-        flex: 1,
-        minWidth: 0,
-        minHeight: 54,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.xs,
-        borderBottomWidth: 0,
-    },
-    bannerDone: { backgroundColor: colors.successSurface, borderBottomColor: colors.successBorder },
-    bannerPaused: { backgroundColor: colors.bgSubtle, borderBottomColor: colors.border },
-    adminBarWide: { paddingHorizontal: spacing.xl },
-    adminBarCompact: {
-        width: 252,
-        minHeight: 54,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.xs,
-        borderBottomWidth: 0,
-        borderLeftWidth: 1,
-        borderLeftColor: colors.borderLight,
-    },
-    bannerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-    bannerTitle: { ...typeScale.title, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    bannerClock: { ...typeScale.title, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textMuted, minWidth: table.statColWidth, textAlign: 'right', fontVariant: ['tabular-nums'] },
-    bannerClockUrgent: { color: colors.dangerDark },
-    bannerSub: { ...typeScale.body, color: colors.textSecondary },
-    bannerMe: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-
-    tabs: { flexDirection: 'row', gap: spacing.xs },
-    tab: {
-        borderRadius: radii.md,
-        flex: 1,
-        minHeight: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    tabActive: { backgroundColor: colors.primaryLight },
-    tabText: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textMuted },
-    tabTextActive: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-
-    searchContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        margin: spacing.lg,
-        marginBottom: spacing.md,
-        paddingHorizontal: spacing.lg,
-        backgroundColor: colors.bgInput,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.border,
-    },
-    searchContainerCompact: {
-        minHeight: controlSize.minTouch,
-        marginHorizontal: spacing.xs,
-        marginTop: spacing.xxs,
-        marginBottom: spacing.none,
-        paddingVertical: spacing.none,
-        borderRadius: radii.md,
-    },
-    searchInput: { flex: 1, height: controlSize.field.md, fontSize: controlSize.field.fontSize, color: colors.textPrimary },
-
-    emptyProspects: { paddingVertical: spacing['4xl'], alignItems: 'center' },
-    pickErrorBanner: {
-        marginHorizontal: spacing.lg,
-        marginBottom: spacing.sm,
-        padding: spacing.md,
-        backgroundColor: colors.dangerSurface,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.dangerBorder,
-    },
-    pickErrorText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
-
-    resultRow: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.xl,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        gap: spacing.md,
-    },
-    pickBtn: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark },
-
-    separator: { height: 1, backgroundColor: colors.separator },
-
-    pickHeader: { paddingHorizontal: spacing.xl, gap: spacing.md },
-    headerText: { ...textStyles.tableHeader },
-    overflowCard: { gap: spacing.md },
-    overflowBody: {
-        ...typeScale.body,
-        color: colors.textSecondary,
-    },
-    overflowDropLabel: {
-        ...typeScale.small,
-        fontWeight: fontWeight.semibold,
-        color: colors.textMuted,
-        marginTop: spacing.md,
-    },
-    overflowDropRow: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    dropRowChosen: { backgroundColor: colors.dangerSurface },
-    dropMark: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
-    dropMarkChosen: { color: colors.dangerDark },
-    preview: {
-        gap: spacing.xxs,
-        padding: spacing.md,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgSubtle,
-    },
-    previewTitle: { ...textStyles.sectionLabel },
-    previewLine: { ...typeScale.small, color: colors.textPrimary, fontVariant: ['tabular-nums'] },
-    previewOver: { color: colors.dangerDark, fontWeight: fontWeight.semibold },
-    sheetActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },
-    sheetAction: { flex: 1 },
-    outcome: {
-        marginHorizontal: spacing.lg,
-        marginTop: spacing.md,
-        padding: spacing.md,
-        gap: spacing.xxs,
-        backgroundColor: colors.successSurface,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.successBorder,
-    },
-    outcomeTitle: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    outcomeBody: { ...typeScale.small, color: colors.textSecondary },
-    classNotice: {
-        marginHorizontal: spacing.lg,
-        marginBottom: spacing.sm,
-        padding: spacing.md,
-        gap: spacing.xxs,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgSubtle,
-    },
-    classNoticeWarning: { backgroundColor: colors.warningLight, borderColor: colors.warningBorder },
-    classNoticeTitle: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    classNoticeBody: { ...typeScale.small, color: colors.textSecondary },
-})
+/** React Native styles for the converted ListHeader and Button, which still take them. */
+const PICK_HEADER = { paddingHorizontal: spacing.xl, gap: spacing.md }
+const SHEET_ACTION = { flex: 1 }
 
 const PickBoardHeader = (
-    <ListHeader style={styles.pickHeader}>
-        <Text style={[rookiePickRowStyles.pickNum, styles.headerText]}>#</Text>
-        <Text style={[rookiePickRowStyles.pickTeam, styles.headerText]}>Team</Text>
-        <Text style={[rookiePickRowStyles.pickPlayer, styles.headerText]}>Player</Text>
+    <ListHeader style={PICK_HEADER}>
+        <span className={rookiePickRowStyles.headerNum}>#</span>
+        <span className={rookiePickRowStyles.headerTeam}>Team</span>
+        <span className={rookiePickRowStyles.headerPlayer}>Player</span>
     </ListHeader>
 )

@@ -7,7 +7,7 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 | 1 | Vite, React Router, Expo removal (done) |
 | 2 | Shared `components/ui` pieces become DOM + CSS Modules; DOM test setup |
 | 3 | Screens and feature components convert by feature area, with their tests |
-| 4 | Remove react-native-web, react-native, FlashList and safe-area-context |
+| 4 | Remove react-native-web, react-native and safe-area-context |
 
 ## Converting a component
 
@@ -18,6 +18,7 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 - Dialogs and sheets render through `ModalLayer` (`components/ui/ModalLayer.tsx`), which replaces react-native-web's Modal: a body portal, Escape to close, a focus trap, and focus returned to the opener.
 - Media queries cannot read custom properties; use the `breakpoints` values from `constants/tokens.ts` as literals.
 - Keep a shared component's public props while its callers still use React Native. Replace a `style` prop with `className` only when no caller passes `style`; typecheck shows any that do.
+- Long lists use `VirtualList` (`components/ui/VirtualList.tsx`), which replaced FlashList: it renders every row with `content-visibility: auto`, keeps FlashList's scroll, layout and end-reached callbacks, and lays out `numColumns` grids.
 - State that must survive leaving a screen belongs in `useRememberedState` (`lib/view-memory.ts`), and scroll position in `useScrollRestoration` (`lib/scroll-restoration.ts`), because only the active route is mounted.
 
 - Compose `view`, `text` or `button` from `components/ui/base.module.css`. Their rules have zero specificity (`:where`), so a component's own declarations always win, whatever order the bundler loads chunks in. They reproduce react-native-web's View and Text defaults (flex column, no shrink, system font, `pre-wrap`), so a converted component keeps its measurements next to unconverted neighbors.

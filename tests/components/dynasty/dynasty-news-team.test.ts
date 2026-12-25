@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
-vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
     return {

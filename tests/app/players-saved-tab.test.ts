@@ -18,10 +18,6 @@ vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width:
 vi.mock('react-native', () => ({ View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView', Image: 'Image', Platform: { OS: 'web' }, StyleSheet: { create: (x: unknown) => x }, useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => router, useLocalSearchParams: () => ({}) }))
-vi.mock('@shopify/flash-list', () => ({
-    FlashList: ({ data, renderItem, ListEmptyComponent, ListFooterComponent }: { data: unknown[]; renderItem: (x: unknown) => React.ReactNode; ListEmptyComponent: React.ReactNode; ListFooterComponent: React.ReactNode }) =>
-        React.createElement(React.Fragment, null, data.length ? data.map((item, idx) => React.createElement(React.Fragment, { key: idx }, renderItem({ item }))) : ListEmptyComponent, ListFooterComponent),
-}))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, loading: false }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [{}], current: { id: 'member-1' }, currentLeague: { id: 'league-1' }, loading: false, online: true, membershipValidated: true }) }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
