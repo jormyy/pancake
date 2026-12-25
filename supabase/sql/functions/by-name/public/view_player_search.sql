@@ -76,6 +76,7 @@ DECLARE
   v_today date := (timezone('America/New_York', now()))::date;
   v_page_ids uuid[];
   v_missing_ids uuid[];
+  v_window_map jsonb := '{}'::jsonb;
   v_proj_map jsonb := '{}'::jsonb;
   v_tier_map jsonb;
   v_scoring jsonb;
@@ -115,67 +116,173 @@ ELSIF EXISTS (
 ELSE
   v_stats_season := v_current_season - 1;
 END IF;
-IF p_stats_days IS NULL AND v_stats_season = v_current_season AND p_sort_by = 'fpts' AND p_sort_dir <> 'asc' THEN
-  WITH args AS (
-    SELECT
-      NULLIF(trim(COALESCE(p_query, '')), '') AS query_text,
-      CASE COALESCE(p_position, 'ALL')
-        WHEN 'ALL' THEN ARRAY[]::text[]
-        WHEN 'G' THEN ARRAY['PG', 'SG']::text[]
-        WHEN 'F' THEN ARRAY['SF', 'PF']::text[]
-        ELSE ARRAY[p_position]::text[]
-      END AS pos_filter,
-      CASE
-        WHEN p_playing_teams IS NOT NULL AND cardinality(COALESCE(p_teams, '{}')) > 0 THEN
-            ARRAY(
-              SELECT explicit_team
-              FROM unnest(COALESCE(p_teams, '{}')) AS explicit_team
-              WHERE explicit_team = ANY(COALESCE(p_playing_teams, '{}'))
-              ORDER BY explicit_team
-            )
-        WHEN p_playing_teams IS NOT NULL THEN COALESCE(p_playing_teams, '{}')
-        ELSE COALESCE(p_teams, '{}')
-      END AS effective_teams,
-      (p_playing_teams IS NOT NULL OR cardinality(COALESCE(p_teams, '{}')) > 0) AS team_filter_active,
-      COALESCE(p_excluded_teams, '{}') AS excluded_teams,
-      COALESCE(p_exclude_player_ids, '{}') AS exclude_player_ids,
-      LEAST(GREATEST(COALESCE(p_limit, 20), 1), 100) AS page_limit,
-      GREATEST(COALESCE(p_offset, 0), 0) AS page_offset
-  ),
-  paged_rows AS (
-    SELECT p.id, row_number() OVER () AS rn
-    FROM (
-      SELECT p.id
-      FROM args
-      JOIN public.players AS p ON true
-      LEFT JOIN public.player_season_averages AS cached
-        ON cached.league_id = p_league_id AND cached.season_year = v_stats_season AND cached.player_id = p.id AND cached.averages IS NOT NULL
-      WHERE
-        (args.query_text IS NULL OR p.display_name ILIKE ('%' || args.query_text || '%'))
-        AND (cardinality(args.pos_filter) = 0 OR EXISTS (
-          SELECT 1 FROM unnest(p.eligible_positions) AS player_position WHERE player_position::text = ANY(args.pos_filter)
-        ))
-        AND (NOT args.team_filter_active OR (cardinality(args.effective_teams) > 0 AND p.nba_team = ANY(args.effective_teams)))
-        AND (cardinality(args.excluded_teams) = 0 OR p.nba_team IS NULL OR p.nba_team <> ALL(args.excluded_teams))
-        AND (p_include_player_ids IS NULL OR p.id = ANY(p_include_player_ids))
-        AND (cardinality(args.exclude_player_ids) = 0 OR p.id <> ALL(args.exclude_player_ids))
-        AND (NOT p_rookies_only OR p.years_exp = 0)
-        AND CASE COALESCE(p_health, 'all')
-          WHEN 'healthy' THEN p.injury_status IS NULL
-          WHEN 'gtd' THEN p.injury_status = ANY(ARRAY['GTD', 'DTD', 'Questionable', 'Game Time Decision'])
-          WHEN 'out' THEN p.injury_status = ANY(ARRAY['Out', 'OUT', 'O'])
-          WHEN 'ir' THEN p.injury_status = ANY(ARRAY['IR', 'IR-LTI'])
-          ELSE true
-        END
-      ORDER BY
-        cached.avg_fantasy_points DESC NULLS LAST,
-        COALESCE(p.display_name, concat_ws(' ', p.first_name, p.last_name)) ASC,
-        p.id ASC
-      LIMIT (SELECT page_limit FROM args)
-      OFFSET (SELECT page_offset FROM args)
-    ) p
-  )
-  SELECT COALESCE(array_agg(id ORDER BY rn), ARRAY[]::uuid[]) INTO v_page_ids FROM paged_rows;
+IF p_stats_days IS NOT NULL OR (v_stats_season = v_current_season AND p_sort_by = 'fpts' AND p_sort_dir <> 'asc') THEN
+  IF p_stats_days IS NOT NULL THEN
+    -- Keep windowed searches out of the prior-season fallback under force_generic_plan:
+    -- aggregate window rows once into a JSONB map so pagination stays O(N) and avoids JIT.
+    SELECT COALESCE(jsonb_object_agg(
+      w.player_id::text,
+      jsonb_build_object(
+        'fpts', w.avg_fantasy_points,
+        'pts', w.avg_points,
+        'reb', w.avg_rebounds,
+        'ast', w.avg_assists,
+        'stl', w.avg_steals,
+        'blk', w.avg_blocks,
+        'tov', w.avg_turnovers,
+        'tpm', w.avg_three_pointers_made,
+        'min', w.avg_minutes_played,
+        'gp', w.games_played
+      )
+    ), '{}'::jsonb)
+    INTO v_window_map
+    FROM public.player_window_averages(p_league_id, p_stats_days, p_include_player_ids) w;
+
+    WITH args AS (
+      SELECT
+        NULLIF(trim(COALESCE(p_query, '')), '') AS query_text,
+        CASE COALESCE(p_position, 'ALL')
+          WHEN 'ALL' THEN ARRAY[]::text[]
+          WHEN 'G' THEN ARRAY['PG', 'SG']::text[]
+          WHEN 'F' THEN ARRAY['SF', 'PF']::text[]
+          ELSE ARRAY[p_position]::text[]
+        END AS pos_filter,
+        CASE
+          WHEN p_playing_teams IS NOT NULL AND cardinality(COALESCE(p_teams, '{}')) > 0 THEN
+              ARRAY(
+                SELECT explicit_team
+                FROM unnest(COALESCE(p_teams, '{}')) AS explicit_team
+                WHERE explicit_team = ANY(COALESCE(p_playing_teams, '{}'))
+                ORDER BY explicit_team
+              )
+          WHEN p_playing_teams IS NOT NULL THEN COALESCE(p_playing_teams, '{}')
+          ELSE COALESCE(p_teams, '{}')
+        END AS effective_teams,
+        (p_playing_teams IS NOT NULL OR cardinality(COALESCE(p_teams, '{}')) > 0) AS team_filter_active,
+        COALESCE(p_excluded_teams, '{}') AS excluded_teams,
+        COALESCE(p_exclude_player_ids, '{}') AS exclude_player_ids,
+        LEAST(GREATEST(COALESCE(p_limit, 20), 1), 100) AS page_limit,
+        GREATEST(COALESCE(p_offset, 0), 0) AS page_offset
+    ),
+    paged_rows AS (
+      SELECT p.id, row_number() OVER () AS rn
+      FROM (
+        SELECT p.id
+        FROM args
+        JOIN public.players AS p ON true
+        LEFT JOIN LATERAL (SELECT v_window_map->p.id::text AS w) wm ON true
+        WHERE
+          (args.query_text IS NULL OR p.display_name ILIKE ('%' || args.query_text || '%'))
+          AND (cardinality(args.pos_filter) = 0 OR EXISTS (
+            SELECT 1 FROM unnest(p.eligible_positions) AS player_position WHERE player_position::text = ANY(args.pos_filter)
+          ))
+          AND (NOT args.team_filter_active OR (cardinality(args.effective_teams) > 0 AND p.nba_team = ANY(args.effective_teams)))
+          AND (cardinality(args.excluded_teams) = 0 OR p.nba_team IS NULL OR p.nba_team <> ALL(args.excluded_teams))
+          AND (p_include_player_ids IS NULL OR p.id = ANY(p_include_player_ids))
+          AND (cardinality(args.exclude_player_ids) = 0 OR p.id <> ALL(args.exclude_player_ids))
+          AND (NOT p_rookies_only OR p.years_exp = 0)
+          AND CASE COALESCE(p_health, 'all')
+            WHEN 'healthy' THEN p.injury_status IS NULL
+            WHEN 'gtd' THEN p.injury_status = ANY(ARRAY['GTD', 'DTD', 'Questionable', 'Game Time Decision'])
+            WHEN 'out' THEN p.injury_status = ANY(ARRAY['Out', 'OUT', 'O'])
+            WHEN 'ir' THEN p.injury_status = ANY(ARRAY['IR', 'IR-LTI'])
+            ELSE true
+          END
+        ORDER BY
+          CASE WHEN p_sort_by = 'dynasty' THEN p.dynasty_rank END ASC NULLS LAST,
+          CASE WHEN p_sort_by = 'dynasty' AND p.dynasty_rank IS NULL THEN (wm.w->>'fpts')::numeric END DESC NULLS LAST,
+          CASE WHEN p_sort_by = 'fpts' AND p_sort_dir = 'asc' THEN (wm.w->>'fpts')::numeric END ASC NULLS LAST,
+          CASE WHEN p_sort_by = 'fpts' AND p_sort_dir <> 'asc' THEN (wm.w->>'fpts')::numeric END DESC NULLS LAST,
+          CASE WHEN p_sort_by = 'min' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'min')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'min' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'min')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'pts' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'pts')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'pts' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'pts')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'reb' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'reb')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'reb' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'reb')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'ast' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'ast')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'ast' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'ast')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'stl' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'stl')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'stl' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'stl')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'blk' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'blk')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'blk' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'blk')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'tpm' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'tpm')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'tpm' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'tpm')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'to' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'tov')::numeric, 0) END ASC,
+          CASE WHEN p_sort_by = 'to' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'tov')::numeric, 0) END DESC,
+          CASE WHEN p_sort_by = 'gp' AND p_sort_dir = 'asc' THEN COALESCE((wm.w->>'gp')::int, 0) END ASC,
+          CASE WHEN p_sort_by = 'gp' AND p_sort_dir <> 'asc' THEN COALESCE((wm.w->>'gp')::int, 0) END DESC,
+          CASE WHEN p_sort_by = 'draft_age' THEN array_position(p_include_player_ids, p.id) END,
+          CASE WHEN p_sort_by = 'age' AND p_sort_dir = 'asc' THEN p.birthdate END DESC NULLS LAST,
+          CASE WHEN p_sort_by = 'age' AND p_sort_dir <> 'asc' THEN p.birthdate END ASC NULLS LAST,
+          COALESCE(p.display_name, concat_ws(' ', p.first_name, p.last_name)) ASC,
+          p.id ASC
+        LIMIT (SELECT page_limit FROM args)
+        OFFSET (SELECT page_offset FROM args)
+      ) p
+    )
+    SELECT COALESCE(array_agg(id ORDER BY rn), ARRAY[]::uuid[]) INTO v_page_ids FROM paged_rows;
+  ELSE
+    WITH args AS (
+      SELECT
+        NULLIF(trim(COALESCE(p_query, '')), '') AS query_text,
+        CASE COALESCE(p_position, 'ALL')
+          WHEN 'ALL' THEN ARRAY[]::text[]
+          WHEN 'G' THEN ARRAY['PG', 'SG']::text[]
+          WHEN 'F' THEN ARRAY['SF', 'PF']::text[]
+          ELSE ARRAY[p_position]::text[]
+        END AS pos_filter,
+        CASE
+          WHEN p_playing_teams IS NOT NULL AND cardinality(COALESCE(p_teams, '{}')) > 0 THEN
+              ARRAY(
+                SELECT explicit_team
+                FROM unnest(COALESCE(p_teams, '{}')) AS explicit_team
+                WHERE explicit_team = ANY(COALESCE(p_playing_teams, '{}'))
+                ORDER BY explicit_team
+              )
+          WHEN p_playing_teams IS NOT NULL THEN COALESCE(p_playing_teams, '{}')
+          ELSE COALESCE(p_teams, '{}')
+        END AS effective_teams,
+        (p_playing_teams IS NOT NULL OR cardinality(COALESCE(p_teams, '{}')) > 0) AS team_filter_active,
+        COALESCE(p_excluded_teams, '{}') AS excluded_teams,
+        COALESCE(p_exclude_player_ids, '{}') AS exclude_player_ids,
+        LEAST(GREATEST(COALESCE(p_limit, 20), 1), 100) AS page_limit,
+        GREATEST(COALESCE(p_offset, 0), 0) AS page_offset
+    ),
+    paged_rows AS (
+      SELECT p.id, row_number() OVER () AS rn
+      FROM (
+        SELECT p.id
+        FROM args
+        JOIN public.players AS p ON true
+        LEFT JOIN public.player_season_averages AS cached
+          ON cached.league_id = p_league_id AND cached.season_year = v_stats_season AND cached.player_id = p.id AND cached.averages IS NOT NULL
+        WHERE
+          (args.query_text IS NULL OR p.display_name ILIKE ('%' || args.query_text || '%'))
+          AND (cardinality(args.pos_filter) = 0 OR EXISTS (
+            SELECT 1 FROM unnest(p.eligible_positions) AS player_position WHERE player_position::text = ANY(args.pos_filter)
+          ))
+          AND (NOT args.team_filter_active OR (cardinality(args.effective_teams) > 0 AND p.nba_team = ANY(args.effective_teams)))
+          AND (cardinality(args.excluded_teams) = 0 OR p.nba_team IS NULL OR p.nba_team <> ALL(args.excluded_teams))
+          AND (p_include_player_ids IS NULL OR p.id = ANY(p_include_player_ids))
+          AND (cardinality(args.exclude_player_ids) = 0 OR p.id <> ALL(args.exclude_player_ids))
+          AND (NOT p_rookies_only OR p.years_exp = 0)
+          AND CASE COALESCE(p_health, 'all')
+            WHEN 'healthy' THEN p.injury_status IS NULL
+            WHEN 'gtd' THEN p.injury_status = ANY(ARRAY['GTD', 'DTD', 'Questionable', 'Game Time Decision'])
+            WHEN 'out' THEN p.injury_status = ANY(ARRAY['Out', 'OUT', 'O'])
+            WHEN 'ir' THEN p.injury_status = ANY(ARRAY['IR', 'IR-LTI'])
+            ELSE true
+          END
+        ORDER BY
+          cached.avg_fantasy_points DESC NULLS LAST,
+          COALESCE(p.display_name, concat_ws(' ', p.first_name, p.last_name)) ASC,
+          p.id ASC
+        LIMIT (SELECT page_limit FROM args)
+        OFFSET (SELECT page_offset FROM args)
+      ) p
+    )
+    SELECT COALESCE(array_agg(id ORDER BY rn), ARRAY[]::uuid[]) INTO v_page_ids FROM paged_rows;
+  END IF;
 
   IF p_league_id IS NOT NULL AND cardinality(v_page_ids) > 0 THEN
     SELECT
@@ -459,6 +566,59 @@ IF p_stats_days IS NULL AND v_stats_season = v_current_season AND p_sort_by = 'f
         v_proj_map := v_proj_map || v_tier_map;
       END IF;
     END IF;
+  END IF;
+
+  IF p_stats_days IS NOT NULL THEN
+    RETURN QUERY
+    SELECT
+      p.id,
+      COALESCE(p.display_name, concat_ws(' ', p.first_name, p.last_name)),
+      p.nba_team,
+      p.position::text,
+      ARRAY(SELECT pos::text FROM unnest(p.eligible_positions) AS pos),
+      p.status,
+      p.injury_status,
+      p.headshot_url,
+      p.nba_id,
+      p.years_exp,
+      (wm.w->>'fpts')::numeric,
+      (wm.w->>'pts')::numeric,
+      (wm.w->>'reb')::numeric,
+      (wm.w->>'ast')::numeric,
+      (wm.w->>'stl')::numeric,
+      (wm.w->>'blk')::numeric,
+      (wm.w->>'tov')::numeric,
+      (wm.w->>'tpm')::numeric,
+      (wm.w->>'min')::numeric,
+      COALESCE((wm.w->>'gp')::int, 0),
+      (proj->>'fpts')::numeric,
+      proj->>'src',
+      proj->>'lbl',
+      proj->>'view',
+      (proj->>'fetched')::timestamptz,
+      (proj->>'date')::date,
+      proj->>'opp',
+      (proj->>'min')::numeric,
+      (proj->>'pts')::numeric,
+      (proj->>'reb')::numeric,
+      (proj->>'ast')::numeric,
+      (proj->>'stl')::numeric,
+      (proj->>'blk')::numeric,
+      (proj->>'tpm')::numeric,
+      (proj->>'tov')::numeric,
+      proj->>'status',
+      v_stats_season,
+      p.career_regular_season_games,
+      p.birthdate,
+      extract(year FROM age((now() AT TIME ZONE 'America/Los_Angeles')::date, p.birthdate))::int,
+      p.injury_reason,
+      p.injury_expected_return
+    FROM unnest(v_page_ids) WITH ORDINALITY AS ord(pid, page_rank)
+    JOIN public.players p ON p.id = ord.pid
+    LEFT JOIN LATERAL (SELECT v_window_map->p.id::text AS w) wm ON true
+    LEFT JOIN LATERAL (SELECT v_proj_map->p.id::text AS proj) pj ON true
+    ORDER BY ord.page_rank;
+    RETURN;
   END IF;
 
   RETURN QUERY
