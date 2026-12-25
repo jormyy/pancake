@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115000100_postponed_game_lock_availability.sql",
-    "sha256": "19978294715fb7805d87d2ebd721cf4c1507555dc0e801b0286b4995265005d7"
+    "through": "20270115060000_players_window_speed.sql",
+    "sha256": "f56394a9dcc1072343cfa374066c37a577c9c8677c9a9e34de090e3c0c6da5c4"
   }
 }

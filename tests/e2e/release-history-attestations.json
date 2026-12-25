@@ -4124,6 +4124,13 @@
       "statementCount": 8,
       "statementsSha256": "39c600ff26a219afbc332554721eeb3857c2ba06394198906aa6a03294a2b1ce",
       "sha256": "9b449fe63630978a7231ba15fcaeeaf11d7e3869fc5bd4808ed65780f6632d8a"
+    },
+    {
+      "name": "players_window_speed",
+      "version": "20270115060000",
+      "statementCount": 5,
+      "statementsSha256": "98f19d26c07669c1cb8684fab084749f4ff9c73b154667d90041d24c1b3fc5d1",
+      "sha256": "54ffb534dc030d54bfedee6d514a1f7cfa532fefc451e5fcd4f5d24ecd5e900f"
     }
   ]
 }

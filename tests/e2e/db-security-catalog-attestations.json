@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115000100",
+  "candidateVersion": "20270115060000",
   "common": {
     "functions": [
       {
@@ -3028,6 +3028,10 @@
     {
       "filename": "20270115000100_postponed_game_lock_availability.sql",
       "sha256": "9b449fe63630978a7231ba15fcaeeaf11d7e3869fc5bd4808ed65780f6632d8a"
+    },
+    {
+      "filename": "20270115060000_players_window_speed.sql",
+      "sha256": "54ffb534dc030d54bfedee6d514a1f7cfa532fefc451e5fcd4f5d24ecd5e900f"
     }
   ],
   "preMigration": {
