@@ -226,9 +226,11 @@ async function loadDateContexts(requestedDate: string | null): Promise<DateConte
   const contexts: DateContext[] = []
   for (const [date, games] of byDate) {
     const anyStarted = games.some((game) =>
-      ['InProgress', 'Final'].includes(game.status ?? '') ||
-      (game.game_time != null && game.game_time <= now) ||
-      (game.started_at != null && game.started_at <= now)
+      gameAvailable(game) && (
+        ['InProgress', 'Final'].includes(game.status ?? '') ||
+        (game.game_time != null && game.game_time <= now) ||
+        (game.started_at != null && game.started_at <= now)
+      ),
     )
     if (anyStarted) continue
 
@@ -404,10 +406,9 @@ async function autoSetMemberDate(
   const startedTeams = new Set<string>()
   const now = new Date().toISOString()
   for (const game of dateContext.games) {
-    if (gameAvailable(game)) {
-      if (game.home_team) playingTeams.add(game.home_team)
-      if (game.away_team) playingTeams.add(game.away_team)
-    }
+    if (!gameAvailable(game)) continue
+    if (game.home_team) playingTeams.add(game.home_team)
+    if (game.away_team) playingTeams.add(game.away_team)
     const hasStarted =
       ['InProgress', 'Final'].includes(game.status ?? '') ||
       (game.game_time != null && game.game_time <= now) ||

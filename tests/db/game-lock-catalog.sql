@@ -32,23 +32,34 @@ INSERT INTO league_members(id,league_id,user_id,role,team_name) VALUES
 ('00000000-0000-0000-0000-00005a091202','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091002','manager','S09 Rival');
 INSERT INTO league_seasons(id,league_id,season_year,is_current)
 VALUES ('00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091101',2105,true);
+INSERT INTO season_weeks(season_year,week_number,week_start,week_end)
+VALUES (2105,1,(now() AT TIME ZONE 'America/New_York')::date - 1,(now() AT TIME ZONE 'America/New_York')::date + 5)
+ON CONFLICT (season_year,week_number) DO NOTHING;
+INSERT INTO matchups(id,league_id,league_season_id,week_number,home_member_id,away_member_id,home_points,away_points)
+VALUES ('00000000-0000-0000-0000-00005a091351','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301',1,'00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091202',0,0);
 INSERT INTO players(id,first_name,last_name,nba_team,position,eligible_positions,injury_status,years_exp) VALUES
 ('00000000-0000-0000-0000-00005a091401','Tipped','Starter','QLK','PG',ARRAY['PG'],'Out',3),
 ('00000000-0000-0000-0000-00005a091402','Traded','Today','QOT','SG',ARRAY['SG'],'Out',3),
-('00000000-0000-0000-0000-00005a091403','Traded','Away','QLK','SF',ARRAY['SF'],'Out',3);
-INSERT INTO nba_games(id,week_number,season_year,game_date,home_team,away_team,status,game_time)
-SELECT id::uuid,1,2105,(now() AT TIME ZONE 'America/New_York')::date,home,away,status,now()+tip
+('00000000-0000-0000-0000-00005a091403','Traded','Away','QLK','SF',ARRAY['SF'],'Out',3),
+('00000000-0000-0000-0000-00005a091404','Postponed','Starter','QPD','PF',ARRAY['PF'],'Out',3);
+INSERT INTO nba_games(id,week_number,season_year,game_date,home_team,away_team,status,game_status_text,game_time,started_at)
+SELECT id::uuid,1,2105,(now() AT TIME ZONE 'America/New_York')::date,home,away,status,status_text,now()+tip,
+  CASE WHEN started IS NOT NULL THEN now()+started END
 FROM (VALUES
-  ('00000000-0000-0000-0000-00005a091501','QLK','QY1','InProgress',interval '-1 hour'),
-  ('00000000-0000-0000-0000-00005a091502','QOT','QY2','InProgress',interval '-1 hour'),
-  ('00000000-0000-0000-0000-00005a091503','QNT','QY3','Scheduled',interval '3 hours')
-) AS fixture(id,home,away,status,tip);
+  ('00000000-0000-0000-0000-00005a091501','QLK','QY1','InProgress',NULL,interval '-1 hour',NULL::interval),
+  ('00000000-0000-0000-0000-00005a091502','QOT','QY2','InProgress',NULL,interval '-1 hour',NULL::interval),
+  ('00000000-0000-0000-0000-00005a091503','QNT','QY3','Scheduled',NULL,interval '3 hours',NULL::interval),
+  ('00000000-0000-0000-0000-00005a091504','QPD','QY4','Scheduled','PPD - postponed',interval '-1 hour',interval '-1 hour'),
+  ('00000000-0000-0000-0000-00005a091505','QCN','QY5','Scheduled','Cancelled: absent from complete schedule',interval '-1 hour',interval '-1 hour'),
+  ('00000000-0000-0000-0000-00005a091506','QSP','QY6','InProgress','Suspended',interval '-1 hour',interval '-1 hour')
+) AS fixture(id,home,away,status,status_text,tip,started);
 INSERT INTO player_game_stats(player_id,game_id,season_year,week_number,points)
 VALUES ('00000000-0000-0000-0000-00005a091402','00000000-0000-0000-0000-00005a091503',2105,1,0);
 INSERT INTO roster_players(id,league_id,league_season_id,member_id,player_id,is_on_ir,acquired_via) VALUES
 ('00000000-0000-0000-0000-00005a091601','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091401',false,'draft'),
 ('00000000-0000-0000-0000-00005a091602','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091402',false,'draft'),
-('00000000-0000-0000-0000-00005a091603','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091403',false,'draft');
+('00000000-0000-0000-0000-00005a091603','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091403',false,'draft'),
+('00000000-0000-0000-0000-00005a091604','00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091301','00000000-0000-0000-0000-00005a091201','00000000-0000-0000-0000-00005a091404',false,'draft');
 
 DO $$
 DECLARE rejected boolean := false;
@@ -63,6 +74,7 @@ BEGIN
     RAISE EXCEPTION 'A direct roster_players IR write skipped the game lock. The game-lock trigger on roster_players must reject it.';
   END IF;
   UPDATE roster_players SET is_on_ir = true WHERE id = '00000000-0000-0000-0000-00005a091602';
+  UPDATE roster_players SET is_on_ir = true WHERE id = '00000000-0000-0000-0000-00005a091604';
   UPDATE roster_players SET member_id = '00000000-0000-0000-0000-00005a091202', is_on_ir = true
   WHERE id = '00000000-0000-0000-0000-00005a091603';
 END;
@@ -76,20 +88,28 @@ BEGIN
   FROM (VALUES
     ('00000000-0000-0000-0000-00005a091701'::uuid,'QW1'),('00000000-0000-0000-0000-00005a091702'::uuid,'QW2'),
     ('00000000-0000-0000-0000-00005a091703'::uuid,'QW3'),('00000000-0000-0000-0000-00005a091704'::uuid,'QW4'),
-    ('00000000-0000-0000-0000-00005a091705'::uuid,'QW5'),('00000000-0000-0000-0000-00005a091706'::uuid,'QW6')
+    ('00000000-0000-0000-0000-00005a091705'::uuid,'QW5'),('00000000-0000-0000-0000-00005a091706'::uuid,'QW6'),
+    ('00000000-0000-0000-0000-00005a091707'::uuid,'QW7'),('00000000-0000-0000-0000-00005a091708'::uuid,'QW8'),
+    ('00000000-0000-0000-0000-00005a091709'::uuid,'QW9'),('00000000-0000-0000-0000-00005a091710'::uuid,'QWA'),
+    ('00000000-0000-0000-0000-00005a091711'::uuid,'QWB')
   ) AS fixture(player_id, team);
   -- Each case reads the lock at its own clock: last night's games stay locked only until
   -- midnight Pacific, so a clock taken from now() would flip these cases by the hour they run.
-  CREATE TEMP TABLE slate_case(label text, player_id uuid, team text, game_date date, status text, game_time timestamptz, clock timestamptz, locked boolean) ON COMMIT DROP;
+  CREATE TEMP TABLE slate_case(label text, player_id uuid, team text, game_date date, status text, game_status_text text, game_time timestamptz, started_at timestamptz, clock timestamptz, locked boolean) ON COMMIT DROP;
   INSERT INTO slate_case VALUES
-    ('yesterday''s late game still in progress','00000000-0000-0000-0000-00005a091701','QW1','2105-01-14','InProgress',NULL,'2105-01-15 05:00-05',true),
-    ('yesterday''s late game final 2.5 hours after tip-off','00000000-0000-0000-0000-00005a091702','QW2','2105-01-14','Final','2105-01-14 22:30-05','2105-01-15 01:00-05',true),
-    ('yesterday''s game final 12.5 hours after tip-off','00000000-0000-0000-0000-00005a091703','QW3','2105-01-14','Final','2105-01-14 22:30-05','2105-01-15 11:00-05',false),
-    ('today''s game final','00000000-0000-0000-0000-00005a091704','QW4','2105-01-15','Final',NULL,'2105-01-15 23:00-05',true),
-    ('today''s game tips off later','00000000-0000-0000-0000-00005a091705','QW5','2105-01-15','Scheduled','2105-01-15 19:00-05','2105-01-15 14:00-05',false),
-    ('yesterday''s late game past tip-off with no status poll','00000000-0000-0000-0000-00005a091706','QW6','2105-01-14','Scheduled','2105-01-14 22:30-05','2105-01-15 01:00-05',true);
-  INSERT INTO nba_games(id,week_number,season_year,game_date,home_team,away_team,status,game_time)
-  SELECT gen_random_uuid(),1,2105,game_date,team,'QZ'||right(team,1),status,game_time FROM slate_case;
+    ('yesterday''s late game still in progress','00000000-0000-0000-0000-00005a091701','QW1','2105-01-14','InProgress',NULL,NULL,NULL,'2105-01-15 05:00-05',true),
+    ('yesterday''s late game final 2.5 hours after tip-off','00000000-0000-0000-0000-00005a091702','QW2','2105-01-14','Final',NULL,'2105-01-14 22:30-05',NULL,'2105-01-15 01:00-05',true),
+    ('yesterday''s game final 12.5 hours after tip-off','00000000-0000-0000-0000-00005a091703','QW3','2105-01-14','Final',NULL,'2105-01-14 22:30-05',NULL,'2105-01-15 11:00-05',false),
+    ('today''s game final','00000000-0000-0000-0000-00005a091704','QW4','2105-01-15','Final',NULL,NULL,NULL,'2105-01-15 23:00-05',true),
+    ('today''s game tips off later','00000000-0000-0000-0000-00005a091705','QW5','2105-01-15','Scheduled',NULL,'2105-01-15 19:00-05',NULL,'2105-01-15 14:00-05',false),
+    ('yesterday''s late game past tip-off with no status poll','00000000-0000-0000-0000-00005a091706','QW6','2105-01-14','Scheduled',NULL,'2105-01-14 22:30-05',NULL,'2105-01-15 01:00-05',true),
+    ('yesterday''s suspended game still marked in progress','00000000-0000-0000-0000-00005a091707','QW7','2105-01-14','InProgress','Suspended','2105-01-14 22:30-05','2105-01-14 22:30-05','2105-01-15 11:00-05',false),
+    ('yesterday''s postponed game before midnight Pacific','00000000-0000-0000-0000-00005a091708','QW8','2105-01-14','Scheduled','PPD - postponed','2105-01-14 22:30-05','2105-01-14 22:30-05','2105-01-15 01:00-05',false),
+    ('today''s postponed game past tip-off','00000000-0000-0000-0000-00005a091709','QW9','2105-01-15','Scheduled','PPD - postponed','2105-01-15 14:00-05','2105-01-15 14:00-05','2105-01-15 16:00-05',false),
+    ('today''s cancelled game past tip-off','00000000-0000-0000-0000-00005a091710','QWA','2105-01-15','Scheduled','Cancelled: absent from complete schedule','2105-01-15 14:00-05','2105-01-15 14:00-05','2105-01-15 16:00-05',false),
+    ('today''s suspended game past tip-off','00000000-0000-0000-0000-00005a091711','QWB','2105-01-15','InProgress','Suspended','2105-01-15 14:00-05','2105-01-15 14:00-05','2105-01-15 16:00-05',false);
+  INSERT INTO nba_games(id,week_number,season_year,game_date,home_team,away_team,status,game_status_text,game_time,started_at)
+  SELECT gen_random_uuid(),1,2105,game_date,team,'QZ'||right(team,1),status,game_status_text,game_time,started_at FROM slate_case;
   FOR c IN SELECT * FROM slate_case ORDER BY label LOOP
     IF private.roster_status_game_started(c.player_id, c.clock) IS DISTINCT FROM c.locked THEN
       failures := failures || format('%s: expected locked=%s', c.label, c.locked);
@@ -105,15 +125,38 @@ SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00005a091001'
 SELECT set_config('request.jwt.claims',json_build_object('sub','00000000-0000-0000-0000-00005a091001','role','authenticated')::text,true);
 SET LOCAL ROLE authenticated;
 DO $$
-DECLARE locked_flags jsonb;
+DECLARE
+  locked_flags jsonb;
+  today_et date := (now() AT TIME ZONE 'America/New_York')::date;
+  v_view record;
+  v_started jsonb;
+  v_unavailable text[] := ARRAY['QPD','QY4','QCN','QY5','QSP','QY6'];
+  v_team text;
 BEGIN
   SELECT jsonb_object_agg(r.id, public.locked_until_slate_end(r)) INTO locked_flags
   FROM roster_players r WHERE r.member_id = '00000000-0000-0000-0000-00005a091201';
   IF locked_flags IS DISTINCT FROM jsonb_build_object(
     '00000000-0000-0000-0000-00005a091601', true,
-    '00000000-0000-0000-0000-00005a091602', false) THEN
+    '00000000-0000-0000-0000-00005a091602', false,
+    '00000000-0000-0000-0000-00005a091604', false) THEN
     RAISE EXCEPTION 'locked_until_slate_end must follow the server game lock for the owner''s visible rows: %', locked_flags;
   END IF;
+
+  FOR v_view IN
+    SELECT 'view_game_day' AS name, public.view_game_day('00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091201',jsonb_build_object('date',today_et))->'startedTeams' AS teams
+    UNION ALL SELECT 'view_lineup', public.view_lineup('00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091201',jsonb_build_object('date',today_et))->'startedTeams'
+    UNION ALL SELECT 'view_home', public.view_home('00000000-0000-0000-0000-00005a091101','00000000-0000-0000-0000-00005a091201',jsonb_build_object('date',today_et,'matchupId','00000000-0000-0000-0000-00005a091351'))->'startedTeams'
+  LOOP
+    v_started := v_view.teams;
+    IF NOT (v_started @> '["QLK","QY1"]'::jsonb) THEN
+      RAISE EXCEPTION '% must still include playable started teams in startedTeams: %', v_view.name, v_started;
+    END IF;
+    FOREACH v_team IN ARRAY v_unavailable LOOP
+      IF v_started @> to_jsonb(ARRAY[v_team]) THEN
+        RAISE EXCEPTION '% must omit unavailable team % from startedTeams: %', v_view.name, v_team, v_started;
+      END IF;
+    END LOOP;
+  END LOOP;
 END;
 $$;
 RESET ROLE;

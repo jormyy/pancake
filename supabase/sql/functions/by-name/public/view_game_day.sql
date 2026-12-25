@@ -3,7 +3,7 @@
 -- npm run check:db-function-sources verifies every latest migration function has exact source parity.
 
 CREATE OR REPLACE FUNCTION public.view_game_day(p_league_id uuid, p_member_id uuid, p_params jsonb DEFAULT '{}')
-RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
+RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' SET plan_cache_mode = force_generic_plan AS $$
 DECLARE context jsonb; selected date; games jsonb; started_teams jsonb; opponents jsonb; stats jsonb;
 BEGIN
   context := public.view_context(p_league_id, p_member_id, p_params);
@@ -14,8 +14,10 @@ BEGIN
     opponents := '{}'::jsonb;
   ELSE
     WITH slate AS MATERIALIZED (SELECT * FROM public.nba_games WHERE game_date = selected), teams AS (
-      SELECT id, home_team AS team, away_team AS opponent, true AS home, status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now() AS started FROM slate
-      UNION ALL SELECT id, away_team, home_team, false, status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now() AS started FROM slate
+      SELECT id, home_team AS team, away_team AS opponent, true AS home,
+        private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
+      UNION ALL SELECT id, away_team, home_team, false,
+        private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
     )
     SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'nba_game_id', nba_game_id, 'home_team', home_team,
         'away_team', away_team, 'home_score', home_score, 'away_score', away_score, 'status', status,

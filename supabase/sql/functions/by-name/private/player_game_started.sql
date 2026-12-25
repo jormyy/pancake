@@ -10,8 +10,11 @@ SET search_path = public
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM private.player_slate_games(p_player_id, p_game_date) game
-    WHERE game.status IN ('InProgress', 'Final')
-       OR game.game_time <= p_clock
-       OR game.started_at <= p_clock
+    WHERE private.lineup_game_available(game.status, game.game_status_text)
+      AND (
+        game.status IN ('InProgress', 'Final')
+        OR game.game_time <= p_clock
+        OR game.started_at <= p_clock
+      )
   )
 $$;
