@@ -14,7 +14,7 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { storedDraftYear } from '@/lib/picks'
-import { labelOf, pressables, textHosts } from '../helpers/host-tree'
+import { labelOf, linesOf, pressables, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
@@ -168,10 +168,10 @@ describe('slot beside every pick', () => {
         for (const node of slots) {
             const label = node.parent!
             const ownLine = React.Children.toArray(label.props.children).length === 1
-            expect(ownLine || label.props.numberOfLines === undefined || label.props.numberOfLines >= 2).toBe(true)
+            expect(ownLine || linesOf(label) === undefined || linesOf(label)! >= 2).toBe(true)
         }
-        const analysed = slots.filter(node => node.parent!.props.accessibilityLabel === '2028 Round 1 (projected pick 4 of round 1) · A')
-        expect(analysed.map(node => node.parent!.props.numberOfLines)).toEqual([2])
+        const analysed = slots.filter(node => labelOf(node.parent!) === '2028 Round 1 (projected pick 4 of round 1) · A')
+        expect(analysed.map(node => linesOf(node.parent!))).toEqual([2])
         const [lock] = screen.root.findAllByType(LockedAssetNotice).filter(node => node.props.locks.length)
         expect(lock.parent!.findAll(node => slots.includes(node))).toHaveLength(0)
     })
@@ -242,7 +242,7 @@ describe('slot beside every pick', () => {
         expect(slots.map(node => ownText(node).trim())).toEqual(['(proj.\u00a01.04)', '(2.07)'])
         for (const node of slots) expect(node.props.className).toBe('slot')
         expect(slots.map(node => shownText(node.parent!))).toEqual(['2028 Round 1 (proj.\u00a01.04) · A', '2028 Round 2 (2.07) · A'])
-        expect(slots.map(node => node.parent!.props.accessibilityLabel)).toEqual(['2028 Round 1 (projected pick 4 of round 1) · A', '2028 Round 2 (pick 7 of round 2) · A'])
+        expect(slots.map(node => labelOf(node.parent!))).toEqual(['2028 Round 1 (projected pick 4 of round 1) · A', '2028 Round 2 (pick 7 of round 2) · A'])
         expect(text()).toContain('2029 Round 1 · B')
     })
 })

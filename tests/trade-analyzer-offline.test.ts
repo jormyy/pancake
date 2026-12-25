@@ -4,6 +4,7 @@ import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import TradeAnalyzer from '@/components/trades/TradeAnalyzer'
 import { trade } from './helpers/fixtures'
+import { findByLabel, press, textHosts } from './helpers/host-tree'
 
 const state = vi.hoisted(() => ({ online: false, loading: false, analysis: null as ReturnType<typeof analyzeDynastyTrade> | null, retry: vi.fn() }))
 const composer = vi.hoisted(() => ({
@@ -46,7 +47,7 @@ const saved = analyzeDynastyTrade({ leagueId: 'league', seasonYear: 2027, scorin
     asset: { kind: item.kind, id: item.playerId, label: item.playerName, tradeValue: item.tradeValue, age: null, dynastyRank: null, rankMovement: null, healthStatus: null },
 })))
 let modelVersion: string | null = TRADE_FORMULA_VERSION
-const text = (renderer: ReturnType<typeof create>) => renderer.root.findAllByType('Text' as React.ElementType)
+const text = (renderer: ReturnType<typeof create>) => textHosts(renderer.root)
     .map(node => node.props.children).join(' ')
 
 it('shows the saved revaluation offline and keeps Revalue off', async () => {
@@ -58,7 +59,7 @@ it('shows the saved revaluation offline and keeps Revalue off', async () => {
     expect(summary.props.cached).toBe(true)
     expect(text(renderer)).toContain('Showing the last saved value')
     expect(text(renderer)).toContain('E2E Team 2 wins by 31')
-    expect(renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' }).props.disabled).toBe(true)
+    expect(findByLabel(renderer.root, 'Revalue trade analysis').props.disabled).toBe(true)
     await act(async () => renderer.unmount())
 })
 
@@ -69,12 +70,12 @@ it('wires revalue with a visible loading state', async () => {
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: history })) })
     expect(renderer.root.findByType('TradeAnalysisSummary' as React.ElementType).props.loading).toBe(true)
-    expect(renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' }).props.disabled).toBe(true)
+    expect(findByLabel(renderer.root, 'Revalue trade analysis').props.disabled).toBe(true)
     state.loading = false
     await act(async () => renderer.update(React.createElement(TradeAnalyzer, { prefillTrade: history })))
-    const revalue = renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' })
+    const revalue = findByLabel(renderer.root, 'Revalue trade analysis')
     expect(revalue.props.disabled).toBe(false)
-    await act(async () => revalue.props.onPress())
+    await act(async () => press(revalue))
     expect(state.retry).toHaveBeenCalledOnce()
     await act(async () => renderer.unmount())
     state.online = false
@@ -92,7 +93,7 @@ it.each([
         expect(renderer.root.findByType('TradeAnalysisSummary' as React.ElementType).props.analysis).toBeNull()
         expect(text(renderer)).toMatch(/unavailable offline/i)
         expect(text(renderer)).not.toMatch(/showing the last saved value|updating values/i)
-        expect(renderer.root.findByProps({ accessibilityLabel: 'Revalue trade analysis' }).props.disabled).toBe(true)
+        expect(findByLabel(renderer.root, 'Revalue trade analysis').props.disabled).toBe(true)
     } finally {
         modelVersion = TRADE_FORMULA_VERSION
         await act(async () => renderer.unmount())

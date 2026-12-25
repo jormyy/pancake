@@ -1,0 +1,49 @@
+.empty {
+    composes: meta from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    padding: var(--pancake-space-md) var(--pancake-section-band-padding-horizontal) 0;
+    color: var(--pancake-text-placeholder);
+}
+
+.row {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-table-row-height-compact);
+    padding: var(--pancake-space-xs) var(--pancake-section-band-padding-horizontal);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.teamName { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.addRow {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-xs) var(--pancake-section-band-padding-horizontal);
+}
+
+.addText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex-shrink: 1;
+    min-width: 0;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.option {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.disabled { opacity: 0.5; }

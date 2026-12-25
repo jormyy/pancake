@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
+import { a11yState, findByLabel, findByTestId, press } from './helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
@@ -31,7 +32,7 @@ it.each(['member-a', 'member-b'])('allows only the proposer to cancel during rev
     expect(buttons).toHaveLength(memberId === 'member-a' ? 1 : 0)
     if (buttons.length) {
         expect(buttons[0].props.disabled).toBe(false)
-        await act(async () => buttons[0].props.onPress())
+        await act(async () => press(buttons[0]))
         expect(mocks.withdraw).toHaveBeenCalledWith(offer.id, memberId)
         expect(JSON.stringify(view.toJSON())).toContain('Trade cancelled. Saved roster choices did not run.')
     }
@@ -69,22 +70,22 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
         context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
         actions: { acting: false, onAccept: vi.fn(), onRosterPlan, onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    await act(async () => view.root.findByProps({ accessibilityLabel: 'Accept trade with Team A' }).props.onPress())
+    await act(async () => press(findByLabel(view.root, 'Accept trade with Team A')))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     const duplicateKeys = errors.mock.calls.some(call => call.map(String).join(' ').includes('same key'))
     errors.mockRestore()
     expect(duplicateKeys).toBe(false)
     expect(JSON.stringify(view.toJSON())).toContain('Invalid roster')
     expect(JSON.stringify(view.toJSON())).toContain('1 over roster limit (1/0)')
-    const confirm = () => view.root.findByProps({ testID: 'trade-confirm-accept' })
+    const confirm = () => findByTestId(view.root, 'trade-confirm-accept')
     expect(confirm().props.disabled).toBe(true)
     mocks.read.mockResolvedValue([{ ...preview, roster: [], error: null, reasons: [], legal: true }])
-    await act(async () => view.root.findByProps({ accessibilityLabel: 'Drop Player A at completion' }).props.onPress())
+    await act(async () => press(findByLabel(view.root, 'Drop Player A at completion')))
     expect(onRosterPlan).not.toHaveBeenCalled()
     expect(mocks.accept).not.toHaveBeenCalled()
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect(confirm().props.disabled).toBe(false)
-    await act(async () => confirm().props.onPress())
+    await act(async () => press(confirm()))
     expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
         taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'], rosterMoves: [],
     })
@@ -112,16 +113,16 @@ it.each(['card', 'details'])('opens valid acceptance from %s and saves an option
         isCommissioner: false, ...actions, onAnalyze: vi.fn(), onOpen: vi.fn(),
     }) : React.createElement(TradeDetailsPanel, { context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
         actions, onAnalyze: vi.fn() })) })
-    await act(async () => view.root.findByProps({ accessibilityLabel: 'Accept trade with Team A' }).props.onPress())
+    await act(async () => press(findByLabel(view.root, 'Accept trade with Team A')))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
-    const accept = () => view.root.findByProps({ testID: 'trade-confirm-accept' })
+    const accept = () => findByTestId(view.root, 'trade-confirm-accept')
     expect(accept().props.disabled).toBe(false)
     expect(mocks.accept).not.toHaveBeenCalled()
-    await act(async () => view.root.findByProps({ accessibilityLabel: 'Kentavious Caldwell-Pope: ir' }).props.onPress())
+    await act(async () => press(findByLabel(view.root, 'Kentavious Caldwell-Pope: ir')))
     expect(accept().props.disabled).toBe(true)
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect(accept().props.disabled).toBe(false)
-    await act(async () => accept().props.onPress())
+    await act(async () => press(accept()))
     expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
         taxiPlayerIds: [], irPlayerIds: ['incoming-ir'], dropPlayerIds: [], rosterMoves: [],
     })
@@ -136,11 +137,11 @@ it.each([false, true])('keeps revaluation independent from snapshot mutation gat
         actions: { acting: true, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() },
         analysisDisabled: busy, onAnalyze,
     })) })
-    const revalue = view.root.findByProps({ accessibilityLabel: 'Revalue this trade with current inputs' })
+    const revalue = findByLabel(view.root, 'Revalue this trade with current inputs')
     expect(revalue.props.disabled).toBe(busy)
-    expect(revalue.props.accessibilityState.disabled).toBe(busy)
+    expect(a11yState(revalue).disabled).toBe(busy)
     if (!busy) {
-        await act(async () => revalue.props.onPress())
+        await act(async () => press(revalue))
         expect(onAnalyze).toHaveBeenCalledOnce()
     }
     await act(async () => view.unmount())

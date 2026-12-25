@@ -44,7 +44,7 @@ describe('trade roster plan', () => {
         })) })
         const taxi = findByLabel(renderer!.root, 'Player A: taxi')
         expect(taxi.props.disabled).toBe(true)
-        expect(taxi.props.style).toContainEqual({ opacity: 0.5 })
+        expect(String(taxi.props.className).split(' ')).toContain('unavailable')
         await act(async () => press(taxi))
         expect(onChange).not.toHaveBeenCalled()
     })

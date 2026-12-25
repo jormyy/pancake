@@ -1,14 +1,16 @@
 import { orderTradeAssets, tradeAnalysisAssetOrder } from '@/lib/trade-assets'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native'
+import { Spinner } from '@/components/ui/Spinner'
+import { cx } from '@/lib/cx'
 import type { RosterPlayer } from '@/lib/roster'
 import { curveTradeValue, type DynastyTradeAnalysis } from '@pancake/core'
 import { curvedAssetValue, tradeComparison, formatTradeValue } from '@/lib/trade-estimates'
-import { borderWidth, colors, componentTokens, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
 import { analysedPick, tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { pickLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
+import styles from './TradeAnalysisSummary.module.css'
 
 export function TradeAnalysisSummary({
     analysis,
@@ -28,59 +30,59 @@ export function TradeAnalysisSummary({
     saved?: boolean
 }) {
     if (loading) return (
-        <View style={[styles.pending, inset && styles.inset]} accessibilityLabel="Updating trade values" accessibilityLiveRegion="polite" aria-busy>
-            <ActivityIndicator color={colors.primary} />
-            <Text style={styles.assetValue}>Updating values…</Text>
-        </View>
+        <div className={cx(styles.pending, inset && styles.inset)} aria-label="Updating trade values" aria-live="polite" aria-busy>
+            <Spinner color={colors.primary} />
+            <span className={styles.assetValue}>Updating values…</span>
+        </div>
     )
     if (!analysis) return null
 
     const comparison = tradeComparison(analysis.teams)
     const winner = comparison.winnerMemberId ? participantName(comparison.winnerMemberId) : null
     return (
-        <View style={[styles.card, inset && styles.inset]} accessibilityLabel="Dynasty trade analysis" aria-busy={loading}>
+        <div className={cx(styles.card, inset && styles.inset)} aria-label="Dynasty trade analysis" aria-busy={loading}>
             <SectionBand label={winner ? `${winner} wins` : 'Fair trade'}
-                detail={<Text style={styles.bandDetail} numberOfLines={1}>{formatTradeValue(comparison.gapPercent)}% gap</Text>} />
-            <View style={styles.body}>
+                detail={<span className={styles.bandDetail}>{formatTradeValue(comparison.gapPercent)}% gap</span>} />
+            <div className={styles.body}>
                 {analysis.teams.map((team) => {
                     const net = team.netValue ?? team.valuesReceived - team.valuesSent + team.rosterSlotEffect
                     return (
-                        <View key={team.memberId} style={styles.teamRow}>
-                            <View style={styles.teamHeading}>
-                                <Text style={styles.teamName} numberOfLines={1}>{participantName(team.memberId)}</Text>
-                                <Text style={styles.value} numberOfLines={1}>{formatTradeValue(team.adjustedValue ?? team.valuesReceived + team.rosterSlotEffect)}</Text>
-                            </View>
-                            <View style={styles.teamHeading}>
-                                <Text style={[styles.detail, styles.teamTotals]} numberOfLines={1}>Received {formatTradeValue(team.valuesReceived)} · Sent {formatTradeValue(team.valuesSent)} · Cuts {signed(team.rosterSlotEffect)}</Text>
-                                <Text style={[styles.detail, styles.fixed, net < 0 && styles.valueNegative]} numberOfLines={1}>Net {signed(net)}</Text>
-                            </View>
-                        </View>
+                        <div key={team.memberId} className={styles.teamRow}>
+                            <div className={styles.teamHeading}>
+                                <span className={styles.teamName}>{participantName(team.memberId)}</span>
+                                <span className={styles.value}>{formatTradeValue(team.adjustedValue ?? team.valuesReceived + team.rosterSlotEffect)}</span>
+                            </div>
+                            <div className={styles.teamHeading}>
+                                <span className={cx(styles.detail, styles.oneLine, styles.teamTotals)}>Received {formatTradeValue(team.valuesReceived)} · Sent {formatTradeValue(team.valuesSent)} · Cuts {signed(team.rosterSlotEffect)}</span>
+                                <span className={cx(styles.detail, styles.oneLine, styles.fixed, net < 0 && styles.valueNegative)}>Net {signed(net)}</span>
+                            </div>
+                        </div>
                     )
                 })}
-                <Text style={styles.detail}>Curved package totals · required cuts included</Text>
-                <View>
+                <span className={styles.detail}>Curved package totals · required cuts included</span>
+                <div className={styles.assets}>
                     {orderTradeAssets(analysis.assets, tradeAnalysisAssetOrder).map((asset) => {
                         const player = players.find(item => item.players.id === asset.assetId)?.players
                         const pick = analysedPick(asset)
                         return (
-                            <View key={`${asset.kind}:${asset.assetId}`} style={styles.assetRow}>
-                                <View style={styles.assetHeading}>
+                            <div key={`${asset.kind}:${asset.assetId}`} className={styles.assetRow}>
+                                <div className={styles.assetHeading}>
                                     {asset.kind === 'player' ? <TradePlayerLink compact playerId={asset.assetId} name={asset.label} nbaId={player?.nba_id} team={player?.nba_team}
                                         positions={player?.eligible_positions ?? (player?.position ? [player.position] : [])}
                                         injuryStatus={player?.injury_status} yearsExp={player?.years_exp} careerGames={player?.career_regular_season_games}
-                                        stats={<Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>} /> : <View style={styles.assetCopy}>
-                                        <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={pick ? tradeAnalysisPickLabel(pick, true) : undefined}>
+                                        stats={<span className={cx(styles.assetValue, styles.oneLine)}>{assetValueLine(asset, analysis.strategy)}</span>} /> : <div className={styles.assetCopy}>
+                                        <span className={styles.assetName} style={{ WebkitLineClamp: 2 }} aria-label={pick ? tradeAnalysisPickLabel(pick, true) : undefined}>
                                             {pick ? <>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}{` · ${pick.originalTeamName}`}</> : asset.label}
-                                        </Text>
-                                        <Text style={styles.assetValue} numberOfLines={1} adjustsFontSizeToFit>{assetValueLine(asset, analysis.strategy)}</Text>
-                                    </View>}
-                                </View>
-                            </View>
+                                        </span>
+                                        <span className={cx(styles.assetValue, styles.oneLine)}>{assetValueLine(asset, analysis.strategy)}</span>
+                                    </div>}
+                                </div>
+                            </div>
                         )
                     })}
-                </View>
-            </View>
-        </View>
+                </div>
+            </div>
+        </div>
     )
 }
 
@@ -93,31 +95,3 @@ function signed(value: number): string {
     if (value > 0) return `+${formatTradeValue(value)}`
     return formatTradeValue(value)
 }
-
-const styles = StyleSheet.create({
-    pending: { minHeight: componentTokens.tradeAnalyzer.pendingHeight, alignItems: 'center', justifyContent: 'center', gap: spacing.sm },
-    inset: { marginHorizontal: spacing.lg, marginVertical: spacing.md },
-    card: {
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-        overflow: 'hidden',
-    },
-    body: { padding: spacing.lg, gap: spacing.md },
-    teamRow: { gap: spacing.xxs },
-    bandDetail: { ...typeScale.caption, fontWeight: fontWeight.bold, color: colors.textMuted, fontVariant: ['tabular-nums'] },
-    teamHeading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm, minWidth: 0 },
-    teamName: { ...typeScale.row, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    teamTotals: { flexShrink: 1, minWidth: 0 },
-    fixed: { flexShrink: 0 },
-    value: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
-    valueNegative: { color: colors.dangerDark },
-    detail: { ...typeScale.caption, color: colors.textSecondary },
-    assetRow: { gap: spacing.xxs, paddingVertical: spacing.sm, borderTopWidth: borderWidth.thin, borderTopColor: colors.borderLight },
-    assetHeading: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    assetValue: { ...textStyles.meta, ...typeScale.caption, color: colors.textSecondary, fontVariant: ['tabular-nums'] },
-    assetCopy: { flex: 1, minWidth: 0 },
-    assetName: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textPrimary },
-})

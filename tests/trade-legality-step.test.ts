@@ -7,6 +7,7 @@ import { tradeRosterReasons } from '@/lib/trade-roster-status'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
+import { findByLabel, press } from './helpers/host-tree'
 
 const team: TradeRosterPreview = {
     memberId: 'me', teamName: 'Justin', limits: { active: 0, ir: 0, taxi: 0 },
@@ -32,8 +33,8 @@ it('uses SQL eligibility and preserves drops while choosing an IR move', async (
         incoming: [], roster: [rosterPlayer({ players: { ...rosterPlayer().players, injury_status: 'Out' } })], value: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'] }, onChange,
         preview: team, unavailableDestinations: { 'player-a': { taxi: 'Only incoming players can enter taxi.' } },
     })) })
-    expect(view.root.findByProps({ accessibilityLabel: 'Player A: taxi' }).props.disabled).toBe(true)
-    await act(async () => view.root.findByProps({ accessibilityLabel: 'Player A: ir' }).props.onPress())
+    expect(findByLabel(view.root, 'Player A: taxi').props.disabled).toBe(true)
+    await act(async () => press(findByLabel(view.root, 'Player A: ir')))
     expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [{ playerId: 'player-a', destination: 'ir' }] })
     await act(async () => view.unmount())
 })

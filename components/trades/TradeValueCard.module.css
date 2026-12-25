@@ -1,0 +1,80 @@
+.body { composes: view from '../ui/base.module.css'; padding: var(--pancake-section-band-padding-horizontal); gap: var(--pancake-space-sm); }
+
+.detailsButton {
+    composes: button from '../ui/base.module.css';
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xxs);
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-xs);
+    justify-content: center;
+}
+
+.detailsText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.verdict { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+.placeholderRow { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); min-height: var(--pancake-touch); justify-content: center; }
+.retry { composes: button from '../ui/base.module.css'; }
+.placeholder { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-placeholder); }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+.twoLines { composes: multiLine from '../ui/base.module.css'; -webkit-line-clamp: 2; }
+.twoTeam { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+
+.bar {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    height: var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-full);
+    overflow: hidden;
+    background-color: var(--pancake-bg-muted);
+}
+
+.barEmpty { composes: view from '../ui/base.module.css'; flex: 1; }
+.barSpace { composes: view from '../ui/base.module.css'; }
+.barLeft { composes: view from '../ui/base.module.css'; background-color: var(--pancake-primary); }
+.barRight { composes: view from '../ui/base.module.css'; background-color: var(--pancake-info); }
+.barNegative { composes: view from '../ui/base.module.css'; background-color: var(--pancake-danger); }
+.sides { composes: view from '../ui/base.module.css'; flex-direction: row; justify-content: space-between; gap: var(--pancake-space-md); min-width: 0; }
+
+.sideName {
+    composes: meta from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    flex-shrink: 1;
+    min-width: 0;
+    font-weight: var(--pancake-weight-semibold);
+    font-variant: tabular-nums;
+}
+
+.sideLeft { color: var(--pancake-primary-dark); }
+.sideRight { color: var(--pancake-info); text-align: right; }
+.teamList { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.teamRow { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xxs); }
+.teamLine { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: baseline; gap: var(--pancake-space-md); min-width: 0; }
+
+.teamName {
+    composes: meta from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    color: var(--pancake-text-primary);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.teamNet {
+    composes: meta from '../ui/text.module.css';
+    composes: oneLine from '../ui/base.module.css';
+    flex-shrink: 0;
+    color: var(--pancake-success-dark);
+    font-weight: var(--pancake-weight-bold);
+    font-variant: tabular-nums;
+}
+
+.negative { color: var(--pancake-danger-dark); }

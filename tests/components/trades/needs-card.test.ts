@@ -3,7 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeNeedsCard } from '@/components/trades/TradeNeedsCard'
-import { textHosts } from '../../helpers/host-tree'
+import { findAllByLabel, press, textHosts } from '../../helpers/host-tree'
 
 vi.mock('@/components/ui', () => ({ Button: 'Button' }))
 
@@ -33,7 +33,7 @@ it('counts every trade that needs the manager now', async () => {
     expect(texts()).toContain('offers to answer')
     expect(texts()).toContain('trade awaiting your vote')
     expect(texts()).not.toContain('pending offers')
-    expect(screen!.root.findAllByProps({ accessibilityLabel: '2 offers to answer' })).toHaveLength(1)
+    expect(findAllByLabel(screen!.root, '2 offers to answer')).toHaveLength(1)
 })
 
 it('offers one large propose action when nothing needs the manager', async () => {
@@ -47,7 +47,7 @@ it('offers one large propose action when nothing needs the manager', async () =>
     expect(button().props.size).toBe('lg')
     expect(button().props.fullWidth).toBe(true)
     expect(button().props.disabled).toBe(false)
-    await act(async () => { button().props.onPress() })
+    await act(async () => { press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
 })
 
@@ -64,6 +64,6 @@ it('keeps the one-tap propose action under the needs rows', async () => {
     expect(button().props.title).toBe('Locked')
     expect(button().props.fullWidth).toBe(true)
     expect(button().props.accessibilityLabel).toBe('Propose trade')
-    await act(async () => { button().props.onPress() })
+    await act(async () => { press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
 })
