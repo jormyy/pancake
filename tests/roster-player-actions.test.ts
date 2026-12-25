@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { RosterPlayerItem, TaxiPlayerItem } from '@/components/roster/RosterItems'
 import type { RosterPlayer } from '@/lib/roster'
+import { findAllByLabel, findByLabel, hostParent, press, textHosts } from './helpers/host-tree'
 
 vi.mock('@/lib/format', () => ({ formatAvgPoints: String, formatPoints: String, formatStat: String, playerHeadshotUrl: () => null }))
 vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
@@ -31,15 +32,15 @@ describe('RosterPlayerItem actions', () => {
                 onPress, onLongPress: vi.fn(), onToggleIR,
             }))
         })
-        const open = renderer.root.findByProps({ accessibilityLabel: 'Open Test Player' })
-        const ir = renderer.root.findByProps({ accessibilityLabel: 'Move Test Player to IR' })
-        expect(renderer.root.findAllByProps({ accessibilityLabel: 'Move Test Player to taxi' })).toHaveLength(0)
+        const open = findByLabel(renderer.root, 'Open Test Player')
+        const ir = findByLabel(renderer.root, 'Move Test Player to IR')
+        expect(findAllByLabel(renderer.root, 'Move Test Player to taxi')).toHaveLength(0)
 
         expect(open.parent).not.toBe(ir.parent)
-        await act(async () => { ir.props.onPress() })
+        await act(async () => { press(ir) })
         expect(onToggleIR).toHaveBeenCalledWith(item)
         expect(onPress).not.toHaveBeenCalled()
-        await act(async () => { open.props.onPress() })
+        await act(async () => { press(open) })
         expect(onPress).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
@@ -53,13 +54,13 @@ describe('RosterPlayerItem actions', () => {
                 item: { ...item, is_on_taxi: true }, taxiingId: null, onPress, onToggleTaxi,
             }))
         })
-        const open = renderer.root.findByProps({ accessibilityLabel: 'Open Test Player' })
-        const activate = renderer.root.findByProps({ accessibilityLabel: 'Activate Test Player' })
-        expect(open.parent).toBe(activate.parent)
-        await act(async () => { activate.props.onPress() })
+        const open = findByLabel(renderer.root, 'Open Test Player')
+        const activate = findByLabel(renderer.root, 'Activate Test Player')
+        expect(hostParent(open)).toBe(hostParent(activate))
+        await act(async () => { press(activate) })
         expect(onToggleTaxi).toHaveBeenCalledOnce()
         expect(onPress).not.toHaveBeenCalled()
-        await act(async () => { open.props.onPress() })
+        await act(async () => { press(open) })
         expect(onPress).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
@@ -70,9 +71,9 @@ it('hides Move to IR during offseason and preserves Activate from IR', async () 
     const props = { item, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
         allowIR: false, onPress: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn() }
     await act(async () => { renderer = create(React.createElement(RosterPlayerItem, props)) })
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Move Test Player to IR' })).toHaveLength(0)
+    expect(findAllByLabel(renderer.root, 'Move Test Player to IR')).toHaveLength(0)
     await act(async () => renderer.update(React.createElement(RosterPlayerItem, { ...props, item: { ...item, is_on_ir: true } })))
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Activate Test Player' }).length).toBeGreaterThan(0)
+    expect(findAllByLabel(renderer.root, 'Activate Test Player').length).toBeGreaterThan(0)
     await act(async () => renderer.unmount())
 })
 
@@ -85,9 +86,9 @@ it('keeps player navigation and disables changes while a pending trade reserves 
             onPress: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn(),
         }))
     })
-    expect(renderer.root.findByProps({ accessibilityLabel: 'Move Test Player to IR' }).props.disabled).toBe(true)
-    expect(renderer.root.findByProps({ accessibilityLabel: 'Open Test Player' }).props.onLongPress).toBeUndefined()
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' }).length).toBeGreaterThan(0)
+    expect(findByLabel(renderer.root, 'Move Test Player to IR').props.disabled).toBe(true)
+    expect(findByLabel(renderer.root, 'Open Test Player').props.onLongPress).toBeUndefined()
+    expect(findAllByLabel(renderer.root, 'Locked by a pending trade').length).toBeGreaterThan(0)
     await act(async () => { renderer.unmount() })
 })
 
@@ -99,12 +100,21 @@ it('shows one icon for several reservations and explains taps and long presses',
             locks: ['trade-id', 'another-trade'].map(sourceId => ({ assetKind: 'pick' as const, assetId: 'pick', sourceKind: 'trade' as const, sourceId, reason: 'Cancel this trade.' })),
         }))
     })
-    const icon = renderer.root.findByProps({ accessibilityRole: 'button' })
+    const icon = renderer.root.findByType('button' as React.ElementType)
     expect(renderer.root.findAllByType('MaterialIcons' as React.ElementType)).toHaveLength(1)
-    expect(renderer.root.findAllByType('Text' as React.ElementType)).toHaveLength(0)
+    expect(textHosts(renderer.root)).toHaveLength(0)
     const stopPropagation = vi.fn()
-    await act(async () => { await icon.props.onPress({ stopPropagation }); await icon.props.onLongPress({ stopPropagation }) })
-    expect(stopPropagation).toHaveBeenCalledTimes(2)
+    await act(async () => { icon.props.onClick({ stopPropagation }) })
+    vi.useFakeTimers()
+    try {
+        // A hold explains the lock too, and the click that ends it neither presses the row nor explains twice.
+        await act(async () => { icon.props.onPointerDown({ stopPropagation }); vi.advanceTimersByTime(500) })
+        await act(async () => { icon.props.onPointerUp(); icon.props.onClick({ stopPropagation }) })
+    } finally {
+        vi.useRealTimers()
+    }
+    await act(async () => { await Promise.resolve() })
+    expect(stopPropagation).toHaveBeenCalledTimes(3)
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
     await act(async () => { renderer.unmount() })
 })

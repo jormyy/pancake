@@ -9,6 +9,7 @@ import { RosterPlayerRow } from '@/components/roster/RosterItems'
 import { TradeRosterPlanEditor } from '@/components/trades/TradeRosterPlanEditor'
 import { rosterPlayer } from './helpers/fixtures'
 import type { TradeItem, TradeRosterPlan } from '@/lib/trades'
+import { a11yState, findByLabel, labelOf, press, pressables } from './helpers/host-tree'
 
 const incoming: Extract<TradeItem, { kind: 'player' }>[] = [{ kind: 'player', playerId: 'incoming', playerName: 'Incoming player', position: 'PG', nbaTeam: 'BOS', injuryStatus: 'Out' }]
 const emptyPlan: TradeRosterPlan = { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] }
@@ -28,8 +29,8 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [], value: emptyPlan, onChange: vi.fn(), unavailableDestinations,
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: ir').props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: taxi').props.disabled).toBe(true)
         expect(JSON.stringify(renderer!.toJSON())).not.toContain(unavailableDestinations.incoming.ir)
         expect(JSON.stringify(renderer!.toJSON())).not.toContain(unavailableDestinations.incoming.taxi)
     })
@@ -41,10 +42,10 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming: [], roster: [existing], value: emptyPlan, onChange,
         })) })
-        const taxi = renderer!.root.findByProps({ accessibilityLabel: 'Player A: taxi' })
+        const taxi = findByLabel(renderer!.root, 'Player A: taxi')
         expect(taxi.props.disabled).toBe(true)
         expect(taxi.props.style).toContainEqual({ opacity: 0.5 })
-        await act(async () => taxi.props.onPress())
+        await act(async () => press(taxi))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -57,14 +58,14 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming: [{ ...incoming[0], yearsExp, careerGames }], roster: [], value: emptyPlan, onChange: vi.fn(),
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.disabled).toBe(disabled)
+        expect(findByLabel(renderer!.root, 'Incoming player: taxi').props.disabled).toBe(disabled)
     })
 
     it.each([['Out', false], ['IR', false], ['DTD', true], [null, true]])('uses shared IR eligibility for %s', async (injuryStatus, disabled) => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming: [{ ...incoming[0], injuryStatus }], roster: [], value: emptyPlan, onChange: vi.fn(),
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.disabled).toBe(disabled)
+        expect(findByLabel(renderer!.root, 'Incoming player: ir').props.disabled).toBe(disabled)
     })
 
     it('uses roster averages and incoming trade statistics', async () => {
@@ -82,7 +83,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [rosterPlayer()], value: emptyPlan, onChange,
         })) })
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Drop Player A at completion' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Drop Player A at completion')))
         expect(onChange).toHaveBeenCalledWith({ ...emptyPlan, dropPlayerIds: ['player-a'], rosterMoves: [] })
         expect(JSON.stringify(renderer!.toJSON())).not.toContain('requires')
     })
@@ -92,8 +93,8 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [rosterPlayer()], value: { ...emptyPlan, dropPlayerIds: ['player-a'] }, onChange,
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Drop Player A at completion' }).props.accessibilityState.checked).toBe(true)
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.onPress())
+        expect(a11yState(findByLabel(renderer!.root, 'Drop Player A at completion')).checked).toBe(true)
+        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: ir')))
         expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: ['incoming'], dropPlayerIds: ['player-a'] })
     })
 
@@ -103,9 +104,9 @@ describe('trade roster plan', () => {
             incoming: [{ ...incoming[0], fromTaxi: true, yearsExp: 0, nbaDraftNumber: 1 }],
             roster: [], value: emptyPlan, onChange,
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: active' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.accessibilityState.checked).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: active').props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: ir').props.disabled).toBe(true)
+        expect(a11yState(findByLabel(renderer!.root, 'Incoming player: taxi')).checked).toBe(true)
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -114,8 +115,8 @@ describe('trade roster plan', () => {
             incoming: [{ ...incoming[0], yearsExp: 0, nbaDraftNumber: 1 }],
             roster: [], value: emptyPlan, onChange: vi.fn(), allowIR: false, allowTaxi: false,
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: ir').props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: taxi').props.disabled).toBe(true)
     })
 
     it('does not save an unchanged placement', async () => {
@@ -123,7 +124,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [], value: emptyPlan, onChange,
         })) })
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: active' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: active')))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -131,11 +132,11 @@ describe('trade roster plan', () => {
         const onChange = vi.fn()
         const props = { incoming: [{ ...incoming[0], yearsExp: 0, nbaDraftNumber: 1 }], roster: [], value: emptyPlan, onChange }
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, props)) })
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: taxi')))
         expect(onChange).toHaveBeenLastCalledWith({ ...emptyPlan, taxiPlayerIds: ['incoming'] })
         const taxiPlan = { ...emptyPlan, taxiPlayerIds: ['incoming'] }
         await act(async () => { renderer!.update(React.createElement(TradeRosterPlanEditor, { ...props, value: taxiPlan })) })
-        await act(async () => renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: active' }).props.onPress())
+        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: active')))
         expect(onChange).toHaveBeenLastCalledWith(emptyPlan)
     })
 
@@ -144,10 +145,10 @@ describe('trade roster plan', () => {
             incoming: [{ ...incoming[0], injuryStatus: null }], roster: [], value: emptyPlan, onChange: vi.fn(),
             unavailableDestinations: { incoming: { ir: 'IR requires Out.', taxi: 'Taxi requires eligibility.' } },
         })) })
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: active' }).props.disabled).toBe(false)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: ir' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: taxi' }).props.disabled).toBe(true)
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Incoming player: active' }).props.accessibilityState.checked).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: active').props.disabled).toBe(false)
+        expect(findByLabel(renderer!.root, 'Incoming player: ir').props.disabled).toBe(true)
+        expect(findByLabel(renderer!.root, 'Incoming player: taxi').props.disabled).toBe(true)
+        expect(a11yState(findByLabel(renderer!.root, 'Incoming player: active')).checked).toBe(true)
     })
 
 })
@@ -194,8 +195,8 @@ it('keeps lock explanations and roster choices outside the player stats target',
     await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
         incoming: [], roster: [player], value: emptyPlan, onChange: vi.fn(), unavailableMoves: { 'player-a': 'Pending trade' },
     })) })
-    const targets = renderer!.root.findAllByType('Pressable' as React.ElementType)
-    expect(targets.some(target => target.props.accessibilityLabel === 'Locked by a pending trade')).toBe(true)
-    for (const target of targets) expect(target.findAllByType('Pressable' as React.ElementType)).toHaveLength(1)
-    expect(targets.find(target => target.props.accessibilityLabel === 'Open Player A')?.props.onPress).toBeTypeOf('function')
+    const targets = pressables(renderer!.root)
+    expect(targets.some(target => labelOf(target) === 'Locked by a pending trade')).toBe(true)
+    for (const target of targets) expect(pressables(target)).toHaveLength(1)
+    expect(targets.find(target => labelOf(target) === 'Open Player A')?.props.onPress ?? targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick).toBeTypeOf('function')
 })

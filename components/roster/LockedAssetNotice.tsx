@@ -1,23 +1,40 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import type { ElementType, ReactNode } from 'react'
+import { useRef, type ElementType, type ReactNode } from 'react'
 import { Pressable, StyleSheet, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native'
-import { colors, componentTokens, controlSize } from '@/constants/tokens'
+import { colors, controlSize } from '@/constants/tokens'
 import { assetLockReason, type AssetLock } from '@/lib/locked-assets'
+import noticeStyles from './LockedAssetNotice.module.css'
 
 async function explainLock(reason: string) {
     const { showAlert } = await import('@/lib/alert')
     showAlert('', reason, 'info')
 }
 
+const LONG_PRESS_MS = 500
+
+/** A lock icon inside a pressable row: pressing or holding it explains the lock and never presses the row. */
 export function LockedAssetNotice({ locks }: { locks: readonly AssetLock[] }) {
     const reason = assetLockReason(locks)
+    const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const held = useRef(false)
     if (!reason) return null
-    return <Pressable style={styles.icon}
-        accessibilityRole="button" accessibilityLabel={reason} accessibilityState={{ disabled: false }}
-        onPress={event => { event.stopPropagation(); return explainLock(reason) }}
-        onLongPress={event => { event.stopPropagation(); return explainLock(reason) }}>
+    const cancel = () => { if (timer.current) clearTimeout(timer.current); timer.current = null }
+    return <button type="button" className={noticeStyles.icon}
+        aria-label={reason} aria-disabled={false}
+        onPointerDown={event => {
+            event.stopPropagation()
+            held.current = false
+            cancel()
+            timer.current = setTimeout(() => { held.current = true; void explainLock(reason) }, LONG_PRESS_MS)
+        }}
+        onPointerUp={cancel} onPointerLeave={cancel} onPointerCancel={cancel}
+        onClick={event => {
+            event.stopPropagation()
+            if (held.current) { held.current = false; return }
+            void explainLock(reason)
+        }}>
         <MaterialIcons name="lock" size={controlSize.icon.sm} color={colors.textMuted} aria-hidden />
-    </Pressable>
+    </button>
 }
 
 export function AssetSelectionRow({ locks, children, style, component: Row = Pressable, disabledOpacity, label, ...props }: Omit<PressableProps, 'style' | 'children' | 'accessibilityLabel'> & {
@@ -43,14 +60,3 @@ export function LockedActionExplanation({ locks, label, children, busy = false }
             onLongPress={() => explainLock(reason)} /> : null}
     </View>
 }
-
-const styles = StyleSheet.create({
-    icon: {
-        width: controlSize.minTouch,
-        height: controlSize.minTouch,
-        marginHorizontal: (controlSize.icon.sm - controlSize.minTouch) / 2,
-        marginVertical: (componentTokens.badge.inline.minHeight - controlSize.minTouch) / 2,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-})

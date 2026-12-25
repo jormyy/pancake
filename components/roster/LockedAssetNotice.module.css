@@ -1,0 +1,11 @@
+/* A full touch target that takes only the icon's room in the row. */
+.icon {
+    composes: button from '../ui/base.module.css';
+    width: var(--pancake-touch);
+    height: var(--pancake-touch);
+    margin: calc((var(--pancake-badge-inline-min-height) - var(--pancake-touch)) / 2) calc((var(--pancake-icon-sm) - var(--pancake-touch)) / 2);
+    align-items: center;
+    justify-content: center;
+}
+
+.icon:active { opacity: var(--pancake-pressed-opacity); }

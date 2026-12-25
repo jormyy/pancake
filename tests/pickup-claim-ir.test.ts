@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { rosterPlayer } from './helpers/fixtures'
+import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, labelOf, press, pressables } from './helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'IR target', injury_status: mocks.injury },
@@ -40,7 +41,7 @@ const toggle = () => {
     const value = row.props['aria-checked'] as boolean
     return { props: { value, onValueChange: (next: boolean) => { if (next !== value) row.props.onClick() } } }
 }
-const submit = () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
+const submit = () => pressables(screen.root).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
 beforeEach(async () => {
     vi.clearAllMocks(); mocks.injury = 'Out'; mocks.epoch = 0
     mocks.read.mockResolvedValue([rosterPlayer()])
@@ -49,7 +50,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => screen.unmount()) })
 it('defaults eligible claims to IR with no drop despite a full active roster', async () => {
     expect(toggle().props.value).toBe(true)
-    await act(async () => submit().props.onPress())
+    await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
 })
 // Requested: a claim to a full active roster needs no drop up front. The nightly waiver run
@@ -60,19 +61,19 @@ it('claims to a full active roster without a drop when the owner turns off IR, a
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
     expect(toggle().props.value).toBe(false)
     expect(screen.root.findAllByType(type('Text')).flatMap(node => node.props.children)).toContain('DROP A PLAYER (optional)')
-    expect(screen.root.findByProps({ testID: 'claim-full-roster-note' }).props.children)
+    expect(findByTestId(screen.root, 'claim-full-roster-note').props.children)
         .toBe('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.')
     expect(submit().props.disabled).toBe(false)
-    await act(async () => submit().props.onPress())
+    await act(async () => press(submit()))
     expect(mocks.alert).not.toHaveBeenCalled()
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: false })
 })
 it('sends the chosen drop with an active claim', async () => {
     await act(async () => toggle().props.onValueChange(false))
-    const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Player A to drop')!
-    await act(async () => drop.props.onPress())
-    expect(screen.root.findAllByProps({ testID: 'claim-full-roster-note' })).toHaveLength(0)
-    await act(async () => submit().props.onPress())
+    const drop = pressables(screen.root).find(node => node.props.accessibilityLabel === 'Select Player A to drop')!
+    await act(async () => press(drop))
+    expect(findAllByTestId(screen.root, 'claim-full-roster-note')).toHaveLength(0)
+    await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'player-a', { bidAmount: 0, toIr: false })
 })
 it.each(['healthy', 'full IR'])('omits IR placement for %s', async reason => {
@@ -89,9 +90,9 @@ it.each(['trade', 'claim'] as const)('shows one %s lock icon in the claim drop p
     mocks.injury = null
     mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    const drop = screen.root.findByProps({ accessibilityLabel: 'Select Player A to drop' })
+    const drop = findByLabel(screen.root, 'Select Player A to drop')
     expect(drop.props.disabled).toBe(true)
-    expect(screen.root.findAllByProps({ accessibilityLabel: `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}` })).toHaveLength(1)
+    expect(findAllByLabel(screen.root, `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}`)).toHaveLength(1)
     expect(JSON.stringify(screen.toJSON())).not.toContain('reservation-id')
 })
 
@@ -100,13 +101,13 @@ it('offers full IR after selecting its own IR drop and keeps the selection visib
     injured.players = { ...injured.players, id: 'ir-player', display_name: 'IR Drop', injury_status: 'Out' }
     mocks.read.mockResolvedValue([rosterPlayer(), injured]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on IR' })).toHaveLength(0)
-    const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select IR Drop to drop')!
+    expect(findAllByLabel(screen.root, 'Place on IR')).toHaveLength(0)
+    const drop = pressables(screen.root).find(node => node.props.accessibilityLabel === 'Select IR Drop to drop')!
     expect(drop).toBeDefined()
-    await act(async () => drop.props.onPress())
+    await act(async () => press(drop))
     expect(toggle().props.value).toBe(true)
     expect(JSON.stringify(screen.toJSON())).toContain('IR')
-    await act(async () => submit().props.onPress())
+    await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'ir-player', { bidAmount: 0, toIr: true })
 })
 it('allows a claim whose chosen drop is the healthy IR player', async () => {
@@ -114,7 +115,7 @@ it('allows a claim whose chosen drop is the healthy IR player', async () => {
     healed.players = { ...healed.players, id: 'ir-player', display_name: 'Healthy IR', injury_status: null }
     mocks.read.mockResolvedValue([healed]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    await act(async () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Healthy IR to drop')!.props.onPress())
-    await act(async () => submit().props.onPress())
+    await act(async () => press(pressables(screen.root).find(node => labelOf(node) === 'Select Healthy IR to drop')!))
+    await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', 'ir-player', expect.any(Object))
 })

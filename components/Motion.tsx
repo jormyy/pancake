@@ -30,13 +30,15 @@ type MotionViewProps = {
     preset?: MotionPreset
     /** A React Native style from a caller that has not converted yet. */
     style?: NativeStyle
+    className?: string
 }
 
 export function MotionView({
     children,
     style,
+    className,
 }: MotionViewProps) {
-    return <div className={styles.view} style={domStyle(style)}>{children}</div>
+    return <div className={cx(styles.view, className)} style={domStyle(style)}>{children}</div>
 }
 
 type AccessibilityState = { disabled?: boolean; selected?: boolean; checked?: boolean | 'mixed'; expanded?: boolean; busy?: boolean }
@@ -51,6 +53,7 @@ type MotionPressableProps = {
     disabledOpacity?: number
     /** A React Native style from a caller that has not converted yet. */
     style?: NativeStyle
+    className?: string
     accessibilityRole?: string
     role?: string
     accessibilityLabel?: string
@@ -71,6 +74,7 @@ export function MotionPressable({
     disabled,
     disabledOpacity = 0.58,
     style,
+    className,
     accessibilityRole,
     role,
     accessibilityLabel,
@@ -104,7 +108,7 @@ export function MotionPressable({
             aria-current={ariaCurrent}
             aria-expanded={accessibilityState?.expanded}
             aria-busy={accessibilityState?.busy}
-            className={cx(styles.pressable)}
+            className={cx(styles.pressable, className)}
             // The caller's opacity never wins, as in the Pressable this replaces; pressing dims through CSS.
             style={{ ...domStyle(style), opacity: disabled ? disabledOpacity : 1 }}
             onPointerDown={onLongPress ? () => {
