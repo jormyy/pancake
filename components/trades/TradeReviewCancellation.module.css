@@ -1,0 +1,1 @@
+.notice { composes: body from '../ui/text.module.css'; }

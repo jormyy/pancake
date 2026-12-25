@@ -10,7 +10,7 @@ import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { ActivityFeed } from '@/components/league/LeagueActivityFeed'
 import { tradePickLabel, tradePickContext } from '@/lib/trade-pick-label'
 import type { TransactionRow } from '@/lib/transactions'
-import { findAllByLabel } from '../../helpers/host-tree'
+import { findAllByLabel, textHosts } from '../../helpers/host-tree'
 import { trade } from '../../helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
 
@@ -50,7 +50,7 @@ const picks = [
 
 it('identifies Matthew’s incoming picks without calling their original owner You', async () => {
     await act(async () => { screen = create(React.createElement(AssetList, { items: picks, label: 'You receive', pickContext: { viewerMemberId: 'matthew', memberNames: { mike: "Mike's Minions", matthew: 'Matthew' } } })) })
-    const text = screen.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join('')).join('\n')
+    const text = textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join('')).join('\n')
     expect(text).toContain("2029 Round 1 (orig. Mike's Minions)")
     expect(text).toContain("2028 Round 2 (orig. Mike's Minions)")
     expect(text).not.toContain(' — from ')

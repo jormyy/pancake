@@ -5,7 +5,7 @@ import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel
 import { MAX_TRADE_FAAB_DIGITS } from '@/lib/multi-team-trade-state'
 import { MAX_TRADE_FAAB_AMOUNT } from '@pancake/core'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
-import { findByTestId } from './helpers/host-tree'
+import { findByTestId, press } from './helpers/host-tree'
 
 const navigation = vi.hoisted(() => ({ focused: true }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => navigation.focused }))
@@ -96,7 +96,7 @@ describe('trade FAAB input', () => {
         expect(input.props.value).toBe('25')
         await act(async () => { input.props.onChangeText('40') })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '40')
-        await act(async () => { findByTestId(renderer.root, 'trade-remove-me-faab-them').props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-remove-me-faab-them')) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '')
         await act(async () => { renderer.unmount() })
     })
