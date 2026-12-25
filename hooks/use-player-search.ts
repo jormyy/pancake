@@ -1,6 +1,6 @@
 import type { StatsWindowDays } from '@/lib/stats-window'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { FlashListRef } from '@shopify/flash-list'
+import type { VirtualListRef } from '@/components/ui/VirtualList'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { useDebouncedValue } from '@/hooks/use-debounced-value'
 import { usePanelActivity } from '@/contexts/panel-activity'
@@ -50,7 +50,7 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
     const trimmedQuery = query.trim()
     const debouncedQuery = useDebouncedValue(trimmedQuery, 250)
     const localQuery = trimmedQuery.length > 0 && trimmedQuery !== debouncedQuery ? trimmedQuery.toLowerCase() : null
-    const listRef = useRef<FlashListRef<PlayerRow>>(null)
+    const listRef = useRef<VirtualListRef>(null)
     const includePlayerIds = options.includePlayerIds
     const hasEmptyInclude = includePlayerIds !== undefined && includePlayerIds.length === 0
     const scope = options.ownerId && leagueId && currentMemberId && !hasEmptyInclude ? screenScope('players', leagueId, currentMemberId, { query: debouncedQuery, position, teams: selectedTeams, playing: playingFilter, availability: availabilityFilter, ...(includePlayerIds ? { includePlayerIds } : {}), rookiesOnly, health, ...order, ...(statsDays === null ? (seasonYear === null ? {} : { seasonYear }) : { statsDays, statsDate }), limit: 20 }, options.ownerId) : null
@@ -111,6 +111,5 @@ export function usePlayerSearch(leagueId: string | null, _ownedMap: Map<string, 
 }
 
 export function useVisiblePlayerRows(players: PlayerRow[], _leagueId: string | null, _seasonYear: number | null, _scoringSettings: unknown, _options: { enabled: boolean; ownerKey: string; initialTotals?: PlayerTotalsSnapshot | null }) {
-    const onViewableItemsChanged = useCallback((_info: { viewableItems: { item: PlayerRow; isViewable: boolean }[] }) => {}, [])
-    return { rows: players, onViewableItemsChanged }
+    return { rows: players }
 }

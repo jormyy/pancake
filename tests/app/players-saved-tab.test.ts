@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/components/screens/tabs/players'
 import { playerRow } from '../helpers/fixtures'
+import { findAllByLabel } from '../helpers/host-tree'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), setParams: vi.fn() }))
 const searchCalls = vi.hoisted(() => [] as { includePlayerIds?: string[]; defaultAvailability?: string; enabled?: boolean }[])
@@ -156,8 +157,8 @@ describe('Players Saved tab', () => {
         const savedSearchCall = searchCalls.find((call) => call.includePlayerIds !== undefined)
         expect(savedSearchCall).toEqual({ includePlayerIds: ['p-1'], defaultAvailability: 'all', enabled: true })
 
-        expect(screen!.root.findAllByProps({ accessibilityLabel: 'Open Alpha Guard' })).toHaveLength(1)
-        expect(screen!.root.findAllByProps({ accessibilityLabel: 'Open Beta Wing' })).toHaveLength(0)
+        expect(findAllByLabel(screen!.root, 'Open Alpha Guard')).toHaveLength(1)
+        expect(findAllByLabel(screen!.root, 'Open Beta Wing')).toHaveLength(0)
 
         const claimAlpha = screen!.root.findByProps({ accessibilityLabel: 'Claim Alpha Guard' })
         await act(async () => { claimAlpha.props.onPress() })

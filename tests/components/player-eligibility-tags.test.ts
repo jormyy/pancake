@@ -159,7 +159,7 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
     })
     const screen = await render(React.createElement(PlayerSearchItem, {
         item, currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set([item.id]),
-        showStats, showCompactStats: false, isAdding: false, onAdd: () => {}, onPress: () => {},
+        showStats, isAdding: false, onAdd: () => {}, onPress: () => {},
     }))
     const text = (node: ReactTestInstance | string): string => typeof node === 'string' ? node : node.children.map(text).join('')
     const stats = findByTestId(screen.root, 'player-stats-line')

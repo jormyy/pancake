@@ -16,7 +16,6 @@ it('uses totals from the page without another visible-row read', async () => {
     const Probe = () => { rows = useVisiblePlayerRows(h.latest.results.players, 'league', 2027, { points: 1 }, { enabled: true, ownerKey: 'account' }); return null }
     let screen!: ReturnType<typeof create>
     await act(async () => { screen = create(React.createElement(Probe)) })
-    await act(async () => { rows.onViewableItemsChanged({ viewableItems: h.latest.results.players.map(item => ({ item, isViewable: true })) }) })
     expect(rows.rows.map(row => row.id)).toEqual(['a', 'b', 'offscreen'])
     expect(boundary.read).toHaveBeenCalledOnce()
     await act(async () => screen.unmount())
