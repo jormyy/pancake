@@ -1,5 +1,5 @@
 {
-  "syncCommit": "aaa5ef1bdf696507662ab2b63a733e2593639856",
+  "syncCommit": "909afcdff9116e36dbb775f9a8a252d12f61c336",
   "tlc": {
     "version": "1.7.4",
     "url": "https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar",
@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115060000_players_window_speed.sql",
-    "sha256": "f56394a9dcc1072343cfa374066c37a577c9c8677c9a9e34de090e3c0c6da5c4"
+    "through": "20270115000000_trade_attention_notifs_and_league_id.sql",
+    "sha256": "5280968a9c9892818445e9c7c2e075730b184ba16e47803dc51128fd6f4537b4"
   }
 }
