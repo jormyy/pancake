@@ -5,6 +5,7 @@ import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { LeaguePlayoffs } from '@/components/league/LeaguePlayoffs'
 import type { StandingRow } from '@/lib/scoring'
 import { setSessionOwner } from '@/lib/session-cache-registry'
+import { a11yState, labelOf, press } from './helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: await state.player(), roster: await state.roster(), priority: 1, clearsAt: null,
@@ -85,14 +86,14 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => screen!.root.find(node => node.props.accessibilityLabel === label)
+    const control = (label: string) => screen!.root.find(node => node.props.accessibilityLabel === label || typeof node.type === 'string' && labelOf(node) === label)
     const rendered = () => JSON.stringify(screen!.toJSON())
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {
         await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
             control('FAAB bid amount').props.onChangeText('37')
-            control('Select Drop candidate to drop').props.onPress()
+            press(control('Select Drop candidate to drop'))
         })
         state.member = { ...state.member }
         state.user = { ...state.user }
@@ -100,7 +101,7 @@ describe('mounted route resource ownership', () => {
         await act(async () => { screen!.update(React.createElement(ClaimPlayerScreen)) })
         expect(state.player).toHaveBeenCalledOnce()
         expect(control('FAAB bid amount').props.value).toBe('37')
-        expect(control('Select Drop candidate to drop').props.accessibilityState.selected).toBe(true)
+        expect(a11yState(control('Select Drop candidate to drop')).selected).toBe(true)
         expect(control('Submit waiver claim').props.disabled).toBe(false)
         expect(state.claim).not.toHaveBeenCalled()
         await act(async () => { await control('Submit waiver claim').props.onPress() })
@@ -111,7 +112,7 @@ describe('mounted route resource ownership', () => {
         await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
             control('FAAB bid amount').props.onChangeText('37')
-            control('Select Drop candidate to drop').props.onPress()
+            press(control('Select Drop candidate to drop'))
             state.online = false
             window.dispatchEvent(new Event('offline'))
         })
@@ -120,7 +121,7 @@ describe('mounted route resource ownership', () => {
         await act(async () => { state.online = true; window.dispatchEvent(new Event('online')) })
         expect(state.player).toHaveBeenCalledTimes(2)
         expect(control('FAAB bid amount').props.value).toBe('37')
-        expect(control('Select Drop candidate to drop').props.accessibilityState.selected).toBe(true)
+        expect(a11yState(control('Select Drop candidate to drop')).selected).toBe(true)
         expect(control('Submit waiver claim').props.disabled).toBe(false)
         expect(state.claim).not.toHaveBeenCalled()
     })

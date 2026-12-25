@@ -1,0 +1,180 @@
+.assetRow {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-player-row-compact-padding-vertical) var(--pancake-section-band-padding-horizontal);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.assetLine {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-player-row-compact-gap);
+    min-height: var(--pancake-table-row-height-compact);
+    min-width: 0;
+}
+
+.assetCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.assetName { composes: rowTitle from '../ui/text.module.css'; flex-shrink: 1; min-width: 0; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+.lines { composes: multiLine from '../ui/base.module.css'; }
+.assetMeta { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+
+.unavailable {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-warning-dark);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.statText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.pickCircle {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-avatar-sm);
+    height: var(--pancake-avatar-sm);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-info);
+    align-items: center;
+    justify-content: center;
+}
+
+.pickCircleText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-on-accent);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.routeChip {
+    composes: button from '../ui/base.module.css';
+    align-self: flex-start;
+    max-width: 100%;
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    margin-left: calc(var(--pancake-player-row-compact-avatar-size) + var(--pancake-player-row-compact-gap));
+}
+
+.routePill {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xxs);
+    min-width: 0;
+    padding: var(--pancake-space-xxs) var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-bg-muted);
+}
+
+.routeText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    flex-shrink: 1;
+    min-width: 0;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}
+
+.faabSummary {
+    composes: button from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-player-row-compact-gap);
+}
+
+.faabCircle {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-avatar-sm);
+    height: var(--pancake-avatar-sm);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-success);
+    align-items: center;
+    justify-content: center;
+}
+
+.faabSection { composes: view from '../ui/base.module.css'; }
+
+.faabHeading {
+    composes: sectionLabel from '../ui/text.module.css';
+    padding: var(--pancake-space-xs) var(--pancake-player-row-compact-padding-horizontal) var(--pancake-space-sm);
+}
+
+.faabField {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-player-row-compact-padding-vertical) var(--pancake-player-row-compact-padding-horizontal);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.faabLabel { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.faabInput {
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    flex-shrink: 0;
+    width: calc(var(--pancake-touch) + var(--pancake-space-5xl));
+    min-height: var(--pancake-touch);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-md);
+    padding: 0 var(--pancake-space-md);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+    text-align: right;
+}
+
+.faabInputInvalid { border-color: var(--pancake-danger); }
+
+.faabError {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-danger-dark);
+    font-weight: var(--pancake-weight-semibold);
+    padding-bottom: var(--pancake-space-xs);
+}
+
+.addRow {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-xs) var(--pancake-section-band-padding-horizontal);
+}
+
+.addText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex-shrink: 1;
+    min-width: 0;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.sheetBody { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+
+.sheetOption {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.sheetOptionText { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.sheetOptionTextActive { color: var(--pancake-primary-dark); }

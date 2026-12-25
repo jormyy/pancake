@@ -10,15 +10,14 @@ import { pickLabel, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { View, Text, StyleSheet } from 'react-native'
-
-
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { yearShort } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
 import { playerSeasonContextText } from '@/lib/player-context'
 import type { RosterPlayer } from '@/lib/roster'
 import { readTradeAssetLocks, type TradePickItem } from '@/lib/trades'
+import styles from './TradeAssetColumn.module.css'
 
 function PlayerRow({
     player,
@@ -51,19 +50,19 @@ function PlayerRow({
     })
 
     return (
-        <View style={[styles.playerRow, selected && styles.playerRowSelected]}>
+        <div className={cx(styles.playerRow, selected && styles.playerRowSelected)}>
             <TradePlayerLink compact showTags playerId={p.id} name={p.display_name} nbaId={p.nba_id} team={p.nba_team} positions={positions}
                 birthdate={p.birthdate} yearsExp={p.years_exp} careerGames={p.career_regular_season_games} injuryStatus={p.injury_status}
-                stats={<Text style={styles.playerContext} numberOfLines={1}>{blocked && !selected ? 'Already routed' : statText}</Text>} />
+                stats={<span className={cx(styles.playerContext, styles.oneLine)}>{blocked && !selected ? 'Already routed' : statText}</span>} />
             <LockedAssetNotice locks={locks} />
-            <AssetSelectionRow locks={locks} style={[styles.playerAction, disabled && styles.playerActionDisabled]}
-                onPress={onToggle} disabled={disabled} accessibilityRole="button"
+            <AssetSelectionRow locks={locks} className={cx(styles.playerAction, disabled && styles.playerActionDisabled)}
+                onPress={onToggle} disabled={disabled}
                 accessibilityState={{ selected, disabled }} aria-pressed={selected}
                 label={`${selected ? 'Remove' : 'Add'} ${p.display_name} ${selected ? 'from' : 'to'} trade`}
                 testID={testID} id={testID}>
-                <Text style={styles.playerActionText} numberOfLines={1}>{selected ? 'Remove' : 'Add'}</Text>
+                <span className={styles.playerActionText}>{selected ? 'Remove' : 'Add'}</span>
             </AssetSelectionRow>
-        </View>
+        </div>
     )
 }
 
@@ -86,33 +85,32 @@ function PickRow({
 }) {
     const action = selected ? 'Remove' : 'Select'
     return (
-        <View><AssetSelectionRow locks={locks}
-            style={[styles.playerRow, selected && styles.playerRowSelected]}
+        <div className={styles.pickRowFrame}><AssetSelectionRow locks={locks}
+            className={cx(styles.playerRow, selected && styles.playerRowSelected)}
             onPress={onToggle}
             disabled={checking || locks.length > 0 || blocked && !selected}
-            accessibilityRole="button"
             accessibilityState={{ disabled: checking || locks.length > 0 || blocked && !selected }}
             label={`${action} ${pickSpokenLabel(pick)} pick via ${pick.originalTeamName} for trade`}
             testID={testID}
             id={testID}
         >
-            <View style={[styles.pickCircle, selected && styles.pickCircleSelected]}>
-                <Text style={styles.pickCircleText}>{yearShort(pick.seasonYear)}</Text>
-            </View>
-            <View style={styles.playerInfo}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 }}>
-                    <Text style={[styles.playerName, selected && styles.playerNameSelected]} numberOfLines={2}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
+            <div className={cx(styles.pickCircle, selected && styles.pickCircleSelected)}>
+                <span className={styles.pickCircleText}>{yearShort(pick.seasonYear)}</span>
+            </div>
+            <div className={styles.playerInfo}>
+                <div className={styles.pickTitle}>
+                    <span className={cx(styles.playerName, selected && styles.playerNameSelected)} style={{ WebkitLineClamp: 2 }}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</span>
                     <LockedAssetNotice locks={locks} />
-                </View>
-                <Text style={styles.playerMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>
-                {blocked && !selected ? <Text style={styles.playerContext}>Already routed</Text> : null}
-            </View>
+                </div>
+                <span className={styles.playerMeta}>via {pick.originalTeamName}</span>
+                {blocked && !selected ? <span className={styles.playerContext}>Already routed</span> : null}
+            </div>
             {selected && (
-                <View style={styles.removeBadge} aria-hidden>
+                <div className={styles.removeBadge} aria-hidden>
                     <MaterialIcons name="remove" size={18} color={colors.textWhite} />
-                </View>
+                </div>
             )}
-        </AssetSelectionRow></View>
+        </AssetSelectionRow></div>
     )
 }
 
@@ -155,9 +153,9 @@ export function TradeAssetColumn({
     const locksFor = (kind: AssetLock['assetKind'], id: string) => locks.filter(lock => lock.assetKind === kind && lock.assetId === id)
 
     return (
-        <View style={styles.column}>
+        <div className={styles.column}>
             {roster.length === 0 ? (
-                <Text style={styles.emptyRowText}>{emptyText}</Text>
+                <span className={styles.emptyRowText}>{emptyText}</span>
             ) : (
                 orderTradeAssets(roster, tradeRosterAssetOrder).map((rp) => (
                     <PlayerRow
@@ -177,7 +175,7 @@ export function TradeAssetColumn({
 
             {picks.length > 0 ? (
                 <>
-                    <Text style={styles.subSectionLabel}>DRAFT PICKS</Text>
+                    <span className={styles.subSectionLabel}>DRAFT PICKS</span>
                     {orderTradeAssets(picks).map((pick) => (
                         <PickRow
                             key={pick.pickId}
@@ -192,63 +190,6 @@ export function TradeAssetColumn({
                     ))}
                 </>
             ) : null}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    column: { width: '100%', minWidth: 0 },
-    subSectionLabel: {
-        ...textStyles.sectionLabel,
-        paddingHorizontal: componentTokens.playerRow.compact.paddingHorizontal,
-        paddingTop: spacing.lg,
-        paddingBottom: spacing.sm,
-    },
-    playerRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: componentTokens.playerRow.compact.paddingHorizontal,
-        minHeight: componentTokens.playerRow.compact.minHeight,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        gap: componentTokens.playerRow.compact.gap,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    playerAction: { width: controlSize.minTouch + spacing['2xl'], flexShrink: 0, minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, paddingHorizontal: spacing.sm, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, borderWidth: 1, borderColor: colors.primaryBorder },
-    playerActionDisabled: { opacity: 0.5 },
-    playerActionText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-    playerRowSelected: { backgroundColor: colors.primaryLight },
-    pickCircle: {
-        flexShrink: 0,
-        width: controlSize.avatar.md,
-        height: controlSize.avatar.md,
-        borderRadius: radii.full,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.info,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    pickCircleSelected: { backgroundColor: colors.primary },
-    pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
-    playerInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    playerName: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0 },
-    playerNameSelected: { color: colors.primaryDark },
-    playerMeta: { ...textStyles.meta },
-    playerContext: { ...typeScale.caption, color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    removeBadge: {
-        flexShrink: 0,
-        width: 24,
-        height: 24,
-        borderRadius: radii.full,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.primary,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    emptyRowText: {
-        ...typeScale.body,
-        paddingHorizontal: componentTokens.playerRow.compact.paddingHorizontal,
-        paddingVertical: spacing.lg,
-        color: colors.textPlaceholder,
-    },
-})

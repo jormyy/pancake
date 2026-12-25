@@ -5,6 +5,7 @@ import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder
 import { validateTradeNotes } from '@/lib/trade-composer'
 import { MAX_TRADE_NOTES_BYTES } from '@pancake/core'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
+import { fieldOf, findByTestId } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
@@ -73,8 +74,8 @@ const renderBuilder = async (notes: string) => {
 describe('trade notes input', () => {
     it('accepts and counts the 2,000-byte boundary', async () => {
         const { renderer, onNotesChange } = await renderBuilder('é'.repeat(1_000))
-        const input = renderer.root.findByProps({ testID: 'trade-notes-input' })
-        const count = renderer.root.findByProps({ testID: 'trade-notes-count' })
+        const input = fieldOf(renderer.root, 'trade-notes-input')
+        const count = findByTestId(renderer.root, 'trade-notes-count')
 
         expect(input.props.maxLength).toBeUndefined()
         expect(input.props['aria-invalid']).toBe(false)
@@ -86,14 +87,14 @@ describe('trade notes input', () => {
 
     it('announces and counts an oversized edit or counter prefill', async () => {
         const { renderer, onNotesChange } = await renderBuilder('😀'.repeat(501))
-        const input = renderer.root.findByProps({ testID: 'trade-notes-input' })
-        const count = renderer.root.findByProps({ testID: 'trade-notes-count' })
-        const error = renderer.root.findByProps({ testID: 'trade-notes-error' })
+        const input = fieldOf(renderer.root, 'trade-notes-input')
+        const count = findByTestId(renderer.root, 'trade-notes-count')
+        const error = findByTestId(renderer.root, 'trade-notes-error')
 
         expect(input.props['aria-invalid']).toBe(true)
         expect(input.props.accessibilityLabel).toContain('Notes must contain at most 2000 UTF-8 bytes.')
         expect(count.props.children).toEqual([2_004, ' / ', MAX_TRADE_NOTES_BYTES, ' bytes'])
-        expect(error.props.accessibilityRole).toBe('alert')
+        expect(error.props.role).toBe('alert')
         await act(async () => { input.props.onChangeText('😀'.repeat(500)) })
         expect(onNotesChange).toHaveBeenCalledWith('😀'.repeat(500))
         await act(async () => { renderer.unmount() })

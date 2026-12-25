@@ -71,7 +71,7 @@ it('claims to a full active roster without a drop when the owner turns off IR, a
 })
 it('sends the chosen drop with an active claim', async () => {
     await act(async () => toggle().props.onValueChange(false))
-    const drop = pressables(screen.root).find(node => node.props.accessibilityLabel === 'Select Player A to drop')!
+    const drop = findByLabel(screen.root, 'Select Player A to drop')
     await act(async () => press(drop))
     expect(findAllByTestId(screen.root, 'claim-full-roster-note')).toHaveLength(0)
     await act(async () => press(submit()))
@@ -103,7 +103,7 @@ it('offers full IR after selecting its own IR drop and keeps the selection visib
     mocks.read.mockResolvedValue([rosterPlayer(), injured]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
     expect(findAllByLabel(screen.root, 'Place on IR')).toHaveLength(0)
-    const drop = pressables(screen.root).find(node => node.props.accessibilityLabel === 'Select IR Drop to drop')!
+    const drop = findByLabel(screen.root, 'Select IR Drop to drop')
     expect(drop).toBeDefined()
     await act(async () => press(drop))
     expect(toggle().props.value).toBe(true)

@@ -4,19 +4,21 @@ import { playerSeasonContextText } from '@/lib/player-context'
 import { pickSpokenLabel } from '@/lib/picks'
 import type { TradePickContext } from '@/lib/trade-pick-label'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { MAX_TRADE_EXPIRATION_DAYS, MAX_TRADE_NOTES_BYTES, utf8ByteLength } from '@pancake/core'
 import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/MultiTeamTradeOverview'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { TextField } from '@/components/ui/TextField'
+import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 import { buildTradeComposerPayload } from '@/lib/trade-composer'
 import type { LeagueStatus } from '@/types/database'
 import type { MultiTeamTradeItemPayload } from '@/lib/trades'
+import styles from './MultiTeamTradeBuilder.module.css'
 
 type MultiTeamTradeBuilderProps = {
     participants: TradeParticipantView[]
@@ -80,6 +82,17 @@ export function MultiTeamTradeBuilder({
     const timezone = useLeagueTimezone()
     const { width } = useWindowDimensions()
     const [contentWidth, setContentWidth] = useState(Math.min(width, 900))
+    const reviewRoot = useRef<HTMLDivElement>(null)
+    // The review's width decides its column layout, as its onLayout did.
+    useLayoutEffect(() => {
+        const node = reviewRoot.current
+        if (!node) return
+        setContentWidth(node.getBoundingClientRect().width)
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(() => setContentWidth(node.getBoundingClientRect().width))
+        observer.observe(node)
+        return () => observer.disconnect()
+    }, [reviewOnly, rosterLoading])
     const shellContentWidth = width >= breakpoints.compact ? width - layout.sidebarWidth : width
     const useColumns = Math.min(contentWidth, shellContentWidth) >= 880
     const notesBytes = utf8ByteLength(notes)
@@ -128,14 +141,14 @@ export function MultiTeamTradeBuilder({
 
     if (rosterError) {
         return (
-            <Pressable
-                style={styles.rosterErrorRow}
-                onPress={onRetry}
-                accessibilityRole="button"
-                accessibilityLabel="Failed to load rosters. Tap to retry."
+            <button
+                type="button"
+                className={styles.rosterErrorRow}
+                onClick={onRetry}
+                aria-label="Failed to load rosters. Tap to retry."
             >
-                <Text style={styles.rosterErrorText}>Failed to load rosters. Tap to retry.</Text>
-            </Pressable>
+                <span className={styles.rosterErrorText}>Failed to load rosters. Tap to retry.</span>
+            </button>
         )
     }
 
@@ -170,49 +183,46 @@ export function MultiTeamTradeBuilder({
     if (reviewOnly) {
         return (
             <DeferredContent ready={!rosterLoading}>
-            <View
-                style={styles.reviewRoot}
-                onLayout={(event) => setContentWidth(event.nativeEvent.layout.width)}
-            >
-                <View style={styles.reviewHeading}>
-                    <Text style={styles.reviewTitle}>
+            <div ref={reviewRoot} className={styles.reviewRoot}>
+                <div className={styles.reviewHeading}>
+                    <span className={styles.reviewTitle}>
                         {participants.length}-team trade · {items.length} {items.length === 1 ? 'asset' : 'assets'}
-                    </Text>
-                </View>
+                    </span>
+                </div>
                 <MultiTeamTradeOverview pickContext={pickContext}
                     participants={overviewParticipants}
                     items={overviewItems}
                     columns={useColumns}
-                    style={styles.overviewOnly}
+                    style={{ marginHorizontal: spacing.lg }}
                 />
-                {showTerms ? <View style={styles.reviewTerms}>
-                    <Text style={styles.reviewTermsValue}>
+                {showTerms ? <div className={styles.reviewTerms}>
+                    <span className={styles.reviewTermsValue}>
                         {expiresAt ? `Expires ${formatLeagueDateTime(expiresAt, timezone)}` : 'No expiry'}
-                    </Text>
+                    </span>
                     {notes.trim() ? <>
-                        <Text style={styles.reviewTermsLabel}>NOTE</Text>
-                        <Text style={styles.reviewTermsValue}>{notes.trim()}</Text>
+                        <span className={styles.reviewTermsLabel}>NOTE</span>
+                        <span className={styles.reviewTermsValue}>{notes.trim()}</span>
                     </> : null}
-                </View> : null}
-            </View>
+                </div> : null}
+            </div>
             </DeferredContent>
         )
     }
 
     return (
         <DeferredContent ready={!rosterLoading}>
-        <View style={styles.root}>
+        <div className={styles.root}>
             {overviewItems.some((item) => item.detail) ? (
-                <Text style={styles.routeWarning} accessibilityRole="alert">
+                <span className={styles.routeWarning} role="alert">
                     Remove unavailable players or picks before you review this trade.
-                </Text>
+                </span>
             ) : null}
             {panels}
-            {showTerms ? <Card padding="none" elevated="none" style={styles.termsCard}>
+            {showTerms ? <Card padding="none" elevated="none" style={{ overflow: 'hidden' }}>
                 <SectionBand label="Offer terms" />
-                <View style={styles.termsBody}>
-                    <TextInput
-                        style={[styles.notesInput, notesError && styles.notesInputInvalid]}
+                <div className={styles.termsBody}>
+                    <TextField
+                        className={cx(styles.notesInput, notesError && styles.notesInputInvalid)}
                         placeholder="Add a message to your trade offer..."
                         placeholderTextColor={colors.inputPlaceholder}
                         value={notes}
@@ -229,29 +239,29 @@ export function MultiTeamTradeBuilder({
                         aria-invalid={Boolean(notesError)}
                         testID="trade-notes-input"
                     />
-                    <View style={styles.notesMeta}>
+                    <div className={styles.notesMeta}>
                         {notesError ? (
-                            <Text
-                                style={styles.notesError}
-                                accessibilityRole="alert"
-                                accessibilityLiveRegion="polite"
-                                testID="trade-notes-error"
+                            <span
+                                className={styles.notesError}
+                                role="alert"
+                                aria-live="polite"
+                                data-testid="trade-notes-error"
                             >
                                 {notesError}
-                            </Text>
+                            </span>
                         ) : null}
-                        <Text
-                            style={[styles.notesCount, notesError && styles.notesCountInvalid]}
-                            accessibilityLabel={`Trade notes byte count: ${notesBytes} of ${MAX_TRADE_NOTES_BYTES}`}
-                            testID="trade-notes-count"
+                        <span
+                            className={cx(styles.notesCount, notesError && styles.notesCountInvalid)}
+                            aria-label={`Trade notes byte count: ${notesBytes} of ${MAX_TRADE_NOTES_BYTES}`}
+                            data-testid="trade-notes-count"
                         >
                             {notesBytes} / {MAX_TRADE_NOTES_BYTES} bytes
-                        </Text>
-                    </View>
-                    <View style={styles.termField}>
-                        <Text style={styles.termLabel} numberOfLines={1}>Expires in days</Text>
-                        <TextInput
-                            style={[styles.termInput, expirationError && styles.termInputInvalid]}
+                        </span>
+                    </div>
+                    <div className={styles.termField}>
+                        <span className={styles.termLabel}>Expires in days</span>
+                        <TextField
+                            className={cx(styles.termInput, expirationError && styles.termInputInvalid)}
                             value={expirationDays}
                             onChangeText={(value) => {
                                 if (/^\d*$/.test(value) && value.length <= String(MAX_TRADE_EXPIRATION_DAYS).length) {
@@ -266,92 +276,20 @@ export function MultiTeamTradeBuilder({
                             }
                             aria-invalid={Boolean(expirationError)}
                         />
-                    </View>
+                    </div>
                     {expirationError ? (
-                        <Text
-                            style={styles.termError}
-                            accessibilityRole="alert"
-                            accessibilityLiveRegion="polite"
-                            testID="trade-expiration-error"
+                        <span
+                            className={styles.termError}
+                            role="alert"
+                            aria-live="polite"
+                            data-testid="trade-expiration-error"
                         >
                             {expirationError}
-                        </Text>
+                        </span>
                     ) : null}
-                </View>
+                </div>
             </Card> : null}
-        </View>
+        </div>
         </DeferredContent>
     )
 }
-
-const styles = StyleSheet.create({
-    routeWarning: { ...typeScale.small, color: colors.warningDark },
-    root: { width: '100%', maxWidth: '100%', minWidth: 0, gap: spacing.md },
-    reviewRoot: { width: '100%', maxWidth: '100%', minWidth: 0, paddingBottom: spacing.md },
-    reviewHeading: { paddingHorizontal: spacing.lg, paddingTop: spacing.md },
-    reviewTitle: {
-        ...typeScale.small,
-        marginTop: spacing.xs,
-        fontWeight: fontWeight.semibold,
-        color: colors.textPrimary,
-    },
-    reviewTerms: {
-        marginHorizontal: spacing.lg,
-        marginTop: spacing.md,
-        paddingTop: spacing.lg,
-        gap: spacing.xs,
-        borderTopWidth: 1,
-        borderTopColor: colors.borderLight,
-    },
-    reviewTermsLabel: { ...textStyles.sectionLabel, marginTop: spacing.sm },
-    reviewTermsValue: {
-        ...typeScale.row,
-        fontWeight: fontWeight.semibold,
-        color: colors.textPrimary,
-    },
-    overviewOnly: { marginHorizontal: spacing.lg },
-    termsCard: { overflow: 'hidden' },
-    termsBody: { padding: componentTokens.sectionBand.paddingHorizontal, gap: spacing.sm },
-    notesInput: {
-        ...typeScale.title,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        color: colors.textPrimary,
-        minHeight: controlSize.minTouch + spacing.lg,
-        textAlignVertical: 'top',
-    },
-    notesInputInvalid: { borderColor: colors.danger },
-    notesMeta: {
-        flexDirection: 'row',
-        alignItems: 'flex-start',
-        justifyContent: 'space-between',
-        gap: spacing.md,
-    },
-    notesError: { ...typeScale.small, flex: 1, color: colors.dangerDark, fontWeight: fontWeight.semibold },
-    notesCount: { ...typeScale.small, marginLeft: 'auto', color: colors.textMuted, fontWeight: fontWeight.semibold },
-    notesCountInvalid: { color: colors.dangerDark },
-    termField: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
-    termLabel: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    termInput: {
-        ...typeScale.title,
-        flexShrink: 0,
-        width: controlSize.minTouch + spacing['5xl'],
-        minHeight: controlSize.minTouch,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.md,
-        fontWeight: fontWeight.bold,
-        color: colors.textPrimary,
-        textAlign: 'right',
-    },
-    termInputInvalid: { borderColor: colors.danger },
-    termError: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
-    rosterErrorRow: { paddingHorizontal: spacing.lg, paddingVertical: spacing.md, minHeight: controlSize.minTouch, alignItems: 'center' },
-    rosterErrorText: { ...typeScale.row, color: colors.dangerDark, fontWeight: fontWeight.semibold, textAlign: 'center' },
-})

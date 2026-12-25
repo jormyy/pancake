@@ -27,6 +27,13 @@ export const isOneLine = (node: ReactTestInstance) =>
 export const linesOf = (node: ReactTestInstance): number | undefined =>
     node.props.numberOfLines ?? node.props.style?.WebkitLineClamp ?? (isOneLine(node) ? 1 : undefined)
 
+/** A text field by test ID: the TextField component or a mocked React Native TextInput, whichever owns `onChangeText`. */
+export function fieldOf(root: ReactTestInstance, id: string) {
+    const found = root.findAll(node => node.props.testID === id && typeof node.props.onChangeText === 'function')
+    if (found.length !== 1) throw new Error(`Expected one text field with test id "${id}", found ${found.length}`)
+    return found[0]
+}
+
 /** Hosts labelled `label` through `accessibilityLabel` or `aria-label`. */
 export const findAllByLabel = (root: ReactTestInstance, label: string) => root.findAll(node => isHost(node) && labelOf(node) === label)
 export function findByLabel(root: ReactTestInstance, label: string) {

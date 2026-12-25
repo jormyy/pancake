@@ -3,11 +3,11 @@ import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStat
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { ErrorBanner } from '@/components/ui/ErrorBanner'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { DynastyTradeAnalysis } from '@pancake/core'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { TradeValueCard } from '@/components/trades/TradeValueCard'
-import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
@@ -25,6 +25,10 @@ import {
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import type { Trade } from '@/lib/trades'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
+import styles from './TradeAnalyzer.module.css'
+
+/** The React Native scroll view's content box; it converts with ScreenStatusScrollView. */
+const CONTENT = { width: '100%', alignSelf: 'center', gap: spacing.md, paddingTop: spacing.md, paddingBottom: spacing['2xl'] } as const
 
 type Snapshot = {
     modelVersion: string
@@ -154,7 +158,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
     }, [cachedSnapshot?.participantNames, participantName])
     const failure = composer.rosterError || (networkUnavailable ? 'Could not load league teams.' : null)
     const retry = () => { setMembersRetryToken((value) => value + 1); composer.retry(); retryAnalysis() }
-    const contentStyle = [styles.content, { paddingHorizontal: padX }]
+    const contentStyle = [CONTENT, { paddingHorizontal: padX }]
 
     if (error != null) return (
         <ScrollView contentContainerStyle={contentStyle}>
@@ -165,26 +169,25 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
     return (
         <DeferredContent ready={!online || Boolean(failure) || (membersLoaded && composer.assetsReady)}>
             <ScrollView contentContainerStyle={contentStyle}>
-                <View style={styles.actions}>
-                    <Text style={styles.caption} numberOfLines={1}>
+                <div className={styles.actions}>
+                    <span className={styles.caption}>
                         {online ? analysis && 'Valued with current inputs'
                             : offlineWithoutValue ? 'No matching saved value.' : 'Offline. Showing the last saved value.'}
-                    </Text>
-                    <Pressable
-                        style={[styles.revalue, (!networkAvailable || loading) && styles.disabled]}
-                        onPress={retryAnalysis}
+                    </span>
+                    <button
+                        type="button"
+                        className={cx(styles.revalue, (!networkAvailable || loading) && styles.disabled)}
+                        onClick={retryAnalysis}
                         disabled={!networkAvailable || loading}
-                        accessibilityRole="button"
-                        accessibilityLabel="Revalue trade analysis"
-                        accessibilityState={{ disabled: !networkAvailable || loading }}
+                        aria-label="Revalue trade analysis"
                     >
-                        <Text style={styles.revalueText} numberOfLines={1}>Revalue</Text>
-                    </Pressable>
-                </View>
+                        <span className={styles.revalueText}>Revalue</span>
+                    </button>
+                </div>
                 {failure ? (
-                    <Pressable style={styles.errorRow} onPress={retry} accessibilityRole="button" accessibilityLabel="Retry trade analysis">
-                        <Text accessibilityRole="alert" style={styles.errorText} numberOfLines={2}>{failure} Tap to retry.</Text>
-                    </Pressable>
+                    <button type="button" className={styles.errorRow} onClick={retry} aria-label="Retry trade analysis">
+                        <span role="alert" className={styles.errorText}>{failure} Tap to retry.</span>
+                    </button>
                 ) : null}
                 <TradeValueCard
                     analysis={shownAnalysis}
@@ -202,24 +205,3 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
         </DeferredContent>
     )
 }
-
-const styles = StyleSheet.create({
-    content: { width: '100%', alignSelf: 'center', gap: spacing.md, paddingTop: spacing.md, paddingBottom: spacing['2xl'] },
-    actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minWidth: 0 },
-    caption: { ...textStyles.meta, flex: 1, minWidth: 0 },
-    revalue: {
-        flexShrink: 0,
-        minHeight: controlSize.minTouch,
-        minWidth: controlSize.minTouch + spacing['2xl'],
-        paddingHorizontal: spacing.lg,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.primaryBorder,
-    },
-    revalueText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-    disabled: { opacity: 0.5 },
-    errorRow: { minHeight: controlSize.minTouch, justifyContent: 'center' },
-    errorText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.warningDark },
-})

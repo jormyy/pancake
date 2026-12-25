@@ -1,0 +1,34 @@
+.actions { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); min-width: 0; }
+.caption { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.revalue {
+    composes: button from '../ui/base.module.css';
+    flex-shrink: 0;
+    min-height: var(--pancake-touch);
+    min-width: calc(var(--pancake-touch) + var(--pancake-space-2xl));
+    padding: 0 var(--pancake-space-lg);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+}
+
+.revalueText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.disabled { opacity: 0.5; }
+.errorRow { composes: button from '../ui/base.module.css'; min-height: var(--pancake-touch); justify-content: center; }
+
+.errorText {
+    composes: text multiLine from '../ui/base.module.css';
+    -webkit-line-clamp: 2;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-warning-dark);
+}

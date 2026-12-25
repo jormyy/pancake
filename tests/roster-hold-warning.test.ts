@@ -6,6 +6,7 @@ import { RosterHoldWarning } from '@/components/roster/RosterHoldWarning'
 import { reportPickupError } from '@/lib/pickup'
 import { RequestError } from '@/lib/shared/errors'
 import { rosterPlayer } from './helpers/fixtures'
+import { findAllByLabel } from './helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'Target', injury_status: null },
@@ -114,7 +115,7 @@ it('offers the drop chooser as the other remedy', async () => {
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
     const pick = screen!.root.findByProps({ accessibilityLabel: 'Pick a drop for this pickup' })
     await act(async () => { pick.props.onPress() })
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Select Player A to drop' })).toHaveLength(1)
+    expect(findAllByLabel(screen!.root, 'Select Player A to drop')).toHaveLength(1)
 })
 
 it('omits Undo acceptance when the server rule does not allow it', async () => {

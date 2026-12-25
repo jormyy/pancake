@@ -14,7 +14,7 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { tradeAnalysisPickLabel } from '@/lib/trade-pick-label'
 import { storedDraftYear } from '@/lib/picks'
-import { labelOf, linesOf, pressables, textHosts } from '../helpers/host-tree'
+import { labelOf, linesOf, press, pressables, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
@@ -54,7 +54,7 @@ it('uses the stored pick year in roster, trade, trade block and accessible selec
     expect(text().match(/2028 Round 1/g)).toHaveLength(4)
     expect(text()).not.toContain('2027')
     expect(screen.root.findAll(node => typeof node.type === 'string' && labelOf(node) === 'List 2028 Round 1 pick on trade block')).toHaveLength(1)
-    expect(screen.root.findAll(node => /2028 Round 1 pick via A for trade/.test(node.props?.accessibilityLabel ?? ''))).toHaveLength(1)
+    expect(screen.root.findAll(node => typeof node.type === 'string' && /2028 Round 1 pick via A for trade/.test(String(labelOf(node) ?? '')))).toHaveLength(1)
 })
 
 it('shows every currently owned pick in Mine and excludes traded-away picks', async () => {
@@ -104,9 +104,9 @@ it('lets the trade builder select fifth-year picks at 390 pixels', async () => {
         onTogglePlayer: vi.fn(), onTogglePick, emptyText: 'None',
     })) })
     for (const year of [2028, 2029, 2030, 2031, 2032]) expect(text()).toContain(`${year} Round 3`)
-    const fifthYear = pressables(screen.root).find(node => /Select 2032 Round 3 pick/.test(node.props.accessibilityLabel ?? ''))
+    const fifthYear = pressables(screen.root).find(node => /Select 2032 Round 3 pick/.test(String(labelOf(node) ?? '')))
     expect(fifthYear).toBeDefined()
-    await act(async () => fifthYear?.props.onPress())
+    await act(async () => { if (fifthYear) press(fifthYear) })
     expect(onTogglePick).toHaveBeenCalledWith('2032-3')
 })
 
@@ -187,7 +187,7 @@ describe('slot beside every pick', () => {
             onPlayerDestinationChange: vi.fn(), onPickDestinationChange: vi.fn(), onFaabChange: vi.fn() })) })
         const slots = slotNodes()
         expect(slots.map(node => shownText(node.parent!))).toEqual(['2028 Round 1 (1.03)'])
-        expect(slots[0].parent!.props.accessibilityLabel).toBe('2028 Round 1 (pick 3 of round 1)')
+        expect(labelOf(slots[0].parent!)).toBe('2028 Round 1 (pick 3 of round 1)')
         expect(text()).toContain('Unavailable from this team')
     })
 

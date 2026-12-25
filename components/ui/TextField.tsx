@@ -20,6 +20,11 @@ type Props = {
     autoFocus?: boolean
     /** A one-row textarea that keeps line breaks, like react-native-web's multiline TextInput. */
     multiline?: boolean
+    /** A multiline field's rows, as react-native-web's numberOfLines set them. */
+    numberOfLines?: number
+    id?: string
+    testID?: string
+    'aria-invalid'?: boolean
     className?: string
     /** A React Native style from a caller that has not converted yet. */
     style?: Parameters<typeof domStyle>[0]
@@ -40,7 +45,7 @@ function inputKind(keyboardType: KeyboardType | undefined) {
 /** react-native-web's bare TextInput: an unstyled input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
     value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, multiline = false, className, style,
+    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, multiline = false, numberOfLines, id, testID, 'aria-invalid': ariaInvalid, className, style,
 }, ref) {
     const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
     const Element = multiline ? 'textarea' : 'input'
@@ -49,7 +54,7 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
             // A multiline field's ref is its textarea; callers that hold refs use single-line fields.
             ref={ref as never}
             dir="auto"
-            {...multiline ? { rows: 1 } : inputKind(keyboardType)}
+            {...multiline ? { rows: numberOfLines ?? 1 } : inputKind(keyboardType)}
             className={cx(styles.input, placeholderTextColor && styles.placeholder, className)}
             style={{ ...placeholderStyle, ...domStyle(style) }}
             value={value}
@@ -57,6 +62,9 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
             onFocus={selectTextOnFocus ? event => event.currentTarget.select() : undefined}
             placeholder={placeholder}
             aria-label={accessibilityLabel}
+            aria-invalid={ariaInvalid}
+            id={id}
+            data-testid={testID}
             autoFocus={autoFocus}
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCorrect ? 'on' : 'off'}
