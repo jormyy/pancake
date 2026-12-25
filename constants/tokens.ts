@@ -528,6 +528,7 @@ export const layout = {
     filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
     roster: { tagHeight: halfUnit(11), bidInputWidth: unit(16) },
     gameLog: { compactMinWidth: unit(90) },
+    dynasty: { searchMaxWidth: unit(105), errorMaxWidth: unit(130), footerHeight: halfUnit(27) },
     commissioner: { scoreInputWidth: unit(18), segmentMinWidth: unit(19), overrideButtonWidth: unit(23), actionBasis: unit(46), stepValueWidth: unit(5) },
     settings: { rowHeight: unit(12), eventRowHeight: halfUnit(23), toggleHeight: halfUnit(13), switchWidth: unit(16) },
 } as const

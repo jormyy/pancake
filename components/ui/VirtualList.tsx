@@ -1,0 +1,126 @@
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type UIEvent } from 'react'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './VirtualList.module.css'
+
+type NativeStyle = Parameters<typeof domStyle>[0]
+
+/** The event shapes FlashList passed, so scroll restoration and callers read them unchanged. */
+export type ListScrollEvent = { nativeEvent: { contentOffset: { x: number; y: number }; layoutMeasurement: { width: number; height: number }; contentSize: { width: number; height: number } } }
+export type ListLayoutEvent = { nativeEvent: { layout: { x: number; y: number; width: number; height: number } } }
+
+export type VirtualListRef = {
+    scrollToOffset: (options: { offset: number; animated?: boolean }) => void
+    scrollTo: (options: { y: number; animated?: boolean }) => void
+}
+
+type Slot = ComponentType | ReactElement | null | undefined
+
+type Props<T> = {
+    data: readonly T[]
+    renderItem: (info: { item: T; index: number }) => ReactNode
+    keyExtractor: (item: T, index: number) => string
+    ItemSeparatorComponent?: ComponentType | null
+    ListHeaderComponent?: Slot
+    ListFooterComponent?: Slot
+    ListEmptyComponent?: Slot
+    /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
+    onEndReached?: () => void
+    onEndReachedThreshold?: number
+    onScroll?: (event: ListScrollEvent) => void
+    onLayout?: (event: ListLayoutEvent) => void
+    onContentSizeChange?: (width: number, height: number) => void
+    /** FlashList tuning props with no DOM meaning. */
+    scrollEventThrottle?: number
+    extraData?: unknown
+    className?: string
+    contentClassName?: string
+    /** React Native styles from callers that have not converted yet. */
+    style?: NativeStyle
+    contentContainerStyle?: NativeStyle
+    testID?: string
+}
+
+function renderSlot(slot: Slot) {
+    if (!slot) return null
+    if (typeof slot === 'function') {
+        const Slot = slot
+        return <Slot />
+    }
+    return slot
+}
+
+/**
+ * A vertical list in react-native-web's ScrollView box. It renders every row and lets the browser skip the work for
+ * rows off screen (`content-visibility`), instead of FlashList's recycling.
+ */
+function VirtualListInner<T>({
+    data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent,
+    onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
+    className, contentClassName, style, contentContainerStyle, testID,
+}: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
+    const scroller = useRef<HTMLDivElement>(null)
+    const content = useRef<HTMLDivElement>(null)
+    const endReachedFor = useRef(-1)
+
+    useImperativeHandle(ref, () => ({
+        scrollToOffset: ({ offset }) => { if (scroller.current) scroller.current.scrollTop = offset },
+        scrollTo: ({ y }) => { if (scroller.current) scroller.current.scrollTop = y },
+    }), [])
+
+    const checkEnd = useCallback(() => {
+        const node = scroller.current
+        // A list with no height is hidden (an inactive panel) and must not page.
+        if (!node || !onEndReached || data.length === 0 || node.clientHeight === 0 || endReachedFor.current === data.length) return
+        const remaining = node.scrollHeight - node.scrollTop - node.clientHeight
+        if (remaining > onEndReachedThreshold * node.clientHeight) return
+        endReachedFor.current = data.length
+        onEndReached()
+    }, [data.length, onEndReached, onEndReachedThreshold])
+
+    useEffect(() => {
+        const node = scroller.current
+        const inner = content.current
+        if (!node || !inner || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(entries => {
+            for (const entry of entries) {
+                if (entry.target === node) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: node.clientWidth, height: node.clientHeight } } })
+                else onContentSizeChange?.(inner.scrollWidth, inner.offsetHeight)
+            }
+            checkEnd()
+        })
+        observer.observe(node)
+        observer.observe(inner)
+        return () => observer.disconnect()
+    }, [checkEnd, onContentSizeChange, onLayout])
+
+    useEffect(checkEnd, [checkEnd])
+
+    const handleScroll = (event: UIEvent<HTMLDivElement>) => {
+        const node = event.currentTarget
+        onScroll?.({ nativeEvent: {
+            contentOffset: { x: node.scrollLeft, y: node.scrollTop },
+            layoutMeasurement: { width: node.clientWidth, height: node.clientHeight },
+            contentSize: { width: node.scrollWidth, height: node.scrollHeight },
+        } })
+        checkEnd()
+    }
+
+    const Separator = ItemSeparatorComponent
+    return (
+        <div ref={scroller} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={handleScroll} data-testid={testID}>
+            <div ref={content} className={cx(styles.content, contentClassName)} style={domStyle(contentContainerStyle)}>
+                {renderSlot(ListHeaderComponent)}
+                {data.length === 0 ? renderSlot(ListEmptyComponent) : data.map((item, index) => (
+                    <Fragment key={keyExtractor(item, index)}>
+                        <div className={styles.item}>{renderItem({ item, index })}</div>
+                        {Separator && index < data.length - 1 ? <Separator /> : null}
+                    </Fragment>
+                ))}
+                {renderSlot(ListFooterComponent)}
+            </div>
+        </div>
+    )
+}
+
+export const VirtualList = forwardRef(VirtualListInner) as <T>(props: Props<T> & { ref?: React.Ref<VirtualListRef> }) => ReactElement

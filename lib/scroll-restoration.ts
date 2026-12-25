@@ -1,7 +1,10 @@
 import { useIsFocused } from '@/lib/navigation'
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
+
+// The parts of a scroll or layout event this reads, which React Native and VirtualList events both carry.
+type ScrollEvent = { nativeEvent: { contentOffset: { y: number } } }
+type LayoutEvent = { nativeEvent: { layout: { height: number } } }
 
 type ScrollTarget = {
     scrollTo?: (options: { y: number; animated: boolean }) => void
@@ -29,13 +32,13 @@ export function useScrollRestoration(key: string, target: RefObject<ScrollTarget
         restore()
     }, [key, focused, restore])
 
-    const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const onScroll = useCallback((event: ScrollEvent) => {
         if (!focused || pending.current !== null) return
         positions.delete(key)
         positions.set(key, event.nativeEvent.contentOffset.y)
         if (positions.size > 40) positions.delete(positions.keys().next().value!)
     }, [focused, key])
-    const onLayout = useCallback((event: LayoutChangeEvent) => {
+    const onLayout = useCallback((event: LayoutEvent) => {
         viewportHeight.current = event.nativeEvent.layout.height
         restore()
     }, [restore])

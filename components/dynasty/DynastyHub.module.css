@@ -1,0 +1,106 @@
+.contentWrap {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    width: 100%;
+    max-width: var(--pancake-layout-content-max-width);
+    align-self: center;
+    padding-top: var(--pancake-space-md);
+}
+
+.body { composes: view from '../ui/base.module.css'; flex: 1; gap: var(--pancake-space-md); }
+.controlRow { composes: view from '../ui/base.module.css'; width: 100%; flex-direction: row; align-items: center; gap: var(--pancake-space-lg); }
+.searchRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-lg); }
+.teamFilter { composes: view from '../ui/base.module.css'; flex-shrink: 0; max-width: 45%; }
+
+.footer { composes: view from '../ui/base.module.css'; }
+.unlistedText { composes: meta from '../ui/text.module.css'; padding: var(--pancake-space-md); text-align: center; }
+
+.rankRow {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-md) var(--pancake-space-sm);
+    gap: var(--pancake-space-md);
+}
+
+.rankRow:not(:disabled):active { opacity: var(--pancake-pressed-opacity); }
+.rankRow:disabled { cursor: default; }
+
+.rankNumber { composes: view from '../ui/base.module.css'; min-width: var(--pancake-table-stat-col-width); flex-shrink: 0; align-items: center; gap: var(--pancake-space-xxs); }
+.rankNumberText { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; color: var(--pancake-primary-dark); font-variant: tabular-nums; }
+.rankMovement { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; justify-content: center; gap: var(--pancake-space-xxs); }
+.rankMovementText { composes: text from '../ui/base.module.css'; font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); color: var(--pancake-text-muted); }
+.rankMain { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.playerName { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.valueText { composes: stat from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; font-weight: var(--pancake-weight-bold); color: var(--pancake-primary-dark); }
+
+.draftBadge {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-table-header-height);
+    height: var(--pancake-table-header-height);
+    border-radius: var(--pancake-radius-full);
+    align-items: center;
+    justify-content: center;
+    background-color: var(--pancake-primary-light);
+}
+
+.decisionMeta { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+
+.newsContent {
+    padding-bottom: var(--pancake-space-md);
+    gap: var(--pancake-space-md);
+    width: 100%;
+    max-width: var(--pancake-layout-form-max-width);
+    align-self: center;
+}
+
+.list { flex: 1; min-height: 0; }
+.newsList { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-md); }
+.newsItem { composes: view from '../ui/base.module.css'; }
+.bandDetail { composes: text oneLine from '../ui/base.module.css'; font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); color: var(--pancake-text-muted); }
+.separator { composes: view from '../ui/base.module.css'; height: var(--pancake-border-thin); background-color: var(--pancake-border-light); }
+.emptyContainer { flex-grow: 1; justify-content: center; }
+
+.errorState {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-md);
+    padding: var(--pancake-space-3xl);
+}
+
+.errorTitle {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-primary);
+}
+
+.errorText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    max-width: var(--pancake-layout-dynasty-error-max-width);
+    text-align: center;
+    color: var(--pancake-text-muted);
+}
+
+.footerRetry {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-layout-dynasty-footer-height);
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-sm);
+}
+
+.footerRetryText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+}

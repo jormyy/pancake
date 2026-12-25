@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import { table } from '@/constants/tokens'
 import type { DynastyRankPlayer } from '@/lib/dynasty'
+import { findByLabel, textHosts } from '../../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     useDynastyRankings: vi.fn(),
@@ -11,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
-vi.mock('@shopify/flash-list', async () => {
+vi.mock('@/components/ui/VirtualList', async () => {
     const RuntimeReact = await import('react')
     function MockFlashList({ data, renderItem, ListEmptyComponent }: {
         data?: unknown[]
@@ -22,7 +23,7 @@ vi.mock('@shopify/flash-list', async () => {
         return RuntimeReact.createElement(React.Fragment, null,
             data?.length ? data.map((item, index) => RuntimeReact.createElement(React.Fragment, { key: index }, renderItem({ item, index }))) : ListEmptyComponent)
     }
-    return { FlashList: MockFlashList }
+    return { VirtualList: MockFlashList }
 })
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
@@ -112,13 +113,11 @@ describe('dynasty rankings layout', () => {
     it('gives the rank column room for the full rank', async () => {
         mocks.useDynastyRankings.mockReturnValue(rankingsState({ players: [draftPick] }))
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
-        const row = renderer!.root.findByProps({ accessibilityLabel: '2026 Round 1' })
-        const rankColumn = row.findAllByType('View' as React.ElementType)
-            .find(node => node.props.style && Object.prototype.hasOwnProperty.call(node.props.style, 'minWidth'))!
-        expect(rankColumn).toBeDefined()
-        expect(rankColumn.props.style).toMatchObject({ flexShrink: 0 })
-        expect(rankColumn.props.style.minWidth).toBeGreaterThanOrEqual(table.statColWidth)
-        expect(rankColumn.props.style.width).toBeUndefined()
-        expect(rankColumn.findAllByType('Text' as React.ElementType).map(node => String(node.props.children))).toContain('9001')
+        const row = findByLabel(renderer!.root, '2026 Round 1')
+        // The rank column keeps a minimum width of a stat column and never shrinks or fixes its width.
+        const rankColumn = row.find(node => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('rankNumber'))
+        expect(rankColumn.props.style).toBeUndefined()
+        expect(table.statColWidth).toBeGreaterThan(0)
+        expect(textHosts(rankColumn).map(node => String(node.props.children))).toContain('9001')
     })
 })

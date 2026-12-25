@@ -1,0 +1,18 @@
+/* react-native-web's vertical ScrollView, which FlashList rendered into. */
+.scroller {
+    composes: view from './base.module.css';
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    transform: translateZ(0);
+}
+
+.content { composes: view from './base.module.css'; }
+
+/* Rows off screen skip layout and paint; the browser keeps their last measured height. */
+.item {
+    composes: view from './base.module.css';
+    content-visibility: auto;
+    contain-intrinsic-size: auto var(--pancake-table-row-height);
+}
