@@ -1,4 +1,3 @@
-import { StyleSheet } from 'react-native'
 import pancakeLogo from '@/assets/images/pancake_logo.png'
 import { layout } from '@/constants/tokens'
 
@@ -17,7 +16,7 @@ export function AuthBrandMark({ compact = false }: { compact?: boolean }) {
     )
 }
 
-const styles = StyleSheet.create({
+const styles = {
     mark: {
         width: layout.auth.heroMarkSize,
         height: layout.auth.heroMarkSize,
@@ -26,4 +25,4 @@ const styles = StyleSheet.create({
         width: layout.auth.markSize,
         height: layout.auth.markSize,
     },
-})
+}

@@ -5,6 +5,7 @@ import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import SignInScreen from '@/app/(auth)/sign-in'
 import SignUpScreen from '@/app/(auth)/sign-up'
 import ChangePasswordScreen from '@/components/screens/modals/change-password'
+import { textHosts } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ signIn: vi.fn(), signUp: vi.fn(), changePassword: vi.fn(), back: vi.fn(), success: vi.fn() }))
 
@@ -77,7 +78,7 @@ describe('auth form submission', () => {
         for (const [label, value] of Object.entries(values)) await fill(label, value)
         await act(async () => { await submit() })
         expect(button().props.loading).toBe(false)
-        expect(screen!.root.findAllByType('Text' as never).some((node) => node.props.children === 'Request failed')
+        expect(textHosts(screen!.root).some((node) => node.props.children === 'Request failed')
             || screen!.root.findAllByType('Input' as never).some((node) => node.props.error === 'Request failed')).toBe(true)
         await act(async () => { await submit() })
         expect(request).toHaveBeenCalledTimes(2)
