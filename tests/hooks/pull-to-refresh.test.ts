@@ -3,8 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 
-const platform = vi.hoisted(() => ({ os: 'web' }))
-vi.mock('react-native', () => ({ Platform: { get OS() { return platform.os } } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 let latest: ReturnType<typeof usePullToRefresh>
@@ -19,7 +17,6 @@ const pull = async (x = 100, y = 210, fingers = 1) => act(async () => {
     latest.onTouchEnd()
 })
 beforeEach(async () => {
-    platform.os = 'web'
     refresh.mockReset().mockResolvedValue(undefined)
     scrolled.mockClear()
     await act(async () => { screen = create(React.createElement(Probe)) })
@@ -52,13 +49,13 @@ it.each([
     expect(refresh).not.toHaveBeenCalled()
 })
 
-it('ignores cancelled gestures and native touch gestures', async () => {
-    latest.onTouchStart(touch(100, 100))
-    latest.onTouchMove(touch(100, 210))
-    latest.onTouchCancel()
-    latest.onTouchEnd()
-    platform.os = 'ios'
-    await pull()
+it('ignores cancelled gestures', async () => {
+    await act(async () => {
+        latest.onTouchStart(touch(100, 100))
+        latest.onTouchMove(touch(100, 210))
+        latest.onTouchCancel()
+        latest.onTouchEnd()
+    })
     expect(refresh).not.toHaveBeenCalled()
 })
 

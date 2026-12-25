@@ -1,13 +1,7 @@
 import { useEffect, useState, type ComponentType, type ReactElement } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import styles from './deferred-screen.module.css'
 
 type ScreenModule<P extends object> = { default: ComponentType<P> }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, padding: 24 },
-    message: { fontSize: 16 },
-    retry: { fontSize: 16, fontWeight: '600' },
-})
 
 export type DeferredScreenComponent<P extends object> = ((props: P) => ReactElement | null) & {
     preload: () => Promise<ComponentType<P>>
@@ -61,12 +55,12 @@ export function createDeferredScreen<P extends object>(load: () => Promise<Scree
 
         if (Component) return <Component {...props} />
         if (failed) return (
-            <View style={styles.container}>
-                <Text accessibilityRole="alert" style={styles.message}>This screen could not load.</Text>
-                <Pressable accessibilityRole="button" onPress={() => setAttempt(value => value + 1)}>
-                    <Text style={styles.retry}>Retry</Text>
-                </Pressable>
-            </View>
+            <div className={styles.container}>
+                <span role="alert" className={styles.message}>This screen could not load.</span>
+                <button type="button" className={styles.retryButton} onClick={() => setAttempt(value => value + 1)}>
+                    <span className={styles.retry}>Retry</span>
+                </button>
+            </div>
         )
         return null
     }

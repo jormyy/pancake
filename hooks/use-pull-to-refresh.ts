@@ -1,5 +1,4 @@
 import { useCallback, useRef } from 'react'
-import { Platform } from 'react-native'
 
 type Touch = { nativeEvent: { touches: ArrayLike<{ pageX: number; pageY: number }> } }
 /** A React Native or VirtualList scroll event. */
@@ -17,7 +16,7 @@ export function usePullToRefresh<E extends Scroll = Scroll>(onRefresh: (() => vo
     }, [])
     const onTouchStart = useCallback((event: Touch) => {
         const touches = event.nativeEvent.touches
-        state.current.pull = Platform.OS === 'web' && touches.length === 1 && state.current.offset <= 0
+        state.current.pull = touches.length === 1 && state.current.offset <= 0
             && !state.current.pending && !latest.current.refreshing && latest.current.onRefresh
             ? { x: touches[0].pageX, y: touches[0].pageY, distance: 0 } : null
     }, [])

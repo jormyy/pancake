@@ -1,0 +1,13 @@
+/* A screen chunk that failed to load, in react-native-web's View and Text defaults. */
+.container {
+    composes: view from '../components/ui/base.module.css';
+    flex: 1;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-lg);
+    padding: var(--pancake-space-3xl);
+}
+
+.message { composes: text from '../components/ui/base.module.css'; font-size: var(--pancake-font-size-lg); }
+.retryButton { composes: button from '../components/ui/base.module.css'; }
+.retry { composes: message; font-weight: var(--pancake-weight-semibold); }

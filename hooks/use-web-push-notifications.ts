@@ -1,5 +1,4 @@
 import { useEffect } from 'react'
-import { Platform } from 'react-native'
 import { useGlobalSearchParams, useRouter, type Href } from '@/lib/navigation'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -24,7 +23,7 @@ export function useWebPushNotifications() {
     const { memberships, current, setCurrent, membershipValidated } = useLeagueContext()
 
     useEffect(() => {
-        if (Platform.OS !== 'web' || !userId) return
+        if (!userId) return
         postPushOwner(userId)
         return () => postPushOwner(null)
     }, [userId])
@@ -39,7 +38,7 @@ export function useWebPushNotifications() {
     }, [leagueParam, memberships, current?.id, setCurrent, membershipValidated, router])
 
     useEffect(() => {
-        if (Platform.OS !== 'web' || !userId || typeof window === 'undefined') return
+        if (!userId || typeof window === 'undefined') return
         let stopped = false
         let running = false
         let queued = false
@@ -74,7 +73,7 @@ export function useWebPushNotifications() {
     }, [userId])
 
     useEffect(() => {
-        if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
+        if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
         const onMessage = (event: MessageEvent) => {
             if (event.data?.type !== NOTIFICATION_CLICK || typeof event.data.url !== 'string') return
             if (!event.data.url.startsWith('/') || event.data.url.startsWith('//')) return

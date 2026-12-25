@@ -88,9 +88,9 @@ describe('createDeferredScreen', () => {
         await act(async () => {
             screen = create(React.createElement(Screen, { label: 'retry' }))
         })
-        expect(screen!.root.findByProps({ accessibilityRole: 'alert' }).props.children).toContain('could not load')
+        expect(screen!.root.findByProps({ role: 'alert' }).props.children).toContain('could not load')
         await act(async () => {
-            screen!.root.findByProps({ accessibilityRole: 'button' }).props.onPress()
+            screen!.root.findByType('button' as React.ElementType).props.onClick()
         })
         expect(screen!.root.findByType('marker' as React.ElementType).props.children).toBe('retry')
         expect(load).toHaveBeenCalledTimes(2)

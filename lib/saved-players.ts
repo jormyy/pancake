@@ -1,11 +1,10 @@
-import { Platform } from 'react-native'
 import { supabase } from '@/lib/supabase'
 
 const STORAGE_PREFIX = 'pancake-saved-players-v1:'
 const memoryCache = new Map<string, string[]>()
 
 function storageForSavedPlayers(): Storage | null {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return null
+    if (typeof window === 'undefined') return null
     try {
         return window.localStorage
     } catch {
