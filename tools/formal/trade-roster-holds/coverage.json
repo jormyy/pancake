@@ -62,7 +62,7 @@
   ],
   "migrations": {
     "dir": "supabase/migrations",
-    "through": "20270115000000_restrict_trade_value_review_auth.sql",
-    "sha256": "6caeda4f81b7a4265df88bedbbb56ec2ca46c38abc5fc56a242af853b3bc21a7"
+    "through": "20270115000100_postponed_game_lock_availability.sql",
+    "sha256": "19978294715fb7805d87d2ebd721cf4c1507555dc0e801b0286b4995265005d7"
   }
 }

@@ -4117,6 +4117,13 @@
       "statementCount": 5,
       "statementsSha256": "62a6ff6b9fd42671530d49f1de66c544de29b35176e949eb2030a1f9ee08ccd8",
       "sha256": "2717cd6a4896f9e168dd19f993b507e05f8bb2b5b14c41244b2b9e3110b647b7"
+    },
+    {
+      "name": "postponed_game_lock_availability",
+      "version": "20270115000100",
+      "statementCount": 8,
+      "statementsSha256": "39c600ff26a219afbc332554721eeb3857c2ba06394198906aa6a03294a2b1ce",
+      "sha256": "9b449fe63630978a7231ba15fcaeeaf11d7e3869fc5bd4808ed65780f6632d8a"
     }
   ]
 }
