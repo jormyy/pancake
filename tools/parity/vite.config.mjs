@@ -15,7 +15,9 @@ function preferBaseSources() {
         enforce: 'pre',
         resolveId(source, importer) {
             if (!importer?.startsWith(before)) return null
+            // The alias plugin runs first, so `@/x` arrives as the checkout's absolute path.
             const relative = source.startsWith('@/') ? source.slice(2)
+                : source.startsWith(`${root}/`) && !source.startsWith(`${before}/`) ? path.relative(root, source)
                 : source.startsWith('.') ? path.relative(before, path.resolve(path.dirname(importer), source)) : null
             if (!relative || relative.startsWith('..')) return null
             for (const base of [before, root]) {

@@ -23,6 +23,10 @@ export const textHosts = (root: ReactTestInstance) => root.findAll(node => node.
 export const isOneLine = (node: ReactTestInstance) =>
     node.props.numberOfLines === 1 || String(node.props.className ?? '').split(' ').includes('oneLine')
 
+/** How many lines a text host may show: React Native `numberOfLines`, an inline `WebkitLineClamp`, or 1 for `oneLine`. */
+export const linesOf = (node: ReactTestInstance): number | undefined =>
+    node.props.numberOfLines ?? node.props.style?.WebkitLineClamp ?? (isOneLine(node) ? 1 : undefined)
+
 /** Hosts labelled `label` through `accessibilityLabel` or `aria-label`. */
 export const findAllByLabel = (root: ReactTestInstance, label: string) => root.findAll(node => isHost(node) && labelOf(node) === label)
 export function findByLabel(root: ReactTestInstance, label: string) {

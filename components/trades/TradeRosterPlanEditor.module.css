@@ -1,0 +1,21 @@
+.root { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+.section { composes: view from '../ui/base.module.css'; background-color: var(--pancake-bg-card); border-radius: var(--pancake-radius-lg); overflow: hidden; }
+.incoming { composes: meta from '../ui/text.module.css'; color: var(--pancake-primary-dark); }
+.planActions { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; align-self: flex-end; gap: var(--pancake-space-sm); flex-wrap: wrap; }
+.choices { composes: view from '../ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-xs); align-self: flex-end; }
+
+.choice {
+    composes: button from '../ui/base.module.css';
+    flex-shrink: 0;
+    min-height: var(--pancake-touch);
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-md);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+}
+
+.selected { background-color: var(--pancake-primary-light); }
+.unavailable { opacity: 0.5; }
+.choiceText { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; color: var(--pancake-text-primary); }
+.dropChecked { color: var(--pancake-danger-dark); }

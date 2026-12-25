@@ -11,6 +11,7 @@ import {
 } from '@/lib/dynasty-decisions'
 import { trade } from '../helpers/fixtures'
 import { TRADE_FORMULA_VERSION } from '@/core/src/dynasty/tradeScoring'
+import { a11yState, findAllByLabel } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     getLeagueMembers: vi.fn(),
@@ -120,7 +121,7 @@ describe('dynasty tools UI', () => {
         expect(rankingTabs.map((node) => node.props.accessibilityLabel)).toEqual([
             '5-Year Points', '3-Year Points', 'Rookies & Picks',
         ])
-        expect(rankingTabs.map((node) => node.props.accessibilityState?.selected)).toEqual([true, false, false])
+        expect(rankingTabs.map((node) => a11yState(node)?.selected)).toEqual([true, false, false])
         expect(tabs.some((node) => ['Overall', 'Contend', 'Rebuild'].includes(node.props.accessibilityLabel))).toBe(false)
         await act(async () => { renderer.unmount() })
     })
@@ -150,7 +151,7 @@ describe('dynasty tools UI', () => {
         await act(async () => { renderer = create(React.createElement(TradeAnalyzer, { prefillTrade: trade({ id: 'history' }) })) })
 
         expect(mocks.readPersistentCache).toHaveBeenCalledWith(snapshotKey)
-        expect(renderer.root.findAllByProps({ accessibilityLabel: 'Dynasty trade analysis' })).toHaveLength(1)
+        expect(findAllByLabel(renderer.root, 'Dynasty trade analysis')).toHaveLength(1)
         expect(mocks.readPersistentCache.mock.calls.some(([key]) => String(key).includes(':4:100'))).toBe(false)
         await act(async () => { renderer.unmount() })
     })

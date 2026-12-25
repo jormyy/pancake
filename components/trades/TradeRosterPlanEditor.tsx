@@ -3,12 +3,12 @@ import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { readAssetLocks } from '@/lib/locked-assets'
 import { orderTradeAssets } from '@/lib/trade-assets'
 import { isIREligible, isTaxiEligible } from '@pancake/core'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { RosterPlayerRow, RosterSectionBand, rosterActionDisabledStyle } from '@/components/roster/RosterItems'
+import { RosterPlayerRow, RosterSectionBand } from '@/components/roster/RosterItems'
 import type { RosterPlayer } from '@/lib/roster'
 import type { TradeItem, TradeRosterPlan, TradeRosterPreview } from '@/lib/trades'
-import { colors, foundation, radii, spacing, textStyles } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { rosterLocation } from '@/lib/roster-capacity'
+import styles from './TradeRosterPlanEditor.module.css'
 
 export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disabled = false, allowIR = true, allowTaxi = true, unavailableMoves = {}, unavailableDestinations = {}, avgMap, avgStatsMap }: {
     incoming: TradeItem[]
@@ -50,8 +50,8 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
     const selectedFor = (row: typeof rows[number]) => row.fixedTaxi ? 'taxi' : value.dropPlayerIds.includes(row.id) ? 'drop'
         : row.incoming ? value.irPlayerIds.includes(row.id) ? 'ir' : value.taxiPlayerIds.includes(row.id) ? 'taxi' : 'active'
             : value.rosterMoves?.find(move => move.playerId === row.id)?.destination ?? row.current
-    return <View style={styles.root}>
-        {(['active', 'ir', 'taxi', 'drop'] as const).filter(section => rows.some(row => selectedFor(row) === section)).map(section => <View key={section} style={styles.section}>
+    return <div className={styles.root}>
+        {(['active', 'ir', 'taxi', 'drop'] as const).filter(section => rows.some(row => selectedFor(row) === section)).map(section => <div key={section} className={styles.section}>
             <RosterSectionBand label={section === 'active' ? 'Regular' : section === 'ir' ? 'IR' : section === 'taxi' ? 'Taxi' : 'Planned drops'} />
         {rows.map(row => {
             const selected = selectedFor(row)
@@ -69,34 +69,24 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
             return <RosterPlayerRow key={row.id} item={item} stackedActions onPress={() => openPlayer(row.player)}
                 avgFpts={avgMap?.get(row.id) ?? (incomingStats?.kind === 'player' ? incomingStats.avgFantasyPoints ?? undefined : undefined)}
                 avgMinutes={avgStatsMap?.get(row.id)?.avg_minutes_played ?? (incomingStats?.kind === 'player' ? incomingStats.avgMinutesPlayed : undefined)}
-                metadata={row.incoming ? <Text style={styles.incoming}>Incoming</Text> : undefined}
-                actions={<View style={styles.planActions}><LockedAssetNotice locks={locks} /><View style={styles.choices} accessibilityRole="radiogroup" accessibilityLabel={`${row.name} roster slot`}>
+                metadata={row.incoming ? <span className={styles.incoming}>Incoming</span> : undefined}
+                actions={<div className={styles.planActions}><LockedAssetNotice locks={locks} /><div className={styles.choices} role="radiogroup" aria-label={`${row.name} roster slot`}>
                     {(['active', 'ir', 'taxi', 'drop'] as const).flatMap(destination => {
                         const unavailable = disabled || row.fixedTaxi && destination !== 'taxi' || row.incoming && destination === 'drop' || Boolean(unavailableMoves[row.id]) ||
                             destination === 'ir' && (!allowIR || !isIREligible(row.injury ?? null) || Boolean(unavailableDestinations[row.id]?.ir)) ||
                             destination === 'taxi' && (!row.incoming || !allowTaxi || !isTaxiEligible(row.player.yearsExp ?? null, row.player.careerGames ?? null) || Boolean(unavailableDestinations[row.id]?.taxi))
                         const checked = destination === selected
                         const label = destination === 'drop' ? `Drop ${row.name} at completion` : `${row.name}: ${destination}`
-                        return [<Pressable key={destination} accessibilityRole="radio" aria-checked={checked}
-                            accessibilityLabel={label} accessibilityState={{ checked, disabled: unavailable }} disabled={unavailable}
-                            style={[styles.choice, checked && styles.selected, unavailable && rosterActionDisabledStyle]}
-                            onPress={() => { if (!unavailable && !checked) change(row, destination) }}>
-                            <Text style={[textStyles.meta, { color: destination === 'drop' && checked ? colors.dangerDark : colors.textPrimary }]} numberOfLines={1}>
+                        return [<button type="button" key={destination} role="radio" aria-checked={checked}
+                            aria-label={label} disabled={unavailable}
+                            className={cx(styles.choice, checked && styles.selected, unavailable && styles.unavailable)}
+                            onClick={() => { if (!unavailable && !checked) change(row, destination) }}>
+                            <span className={cx(styles.choiceText, destination === 'drop' && checked && styles.dropChecked)}>
                                 {destination === 'active' ? 'Regular' : destination === 'ir' ? 'IR' : destination === 'taxi' ? 'Taxi' : 'Drop'}
-                            </Text>
-                        </Pressable>]
+                            </span>
+                        </button>]
                     })}
-                </View></View>} />
-        })}</View>)}
-    </View>
+                </div></div>} />
+        })}</div>)}
+    </div>
 }
-
-const styles = StyleSheet.create({
-    root: { gap: spacing.md },
-    section: { backgroundColor: colors.bgCard, borderRadius: radii.lg, overflow: 'hidden' },
-    incoming: { ...textStyles.meta, color: colors.primaryDark },
-    planActions: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-end', gap: spacing.sm, flexWrap: 'wrap' },
-    choices: { flexDirection: 'row', gap: spacing.xs, alignSelf: 'flex-end' },
-    choice: { flexShrink: 0, minHeight: foundation.minTouch, minWidth: foundation.minTouch, paddingHorizontal: spacing.md, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md },
-    selected: { backgroundColor: colors.primaryLight },
-})

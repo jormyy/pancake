@@ -1,0 +1,60 @@
+.card {
+    composes: view from '../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.clear { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
+
+.row {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+}
+
+.rowDivider { border-top: var(--pancake-border-thin) solid var(--pancake-separator); }
+
+.count {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    min-width: var(--pancake-space-2xl);
+    flex-shrink: 0;
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-black);
+    font-variant: tabular-nums;
+}
+
+.rowLabel { composes: body from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; color: var(--pancake-text-primary); }
+
+.empty {
+    composes: view from '../ui/base.module.css';
+    align-items: center;
+    gap: var(--pancake-space-md);
+    padding: var(--pancake-space-xl) var(--pancake-space-lg);
+}
+
+.emptyTitle {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-text-secondary);
+    font-family: var(--pancake-font-display);
+    font-weight: var(--pancake-weight-black);
+    text-align: center;
+}
+
+.emptyCopy {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-muted);
+    text-align: center;
+}
+
+.action { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-md) var(--pancake-space-lg); }

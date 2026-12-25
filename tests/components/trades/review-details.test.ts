@@ -5,6 +5,7 @@ import { tradeRosterReasons } from '@/lib/trade-roster-status'
 import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import type { TradeRosterPreview } from '@/lib/trades'
 import type { DynastyTradeAnalysis } from '@pancake/core'
+import { isOneLine, textHosts } from '../../helpers/host-tree'
 
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, Pressable: 'Pressable', View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value } }))
@@ -12,7 +13,7 @@ vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: ({ st
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: React.PropsWithChildren) => children }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
-const texts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join(''))
+const texts = () => textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join(''))
 afterEach(async () => act(async () => screen?.unmount()))
 
 it.each([0, 1, 2])('keeps capacity reasons compact with %s excess players', excess => {
@@ -28,5 +29,5 @@ it('keeps complete asset values and range on one line', async () => {
     expect(texts()).toContain('Trade value 5.1 · Source 348 · 2.68–9.02')
     for (const caption of ['Estimated trade value', 'Input quality', 'Asset details', 'Sources and limits']) expect(texts().join(' ')).not.toContain(caption)
     expect(texts().join(' ')).not.toContain('Missing:')
-    for (const node of screen.root.findAllByType('Text' as React.ElementType).filter(node => /Trade value 5.1/.test(React.Children.toArray(node.props.children).join('')))) expect(node.props.numberOfLines).toBe(1)
+    for (const node of textHosts(screen.root).filter(node => /Trade value 5.1/.test(React.Children.toArray(node.props.children).join('')))) expect(isOneLine(node)).toBe(true)
 })

@@ -6,6 +6,7 @@ import ProposeTradeScreen from '@/components/screens/modals/propose-trade'
 import { RequestError } from '@/lib/shared/errors'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import { MAX_TRADE_FAAB_AMOUNT, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
+import { a11yState, findAllByLabel, findAllByTestId, findByTestId, press, textHosts } from '../helpers/host-tree'
 
 type MockTradeItem =
     | { kind: 'player'; fromMemberId: string; toMemberId: string; playerId: string }
@@ -244,12 +245,12 @@ describe('propose trade async ownership', () => {
         })
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         const rejectedKey = send.mock.calls[0][0].requestId
         await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
         mocks.getCurrentSeasonId.mockResolvedValue('season-b')
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(mocks.getCurrentSeasonId).toHaveBeenCalledTimes(3)
         expect(mocks.invalidateSeasonCache).toHaveBeenCalledWith('league-a')
         expect(send.mock.calls[1][0].requestId).not.toBe(rejectedKey)
@@ -270,15 +271,15 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         try {
             await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-            await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             const first = send.mock.calls[0][0]
             clock.mockReturnValue(1_800_000_000_000 + 4 * 86_400_000)
             await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             expect(send.mock.calls[1][0]).toEqual(first)
             await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             const final = send.mock.calls[2][0]
             expect(final.requestId).not.toBe(first.requestId)
             if (form === 'multi') expect(final.nowMs).toBe(Date.now())
@@ -294,10 +295,10 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockRejectedValue(new RequestError('This request key already belongs to different trade terms.', { code: '22023' }))
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(mocks.submitTradeComposer.mock.calls[1][0]).toEqual(mocks.submitTradeComposer.mock.calls[0][0])
         await act(async () => { renderer.unmount() })
     })
@@ -306,9 +307,9 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockRejectedValueOnce(new Error('Lost reply')).mockResolvedValue(undefined)
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(mocks.submitTradeComposer.mock.calls[1][0]).toEqual(mocks.submitTradeComposer.mock.calls[0][0])
         await act(async () => { renderer.unmount() })
     })
@@ -322,8 +323,8 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         try {
             await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-            await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             const first = mocks.submitTradeComposer.mock.calls[0][0]
             expect(first.requestId).toMatch(/^[0-9a-f-]{36}$/)
             clock.mockReturnValue(1_800_001_000_000)
@@ -331,8 +332,8 @@ describe('propose trade async ownership', () => {
             mocks.context.currentLeague.trade_deadline = '2000-01-01'
             mocks.getCurrentSeasonId.mockResolvedValue('season-b')
             await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-            expect(renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.disabled).toBe(false)
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            expect(findByTestId(renderer.root, 'trade-confirm-submit').props.disabled).toBe(false)
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             expect(mocks.submitTradeComposer.mock.calls[1][0]).toEqual(first)
             expect(mocks.getCurrentSeasonId).toHaveBeenCalledTimes(2)
             expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
@@ -346,12 +347,12 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockRejectedValue(new Error('Reply lost'))
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         const firstId = mocks.submitTradeComposer.mock.calls[0][0].requestId
         mocks.tradeItems = [...mocks.tradeItems, { kind: 'faab', fromMemberId: 'member-a', toMemberId: 'member-b', faabAmount: 3 }]
         await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(mocks.submitTradeComposer.mock.calls[1][0].requestId).not.toBe(firstId)
         await act(async () => { renderer.unmount() })
     })
@@ -360,12 +361,12 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockRejectedValue(new Error('Reply lost'))
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         mocks.userId = 'user-b'
         mocks.selectedAssetsAvailable = false
         await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-        expect(renderer.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(true)
+        expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(true)
         expect(mocks.submitTradeComposer).toHaveBeenCalledTimes(1)
         await act(async () => { renderer.unmount() })
     })
@@ -382,12 +383,12 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         try {
             await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-            await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             const first = structuredClone(mocks.submitMultiTeamTradeComposer.mock.calls[0][0])
             clock.mockReturnValue(1_800_001_000_000)
             await act(async () => { renderer.update(React.createElement(ProposeTradeScreen)) })
-            await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+            await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
             expect(mocks.submitMultiTeamTradeComposer.mock.calls[1][0]).toEqual(first)
             expect(first.nowMs).toBe(1_800_000_000_000)
             expect(first.requestId).toMatch(/^[0-9a-f-]{36}$/)
@@ -407,15 +408,15 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
-        const review = renderer.root.findByProps({ testID: 'trade-submit' })
+        const review = findByTestId(renderer.root, 'trade-submit')
         expect(review.props.accessibilityLabel).toBe('Review trade proposal')
-        await act(async () => { review.props.onPress() })
-        expect(renderer.root.findAllByProps({ testID: 'trade-confirm-submit' })).not.toHaveLength(0)
-        expect(renderer.root.findAllByProps({ testID: 'trade-submit' })).toHaveLength(0)
+        await act(async () => { press(review) })
+        expect(findAllByTestId(renderer.root, 'trade-confirm-submit')).not.toHaveLength(0)
+        expect(findAllByTestId(renderer.root, 'trade-submit')).toHaveLength(0)
         expect(mocks.submitMultiTeamTradeComposer).not.toHaveBeenCalled()
 
         await act(async () => {
-            await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress()
+            await press(findByTestId(renderer.root, 'trade-confirm-submit'))
         })
         expect(mocks.submitMultiTeamTradeComposer).toHaveBeenCalledTimes(1)
         await act(async () => { renderer.unmount() })
@@ -434,18 +435,18 @@ describe('propose trade async ownership', () => {
         expect(routes.props.trade.routedItems.map((item: { playerId: string; fromMemberId: string; toMemberId: string }) => [item.playerId, item.fromMemberId, item.toMemberId]))
             .toEqual([['player-a', 'member-a', 'member-b'], ['player-b', 'member-b', 'member-a']])
         const lead = routes.parent!
-        expect(lead.findAllByProps({ testID: 'trade-value' })).not.toHaveLength(0)
-        expect(lead.children.indexOf(routes)).toBeLessThan(lead.children.findIndex(child => typeof child !== 'string' && child.findAllByProps({ testID: 'trade-value' }).length > 0))
+        expect(findAllByTestId(lead, 'trade-value')).not.toHaveLength(0)
+        expect(lead.children.indexOf(routes)).toBeLessThan(lead.children.findIndex(child => typeof child !== 'string' && findAllByTestId(child, 'trade-value').length > 0))
         expect(lead.findAllByType('MultiTeamTradeBuilder' as React.ElementType)).toHaveLength(0)
 
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        const review = renderer.root.findByProps({ testID: 'trade-legality-screen' })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        const review = findByTestId(renderer.root, 'trade-legality-screen')
         const card = review.findByType('TradeCard' as React.ElementType)
         expect(card.props.reviewMode).toBe('propose')
         const content = card.parent!
-        const valueIndex = content.children.findIndex(child => typeof child !== 'string' && child.findAllByProps({ testID: 'trade-value' }).length > 0)
+        const valueIndex = content.children.findIndex(child => typeof child !== 'string' && findAllByTestId(child, 'trade-value').length > 0)
         expect(valueIndex).toBe(content.children.indexOf(card) + 1)
-        expect(review.findAllByProps({ accessibilityLabel: 'Show trade value details' })).toHaveLength(0)
+        expect(findAllByLabel(review, 'Show trade value details')).toHaveLength(0)
         expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
@@ -471,7 +472,7 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
-        expect(renderer.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(disabled)
+        expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(disabled)
         await act(async () => { renderer.unmount() })
     })
 
@@ -489,10 +490,10 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
-        expect(renderer.root.findByProps({ testID: 'trade-add-team' }).props.disabled).toBe(true)
-        const candidate = renderer.root.findByProps({ testID: `trade-participant-${candidateId}` })
+        expect(findByTestId(renderer.root, 'trade-add-team').props.disabled).toBe(true)
+        const candidate = findByTestId(renderer.root, `trade-participant-${candidateId}`)
         expect(candidate.props.disabled).toBe(true)
-        expect(candidate.props.accessibilityState).toEqual({ selected: false, disabled: true })
+        expect(a11yState(candidate)).toEqual({ selected: false, disabled: true })
         await act(async () => { renderer.unmount() })
     })
 
@@ -506,7 +507,7 @@ describe('propose trade async ownership', () => {
         const builder = renderer.root.findByProps({ expirationDays: '3', notes: '' })
         await act(async () => { builder.props.onNotesChange('n'.repeat(length)) })
 
-        expect(renderer.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(disabled)
+        expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(disabled)
         await act(async () => { renderer.unmount() })
     })
 
@@ -520,9 +521,9 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
-        const banner = renderer.root.findByProps({ testID: 'trade-item-limit' })
+        const banner = findByTestId(renderer.root, 'trade-item-limit')
         expect(banner.props.children.props.children).toBe('Trade item limit reached. Remove an item before selecting another.')
-        expect(renderer.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(false)
+        expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 
@@ -536,10 +537,10 @@ describe('propose trade async ownership', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
-        const banner = renderer.root.findByProps({ testID: 'trade-item-limit' })
+        const banner = findByTestId(renderer.root, 'trade-item-limit')
         expect(banner.props.accessibilityRole).toBe('alert')
         expect(banner.props.children.props.children).toBe('This trade has 101 items. Remove 1 to meet the 100-item limit.')
-        expect(renderer.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(true)
+        expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(true)
         await act(async () => { renderer.unmount() })
     })
 
@@ -560,10 +561,10 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockReturnValue(submission.promise)
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        const submit = renderer.root.findByProps({ testID: 'trade-submit' })
+        const submit = findByTestId(renderer.root, 'trade-submit')
         let pending!: Promise<void>
-        await act(async () => { submit.props.onPress(); await Promise.resolve() })
-        await act(async () => { pending = renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress(); await Promise.resolve() })
+        await act(async () => { press(submit); await Promise.resolve() })
+        await act(async () => { pending = press(findByTestId(renderer.root, 'trade-confirm-submit')); await Promise.resolve() })
         await act(async () => { renderer.unmount() })
         await act(async () => { submission.resolve(); await pending })
 
@@ -576,10 +577,10 @@ describe('propose trade async ownership', () => {
         mocks.submitTradeComposer.mockReturnValue(submission.promise)
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        const submit = renderer.root.findByProps({ testID: 'trade-submit' })
+        const submit = findByTestId(renderer.root, 'trade-submit')
         let pending!: Promise<void>
-        await act(async () => { submit.props.onPress(); await Promise.resolve() })
-        await act(async () => { pending = renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress(); await Promise.resolve() })
+        await act(async () => { press(submit); await Promise.resolve() })
+        await act(async () => { pending = press(findByTestId(renderer.root, 'trade-confirm-submit')); await Promise.resolve() })
         mocks.context = {
         online: true,
             current: { id: 'member-c', team_name: 'Team C' },
@@ -640,7 +641,7 @@ describe('unsent trade across a page reload', () => {
         expect(mocks.prefillFromItems).toHaveBeenCalledWith(['member-a', 'member-b'], mocks.tradeItems)
         expect(builder(second).props.notes).toBe('Hold for the deadline')
         expect(builder(second).props.expirationDays).toBe('5')
-        expect(second.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(false)
+        expect(findByTestId(second.root, 'trade-submit').props.disabled).toBe(false)
         await act(async () => { second.unmount() })
         expect(stored.has(draftKey)).toBe(false)
     })
@@ -648,11 +649,11 @@ describe('unsent trade across a page reload', () => {
     it('restores planned drops and incoming placements after a reload', async () => {
         mocks.context.currentLeague.allow_inactive_trades = true
         const first = await mount()
-        await act(async () => first.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+        await act(async () => press(findByTestId(first.root, 'trade-submit')))
         const plan = { taxiPlayerIds: [], irPlayerIds: ['player-b'], dropPlayerIds: ['drop'] }
         await act(async () => first.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0].props.onChange(plan))
         const second = await reload(first)
-        await act(async () => second.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+        await act(async () => press(findByTestId(second.root, 'trade-submit')))
         expect(second.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0].props.value).toEqual(plan)
         await act(async () => second.unmount())
     })
@@ -700,13 +701,13 @@ describe('unsent trade across a page reload', () => {
         mocks.submitTradeComposer.mockReturnValueOnce(submission.promise).mockResolvedValue(undefined)
         const renderer = await mount()
         expect(stored.has(draftKey)).toBe(true)
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
         let pending!: Promise<void>
-        await act(async () => { pending = renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress(); await Promise.resolve() })
+        await act(async () => { pending = press(findByTestId(renderer.root, 'trade-confirm-submit')); await Promise.resolve() })
         expect(stored.has(draftKey)).toBe(false)
         await act(async () => { submission.reject(new Error('Reply lost')); await pending })
         expect(stored.has(draftKey)).toBe(false)
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
         expect(stored.has(draftKey)).toBe(false)
         await act(async () => { renderer.unmount() })
@@ -715,8 +716,8 @@ describe('unsent trade across a page reload', () => {
     it('keeps the copy again after a definite rejection', async () => {
         mocks.submitTradeComposer.mockRejectedValueOnce(new RequestError('No active season found.', { code: 'P0001' }))
         const renderer = await mount()
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
-        await act(async () => { await renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-submit')) })
+        await act(async () => { await press(findByTestId(renderer.root, 'trade-confirm-submit')) })
         expect(stored.has(draftKey)).toBe(true)
         await act(async () => { renderer.unmount() })
     })
@@ -752,17 +753,17 @@ it('defers trade member reads while inactive and reloads once on return', async 
 it('does not send a trade after membership is removed before confirmation', async () => {
     let view!: ReactTestRenderer
     await act(async () => { view = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => view.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+    await act(async () => press(findByTestId(view.root, 'trade-submit')))
     mocks.getLeagueMembers.mockResolvedValue([])
-    await act(async () => view.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress())
+    await act(async () => press(findByTestId(view.root, 'trade-confirm-submit')))
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
     await act(async () => view.unmount())
 })
 it('does not read or send from a confirmation retained while the route is inactive', async () => {
     let view!: ReactTestRenderer
     await act(async () => { view = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => view.root.findByProps({ testID: 'trade-submit' }).props.onPress())
-    const confirm = view.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress
+    await act(async () => press(findByTestId(view.root, 'trade-submit')))
+    const confirm = findByTestId(view.root, 'trade-confirm-submit').props.onPress
     mocks.getLeagueMembers.mockClear()
     activity.active = false; activity.epoch += 1
     await act(async () => confirm())
@@ -788,13 +789,13 @@ const openReview = async () => {
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
     onTestFinished(async () => { await act(async () => screen.unmount()) })
-    await act(async () => { screen.root.findByProps({ testID: 'trade-submit' }).props.onPress() })
+    await act(async () => { press(findByTestId(screen.root, 'trade-submit')) })
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     return {
         screen,
-        status: () => screen.root.findByProps({ testID: 'trade-roster-status' }).findAllByType('Text' as React.ElementType)
+        status: () => textHosts(findByTestId(screen.root, 'trade-roster-status'))
             .map(node => React.Children.toArray(node.props.children).join('')),
-        send: () => screen.root.findByProps({ testID: 'trade-confirm-submit' }),
+        send: () => findByTestId(screen.root, 'trade-confirm-submit'),
     }
 }
 
@@ -808,7 +809,7 @@ it('explains why Send is disabled offline and restores the same proposal on reco
     await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
     expect(review.status()).toEqual(['You’re offline. Reconnect to send.'])
     expect(review.send().props.disabled).toBe(true)
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
     expect(items()).toEqual(original)
 
@@ -828,28 +829,28 @@ it('locks Send and explains the trade deadline at league midnight without leavin
     await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
     expect(review.status()).toEqual(['Trading is closed in this league.'])
     expect(review.send().props.disabled).toBe(true)
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
 })
 
 it('holds a lost-reply retry offline but lets it reuse the request after trading closes', async () => {
     const review = await openReview()
     mocks.submitTradeComposer.mockRejectedValueOnce(new Error('Lost reply'))
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     const first = mocks.submitTradeComposer.mock.calls[0][0]
     mocks.context.online = false
     mocks.context.currentLeague.trade_deadline = '2026-12-16'
     await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
     expect(review.status()).toEqual(['You’re offline. Reconnect to send.'])
     expect(review.send().props.disabled).toBe(true)
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).toHaveBeenCalledTimes(1)
 
     mocks.context.online = true
     await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
     expect(review.status()).toEqual(['Valid roster'])
     expect(review.send().props.disabled).toBe(false)
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer.mock.calls[1][0]).toEqual(first)
 })
 
@@ -862,7 +863,7 @@ it('names an unavailable selection on the open Review instead of checking the ro
     await act(async () => review.screen.update(React.createElement(ProposeTradeScreen)))
     expect(review.status()).toEqual(['Unavailable players or picks', '• Close this review and remove them before you send.'])
     expect(review.send().props.disabled).toBe(true)
-    await act(async () => { await review.send().props.onPress() })
+    await act(async () => { await press(review.send()) })
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
 })
 
@@ -901,11 +902,11 @@ it.each(['editTradeId', 'counterTradeId'])('locks the original two-team counterp
     ])
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-    expect(renderer.root.findAllByProps({ testID: 'trade-participant-member-c' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ testID: 'trade-add-team' })).toHaveLength(0)
-    expect(renderer.root.findAllByProps({ testID: 'trade-remove-participant-member-b' })).toHaveLength(0)
-    const originalTeam = renderer.root.findByProps({ testID: 'trade-participant-member-b' })
-    expect(originalTeam.props.accessibilityState.selected).toBe(true)
+    expect(findAllByTestId(renderer.root, 'trade-participant-member-c')).toHaveLength(0)
+    expect(findAllByTestId(renderer.root, 'trade-add-team')).toHaveLength(0)
+    expect(findAllByTestId(renderer.root, 'trade-remove-participant-member-b')).toHaveLength(0)
+    const originalTeam = findByTestId(renderer.root, 'trade-participant-member-b')
+    expect(a11yState(originalTeam).selected).toBe(true)
     await act(async () => { renderer.unmount() })
 })
 
@@ -921,7 +922,7 @@ it.each(['two', 'multi'])('prunes removed placements and offered drops before th
     )
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => screen.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+    await act(async () => press(findByTestId(screen.root, 'trade-submit')))
     const editor = () => screen.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0]
     await act(async () => editor().props.onChange({ taxiPlayerIds: ['incoming-taxi'], irPlayerIds: ['incoming-ir', 'player-b'], dropPlayerIds: ['drop', 'keep-drop', 'not-mine'] }))
     mocks.tradeItems = mocks.tradeItems.filter(item => item.kind !== 'player' || !['incoming-taxi', 'incoming-ir'].includes(item.playerId))
@@ -929,7 +930,7 @@ it.each(['two', 'multi'])('prunes removed placements and offered drops before th
     await act(async () => screen.update(React.createElement(ProposeTradeScreen)))
     const expected = { taxiPlayerIds: [], irPlayerIds: ['player-b'], dropPlayerIds: ['keep-drop'] }
     expect(editor().props.value).toEqual(expected)
-    await act(async () => screen.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress())
+    await act(async () => press(findByTestId(screen.root, 'trade-confirm-submit')))
     const send = form === 'multi' ? mocks.submitMultiTeamTradeComposer : mocks.submitTradeComposer
     expect(send).toHaveBeenCalledOnce()
     const input = send.mock.calls[0][0]
@@ -960,9 +961,9 @@ it.each(['edit', 'counter'])('prefills and submits the actor roster plan in %s m
     try {
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)) })
         const expected = { taxiPlayerIds: ['incoming-taxi'], irPlayerIds: ['incoming-ir'], dropPlayerIds: ['keep-drop'], rosterMoves: [] }
-        await act(async () => renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+        await act(async () => press(findByTestId(renderer.root, 'trade-submit')))
         expect(renderer.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0].props.value).toEqual(expected)
-        await act(async () => renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress())
+        await act(async () => press(findByTestId(renderer.root, 'trade-confirm-submit')))
         expect(mocks.submitTradeComposer.mock.calls[0][0].payload.rosterPlan).toEqual(expected)
     } finally { await act(async () => renderer?.unmount()) }
 })
@@ -972,8 +973,8 @@ it('keeps the draft when SQL reports an ineligible taxi player', async () => {
     mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: false, roster: [], reasons: [reason], error: reason.message }])
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => renderer.root.findByProps({ testID: 'trade-submit' }).props.onPress())
-    await act(async () => renderer.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress())
+    await act(async () => press(findByTestId(renderer.root, 'trade-submit')))
+    await act(async () => press(findByTestId(renderer.root, 'trade-confirm-submit')))
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
     expect(renderer.root.findByType('TradeRosterPlanEditor' as React.ElementType).props.preview.reasons).toEqual([reason])
     await act(async () => renderer.unmount())
@@ -983,14 +984,14 @@ it('waits for SQL to approve the viewer roster and preserves selected drops', as
     mocks.preview.mockResolvedValue([{ memberId: 'member-b', legal: false, error: 'Team B is full.', reasons: [] }])
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => screen.root.findByProps({ testID: 'trade-submit' }).props.onPress())
-    const send = () => screen.root.findByProps({ testID: 'trade-confirm-submit' })
+    await act(async () => press(findByTestId(screen.root, 'trade-submit')))
+    const send = () => findByTestId(screen.root, 'trade-confirm-submit')
     await act(async () => screen.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0].props.onChange({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['drop'] }))
-    await act(async () => send().props.onPress())
+    await act(async () => press(send()))
     expect(mocks.submitTradeComposer).not.toHaveBeenCalled()
     expect(screen.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)[0].props.value.dropPlayerIds).toEqual(['drop'])
     mocks.preview.mockResolvedValue([{ memberId: 'member-a', legal: true, error: null, reasons: [] }])
-    await act(async () => send().props.onPress())
+    await act(async () => press(send()))
     expect(mocks.submitTradeComposer.mock.calls[0][0].payload.rosterPlan.dropPlayerIds).toEqual(['drop'])
     await act(async () => screen.unmount())
 })
@@ -1002,12 +1003,12 @@ it('shows only the viewer roster and permits sending when the other team needs r
     ])
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    await act(async () => screen.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+    await act(async () => press(findByTestId(screen.root, 'trade-submit')))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 220)) })
     expect(screen.root.findAllByType('TradeRosterPlanEditor' as React.ElementType)).toHaveLength(1)
     expect(JSON.stringify(screen.toJSON())).not.toContain('will need to make room to accept')
-    expect(screen.root.findByProps({ testID: 'trade-confirm-submit' }).props.disabled).toBe(false)
-    await act(async () => screen.root.findByProps({ testID: 'trade-confirm-submit' }).props.onPress())
+    expect(findByTestId(screen.root, 'trade-confirm-submit').props.disabled).toBe(false)
+    await act(async () => press(findByTestId(screen.root, 'trade-confirm-submit')))
     expect(mocks.submitTradeComposer).toHaveBeenCalledTimes(1)
     await act(async () => screen.unmount())
 })
@@ -1016,8 +1017,7 @@ it('shows only the viewer roster and permits sending when the other team needs r
 it.each(['builder', 'review'])('shows the estimate as unavailable rather than updating while the %s is offline', async step => {
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    const value = () => screen.root.findByProps({ testID: 'trade-value' })
-        .findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
+    const value = () => textHosts(findByTestId(screen.root, 'trade-value')).map(node => node.props.children).join(' ')
     const setOnline = async (online: boolean) => {
         mocks.context.online = online
         activity.active = online
@@ -1025,7 +1025,7 @@ it.each(['builder', 'review'])('shows the estimate as unavailable rather than up
         await act(async () => screen.update(React.createElement(ProposeTradeScreen)))
     }
     try {
-        if (step === 'review') await act(async () => screen.root.findByProps({ testID: 'trade-submit' }).props.onPress())
+        if (step === 'review') await act(async () => press(findByTestId(screen.root, 'trade-submit')))
         await setOnline(false)
         expect(value()).toMatch(/unavailable offline/i)
         expect(value()).not.toMatch(/updating|retry/i)
@@ -1038,7 +1038,7 @@ it('reopens the saved trade editor offline without fetching members or enabling 
     mocks.params = {}
     let screen!: ReactTestRenderer
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    expect(screen.root.findByProps({ testID: 'trade-participant-member-b' })).toBeTruthy()
+    expect(findByTestId(screen.root, 'trade-participant-member-b')).toBeTruthy()
     await act(async () => screen.unmount())
     mocks.getLeagueMembers.mockClear()
     mocks.getCurrentSeasonId.mockClear()
@@ -1047,14 +1047,14 @@ it('reopens the saved trade editor offline without fetching members or enabling 
     activity.epoch += 1
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
     try {
-        expect(screen.root.findByProps({ testID: 'trade-participant-member-b' })).toBeTruthy()
-        expect(screen.root.findByProps({ testID: 'trade-submit' }).props.disabled).toBe(true)
+        expect(findByTestId(screen.root, 'trade-participant-member-b')).toBeTruthy()
+        expect(findByTestId(screen.root, 'trade-submit').props.disabled).toBe(true)
         expect(mocks.getLeagueMembers).not.toHaveBeenCalled()
         expect(mocks.getCurrentSeasonId).not.toHaveBeenCalled()
     } finally { await act(async () => screen.unmount()) }
     mocks.userId = 'another-user'
     await act(async () => { screen = create(React.createElement(ProposeTradeScreen)) })
-    try { expect(screen.root.findAllByProps({ testID: 'trade-participant-member-b' })).toHaveLength(0) }
+    try { expect(findAllByTestId(screen.root, 'trade-participant-member-b')).toHaveLength(0) }
     finally { await act(async () => screen.unmount()) }
 })
 
@@ -1070,9 +1070,9 @@ describe('trade partners', () => {
     it('turns a two-team trade into a three-team trade when a team is added', async () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
-        expect(renderer.root.findAllByProps({ testID: 'trade-participant-member-b' })[0].props.accessibilityState.selected).toBe(true)
+        expect(a11yState(findAllByTestId(renderer.root, 'trade-participant-member-b')[0]).selected).toBe(true)
         mocks.setParticipantIds.mockClear()
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-participant-member-c' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-participant-member-c')) })
         expect(mocks.setParticipantIds).toHaveBeenLastCalledWith(['member-a', 'member-b', 'member-c'])
         await act(async () => { renderer.unmount() })
     })
@@ -1083,7 +1083,7 @@ describe('trade partners', () => {
         let renderer!: ReactTestRenderer
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
         mocks.setParticipantIds.mockClear()
-        await act(async () => { renderer.root.findByProps({ testID: 'trade-remove-participant-member-c' }).props.onPress() })
+        await act(async () => { press(findByTestId(renderer.root, 'trade-remove-participant-member-c')) })
         expect(mocks.setParticipantIds).toHaveBeenLastCalledWith(['member-a', 'member-b'])
         await act(async () => { renderer.unmount() })
     })

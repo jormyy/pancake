@@ -27,7 +27,6 @@ import { rosterLocation } from '@/lib/roster-capacity'
 import { MotionPressable, MotionView } from '@/components/Motion'
 
 export const ROSTER_SLOT_TAG_WIDTH = controlSize.minTouch
-export const rosterActionDisabledStyle = { opacity: 0.5 }
 
 export function RosterSlotTag({ slotType }: { slotType: string }) {
     const color = slotColor(slotType)
