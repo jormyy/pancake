@@ -1,0 +1,18 @@
+.wrap { composes: view from '../ui/base.module.css'; flex-shrink: 0; }
+
+.badge {
+    composes: view from '../ui/base.module.css';
+    position: absolute;
+    right: calc(-1 * var(--pancake-space-xs));
+    top: calc(-1 * var(--pancake-space-xs));
+    align-items: center;
+    justify-content: center;
+    background-color: var(--pancake-warning-dark);
+    pointer-events: none;
+}
+
+.cake {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+}

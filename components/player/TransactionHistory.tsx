@@ -1,10 +1,9 @@
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
-import { View, Text, Pressable, StyleSheet } from 'react-native'
 import { useRef, useState } from 'react'
 import { getPlayerTransactionHistory } from '@/lib/players'
 import type { TransactionHistoryEntry } from '@/lib/players'
-import { colors, fontWeight, spacing, radii, table, textStyles, typeScale } from '@/constants/tokens'
+import styles from './TransactionHistory.module.css'
 
 const PAGE_SIZE = 20
 
@@ -69,57 +68,30 @@ export function TransactionHistory({ playerId, leagueId, transactions: initial, 
 
     if (current.transactions.length === 0) {
         return (
-            <View style={styles.section}>
-                {showHeading ? <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>League History</Text> : null}
-                <Text style={styles.noData}>No transactions yet.</Text>
-            </View>
+            <div className={styles.section}>
+                {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>League History</span> : null}
+                <span className={styles.noData}>No transactions yet.</span>
+            </div>
         )
     }
 
     return (
-        <View style={styles.section}>
-            {showHeading ? <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>League History</Text> : null}
+        <div className={styles.section}>
+            {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>League History</span> : null}
             {current.transactions.map((tx) => (
-                <View key={tx.id} style={styles.row}>
-                    <View style={styles.left}>
-                        <Text style={styles.label}>{tx.label}</Text>
-                        <Text style={styles.team}>{tx.teamName}</Text>
-                    </View>
-                    <Text style={styles.date}>{formatLeagueDateTime(tx.occurredAt, timezone)}</Text>
-                </View>
+                <div key={tx.id} className={styles.row}>
+                    <div className={styles.left}>
+                        <span className={styles.label}>{tx.label}</span>
+                        <span className={styles.team}>{tx.teamName}</span>
+                    </div>
+                    <span className={styles.date}>{formatLeagueDateTime(tx.occurredAt, timezone)}</span>
+                </div>
             ))}
             {current.hasMore && (
-                <Pressable style={styles.loadMore} onPress={loadMore} disabled={current.loading}>
-                    <Text style={styles.loadMoreText}>Load More</Text>
-                </Pressable>
+                <button type="button" className={styles.loadMore} onClick={loadMore} disabled={current.loading}>
+                    <span className={styles.loadMoreText}>Load More</span>
+                </button>
             )}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    section: { gap: spacing.sm },
-    noData: { ...textStyles.body, color: colors.textPlaceholder },
-
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        gap: spacing.lg,
-        minHeight: table.rowHeight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    left: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    label: { ...textStyles.rowTitle },
-    team: { ...textStyles.meta },
-    date: { ...textStyles.meta, color: colors.textPlaceholder },
-
-    loadMore: {
-        alignItems: 'center',
-        paddingVertical: spacing.lg,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-    },
-    loadMoreText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-})

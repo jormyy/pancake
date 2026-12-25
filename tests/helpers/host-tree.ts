@@ -40,3 +40,19 @@ export const pressables = (root: ReactTestInstance) =>
     root.findAll(node => node.type === ('Pressable' as React.ElementType) || node.type === ('button' as React.ElementType))
 /** Presses a target from `pressables`, whichever handler it has. */
 export const press = (node: ReactTestInstance) => (node.props.onPress ?? node.props.onClick)()
+
+/** React Native's accessibilityState, or the same keys read back from a DOM host's aria attributes. */
+export function a11yState(node: ReactTestInstance): Record<string, unknown> | undefined {
+    if (node.props.accessibilityState) return node.props.accessibilityState
+    const state: Record<string, unknown> = {
+        selected: node.props['aria-selected'] ?? node.props['aria-pressed'],
+        disabled: node.props.disabled ?? node.props['aria-disabled'],
+        expanded: node.props['aria-expanded'],
+        checked: node.props['aria-checked'],
+        busy: node.props['aria-busy'],
+    }
+    for (const key of Object.keys(state)) if (state[key] === undefined) delete state[key]
+    return Object.keys(state).length ? state : undefined
+}
+/** React Native's accessibilityHint, or react-native-web's aria-description. */
+export const hintOf = (node: ReactTestInstance): unknown => node.props.accessibilityHint ?? node.props['aria-description']

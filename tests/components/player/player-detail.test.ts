@@ -9,7 +9,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByTestId, findByTestId, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('react-native', () => ({
@@ -127,7 +127,7 @@ describe('player decision summary', () => {
         expect(findAllByTestId(screen.root, 'player-rank-control')).toHaveLength(0)
         expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
         expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
-        expect(screen.root.findByProps({ accessibilityLabel: 'Player A' }).props.numberOfLines).toBeUndefined()
+        expect(findByLabel(screen.root, 'Player A').props.numberOfLines).toBeUndefined()
     })
 
     it('reserves a fixed action slot from the first frame and takes its label from props', async () => {
@@ -136,7 +136,7 @@ describe('player decision summary', () => {
         const slot = () => findByTestId(screen.root, 'player-action-slot')
         const initialStyle = slot().props.style
         expect(slot().props['aria-busy']).toBe(true)
-        expect(slot().findAllByType(type('View')).length).toBeGreaterThan(0)
+        expect(slot().findAllByType(type('div')).length).toBeGreaterThan(0)
         const onPress = vi.fn()
         for (const busy of [false, true, false]) {
             await act(async () => screen.update(React.createElement(PlayerHeader, {
@@ -197,7 +197,7 @@ describe('player decision summary', () => {
             leagueActive: true, locks,
         }))
         const line = findByTestId(screen.root, 'player-position-line')
-        expect(line.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
+        expect(findAllByLabel(line, 'Locked by a pending trade')).toHaveLength(1)
     })
 
     it('keeps ten decision stats, with fantasy points first and one season control', async () => {
@@ -205,9 +205,9 @@ describe('player decision summary', () => {
             averages, seasonYear: 2027, avgFantasyPoints: 42.3, columns: 5,
             seasonControl: React.createElement(WebSeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }),
         }))
-        const cells = screen.root.findAll(node => node.props.accessible === true)
+        const cells = screen.root.findAll(node => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('cell'))
         expect(cells).toHaveLength(10)
-        expect(cells[0].props.accessibilityLabel).toBe('42.3 fantasy points per game')
+        expect(labelOf(cells[0])).toBe('42.3 fantasy points per game')
         for (const value of ['FP/G', 'GP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'TO']) expect(text()).toContain(value)
         expect(text()).not.toContain('FG%')
         expect(text()).not.toContain('double-double')
@@ -232,7 +232,7 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(text()).toContain('DNP')
     expect(text()).not.toContain('99')
     const more = pressables(screen.root)[0]
-    await act(async () => more.props.onPress())
+    await act(async () => press(more))
     expect(onLoadMore).toHaveBeenCalledOnce()
     await act(async () => screen.update(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
@@ -250,7 +250,7 @@ it('keeps failed recent games recoverable and distinguishes empty and completed 
     await render(React.createElement(GameLogTable, { ...props, error: 'Read failed' }))
     expect(text()).toContain('Recent games unavailable.')
     expect(text()).not.toContain('No games available.')
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Retry recent games' }).props.onPress())
+    await act(async () => press(findByLabel(screen.root, 'Retry recent games')))
     expect(onRetry).toHaveBeenCalledOnce()
     await act(async () => screen.update(React.createElement(GameLogTable, { ...props, loading: true })))
     expect(text()).toContain('Loading recent games…')
@@ -291,10 +291,10 @@ it('opens the moved rank explanation on press only', async () => {
     await render(React.createElement(DynastyRankControl, { player: headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-10-27T23:00:00Z' }) }))
     const control = findByTestId(screen.root, 'player-rank-control')
     expect(control.props.onFocus).toBeUndefined()
-    expect(control.props.accessibilityLabel).toBe('Dynasty rank #12')
-    expect(control.props.accessibilityHint).toContain('Pancake does not compute it.')
+    expect(labelOf(control)).toBe('Dynasty rank #12')
+    expect(hintOf(control)).toContain('Pancake does not compute it.')
     expect(screen.root.findByType(type('Sheet')).props.visible).toBe(false)
-    await act(async () => { control.props.onPress() })
+    await act(async () => { press(control) })
     expect(screen.root.findByType(type('Sheet')).props.visible).toBe(true)
 })
 

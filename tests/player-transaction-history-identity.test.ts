@@ -1,9 +1,9 @@
 import React from 'react'
-import { Pressable, Text } from 'react-native'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { describe, expect, it, vi } from 'vitest'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
 import type { TransactionHistoryEntry } from '@/lib/players'
+import { press, pressables, textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const getPlayerTransactionHistory = vi.hoisted(() => vi.fn())
@@ -48,15 +48,15 @@ describe('player transaction history identity', () => {
                 playerId: 'player-a', leagueId: 'league-a', transactions: page('Alpha'),
             }))
         })
-        const loadMore = renderer.root.findByType(Pressable)
-        await act(async () => { void loadMore.props.onPress(); await Promise.resolve() })
+        const loadMore = pressables(renderer.root)[0]
+        await act(async () => { void press(loadMore); await Promise.resolve() })
 
         await act(async () => {
             renderer.update(React.createElement(TransactionHistory, {
                 playerId: 'player-b', leagueId: 'league-b', transactions: [transaction('bravo', 'Bravo')],
             }))
         })
-        const visibleText = () => renderer.root.findAllByType(Text).map((node) => node.props.children).flat().join(' ')
+        const visibleText = () => textHosts(renderer.root).map((node) => node.props.children).flat().join(' ')
         expect(visibleText()).toContain('Bravo')
         expect(visibleText()).not.toContain('Alpha')
 

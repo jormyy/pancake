@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { writeSavedPlayersCache } from '@/lib/saved-players'
 import { headerPlayer, memberTransactionState } from '../../helpers/fixtures'
+import { a11yState, findByLabel, press } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({
     params: { id: 'player' },
@@ -77,24 +78,24 @@ afterEach(async () => {
 it('saves and unsaves the player from the profile header', async () => {
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
 
-    const save = () => screen!.root.findByProps({ accessibilityLabel: 'Save Player A to saved list' })
-    expect(save().props.accessibilityState).toEqual({ selected: false, disabled: false })
+    const save = () => findByLabel(screen!.root, 'Save Player A to saved list')
+    expect(a11yState(save())).toEqual({ selected: false, disabled: false })
 
-    await act(async () => { save().props.onPress() })
+    await act(async () => { press(save()) })
     expect(savedApi.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'player', true)
-    expect(screen!.root.findByProps({ accessibilityLabel: 'Remove Player A from saved list' }).props.accessibilityState).toEqual({ selected: true, disabled: false })
+    expect(a11yState(findByLabel(screen!.root, 'Remove Player A from saved list'))).toEqual({ selected: true, disabled: false })
 
-    const unsave = () => screen!.root.findByProps({ accessibilityLabel: 'Remove Player A from saved list' })
-    await act(async () => { unsave().props.onPress() })
+    const unsave = () => findByLabel(screen!.root, 'Remove Player A from saved list')
+    await act(async () => { press(unsave()) })
     expect(savedApi.setPlayerSaved).toHaveBeenLastCalledWith('league', 'player', false)
-    expect(save().props.accessibilityState).toEqual({ selected: false, disabled: false })
+    expect(a11yState(save())).toEqual({ selected: false, disabled: false })
 })
 
 it('disables the profile save control while offline', async () => {
     state.online = false
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
 
-    expect(screen!.root.findByProps({ accessibilityLabel: 'Save Player A to saved list' }).props.accessibilityState).toEqual({ selected: false, disabled: true })
+    expect(a11yState(findByLabel(screen!.root, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: true })
     expect(savedApi.fetchSavedPlayerIds).not.toHaveBeenCalled()
 })
 
@@ -102,7 +103,7 @@ it('keeps the player unsaved and shows the error when saving fails', async () =>
     savedApi.setPlayerSaved.mockRejectedValueOnce(new Error('Network failed'))
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
 
-    await act(async () => { screen!.root.findByProps({ accessibilityLabel: 'Save Player A to saved list' }).props.onPress() })
-    expect(screen!.root.findByProps({ accessibilityLabel: 'Save Player A to saved list' }).props.accessibilityState).toEqual({ selected: false, disabled: false })
-    expect(screen!.root.findByProps({ accessibilityRole: 'alert' }).props.children).toBe('Network failed')
+    await act(async () => { press(findByLabel(screen!.root, 'Save Player A to saved list')) })
+    expect(a11yState(findByLabel(screen!.root, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: false })
+    expect(screen!.root.find(node => node.props.role === 'alert' || node.props.accessibilityRole === 'alert').props.children).toBe('Network failed')
 })
