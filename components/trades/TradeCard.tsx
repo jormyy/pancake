@@ -6,10 +6,10 @@ import { Badge } from '@/components/ui/Badge'
 import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { tradePickContext, tradePickSpokenLabel, type TradePickContext } from '@/lib/trade-pick-label'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
-import { View, Text, StyleSheet } from 'react-native'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import { useRouter } from '@/lib/navigation'
-import { TRADE_STATUS_COLORS, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { TRADE_STATUS_COLORS } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import type { Trade, TradeItem, TradeRosterPlan } from '@/lib/trades'
 import { MotionPressable } from '@/components/Motion'
 
@@ -19,6 +19,7 @@ import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/
 import { canUndoAcceptance, needsMemberAcceptance, tradeDisplayPerspective } from '@/lib/trade-perspective'
 import type { TradeVetoMode } from '@/types/app'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
+import styles from './TradeCard.module.css'
 
 const STATUS_LABELS: Record<string, string> = {
     pending: 'Pending',
@@ -120,46 +121,44 @@ function TradeItemLine({ item, showContext = true, pickContext, onOpen }: { item
     if (item.kind === 'player') {
         const positions = playerEligiblePositions(item)
         return (
-            <View style={styles.assetRow}>
+            <div className={styles.assetRow}>
                 <TradePlayerLink compact name={item.playerName} nbaId={item.nbaId} team={item.nbaTeam} positions={positions}
                     playerId={item.playerId} yearsExp={item.yearsExp} careerGames={item.careerGames} injuryStatus={item.injuryStatus}
-                    metadata={item.toTaxi ? <Text style={styles.assetMeta}>To taxi</Text> : null}
+                    metadata={item.toTaxi ? <span className={styles.assetMeta}>To taxi</span> : null}
                     stats={showContext ? playerSeasonContextText(item) : undefined} />
-            </View>
+            </div>
         )
     }
-    const Row = onOpen ? MotionPressable : View
-    const details = onOpen ? { onPress: onOpen, accessibilityRole: 'button' as const, accessibilityLabel: `Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}` } : {}
-    if (item.kind === 'faab') {
-        return (
-            <Row {...details} style={[styles.assetRow, onOpen && styles.assetLink]}>
-                <View style={styles.assetIcon}><Text style={styles.assetIconText}>$</Text></View>
-                <Text style={styles.assetName} numberOfLines={1}>${item.amount} FAAB</Text>
-            </Row>
-        )
-    }
+    const content = item.kind === 'faab' ? <>
+        <div className={styles.assetIcon}><span className={styles.assetIconText}>$</span></div>
+        <span className={styles.assetName}>${item.amount} FAAB</span>
+    </> : <>
+        <div className={styles.assetIcon}><span className={styles.assetIconText}>R{item.round}</span></div>
+        <div className={styles.assetCopy}>
+            <TradePickLabel pick={item} context={pickContext} showDirection={false} />
+        </div>
+    </>
+    if (!onOpen) return <div className={styles.assetRow}>{content}</div>
     return (
-        <Row {...details} style={[styles.assetRow, onOpen && styles.assetLink]}>
-            <View style={styles.assetIcon}><Text style={styles.assetIconText}>R{item.round}</Text></View>
-            <View style={styles.assetCopy}>
-                <TradePickLabel pick={item} context={pickContext} showDirection={false} />
-            </View>
-        </Row>
+        <MotionPressable onPress={onOpen} className={cx(styles.assetRow, styles.assetLink)}
+            accessibilityLabel={`Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}`}>
+            {content}
+        </MotionPressable>
     )
 }
 
 export function AssetList({ items, label, showContext = true, stacked = false, pickContext, onOpen }: { items: TradeItem[]; label: string; showContext?: boolean; stacked?: boolean; pickContext?: TradePickContext; onOpen?: () => void }) {
     return (
-        <View style={[styles.assetBlock, stacked && styles.stackedAssetBlock]}>
-            <Text style={styles.assetLabel} numberOfLines={1}>{label}</Text>
+        <div className={cx(styles.assetBlock, stacked && styles.stackedAssetBlock)}>
+            <span className={styles.assetLabel}>{label}</span>
             {items.length === 0 ? (
-                <Text style={styles.assetEmpty}>Nothing</Text>
+                <span className={styles.assetEmpty}>Nothing</span>
             ) : (
                 orderTradeAssets(items).map((item, index) => (
                     <TradeItemLine key={tradeItemKey(item, index)} item={item} showContext={showContext} pickContext={pickContext} onOpen={onOpen} />
                 ))
             )}
-        </View>
+        </div>
     )
 }
 
@@ -269,22 +268,26 @@ export function TradeActionButtons({
     if (buttons.length === 0) return null
     const shared = buttons.length > 1 && buttons.some((button) => button.key === 'undo-acceptance')
     return (
-        <View style={[styles.actions, shared && styles.actionsShared]}>
-            {buttons.map((button) => (
-                <MotionPressable
-                    key={button.key}
-                    style={[styles.actionBtn, shared && styles.actionBtnShared, shared && button.key !== 'undo-acceptance' && styles.actionBtnFixed, button.primary ? styles.actionBtnPrimary : styles.actionBtnSecondary, button.key === 'accept' && actions.acceptDisabled && styles.actionBtnDisabled]}
-                    onPress={button.onPress}
-                    disabled={actions.acting || button.key === 'accept' && actions.acceptDisabled}
-                    accessibilityRole="button"
-                    accessibilityLabel={button.a11y}
-                    accessibilityState={{ disabled: actions.acting || button.key === 'accept' && actions.acceptDisabled }}
-                    {...ids(button.key)}
-                >
-                    <Text style={[button.primary ? styles.actionTextPrimary : styles.actionTextSecondary, button.key === 'accept' && actions.acceptDisabled && styles.actionTextDisabled, shared && styles.actionTextShared]} numberOfLines={shared && button.key === 'undo-acceptance' ? 2 : 1}>{button.label}</Text>
-                </MotionPressable>
-            ))}
-        </View>
+        <div className={cx(styles.actions, shared && styles.actionsShared)}>
+            {buttons.map((button) => {
+                const acceptBlocked = button.key === 'accept' && actions.acceptDisabled
+                const twoLines = shared && button.key === 'undo-acceptance'
+                return (
+                    <MotionPressable
+                        key={button.key}
+                        className={cx(styles.actionBtn, shared && styles.actionBtnShared, shared && button.key !== 'undo-acceptance' && styles.actionBtnFixed,
+                            button.primary ? styles.actionBtnPrimary : styles.actionBtnSecondary, acceptBlocked && styles.actionBtnDisabled)}
+                        onPress={button.onPress}
+                        disabled={actions.acting || acceptBlocked}
+                        accessibilityLabel={button.a11y}
+                        {...ids(button.key)}
+                    >
+                        <span className={cx(button.primary ? styles.actionTextPrimary : styles.actionTextSecondary, acceptBlocked && styles.actionTextDisabled,
+                            shared && styles.actionTextShared, twoLines ? styles.twoLines : styles.oneLine)}>{button.label}</span>
+                    </MotionPressable>
+                )
+            })}
+        </div>
     )
 }
 
@@ -339,58 +342,55 @@ export function TradeCard({
 
     const summary = (
         <>
-            {model.meta.length > 0 ? <Text style={styles.meta} numberOfLines={2}>{model.meta.join(' · ')}</Text> : null}
+            {model.meta.length > 0 ? <span className={cx(styles.meta, styles.twoLines)}>{model.meta.join(' · ')}</span> : null}
             {reviewMode === 'propose' ? <TradeRouteOverview trade={trade} myMemberId={myMemberId} /> : (
-                <View style={[styles.sides, tab === 'history' && styles.sidesStacked]}>
+                <div className={cx(styles.sides, tab === 'history' && styles.sidesStacked)}>
                     <AssetList onOpen={onOpen} items={model.receives} label={model.receiveLabel} pickContext={pickContext} stacked={tab === 'history'} showContext={tab !== 'history' && !brief && !trade.isMultiTeam} />
                     <AssetList onOpen={onOpen} items={model.gives} label={model.giveLabel} pickContext={pickContext} stacked={tab === 'history'} showContext={tab !== 'history' && !brief && !trade.isMultiTeam} />
-                </View>
+                </div>
             )}
         </>
     )
     const note = trade.notes && !brief ? trade.notes : null
     const footer = note || onOpen ? (
-        <View style={styles.footer}>
-            {note ? <Text style={styles.notes} numberOfLines={1}>“{note}”</Text> : null}
+        <div className={styles.footer}>
+            {note ? <span className={styles.notes}>“{note}”</span> : null}
             {onOpen ? (
                 <MotionPressable
-                    style={[styles.linkButton, styles.footerLink]}
+                    className={cx(styles.linkButton, styles.footerLink)}
                     onPress={onOpen}
-                    accessibilityRole="button"
                     accessibilityLabel={`Show details of trade with ${model.opponentName}`}
                     accessibilityState={{ selected }}
                     testID={`trade-details-${trade.id}`}
                     id={`trade-details-${trade.id}`}
                 >
-                    <Text style={styles.linkButtonText} numberOfLines={1}>Details</Text>
+                    <span className={styles.linkButtonText}>Details</span>
                 </MotionPressable>
             ) : null}
-        </View>
+        </div>
     ) : null
 
     return (
-        <View style={[styles.card, embedded && styles.cardEmbedded, selected && !embedded && styles.cardSelected]} testID={reviewMode ? 'trade-review-card' : undefined}>
+        <div className={cx(styles.card, embedded && styles.cardEmbedded, selected && !embedded && styles.cardSelected)} data-testid={reviewMode ? 'trade-review-card' : undefined}>
             <PendingMutationBadge rowId={trade.id} />
-            <View style={styles.cardHeader}>
-                <Text style={styles.cardOpponent} numberOfLines={1}>{model.opponentName}</Text>
-                <View style={styles.cardHeaderControls}>
+            <div className={styles.cardHeader}>
+                <span className={styles.cardOpponent}>{model.opponentName}</span>
+                <div className={styles.cardHeaderControls}>
                     {!reviewMode ? <MotionPressable
-                        style={[styles.linkButton, acting && styles.linkButtonDisabled]}
+                        className={styles.linkButton}
                         onPress={onAnalyze}
                         disabled={acting}
-                        accessibilityRole="button"
                         accessibilityLabel={`Revalue trade from ${trade.proposerTeamName} with current inputs`}
-                        accessibilityState={{ disabled: acting }}
                         testID={`trade-analyze-${trade.id}`}
                         id={`trade-analyze-${trade.id}`}
                     >
-                        <Text style={styles.linkButtonText} numberOfLines={1}>Revalue</Text>
+                        <span className={styles.linkButtonText}>Revalue</span>
                     </MotionPressable> : null}
                     {reviewMode === 'propose' || trade.status !== 'pending' || model.isProposer || tab !== 'offers' ? <StatusChip model={model} /> : null}
-                </View>
-            </View>
+                </div>
+            </div>
 
-            <View style={styles.summary}>{summary}</View>
+            <div className={styles.summary}>{summary}</div>
             {footer}
 
             {!reviewMode ? <SavedTradeEstimate trade={trade} myMemberId={myMemberId} /> : null}
@@ -401,86 +401,6 @@ export function TradeCard({
                 actions={{ acting: acting || decisionsDisabled, reviewBeforeAccept: Boolean(onOpen), onAccept, onReject, onVeto, onWithdraw, onUndoAcceptance }}
                 withTestIds
             /> : null}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    card: {
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        backgroundColor: colors.bgCard,
-        gap: spacing.sm,
-    },
-    cardSelected: { borderColor: colors.primary, borderWidth: 1.5 },
-    cardEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
-    cardHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-    },
-    cardOpponent: { ...textStyles.rowTitle, ...typeScale.title, flex: 1, minWidth: 0 },
-    cardHeaderControls: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
-    linkButton: {
-        flexShrink: 0,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    linkButtonDisabled: { opacity: 0.5 },
-    linkButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
-    summary: { gap: spacing.sm },
-    meta: { ...textStyles.meta },
-    sides: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-    sidesStacked: { flexDirection: 'column', flexWrap: 'nowrap', gap: spacing.sm },
-    assetBlock: { flexGrow: 1, flexBasis: 200, minWidth: 0, gap: spacing.xxs },
-    stackedAssetBlock: { flexGrow: 0, flexBasis: 'auto' },
-    assetLabel: { ...textStyles.sectionLabel },
-    assetEmpty: { ...textStyles.meta, color: colors.textPlaceholder },
-    assetRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 32 },
-    assetLink: { minHeight: controlSize.minTouch, borderRadius: radii.sm },
-    assetCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    assetName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    assetMeta: { ...typeScale.caption, color: colors.textMuted },
-    assetIcon: {
-        flexShrink: 0,
-        width: 28,
-        height: 28,
-        borderRadius: radii.full,
-        backgroundColor: colors.bgMuted,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    assetIconText: { ...typeScale.micro, fontWeight: fontWeight.extrabold, color: colors.textSecondary },
-    footer: { alignItems: 'flex-start', gap: spacing.xxs },
-    footerLink: { paddingHorizontal: spacing.none, minWidth: controlSize.minTouch, alignItems: 'flex-start' },
-    notes: { ...textStyles.meta, fontStyle: 'italic', color: colors.textSecondary, alignSelf: 'stretch', minWidth: 0 },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-    actionBtn: {
-        flexShrink: 0,
-        minHeight: controlSize.minTouch,
-        minWidth: 96,
-        paddingHorizontal: spacing.xl,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    actionsShared: { flexWrap: 'nowrap', gap: spacing.sm },
-    actionBtnShared: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto', minWidth: 0, paddingHorizontal: spacing.md, paddingVertical: spacing.xs },
-    actionBtnFixed: { flexShrink: 0 },
-    actionTextShared: { textAlign: 'center' },
-    actionBtnDisabled: { backgroundColor: colors.bgMuted },
-    actionTextDisabled: { color: colors.textDisabled },
-    actionBtnPrimary: { backgroundColor: colors.primary },
-    actionBtnSecondary: { backgroundColor: colors.bgCard, borderWidth: 1, borderColor: colors.border },
-    actionTextPrimary: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
-    actionTextSecondary: { ...typeScale.row, color: colors.textSecondary, fontWeight: fontWeight.semibold },
-})

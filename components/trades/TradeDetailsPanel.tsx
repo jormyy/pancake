@@ -1,6 +1,5 @@
 import { formatLeagueDateTime } from '@/lib/timezone'
 import { useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import { useLeagueContext } from '@/contexts/league-context'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
@@ -19,7 +18,8 @@ import {
     type TradeCardActions,
     type TradeCardContext,
 } from '@/components/trades/TradeCard'
-import { colors, fontWeight, foundation, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { spacing } from '@/constants/tokens'
+import styles from './TradeDetailsPanel.module.css'
 
 export function TradeDetailsPanel({
     context,
@@ -46,14 +46,14 @@ export function TradeDetailsPanel({
     const proposed = `Proposed by ${trade.proposerMemberId === myMemberId ? 'you' : trade.proposerTeamName} · ${formatLeagueDateTime(trade.proposedAt, currentLeague?.timezone)}`
 
     return (
-        <Card style={styles.root} elevated="none">
+        <Card style={{ gap: spacing.lg }} elevated="none">
             {showHeader ? (
-                <View style={styles.header}>
-                    <Text style={styles.title} numberOfLines={1}>{model.opponentName}</Text>
+                <div className={styles.header}>
+                    <span className={styles.title}>{model.opponentName}</span>
                     <StatusChip model={model} />
-                </View>
+                </div>
             ) : null}
-            <Text style={styles.meta}>{[proposed, ...model.meta].join(' · ')}</Text>
+            <span className={styles.meta}>{[proposed, ...model.meta].join(' · ')}</span>
 
             {trade.isMultiTeam ? (
                 <MultiTeamTradeOverview
@@ -68,62 +68,38 @@ export function TradeDetailsPanel({
                     items={trade.routedItems.flatMap((item, index) => tradeFlowItem(item, index) ?? [])}
                 />
             ) : (
-                <View style={styles.sides}>
+                <div className={styles.sides}>
                     <AssetList items={model.receives} label={model.receiveLabel} pickContext={pickContext} />
                     <AssetList items={model.gives} label={model.giveLabel} pickContext={pickContext} />
-                </View>
+                </div>
             )}
 
             {trade.notes ? (
-                <View style={styles.note}>
-                    <Text style={styles.noteLabel}>Note</Text>
-                    <Text style={styles.noteText}>{trade.notes}</Text>
-                </View>
+                <div className={styles.note}>
+                    <span className={styles.noteLabel}>Note</span>
+                    <span className={styles.noteText}>{trade.notes}</span>
+                </div>
             ) : null}
 
-            {trade.completionFailureReason ? <Text>{trade.completionFailureReason}</Text> : null}
+            {trade.completionFailureReason ? <span className={styles.failure}>{trade.completionFailureReason}</span> : null}
             <SavedTradeEstimate trade={trade} myMemberId={context.myMemberId} />
             {trade.status === 'accepted' && trade.completionFailureReason && (trade.proposerMemberId === myMemberId || trade.recipientMemberId === myMemberId || trade.participants.some(participant => participant.memberId === myMemberId)) ? <>
-                <Text style={textStyles.sectionLabel}>Needs attention</Text>
+                <span className={styles.noteLabel}>Needs attention</span>
                 <Button title="Make it legal" onPress={() => setEditingTradeId(trade.id)} />
             </> : null}
             {editingTradeId === trade.id ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} onCancel={() => setEditingTradeId(null)}
                 onConfirmed={() => { setEditingTradeId(null); setConfirmedTradeId(trade.id) }} /> : null}
-            {confirmed ? <Text style={textStyles.body}>Roster choices saved. Waiting for review and execution.</Text>
+            {confirmed ? <span className={styles.noteText}>Roster choices saved. Waiting for review and execution.</span>
                 : <TradeActionButtons trade={trade} model={model} actions={previewActions} />}
             <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} />
             <MotionPressable
-                style={styles.analyze}
+                className={styles.analyze}
                 onPress={onAnalyze}
                 disabled={analysisDisabled}
-                accessibilityRole="button"
                 accessibilityLabel="Revalue this trade with current inputs"
-                accessibilityState={{ disabled: analysisDisabled }}
             >
-                <Text style={styles.analyzeText}>Revalue with current inputs</Text>
+                <span className={styles.analyzeText}>Revalue with current inputs</span>
             </MotionPressable>
         </Card>
     )
 }
-
-const styles = StyleSheet.create({
-    root: { gap: spacing.lg },
-    header: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    title: { ...textStyles.pageTitle, flex: 1, minWidth: 0 },
-    meta: { ...textStyles.meta },
-    sides: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xl },
-    note: {
-        gap: spacing.xs,
-        padding: spacing.lg,
-        borderRadius: radii.lg,
-        backgroundColor: colors.bgSubtle,
-    },
-    noteLabel: { ...textStyles.sectionLabel },
-    noteText: { ...textStyles.body },
-    analyze: {
-        alignSelf: 'flex-start',
-        minHeight: foundation.minTouch,
-        justifyContent: 'center',
-    },
-    analyzeText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
-})

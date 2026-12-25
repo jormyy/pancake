@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TradeCard } from '@/components/trades/TradeCard'
 import { TradeOfferRow } from '@/components/trades/TradeListRow'
 import { trade } from './helpers/fixtures'
+import { a11yState, findAllByLabel, findByLabel, hostParent, press } from './helpers/host-tree'
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 
 const timelineNavigation = vi.hoisted(() => ({ push: vi.fn() }))
@@ -43,28 +44,28 @@ describe('TradeCard analyze action', () => {
         const onAnalyze = vi.fn()
         const tree = await renderCard({ onAnalyze })
 
-        const analyze = tree.root.findByProps({ accessibilityLabel: ANALYZE })
-        expect(analyze.props.accessibilityRole).toBe('button')
+        const analyze = findByLabel(tree.root, ANALYZE)
+        // TradeCard.module.css gives linkButton its touch height.
         expect(analyze.props.disabled).toBe(false)
-        expect(analyze.props.style).toEqual(expect.arrayContaining([expect.objectContaining({ minHeight: 44 })]))
-        const controls = analyze.parent!
+        expect(String(analyze.props.className).split(' ')).toContain('linkButton')
+        const controls = hostParent(analyze)!
         expect(controls.findAllByProps({ children: 'Completed' }).length).toBeGreaterThan(0)
-        expect(controls.parent!.findAllByProps({ children: 'Team B' }).length).toBeGreaterThan(0)
+        expect(hostParent(controls)!.findAllByProps({ children: 'Team B' }).length).toBeGreaterThan(0)
 
-        await act(async () => { analyze.props.onPress() })
+        await act(async () => { press(analyze) })
         expect(onAnalyze).toHaveBeenCalledTimes(1)
     })
 
     it('omits the timeline link from the compact card', async () => {
         const tree = await renderCard()
-        expect(tree.root.findAllByProps({ accessibilityLabel: 'What happened?' })).toHaveLength(0)
+        expect(findAllByLabel(tree.root, 'What happened?')).toHaveLength(0)
     })
 
     it('is disabled while another trade action is in flight', async () => {
         const tree = await renderCard({ onAnalyze: vi.fn(), acting: true })
-        const analyze = tree.root.findByProps({ accessibilityLabel: ANALYZE })
+        const analyze = findByLabel(tree.root, ANALYZE)
         expect(analyze.props.disabled).toBe(true)
-        expect(analyze.props.accessibilityState).toEqual({ disabled: true })
+        expect(a11yState(analyze)).toEqual({ disabled: true })
     })
 
     it('trade rows render exactly one analyze control, inside the card', async () => {
@@ -82,7 +83,7 @@ describe('TradeCard analyze action', () => {
         expect(Array.isArray(rootJson)).toBe(false)
         const cardChildren = (rootJson as { children?: { props?: { accessibilityLabel?: string } }[] }).children ?? []
         expect(cardChildren.some((child) => child?.props?.accessibilityLabel === ANALYZE)).toBe(false)
-        await act(async () => { controls[0].props.onPress() })
+        await act(async () => { press(controls[0]) })
         expect(onAnalyze).toHaveBeenCalledWith(completed)
     })
 })

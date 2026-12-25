@@ -6,8 +6,10 @@ import { tradePickSpokenLabel, type TradePickContext } from '@/lib/trade-pick-la
 import type { TradePickItem } from '@/lib/trades'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useMemo } from 'react'
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
-import { borderWidth, colors, controlSize, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './MultiTeamTradeOverview.module.css'
 
 type TradeFlowParticipant = {
     memberId: string
@@ -36,7 +38,8 @@ type MultiTeamTradeOverviewProps = {
     onRemoveItem?: (key: string) => void
     pickContext?: TradePickContext
     showPickDirection?: boolean
-    style?: StyleProp<ViewStyle>
+    /** A React Native style from a caller that has not converted yet. */
+    style?: Parameters<typeof domStyle>[0]
 }
 
 export function MultiTeamTradeOverview({ participants, items, compact = false, columns = false, onRemoveItem, pickContext, showPickDirection = true, style }: MultiTeamTradeOverviewProps) {
@@ -52,128 +55,57 @@ export function MultiTeamTradeOverview({ participants, items, compact = false, c
     }, [items, participants])
 
     return (
-        <View style={[styles.root, columns && styles.rootColumns, style]}>
+        <div className={cx(styles.root, columns && styles.rootColumns)} style={domStyle(style)}>
             {participants.map((participant) => {
                 const incoming = incomingByMember.get(participant.memberId) ?? []
                 const label = participant.label === 'You' ? 'You get' : `${participant.label} gets`
 
                 return (
-                    <View
+                    <div
                         key={participant.memberId}
-                        style={[styles.section, columns && styles.sectionColumn]}
+                        className={cx(styles.section, columns && styles.sectionColumn)}
                     >
                         <SectionBand
                             label={label}
                             detail={participant.statusLabel ? (
-                                <View style={[styles.status, participant.statusComplete && styles.statusComplete]}>
+                                <div className={cx(styles.status, participant.statusComplete && styles.statusComplete)}>
                                     <MaterialIcons
                                         name={participant.statusComplete ? 'check-circle' : 'schedule'}
                                         size={14}
                                         color={participant.statusComplete ? colors.successText : colors.textMuted}
                                     />
-                                    <Text style={[styles.statusText, participant.statusComplete && styles.statusTextComplete]} numberOfLines={1}>
+                                    <span className={cx(styles.statusText, participant.statusComplete && styles.statusTextComplete)}>
                                         {participant.statusLabel}
-                                    </Text>
-                                </View>
+                                    </span>
+                                </div>
                             ) : undefined}
                         />
                         {incoming.length === 0 ? (
-                            <Text style={styles.empty}>Nothing yet</Text>
+                            <span className={styles.empty}>Nothing yet</span>
                         ) : incoming.map((item, index) => (
-                            <View key={item.key} style={[styles.assetRow, compact && styles.assetRowCompact, index > 0 && styles.assetDivider]}>
+                            <div key={item.key} className={cx(styles.assetRow, compact && styles.assetRowCompact, index > 0 && styles.assetDivider)}>
                                 {item.player ? <TradePlayerLink {...item.player} stats={[typeof item.player.stats === 'string' ? item.player.stats : null, `From ${participantLabels.get(item.fromMemberId) ?? 'Unknown team'}`, item.detail].filter(Boolean).join(' · ')} /> : (
-                                    <View style={styles.assetCopy}>
-                                        {item.pick ? <TradePickLabel pick={item.pick} context={pickContext} showDirection={showPickDirection} lines={2} /> : <Text style={styles.assetLabel} numberOfLines={1}>{item.label}</Text>}
-                                        <Text style={styles.assetSource} numberOfLines={1}>
+                                    <div className={styles.assetCopy}>
+                                        {item.pick ? <TradePickLabel pick={item.pick} context={pickContext} showDirection={showPickDirection} lines={2} /> : <span className={styles.assetLabel}>{item.label}</span>}
+                                        <span className={styles.assetSource}>
                                             From {participantLabels.get(item.fromMemberId) ?? 'Unknown team'}
                                             {item.detail ? ` · ${item.detail}` : ''}
-                                        </Text>
-                                    </View>
+                                        </span>
+                                    </div>
                                 )}
                                 {onRemoveItem ? (
-                                    <Pressable style={styles.removeAsset}
-                                        onPress={() => onRemoveItem(item.key)} accessibilityRole="button"
-                                        accessibilityState={{ selected: true }}
-                                        accessibilityLabel={`Remove ${item.pick ? tradePickSpokenLabel(item.pick, pickContext, showPickDirection) : item.label} sent by ${participantLabels.get(item.fromMemberId) ?? 'Unknown team'} from trade`}>
-                                        <Text style={styles.removeAssetText} numberOfLines={1}>Remove</Text>
-                                    </Pressable>
+                                    <button type="button" className={styles.removeAsset}
+                                        onClick={() => onRemoveItem(item.key)}
+                                        aria-selected
+                                        aria-label={`Remove ${item.pick ? tradePickSpokenLabel(item.pick, pickContext, showPickDirection) : item.label} sent by ${participantLabels.get(item.fromMemberId) ?? 'Unknown team'} from trade`}>
+                                        <span className={styles.removeAssetText}>Remove</span>
+                                    </button>
                                 ) : null}
-                            </View>
+                            </div>
                         ))}
-                    </View>
+                    </div>
                 )
             })}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    root: { gap: spacing.md, minWidth: 0 },
-    rootColumns: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start' },
-    section: {
-        minWidth: 0,
-        overflow: 'hidden',
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-    },
-    sectionColumn: { flexGrow: 1, flexBasis: 280, alignSelf: 'stretch' },
-    empty: {
-        ...typeScale.small,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        color: colors.textMuted,
-    },
-    assetRow: {
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-    },
-    assetRowCompact: { paddingVertical: spacing.xs },
-    assetDivider: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
-    assetCopy: { minWidth: 0, flex: 1 },
-    assetLabel: {
-        ...typeScale.small,
-        fontWeight: fontWeight.semibold,
-        color: colors.textPrimary,
-    },
-    assetSource: {
-        ...typeScale.caption,
-        marginTop: spacing.xxs,
-        color: colors.textMuted,
-    },
-    removeAsset: {
-        minWidth: controlSize.minTouch,
-        minHeight: controlSize.minTouch,
-        flexShrink: 0,
-        paddingHorizontal: spacing.md,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.primaryBorder,
-    },
-    removeAssetText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-    status: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        minHeight: 28,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        backgroundColor: colors.bgMuted,
-    },
-    statusComplete: { backgroundColor: colors.successSurface },
-    statusText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textMuted,
-    },
-    statusTextComplete: { color: colors.successText },
-})

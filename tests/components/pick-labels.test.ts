@@ -53,7 +53,7 @@ it('uses the stored pick year in roster, trade, trade block and accessible selec
     )) })
     expect(text().match(/2028 Round 1/g)).toHaveLength(4)
     expect(text()).not.toContain('2027')
-    expect(screen.root.findAll(node => node.props?.accessibilityLabel === 'List 2028 Round 1 pick on trade block')).toHaveLength(1)
+    expect(screen.root.findAll(node => typeof node.type === 'string' && labelOf(node) === 'List 2028 Round 1 pick on trade block')).toHaveLength(1)
     expect(screen.root.findAll(node => /2028 Round 1 pick via A for trade/.test(node.props?.accessibilityLabel ?? ''))).toHaveLength(1)
 })
 

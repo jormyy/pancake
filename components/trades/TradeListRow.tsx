@@ -2,7 +2,6 @@ import { SectionBand } from '@/components/ui/SectionBand'
 import { pickLabel, pickSlot, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { TradePlayerLink } from '@/components/trades/TradePlayerLink'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { memo, useState, type ReactNode } from 'react'
 import { PendingTradeRosterPlan } from './PendingTradeRosterPlan'
 import { useRouter } from '@/lib/navigation'
@@ -11,33 +10,37 @@ import { useRouter } from '@/lib/navigation'
 import { TradeCard } from '@/components/trades/TradeCard'
 import { TradeBlockNoteButton, TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
-import { borderWidth, colors, componentTokens, controlSize, table, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
 import type { RosterPlayer } from '@/lib/roster'
 import type { Trade, TradeBlockItem, TradePickItem } from '@/lib/trades'
 import type { TradeListItem } from '@/lib/trades-screen-model'
 import type { TradeVetoMode } from '@/lib/league'
 import { rosterLocation } from '@/lib/roster-capacity'
+import styles from './TradeListRow.module.css'
+
+/** A standalone section band sits in its own bordered card, so it drops its bottom rule. */
+const BOTTOMLESS_BAND = { borderBottomWidth: 0 }
 
 type ItemOf<Type extends TradeListItem['_type']> = Extract<TradeListItem, { _type: Type }>
 
 export const TradeSectionRow = memo(function TradeSectionRow({ item, standalone = false }: { item: ItemOf<'header'>; standalone?: boolean }) {
     if (!item.label) return null
     if (!standalone) return <SectionBand label={item.label} />
-    return <View style={styles.bandCard}><SectionBand label={item.label} style={styles.bandBottomless} /></View>
+    return <div className={styles.bandCard}><SectionBand label={item.label} style={BOTTOMLESS_BAND} /></div>
 })
 
 export const TradeEmptyRow = memo(function TradeEmptyRow({ item }: { item: ItemOf<'empty'> }) {
-    return <View style={styles.emptyRow}><Text style={styles.emptyText}>{item.message}</Text></View>
+    return <div className={styles.emptyRow}><span className={styles.emptyText}>{item.message}</span></div>
 })
 
 export function TradeCardFrame({ first, last, children }: { first: boolean; last: boolean; children: ReactNode }) {
     return (
-        <View style={last && styles.cardSpacer}>
-            <View style={[styles.cardFrame, first && styles.cardFirst, last && styles.cardLast, !first && !last && styles.rowDivider]}>
+        <div className={cx(styles.frameOuter, last && styles.cardSpacer)}>
+            <div className={cx(styles.cardFrame, first && styles.cardFirst, last && styles.cardLast, !first && !last && styles.rowDivider)}>
                 {children}
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
 
@@ -70,48 +73,47 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
     const busy = disabled || blockBusyId === block.id
     const [editingNote, setEditingNote] = useState(false)
     return <>
-        <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
+        <div className={cx(styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile)}>
             {block.asset.kind === 'player' ? (
                 <TradePlayerLink compact name={label} nbaId={block.asset.nbaId} team={block.asset.nbaTeam} positions={positions}
                     playerId={block.asset.playerId} yearsExp={block.asset.yearsExp} careerGames={block.asset.careerGames} injuryStatus={block.asset.injuryStatus} onTaxi={block.rosterLocation === 'taxi'}
-                    metadata={<Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>}
+                    metadata={<span className={styles.blockMeta}>{blockListingMeta(block, note)}</span>}
                     stats={playerSeasonContextText(block.asset)} />
             ) : <>
-                <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>{`R${block.asset.round}`}</Text></View>
-                <View style={styles.blockInfo}>
-                    <Text style={styles.blockTitle} numberOfLines={2} accessibilityLabel={label}>
+                <div className={styles.pickBadge}><span className={styles.pickBadgeText}>{`R${block.asset.round}`}</span></div>
+                <div className={styles.blockInfo}>
+                    <span className={styles.blockTitle} style={{ WebkitLineClamp: 2 }} aria-label={label}>
                         {pickLabel(block.asset.seasonYear, block.asset.round)} pick{pickSlotText(block.asset)}
-                    </Text>
-                    <Text style={styles.blockMeta} numberOfLines={1}>{blockListingMeta(block, note)}</Text>
-                </View>
+                    </span>
+                    <span className={styles.blockMeta}>{blockListingMeta(block, note)}</span>
+                </div>
             </>}
-            <View style={styles.blockActions}>
+            <div className={styles.blockActions}>
                 {mine ? <>
                     <TradeBlockNoteButton label={label} disabled={busy} onPress={() => setEditingNote(true)} />
-                    <Pressable style={styles.blockAction} onPress={() => onRemove(block)}
-                        disabled={busy} accessibilityRole="button"
-                        accessibilityLabel={`Remove ${label} from trade block`}>
-                        <Text style={styles.blockActionText} numberOfLines={1}>Remove</Text>
-                    </Pressable>
+                    <button type="button" className={styles.blockAction} onClick={() => onRemove(block)}
+                        disabled={busy} aria-label={`Remove ${label} from trade block`}>
+                        <span className={styles.blockActionText}>Remove</span>
+                    </button>
                 </> : (
-                    <Pressable style={styles.blockAction} onPress={() => push({
+                    <button type="button" className={styles.blockAction} onClick={() => push({
                         pathname: '/(modals)/propose-trade',
                         params: {
                             recipientMemberId: block.memberId,
                             requestPlayerId: block.asset.kind === 'player' ? block.asset.playerId : undefined,
                             requestPickId: block.asset.kind === 'pick' ? block.asset.pickId : undefined,
                         },
-                    })} accessibilityRole="button" accessibilityLabel={`Offer for ${label}`}>
-                        <Text style={styles.blockActionText} numberOfLines={1}>Offer</Text>
-                    </Pressable>
+                    })} aria-label={`Offer for ${label}`}>
+                        <span className={styles.blockActionText}>Offer</span>
+                    </button>
                 )}
-            </View>
-        </View>
+            </div>
+        </div>
         {mine && editingNote ? (
-            <View style={styles.blockEditorRow}>
+            <div className={styles.blockEditorRow}>
                 <TradeBlockNoteEditor item={block} label={label} disabled={busy} onSave={onSaveNote}
                     onClose={() => setEditingNote(false)} />
-            </View>
+            </div>
         ) : null}
     </>
 })
@@ -149,17 +151,16 @@ export const TradeBlockPlayerRow = memo(function TradeBlockPlayerRow({
         avgMinutesPlayed: blockAvgStatsMap.get(player.id)?.avg_minutes_played ?? null,
     })
     return (
-        <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
+        <div className={cx(styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile)}>
             <TradePlayerLink compact playerId={player.id} name={player.display_name} nbaId={player.nba_id} team={player.nba_team} positions={positions}
                 birthdate={player.birthdate} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status} onTaxi={location === 'taxi'}
-                metadata={<Text style={styles.blockMeta} numberOfLines={1}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</Text>} stats={context} />
-            <Pressable style={[styles.blockAction, styles.listAction, listed && styles.blockActionDisabled]}
-                onPress={() => onList(item.player)} disabled={listed || busy}
-                accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${player.display_name} on trade block`}
-                accessibilityState={{ disabled: listed || busy }}>
-                <Text style={styles.blockActionText} numberOfLines={1}>{listed ? 'Listed' : 'List'}</Text>
-            </Pressable>
-        </View>
+                metadata={<span className={styles.blockMeta}>{location === 'ir' ? 'IR' : location === 'taxi' ? 'TAXI' : 'Active'}</span>} stats={context} />
+            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+                onClick={() => onList(item.player)} disabled={listed || busy}
+                aria-label={`${listed ? 'Listed' : 'List'} ${player.display_name} on trade block`}>
+                <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
+            </button>
+        </div>
     )
 })
 
@@ -179,21 +180,20 @@ export const TradeBlockPickRow = memo(function TradeBlockPickRow({
     onList: (pick: TradePickItem) => void | Promise<void>
 }) {
     return (
-        <View style={[styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile]}>
-            <View style={styles.pickBadge}><Text style={styles.pickBadgeText}>R{item.pick.round}</Text></View>
-            <View style={styles.blockInfo}>
-                <Text style={styles.blockTitle} numberOfLines={2}>{pickLabel(item.pick.seasonYear, item.pick.round)}{pickSlotText(item.pick)}</Text>
-                <Text style={styles.blockMeta} numberOfLines={1}>
+        <div className={cx(styles.blockRow, !tile && styles.compactBlockRow, tile && styles.tile)}>
+            <div className={styles.pickBadge}><span className={styles.pickBadgeText}>R{item.pick.round}</span></div>
+            <div className={styles.blockInfo}>
+                <span className={styles.blockTitle} style={{ WebkitLineClamp: 2 }}>{pickLabel(item.pick.seasonYear, item.pick.round)}{pickSlotText(item.pick)}</span>
+                <span className={styles.blockMeta}>
                     {item.pick.originalTeamName === myTeamName ? 'Own pick' : `via ${item.pick.originalTeamName}`}
-                </Text>
-            </View>
-            <Pressable style={[styles.blockAction, styles.listAction, listed && styles.blockActionDisabled]}
-                onPress={() => onList(item.pick)} disabled={listed || busy}
-                accessibilityRole="button" accessibilityLabel={`${listed ? 'Listed' : 'List'} ${pickSpokenLabel(item.pick)} pick on trade block`}
-                accessibilityState={{ disabled: listed || busy }}>
-                <Text style={styles.blockActionText} numberOfLines={1}>{listed ? 'Listed' : 'List'}</Text>
-            </Pressable>
-        </View>
+                </span>
+            </div>
+            <button type="button" className={cx(styles.blockAction, styles.listAction, listed && styles.blockActionDisabled)}
+                onClick={() => onList(item.pick)} disabled={listed || busy}
+                aria-label={`${listed ? 'Listed' : 'List'} ${pickSpokenLabel(item.pick)} pick on trade block`}>
+                <span className={styles.blockActionText}>{listed ? 'Listed' : 'List'}</span>
+            </button>
+        </div>
     )
 })
 
@@ -247,80 +247,4 @@ export const TradeOfferRow = memo(function TradeOfferRow({
         onOpen={onOpen ? () => onOpen(item.trade) : undefined} />
         {accepting ? <PendingTradeRosterPlan trade={item.trade} memberId={myMemberId} onCancel={() => setAccepting(false)}
             onConfirmed={() => { setAccepting(false); onAccept(item.trade) }} /> : null}</>
-})
-
-const styles = StyleSheet.create({
-    cardFrame: {
-        backgroundColor: colors.bgCard,
-        borderLeftWidth: borderWidth.thin,
-        borderRightWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-    },
-    cardFirst: {
-        borderTopWidth: borderWidth.thin,
-        borderTopLeftRadius: radii.xl,
-        borderTopRightRadius: radii.xl,
-        borderCurve: 'continuous',
-        overflow: 'hidden',
-    },
-    cardLast: {
-        borderBottomWidth: borderWidth.thin,
-        borderBottomLeftRadius: radii.xl,
-        borderBottomRightRadius: radii.xl,
-        borderCurve: 'continuous',
-        overflow: 'hidden',
-    },
-    cardSpacer: { paddingBottom: spacing.md },
-    rowDivider: { borderBottomWidth: borderWidth.thin, borderBottomColor: colors.separator },
-    bandCard: {
-        marginTop: spacing.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous',
-        overflow: 'hidden',
-    },
-    bandBottomless: { borderBottomWidth: 0 },
-    emptyRow: {
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-    },
-    emptyText: { ...textStyles.meta, color: colors.textSecondary },
-    blockRow: { minHeight: table.rowHeight, flexDirection: 'row', alignItems: 'center', gap: spacing.lg, paddingVertical: componentTokens.playerRow.standard.paddingVertical },
-    compactBlockRow: {
-        paddingHorizontal: spacing.lg,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        gap: componentTokens.playerRow.compact.gap,
-    },
-    tile: {
-        flex: 1,
-        margin: spacing.xs,
-        paddingHorizontal: spacing.lg,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous',
-        backgroundColor: colors.bgCard,
-    },
-    pickBadge: {
-        flexShrink: 0,
-        width: 36,
-        height: 36,
-        borderRadius: radii.full,
-        backgroundColor: colors.bgMuted,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    pickBadgeText: { ...typeScale.caption, fontWeight: fontWeight.extrabold, color: colors.textSecondary },
-    blockInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    blockTitle: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0 },
-    blockMeta: { ...textStyles.meta, flexShrink: 1 },
-    blockActions: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexShrink: 0 },
-    blockEditorRow: { paddingHorizontal: spacing.lg, paddingBottom: spacing.sm },
-    blockAction: { flexShrink: 0, minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', borderRadius: radii.md, borderCurve: 'continuous', borderWidth: 1, borderColor: colors.primaryBorder, paddingHorizontal: spacing.md },
-    listAction: { minWidth: controlSize.minTouch + spacing.lg },
-    blockActionDisabled: { borderColor: colors.borderLight, backgroundColor: colors.bgMuted },
-    blockActionText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
 })

@@ -51,7 +51,9 @@ it('keeps the trade block name on one line beside Note and Remove', async () => 
     // A native button whose noteButton class keeps it from shrinking (tools/parity/cases/TradeLeaves.tsx shows the row).
     expect(note.type).toBe('button')
     expect(String(note.props.className).split(' ')).toContain('noteButton')
-    expect(flat(root.findByProps({ accessibilityLabel: `Remove ${PLAYER} from trade block` }).props.style).flexShrink).toBe(0)
+    const remove = findByLabel(root, `Remove ${PLAYER} from trade block`)
+    expect(remove.type).toBe('button')
+    expect(String(remove.props.className).split(' ')).toContain('blockAction')
 })
 
 it('keeps a standings team name on one line and its scores whole', async () => {

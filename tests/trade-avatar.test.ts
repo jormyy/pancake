@@ -6,6 +6,7 @@ import { AssetList } from '@/components/trades/TradeCard'
 import { TradeBlockListingRow, TradeBlockPlayerRow } from '@/components/trades/TradeListRow'
 import type { TradeItem } from '@/lib/trades'
 import { rosterPlayer } from './helpers/fixtures'
+import { textHosts } from './helpers/host-tree'
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
@@ -55,11 +56,11 @@ it.each(['active', 'ir', 'taxi'] as const)('shows %s locations on Block listings
         myMemberId: 'mine', blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn(),
     })) })
     const label = location === 'active' ? 'Active' : location.toUpperCase()
-    expect(renderer!.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join('')).toContain(`Other · ${label}`)
+    expect(textHosts(renderer!.root).map(node => node.props.children).flat().join('')).toContain(`Other · ${label}`)
     const player = rosterPlayer({ is_on_ir: location === 'ir', is_on_taxi: location === 'taxi' })
     await act(async () => renderer!.update(React.createElement(TradeBlockPlayerRow, {
         item: { _type: 'blockPlayer', player }, listed: false, busy: false,
         blockAvgMap: new Map(), blockAvgStatsMap: new Map(), onList: vi.fn(),
     })))
-    expect(renderer!.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join('')).toContain(label)
+    expect(textHosts(renderer!.root).map(node => node.props.children).flat().join('')).toContain(label)
 })

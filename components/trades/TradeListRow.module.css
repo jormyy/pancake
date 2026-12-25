@@ -1,0 +1,115 @@
+.frameOuter { composes: view from '../ui/base.module.css'; }
+
+.cardFrame {
+    composes: view from '../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border-left: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-right: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.cardFirst {
+    border-top: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-top-left-radius: var(--pancake-radius-xl);
+    border-top-right-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.cardLast {
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-bottom-left-radius: var(--pancake-radius-xl);
+    border-bottom-right-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.cardSpacer { padding-bottom: var(--pancake-space-md); }
+.rowDivider { border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
+
+.bandCard {
+    composes: view from '../ui/base.module.css';
+    margin-top: var(--pancake-space-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.emptyRow {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+}
+
+.emptyText { composes: meta from '../ui/text.module.css'; color: var(--pancake-text-secondary); }
+
+.blockRow {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-table-row-height);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding-top: var(--pancake-player-row-standard-padding-vertical);
+    padding-bottom: var(--pancake-player-row-standard-padding-vertical);
+}
+
+.compactBlockRow {
+    padding: var(--pancake-player-row-compact-padding-vertical) var(--pancake-space-lg);
+    gap: var(--pancake-player-row-compact-gap);
+}
+
+.tile {
+    flex: 1;
+    margin: var(--pancake-space-xs);
+    padding-left: var(--pancake-space-lg);
+    padding-right: var(--pancake-space-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-bg-card);
+}
+
+.pickBadge {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-trade-pick-badge-size);
+    height: var(--pancake-trade-pick-badge-size);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-bg-muted);
+    align-items: center;
+    justify-content: center;
+}
+
+.pickBadgeText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-secondary);
+}
+
+.blockInfo { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.blockTitle { composes: rowTitle from '../ui/text.module.css'; composes: multiLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; }
+.blockMeta { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; }
+.blockActions { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); flex-shrink: 0; }
+.blockEditorRow { composes: view from '../ui/base.module.css'; padding: 0 var(--pancake-space-lg) var(--pancake-space-sm); }
+
+.blockAction {
+    composes: button from '../ui/base.module.css';
+    flex-shrink: 0;
+    min-width: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+    padding: 0 var(--pancake-space-md);
+}
+
+.listAction { min-width: calc(var(--pancake-touch) + var(--pancake-space-lg)); }
+.blockActionDisabled { border-color: var(--pancake-border-light); background-color: var(--pancake-bg-muted); }
+
+.blockActionText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+}
