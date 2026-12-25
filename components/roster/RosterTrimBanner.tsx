@@ -1,10 +1,9 @@
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import type { RosterProblem } from '@/lib/roster-problems'
 import { useMemo } from 'react'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { Button } from '@/components/ui/Button'
-import { colors, spacing, table, textStyles, tints } from '@/constants/tokens'
+import styles from './RosterTrimBanner.module.css'
 
 import { isIREligible, type RosterPlayer } from '@/lib/roster'
 import { rosterLocation } from '@/lib/roster-capacity'
@@ -36,18 +35,18 @@ export function RosterTrimBanner({
     if (excess <= 0 && problems.length === 0) return null
 
     return (
-        <View style={styles.banner} accessibilityRole="alert" accessibilityLabel={problems.length ? 'Resolve roster problems' : `Roster is ${excess} over the active player limit`}>
-            <Text style={styles.title}>{problems.some(problem => problem.kind !== 'over_limit') ? 'Resolve roster' : `Trim roster: ${excess} over limit`}</Text>
-            <Text style={styles.detail}>{problems.length ? problems.map(problem => problem.message).join(' ') : 'Drop a player or move one to IR to unlock lineup changes.'}</Text>
-            <ScrollView style={styles.list} nestedScrollEnabled>
+        <div className={styles.banner} role="alert" aria-label={problems.length ? 'Resolve roster problems' : `Roster is ${excess} over the active player limit`}>
+            <span className={styles.title}>{problems.some(problem => problem.kind !== 'over_limit') ? 'Resolve roster' : `Trim roster: ${excess} over limit`}</span>
+            <span className={styles.detail}>{problems.length ? problems.map(problem => problem.message).join(' ') : 'Drop a player or move one to IR to unlock lineup changes.'}</span>
+            <div className={styles.list}>
                 {recoveryPlayers.map((player) => {
                     const busy = busyId !== null
                     return (
-                        <View key={player.id} style={styles.row}>
+                        <div key={player.id} className={styles.row}>
                             <PlayerRowContent name={player.players.display_name} nbaId={player.players.nba_id} team={player.players.nba_team}
                                 positions={player.players.eligible_positions?.length ? player.players.eligible_positions : player.players.position ? [player.players.position] : []}
                                 birthdate={player.players.birthdate} yearsExp={player.players.years_exp} careerGames={player.players.career_regular_season_games} injuryStatus={player.players.injury_status} />
-                            <View style={styles.actions}>
+                            <div className={styles.actions}>
                                 {rosterLocation(player) !== 'active' && onActivate ? <Button title="Activate" size="sm" onPress={() => onActivate(player)} disabled={busy || dropDisabled} accessibilityLabel={`Activate ${player.players.display_name}`} /> : null}
                                 {irAvailable && rosterLocation(player) !== 'ir' && isIREligible(player.players.injury_status) ? (
                                     <Button
@@ -68,35 +67,11 @@ export function RosterTrimBanner({
                                     disabled={busy || dropDisabled}
                                     accessibilityLabel={`Drop ${player.players.display_name}`}
                                 />
-                            </View>
-                        </View>
+                            </div>
+                        </div>
                     )
                 })}
-            </ScrollView>
-        </View>
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    banner: {
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.md,
-        backgroundColor: tints.dangerAction,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.danger,
-        gap: spacing.xs,
-    },
-    title: { ...textStyles.rowTitle, color: colors.dangerDark },
-    detail: { ...textStyles.meta, color: colors.dangerDark },
-    list: { maxHeight: table.rowHeight * 3, marginTop: spacing.xs },
-    row: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        borderTopWidth: 1,
-        borderTopColor: colors.dangerBorder,
-        paddingVertical: spacing.xs,
-    },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: spacing.xs },
-})
