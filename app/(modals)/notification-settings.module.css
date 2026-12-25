@@ -1,0 +1,8 @@
+.content {
+    padding-top: var(--pancake-space-md);
+    padding-bottom: var(--pancake-space-3xl);
+    gap: var(--pancake-space-lg);
+    width: 100%;
+    max-width: calc(var(--pancake-layout-form-max-width) + 2 * var(--pancake-layout-page-pad-x-regular));
+    align-self: center;
+}

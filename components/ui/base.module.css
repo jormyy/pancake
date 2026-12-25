@@ -78,3 +78,12 @@
     overflow: hidden;
     opacity: 0;
 }
+
+/* react-native-web's numberOfLines above 1; set -webkit-line-clamp beside it. */
+:where(.multiLine) {
+    display: -webkit-box;
+    max-width: 100%;
+    overflow: clip;
+    text-overflow: ellipsis;
+    -webkit-box-orient: vertical;
+}

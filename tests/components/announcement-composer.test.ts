@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
 import { NotificationAnnouncementComposer } from '@/components/settings/NotificationAnnouncementComposer'
+import { textHosts } from '../helpers/host-tree'
 
 const publish = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', StyleSheet: { create: (value: unknown) => value } }))
@@ -22,7 +23,7 @@ it('explains in-app delivery and optional commissioner push after publishing', a
         expect(action.props.accessibilityLabel).toBe('Publish announcement')
         await act(async () => action.props.onPress())
         expect(publish).toHaveBeenCalledWith('league', 'Draft tonight.', expect.any(String))
-        const text = screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
+        const text = textHosts(screen.root).map(node => node.props.children).join(' ')
         expect(text).toContain('Members see this in the app.')
         expect(text).toContain('Only members who turned on Commissioner messages also get a push.')
     } finally { await act(async () => screen.unmount()) }

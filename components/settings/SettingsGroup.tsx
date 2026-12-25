@@ -1,30 +1,24 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Children, Fragment, isValidElement, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
-import { colors, motion, radii, spacing, textStyles, controlSize } from '@/constants/tokens'
-import { notificationSwitchKeyboardProps } from './NotificationSwitchKeyboard'
-
-type PressableState = { hovered?: boolean; pressed?: boolean }
+import { colors } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './SettingsGroup.module.css'
 
 export function SettingsGroup({ title, footer, children }: { title?: string; footer?: string; children: ReactNode }) {
     const rows = Children.toArray(children).filter(isValidElement)
     return (
-        <View style={styles.group}>
-            {title ? (
-                <Text style={[textStyles.sectionLabel, styles.groupTitle]} role="heading" aria-level={2} accessibilityRole="header">
-                    {title}
-                </Text>
-            ) : null}
-            <View style={styles.card}>
+        <div className={styles.group}>
+            {title ? <span className={styles.groupTitle} role="heading" aria-level={2}>{title}</span> : null}
+            <div className={styles.card}>
                 {rows.map((row, index) => (
                     <Fragment key={row.key ?? index}>
-                        {index > 0 ? <View style={styles.divider} /> : null}
+                        {index > 0 ? <div className={styles.divider} /> : null}
                         {row}
                     </Fragment>
                 ))}
-            </View>
-            {footer ? <Text style={[textStyles.meta, styles.groupFooter]}>{footer}</Text> : null}
-        </View>
+            </div>
+            {footer ? <span className={styles.groupFooter}>{footer}</span> : null}
+        </div>
     )
 }
 
@@ -58,87 +52,38 @@ export function SettingsRow({
     const showChevron = chevron ?? (onPress != null && role === 'button' && accessory == null)
     const content = (
         <>
-            <View style={styles.labelBlock}>
-                <Text style={[textStyles.rowTitle, tone === 'danger' && styles.danger]} numberOfLines={2}>{label}</Text>
-                {detail ? <Text style={textStyles.meta}>{detail}</Text> : null}
-            </View>
-            {value != null ? <Text style={[textStyles.body, styles.value, reserveValue && styles.reservedValue]}>{value}</Text> : null}
+            <div className={styles.labelBlock}>
+                <span className={cx(styles.label, tone === 'danger' && styles.danger)}>{label}</span>
+                {detail ? <span className={styles.detail}>{detail}</span> : null}
+            </div>
+            {value != null ? <span className={cx(styles.value, reserveValue && styles.reservedValue)}>{value}</span> : null}
             {accessory}
             {showChevron ? <MaterialIcons name="chevron-right" size={20} color={colors.textMuted} /> : null}
         </>
     )
     if (!onPress) {
-        return <View style={styles.row} accessibilityLabel={accessibilityLabel}>{content}</View>
+        return <div className={styles.row} aria-label={accessibilityLabel}>{content}</div>
     }
+    // A native button toggles once on Space or Enter, so a switch needs no key handling of its own.
     return (
-        <Pressable
-            onPress={onPress}
-            {...(role === 'switch' ? notificationSwitchKeyboardProps(onPress, disabled) : {})}
+        <button
+            type="button"
+            onClick={onPress}
             disabled={disabled}
-            role={role}
+            role={role === 'switch' ? 'switch' : undefined}
             aria-checked={role === 'switch' ? checked : undefined}
-            accessibilityRole={role}
-            accessibilityLabel={accessibilityLabel ?? label}
-            accessibilityState={{ disabled, ...(role === 'switch' ? { checked } : null) }}
-            style={({ hovered, pressed }: PressableState) => [
-                styles.row,
-                hovered && styles.rowHover,
-                pressed && styles.rowPressed,
-                disabled && styles.rowDisabled,
-            ]}
+            aria-label={accessibilityLabel ?? label}
+            className={cx(styles.row, styles.pressable)}
         >
             {content}
-        </Pressable>
+        </button>
     )
 }
 
 export function SettingsToggle({ on }: { on: boolean }) {
     return (
-        <View style={[styles.toggle, on && styles.toggleOn]} aria-hidden>
-            <View style={[styles.toggleKnob, on && styles.toggleKnobOn]} />
-        </View>
+        <div className={cx(styles.toggle, on && styles.toggleOn)} aria-hidden>
+            <div className={cx(styles.toggleKnob, on && styles.toggleKnobOn)} />
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    group: { gap: spacing.sm },
-    groupTitle: { paddingHorizontal: spacing.xs },
-    groupFooter: { paddingHorizontal: spacing.xs },
-    card: {
-        backgroundColor: colors.bgCard,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        overflow: 'hidden',
-    },
-    divider: { height: 1, backgroundColor: colors.separator, marginLeft: spacing.lg },
-    row: {
-        minHeight: 48,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.sm,
-    },
-    rowHover: { backgroundColor: colors.bgSubtle },
-    rowPressed: { opacity: motion.pressedOpacity },
-    rowDisabled: { opacity: 0.5 },
-    labelBlock: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    value: { flexShrink: 1, maxWidth: '60%', textAlign: 'right', color: colors.textSecondary },
-    reservedValue: { width: '60%' },
-    danger: { color: colors.dangerDark },
-    toggle: {
-        width: controlSize.minTouch,
-        height: 26,
-        borderRadius: radii.full,
-        backgroundColor: colors.bgMuted,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.xxs,
-    },
-    toggleOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-    toggleKnob: { width: 20, height: 20, borderRadius: radii.full, backgroundColor: colors.bgCard },
-    toggleKnobOn: { alignSelf: 'flex-end' },
-})

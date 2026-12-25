@@ -1,5 +1,4 @@
 import { useEffect, useRef } from 'react'
-import { Platform, ScrollView, StyleSheet } from 'react-native'
 
 import { useAuth } from '@/hooks/use-auth'
 import { useProfileResource } from '@/hooks/use-profile-resource'
@@ -12,7 +11,8 @@ import { createNotificationPreferenceWriter, updateNotificationPreferences, type
 import { sessionGeneration } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
-import { layout, spacing } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './notification-settings.module.css'
 
 export default function NotificationSettingsScreen() {
     const { user } = useAuth()
@@ -45,16 +45,12 @@ export default function NotificationSettingsScreen() {
     return (
         <>
             <ModalScreen title="Notifications" onBack={back}>
-                <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]} aria-busy={!profileLoaded && !profileError} accessibilityState={{ busy: !profileLoaded && !profileError }}>
+                <ScrollArea contentClassName={styles.content} contentStyle={{ paddingHorizontal: padX }} busy={!profileLoaded && !profileError}>
                     {profileError ? <ErrorBanner message={profileError} onRetry={retryProfile} /> : null}
                     {profileLoaded ? <NotificationSettings preferences={preferences} disabled={false} onChange={change} /> : null}
-                    {Platform.OS === 'web' ? <WebPushSettings key={owner} /> : null}
-                </ScrollView>
+                    <WebPushSettings key={owner} />
+                </ScrollArea>
             </ModalScreen>
         </>
     )
 }
-
-const styles = StyleSheet.create({
-    content: { paddingTop: spacing.md, paddingBottom: spacing['3xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
-})
