@@ -114,7 +114,7 @@ BEGIN
 END $$;
 
 -- Create 6 regular-season games in the 7-day window (including one non-002% historical-format ID),
--- 1 game in the 15-day-only range, 1 preseason 001 game (must be excluded), and 1 upcoming game today.
+-- 1 game in the 15-day-only range (d10), 1 preseason 001 game (must be excluded), and 1 upcoming game tomorrow (delta = +1).
 CREATE TEMP TABLE pws_games (
   tag text PRIMARY KEY,
   id uuid DEFAULT gen_random_uuid(),
@@ -186,7 +186,7 @@ WHERE g.tag <> 'upcoming'
     OR (p.tag = 'legacy_id_only' AND g.tag = 'd5_legacy')
   );
 
--- Seed all 5 projection tiers for players 1..5 (today / next game).
+-- Seed all 5 projection tiers for players 1..5 (next upcoming game).
 INSERT INTO public.sleeper_projection_rows(
   player_id, source_game_id, sleeper_id, season_year, week_number, game_date,
   team, opponent, points, rebounds, assists, steals, blocks, three_pointers_made,
@@ -264,11 +264,15 @@ DECLARE
   spot_ids uuid[];
   legacy_id uuid;
   zero_id uuid;
+  sleeper_id uuid;
+  win_days int;
   diff_count int;
+  stat_diffs int;
   sort_col text;
   sort_dir text;
   ref_order uuid[];
   got_order uuid[];
+  paged_order uuid[];
   proj_diffs int;
   plan_json jsonb;
   pwa_buffers bigint;
@@ -281,20 +285,21 @@ BEGIN
   SELECT array_agg(id ORDER BY idx) INTO spot_ids FROM pws_players WHERE idx <= 8;
   SELECT id INTO legacy_id FROM pws_players WHERE tag = 'legacy_id_only';
   SELECT id INTO zero_id FROM pws_players WHERE tag = 'zero_games';
+  SELECT id INTO sleeper_id FROM pws_players WHERE tag = 'sleeper';
 
   PERFORM set_config('request.jwt.claim.sub', f.user_ids[1]::text, true);
 
   -- 1. Exact 13-weight per-game ROUND(..., 2) parity against v_fantasy_points for 7d and 15d.
-  FOR diff_count IN
-    SELECT count(*) FROM (
+  FOREACH win_days IN ARRAY ARRAY[7, 15] LOOP
+    SELECT count(*) INTO diff_count FROM (
       (
-        SELECT * FROM public.player_window_averages(f.league_id, 7, all_ids)
+        SELECT * FROM public.player_window_averages(f.league_id, win_days, all_ids)
         EXCEPT
         SELECT s.player_id, public.current_season_year_et(), round(avg(fp.fantasy_points), 2),
           round(avg(s.points), 1), round(avg(s.rebounds), 1), round(avg(s.assists), 1),
           round(avg(s.steals), 2), round(avg(s.blocks), 2), round(avg(s.turnovers), 2),
           round(avg(s.three_pointers_made), 2), round(avg(s.minutes_played), 1), count(*)::integer
-        FROM (SELECT public.stats_window(7) AS dates) w
+        FROM (SELECT public.stats_window(win_days) AS dates) w
         JOIN public.nba_games g ON g.game_date BETWEEN (w.dates->>'startDate')::date AND (w.dates->>'endDate')::date
           AND public.is_regular_season_game_id(g.nba_game_id)
         JOIN public.player_game_stats s ON s.game_id = g.id AND NOT s.did_not_play
@@ -308,7 +313,7 @@ BEGIN
           round(avg(s.points), 1), round(avg(s.rebounds), 1), round(avg(s.assists), 1),
           round(avg(s.steals), 2), round(avg(s.blocks), 2), round(avg(s.turnovers), 2),
           round(avg(s.three_pointers_made), 2), round(avg(s.minutes_played), 1), count(*)::integer
-        FROM (SELECT public.stats_window(7) AS dates) w
+        FROM (SELECT public.stats_window(win_days) AS dates) w
         JOIN public.nba_games g ON g.game_date BETWEEN (w.dates->>'startDate')::date AND (w.dates->>'endDate')::date
           AND public.is_regular_season_game_id(g.nba_game_id)
         JOIN public.player_game_stats s ON s.game_id = g.id AND NOT s.did_not_play
@@ -316,12 +321,17 @@ BEGIN
         WHERE s.player_id = ANY(all_ids)
         GROUP BY s.player_id
         EXCEPT
-        SELECT * FROM public.player_window_averages(f.league_id, 7, all_ids)
+        SELECT * FROM public.player_window_averages(f.league_id, win_days, all_ids)
       )
-    ) diffs
-  LOOP
-    PERFORM pg_temp.check_rules(diff_count = 0, '7d player_window_averages matches v_fantasy_points across all 13 weights');
+    ) diffs;
+    PERFORM pg_temp.check_rules(diff_count = 0, format('%sd player_window_averages matches v_fantasy_points across all 13 weights', win_days));
   END LOOP;
+
+  PERFORM pg_temp.check_rules(
+    (SELECT games_played = 6 FROM public.player_window_averages(f.league_id, 7, ARRAY[sleeper_id]))
+    AND (SELECT games_played = 7 FROM public.player_window_averages(f.league_id, 15, ARRAY[sleeper_id])),
+    '15d includes d10 game (7 GP) while 7d excludes d10 (6 GP)'
+  );
 
   -- 2. Non-002% regular-season game ID is preserved in player_window_averages.
   PERFORM pg_temp.check_rules(
@@ -408,7 +418,114 @@ BEGIN
     END LOOP;
   END LOOP;
 
-  -- 5. Zero-game player has games_played = 0 and NULL averages; NULL league_id yields NULL fpts and NULL projections.
+  -- 4b. Windowed view_player_search returns all 10 stat columns matching player_window_averages
+  --     and preserves order across p_offset > 0 pagination for both 7d and 15d.
+  FOREACH win_days IN ARRAY ARRAY[7, 15] LOOP
+    SELECT count(*) INTO stat_diffs
+    FROM (
+      SELECT
+        v.id, v.avg_fantasy_points, v.avg_points, v.avg_rebounds, v.avg_assists,
+        v.avg_steals, v.avg_blocks, v.avg_turnovers, v.avg_three_pointers_made,
+        v.avg_minutes_played, v.games_played
+      FROM public.view_player_search(
+        p_league_id := f.league_id,
+        p_include_player_ids := spot_ids,
+        p_limit := 20,
+        p_stats_days := win_days
+      ) v
+      FULL OUTER JOIN (
+        SELECT
+          p.id, w.avg_fantasy_points, w.avg_points, w.avg_rebounds, w.avg_assists,
+          w.avg_steals, w.avg_blocks, w.avg_turnovers, w.avg_three_pointers_made,
+          w.avg_minutes_played, COALESCE(w.games_played, 0) AS games_played
+        FROM public.players p
+        LEFT JOIN public.player_window_averages(f.league_id, win_days, spot_ids) w ON w.player_id = p.id
+        WHERE p.id = ANY(spot_ids)
+      ) ref ON ref.id = v.id
+      WHERE (
+        v.avg_fantasy_points, v.avg_points, v.avg_rebounds, v.avg_assists,
+        v.avg_steals, v.avg_blocks, v.avg_turnovers, v.avg_three_pointers_made,
+        v.avg_minutes_played, v.games_played
+      ) IS DISTINCT FROM (
+        ref.avg_fantasy_points, ref.avg_points, ref.avg_rebounds, ref.avg_assists,
+        ref.avg_steals, ref.avg_blocks, ref.avg_turnovers, ref.avg_three_pointers_made,
+        ref.avg_minutes_played, ref.games_played
+      )
+    ) mismatches;
+    PERFORM pg_temp.check_rules(stat_diffs = 0, format('%sd view_player_search returns exact 10 windowed stat columns', win_days));
+
+    SELECT array_agg(r.id ORDER BY r.ord) INTO ref_order
+    FROM public.view_player_search(
+      p_league_id := f.league_id, p_include_player_ids := spot_ids,
+      p_sort_by := 'fpts', p_sort_dir := 'desc', p_limit := 20, p_offset := 0, p_stats_days := win_days
+    ) WITH ORDINALITY AS r(
+      id, display_name, nba_team, "position", eligible_positions, status, injury_status,
+      headshot_url, nba_id, years_exp, avg_fantasy_points, avg_points, avg_rebounds,
+      avg_assists, avg_steals, avg_blocks, avg_turnovers, avg_three_pointers_made,
+      avg_minutes_played, games_played, projection_fantasy_points, projection_source,
+      projection_source_label, projection_view, projection_fetched_at, projection_date,
+      projection_opponent, projection_minutes, projection_points, projection_rebounds,
+      projection_assists, projection_steals, projection_blocks,
+      projection_three_pointers_made, projection_turnovers, projection_status,
+      stats_season_year, career_regular_season_games, birthdate, age,
+      injury_reason, injury_expected_return, ord
+    );
+
+    SELECT array_agg(id ORDER BY page, ord) INTO paged_order
+    FROM (
+      SELECT 1 AS page, r.ord, r.id FROM public.view_player_search(
+        p_league_id := f.league_id, p_include_player_ids := spot_ids,
+        p_sort_by := 'fpts', p_sort_dir := 'desc', p_limit := 3, p_offset := 0, p_stats_days := win_days
+      ) WITH ORDINALITY AS r(
+        id, display_name, nba_team, "position", eligible_positions, status, injury_status,
+        headshot_url, nba_id, years_exp, avg_fantasy_points, avg_points, avg_rebounds,
+        avg_assists, avg_steals, avg_blocks, avg_turnovers, avg_three_pointers_made,
+        avg_minutes_played, games_played, projection_fantasy_points, projection_source,
+        projection_source_label, projection_view, projection_fetched_at, projection_date,
+        projection_opponent, projection_minutes, projection_points, projection_rebounds,
+        projection_assists, projection_steals, projection_blocks,
+        projection_three_pointers_made, projection_turnovers, projection_status,
+        stats_season_year, career_regular_season_games, birthdate, age,
+        injury_reason, injury_expected_return, ord
+      )
+      UNION ALL
+      SELECT 2, r.ord, r.id FROM public.view_player_search(
+        p_league_id := f.league_id, p_include_player_ids := spot_ids,
+        p_sort_by := 'fpts', p_sort_dir := 'desc', p_limit := 3, p_offset := 3, p_stats_days := win_days
+      ) WITH ORDINALITY AS r(
+        id, display_name, nba_team, "position", eligible_positions, status, injury_status,
+        headshot_url, nba_id, years_exp, avg_fantasy_points, avg_points, avg_rebounds,
+        avg_assists, avg_steals, avg_blocks, avg_turnovers, avg_three_pointers_made,
+        avg_minutes_played, games_played, projection_fantasy_points, projection_source,
+        projection_source_label, projection_view, projection_fetched_at, projection_date,
+        projection_opponent, projection_minutes, projection_points, projection_rebounds,
+        projection_assists, projection_steals, projection_blocks,
+        projection_three_pointers_made, projection_turnovers, projection_status,
+        stats_season_year, career_regular_season_games, birthdate, age,
+        injury_reason, injury_expected_return, ord
+      )
+      UNION ALL
+      SELECT 3, r.ord, r.id FROM public.view_player_search(
+        p_league_id := f.league_id, p_include_player_ids := spot_ids,
+        p_sort_by := 'fpts', p_sort_dir := 'desc', p_limit := 3, p_offset := 6, p_stats_days := win_days
+      ) WITH ORDINALITY AS r(
+        id, display_name, nba_team, "position", eligible_positions, status, injury_status,
+        headshot_url, nba_id, years_exp, avg_fantasy_points, avg_points, avg_rebounds,
+        avg_assists, avg_steals, avg_blocks, avg_turnovers, avg_three_pointers_made,
+        avg_minutes_played, games_played, projection_fantasy_points, projection_source,
+        projection_source_label, projection_view, projection_fetched_at, projection_date,
+        projection_opponent, projection_minutes, projection_points, projection_rebounds,
+        projection_assists, projection_steals, projection_blocks,
+        projection_three_pointers_made, projection_turnovers, projection_status,
+        stats_season_year, career_regular_season_games, birthdate, age,
+        injury_reason, injury_expected_return, ord
+      )
+    ) pages;
+    PERFORM pg_temp.check_rules(paged_order = ref_order, format('%sd view_player_search pagination (p_offset > 0) matches full order', win_days));
+  END LOOP;
+
+  -- 5. Zero-game player has games_played = 0 and NULL averages; NULL league_id and
+  --    RLS-hidden league yield NULL fantasy points and NULL projections in 7d and 15d.
   PERFORM pg_temp.check_rules(
     (SELECT games_played = 0 AND avg_fantasy_points IS NULL AND avg_points IS NULL
      FROM public.view_player_search(p_league_id := f.league_id, p_include_player_ids := ARRAY[zero_id], p_stats_days := 7)),
@@ -419,6 +536,35 @@ BEGIN
      FROM public.view_player_search(p_league_id := NULL, p_include_player_ids := spot_ids, p_stats_days := 7)),
     'windowed search with NULL league_id returns NULL fantasy points and NULL projections'
   );
+  FOREACH win_days IN ARRAY ARRAY[7, 15] LOOP
+    PERFORM pg_temp.check_rules(
+      (SELECT
+         count(*) = 8
+         AND count(*) FILTER (WHERE id <> zero_id AND avg_points IS NOT NULL AND games_played > 0) = 7
+         AND count(*) FILTER (WHERE id = zero_id AND avg_points IS NULL AND games_played = 0) = 1
+         AND bool_and(
+           avg_fantasy_points IS NULL
+           AND projection_fantasy_points IS NULL
+           AND projection_source IS NULL
+           AND projection_source_label IS NULL
+           AND projection_view IS NULL
+           AND projection_fetched_at IS NULL
+           AND projection_date IS NULL
+           AND projection_opponent IS NULL
+           AND projection_minutes IS NULL
+           AND projection_points IS NULL
+           AND projection_rebounds IS NULL
+           AND projection_assists IS NULL
+           AND projection_steals IS NULL
+           AND projection_blocks IS NULL
+           AND projection_three_pointers_made IS NULL
+           AND projection_turnovers IS NULL
+           AND projection_status IS NULL
+         )
+       FROM public.view_player_search(p_league_id := hf.league_id, p_include_player_ids := spot_ids, p_stats_days := win_days)),
+      format('%sd view_player_search with RLS-hidden league hides fantasy points and all projections', win_days)
+    );
+  END LOOP;
 
   -- 6. Inline 5-tier projection loader in windowed branch matches get_league_projection_rows(today)
   --    across sleeper, fantasypros_daily, fantasypros_weekly_avg, internal, and season_avg.
@@ -501,25 +647,28 @@ DO $$
 DECLARE
   fpf record;
   spot_ids uuid[];
+  win_days int;
   tiers text[];
 BEGIN
   SELECT * INTO fpf FROM pws_fp_fixture;
   SELECT array_agg(id ORDER BY idx) INTO spot_ids FROM pws_players WHERE idx <= 8;
   PERFORM set_config('request.jwt.claim.sub', (SELECT user_ids[1]::text FROM pws_fixture), true);
 
-  SELECT array_agg(DISTINCT projection_source ORDER BY projection_source) INTO tiers
-  FROM public.view_player_search(
-    p_league_id := fpf.league_id,
-    p_include_player_ids := spot_ids,
-    p_limit := 20,
-    p_stats_days := 7
-  )
-  WHERE projection_source IS NOT NULL;
+  FOREACH win_days IN ARRAY ARRAY[7, 15] LOOP
+    SELECT array_agg(DISTINCT projection_source ORDER BY projection_source) INTO tiers
+    FROM public.view_player_search(
+      p_league_id := fpf.league_id,
+      p_include_player_ids := spot_ids,
+      p_limit := 20,
+      p_stats_days := win_days
+    )
+    WHERE projection_source IS NOT NULL;
 
-  PERFORM pg_temp.check_rules(
-    tiers = ARRAY['fantasypros_daily','fantasypros_weekly_avg','internal','season_avg','sleeper'],
-    'windowed view_player_search bypasses get_league_projection_rows and resolves all 5 tiers inline'
-  );
+    PERFORM pg_temp.check_rules(
+      tiers = ARRAY['fantasypros_daily','fantasypros_weekly_avg','internal','season_avg','sleeper'],
+      format('%sd view_player_search bypasses get_league_projection_rows and resolves all 5 tiers inline', win_days)
+    );
+  END LOOP;
 END $$;
 
 RESET ROLE;
