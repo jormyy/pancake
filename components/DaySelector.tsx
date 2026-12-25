@@ -53,7 +53,6 @@ export function DaySelector({
                         accessibilityLabel={accessibleDayLabel(day)}
                         accessibilityState={{ selected: isSelected, disabled }}
                         {...(isSelected ? ARIA_CURRENT_DATE : undefined)}
-                        hitSlop={4}
                     >
                         <Text style={[styles.label, compact && styles.labelCompact, isSelected && styles.labelSelected, !day.hasGames && styles.labelFaint]}>
                             {day.dayLabel}

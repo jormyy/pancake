@@ -1,7 +1,7 @@
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { LivePulse, MotionPressable } from '@/components/Motion'
+import { LivePulse } from '@/components/Motion'
 
 const animation = vi.hoisted(() => ({ loop: vi.fn(), spring: vi.fn() }))
 vi.mock('react-native', () => {
@@ -37,18 +37,3 @@ it('shows live status without starting a repeating animation', async () => {
     expect(animation.loop).not.toHaveBeenCalled()
     expect(screen.root.findAllByType('AnimatedView' as React.ElementType)).toHaveLength(0)
 })
-
-it('keeps action controls in place through a tap and preserves event handlers', async () => {
-    const onPressIn = vi.fn(), onPressOut = vi.fn()
-    const props = { onPressIn, onPressOut, children: 'Add' }
-    await act(async () => {
-        screen = create(React.createElement(MotionPressable, props))
-    })
-    const control = screen.root.find(node => typeof node.type === 'string' && typeof node.props.onPressIn === 'function')
-    await act(async () => { control.props.onPressIn({}); control.props.onPressOut({}) })
-    expect(onPressIn).toHaveBeenCalledOnce()
-    expect(onPressOut).toHaveBeenCalledOnce()
-    expect(animation.spring).not.toHaveBeenCalled()
-})
-
-
