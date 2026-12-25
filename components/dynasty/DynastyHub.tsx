@@ -5,18 +5,10 @@ import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { newsFeedReady, updateNewsCache, type DynastyNewsCache, type NewsFeed } from '@/components/dynasty/news-cache'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { FlashList } from '@shopify/flash-list'
-import type { FlashListRef } from '@shopify/flash-list'
+import { VirtualList, type VirtualListRef } from '@/components/ui/VirtualList'
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { useRememberedState } from '@/lib/view-memory'
-import {
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native'
 import { useRouter } from '@/lib/navigation'
 
 import { EmptyState } from '@/components/EmptyState'
@@ -34,10 +26,16 @@ import { formatAvgPoints, playerHeadshotUrl } from '@/lib/format'
 import { getEligiblePositions } from '@/lib/players'
 import { API_URL } from '@/lib/shared/api'
 import { getLeagueMembers } from '@/lib/league'
-import { colors, fontWeight, controlSize, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, layout } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './DynastyHub.module.css'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 
 type DynastySection = 'rankings' | 'news'
+// Card and Input still take React Native styles.
+const SEARCH_FIELD = { flex: 1, maxWidth: layout.dynasty.searchMaxWidth }
+const RANKING_CARD = { flex: 1, minHeight: 0, overflow: 'hidden' as const }
+const LIST_CARD = { overflow: 'hidden' as const }
 const EMPTY_NEWS: DynastyNewsItem[] = []
 const ALL_TEAMS = 'all'
 const DYNASTY_NEWS_CACHE_PREFIX = 'pancake:dynasty-news:v1:'
@@ -75,10 +73,10 @@ function RankMovement({ value }: { value: number }) {
     const color = value > 0 ? colors.successDark : value < 0 ? colors.danger : colors.textMuted
 
     return (
-        <View style={styles.rankMovement}>
+        <div className={styles.rankMovement}>
             <MaterialIcons name={icon} size={controlSize.icon.sm} color={color} />
-            {value !== 0 ? <Text style={[styles.rankMovementText, { color }]}>{Math.abs(value)}</Text> : null}
-        </View>
+            {value !== 0 ? <span className={styles.rankMovementText} style={{ color }}>{Math.abs(value)}</span> : null}
+        </div>
     )
 }
 
@@ -100,25 +98,25 @@ function RankingRowImpl({
     ].filter(Boolean).join(' · ')
 
     return (
-        <Pressable
-            onPress={() => onPress(player)}
+        <button
+            type="button"
+            onClick={() => onPress(player)}
             disabled={!canOpen}
-            style={styles.rankRow}
-            accessibilityRole={canOpen ? 'button' : undefined}
-            accessibilityLabel={canOpen ? `Open ${player.displayName}` : player.displayName}
+            className={styles.rankRow}
+            aria-label={canOpen ? `Open ${player.displayName}` : player.displayName}
         >
-            <View style={styles.rankNumber}>
-                <Text style={styles.rankNumberText} numberOfLines={1}>{player.dynastyRank}</Text>
+            <div className={styles.rankNumber}>
+                <span className={styles.rankNumberText}>{player.dynastyRank}</span>
                 {player.rankChange !== 0 ? <RankMovement value={player.rankChange} /> : null}
-            </View>
+            </div>
             {player.isDraftPick ? <>
-                <View style={styles.draftBadge}><MaterialIcons name="style" size={controlSize.icon.md} color={colors.primaryDark} /></View>
-                <View style={styles.rankMain}><Text style={styles.playerName} numberOfLines={1}>{player.displayName}</Text><Text style={styles.valueText} numberOfLines={1}>Value {valueText}</Text><Text style={styles.decisionMeta} numberOfLines={1}>{support}</Text></View>
+                <div className={styles.draftBadge}><MaterialIcons name="style" size={controlSize.icon.md} color={colors.primaryDark} /></div>
+                <div className={styles.rankMain}><span className={styles.playerName}>{player.displayName}</span><span className={styles.valueText}>Value {valueText}</span><span className={styles.decisionMeta}>{support}</span></div>
             </> : <PlayerRowContent name={player.displayName} nbaId={player.nbaId} headshotUrl={playerAvatarUri(player)} team={player.sourceTeam ?? player.nbaTeam}
                 positions={positions} age={player.age} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus}
                 stats={`Value ${valueText}${support ? ` · ${support}` : ''}`} />}
 
-        </Pressable>
+        </button>
     )
 }
 
@@ -183,7 +181,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
             onPress={handleOpenRankedPlayer}
         />
     ), [handleOpenRankedPlayer])
-    const rankingListRef = useRef<FlashListRef<DynastyRankPlayer>>(null)
+    const rankingListRef = useRef<VirtualListRef>(null)
     const rankingView = rankings.view
     const shownRanking = useRef({ rankingView, teamId })
     useEffect(() => {
@@ -225,28 +223,28 @@ export function DynastyHub({ section }: { section: DynastySection }) {
             ? <EmptyState message={team ? `No players on ${teamName} match "${searchText}".` : `No ranked players match "${searchText}".`} actionLabel="Clear search" onAction={() => rankings.setQuery('')} fullScreen={false} />
             : <EmptyState message={team ? `No ${teamName} players in this view.` : 'No ranked players in this view.'} fullScreen={false} />
     const rankingFooter = (
-        <View>
+        <div className={styles.footer}>
             {unlistedCount > 0 ? (
-                <Text style={styles.unlistedText}>
+                <span className={styles.unlistedText}>
                     {unlistedCount === 1 ? '1 rostered player is not in this view.' : `${unlistedCount} rostered players are not in this view.`}
-                </Text>
+                </span>
             ) : null}
             {rankings.loadMoreError ? (
-                <Pressable style={styles.footerRetry} onPress={() => void rankings.retryLoadMore()} accessibilityRole="button" accessibilityLabel="Retry rankings">
+                <button type="button" className={styles.footerRetry} onClick={() => void rankings.retryLoadMore()} aria-label="Retry rankings">
                     <MaterialIcons name="refresh" size={controlSize.icon.sm} color={colors.primaryDark} />
-                    <Text style={styles.footerRetryText}>Retry rankings</Text>
-                </Pressable>
+                    <span className={styles.footerRetryText}>Retry rankings</span>
+                </button>
             ) : null}
 
-        </View>
+        </div>
     )
 
     return (
-            <View style={[styles.contentWrap, { paddingHorizontal: padX }]}>
-                <View style={styles.body}>
+            <div className={styles.contentWrap} style={{ paddingLeft: padX, paddingRight: padX }}>
+                <div className={styles.body}>
                 <RetainedPanel active={section === 'rankings'}>
-                    <View style={styles.body}>
-                        <View style={styles.controlRow}>
+                    <div className={styles.body}>
+                        <div className={styles.controlRow}>
                             <SegmentedControl<DynastyRankingView>
                                 value={rankings.view}
                                 onChange={rankings.setView}
@@ -259,8 +257,8 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 idBase="dynasty-ranking-view"
                                 scrollable
                             />
-                        </View>
-                        <View style={styles.searchRow}>
+                        </div>
+                        <div className={styles.searchRow}>
                             <Input
                                 value={rankings.query}
                                 onChangeText={rankings.setQuery}
@@ -268,10 +266,10 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 leftIcon="search"
                                 autoCorrect={false}
                                 accessibilityLabel="Search dynasty rankings"
-                                containerStyle={styles.searchField}
+                                containerStyle={SEARCH_FIELD}
                             />
                             {decisionMembers?.length ? (
-                                <View style={styles.teamFilter}>
+                                <div className={styles.teamFilter}>
                                     <FilterSelect
                                         label="League team"
                                         variant="chip"
@@ -279,30 +277,30 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                         options={teamOptions}
                                         onChange={setTeamId}
                                     />
-                                </View>
+                                </div>
                             ) : null}
-                        </View>
+                        </div>
                         {team && teamError ? <ErrorBanner message={`Could not load the ${teamName} roster. Tap to retry.`} onRetry={() => void refreshTeam()} /> : null}
                         {rankings.error && rankings.players.length > 0 ? <ErrorBanner message="Rankings could not refresh. Tap to retry." onRetry={() => void rankings.refresh()} /> : null}
                         <DeferredContent ready={!rankings.loading || rankings.players.length > 0 || Boolean(rankings.error)}>
                         {rankings.error && rankings.players.length === 0 ? (
-                            <View style={styles.errorState}>
+                            <div className={styles.errorState}>
                                 <MaterialIcons name="error-outline" size={26} color={colors.danger} />
-                                <Text style={styles.errorTitle}>Rankings could not load</Text>
-                                <Text style={styles.errorText}>{rankings.error.message}</Text>
+                                <span className={styles.errorTitle}>Rankings could not load</span>
+                                <span className={styles.errorText}>{rankings.error.message}</span>
                                 <Button title="Retry" icon="refresh" accessibilityLabel="Retry rankings" onPress={() => void rankings.refresh()} />
-                            </View>
+                            </div>
                         ) : (
-                            <Card padding="none" elevated="none" style={styles.rankingCard}>
-                                <SectionBand label="Dynasty rankings" detail={<Text style={styles.bandDetail} numberOfLines={1}>{shownPlayers.length}</Text>} />
-                                <FlashList
+                            <Card padding="none" elevated="none" style={RANKING_CARD}>
+                                <SectionBand label="Dynasty rankings" detail={<span className={styles.bandDetail}>{shownPlayers.length}</span>} />
+                                <VirtualList
                                     {...rankingScroll}
                                     ref={rankingListRef}
-                                    style={styles.list}
+                                    className={styles.list}
                                     data={shownPlayers}
                                     keyExtractor={(player) => player.rankingId}
                                     ItemSeparatorComponent={ItemSeparator}
-                                    contentContainerStyle={shownPlayers.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
+                                    contentClassName={shownPlayers.length === 0 && !rankings.loading ? styles.emptyContainer : undefined}
                                     renderItem={renderRankingRow}
                                     ListEmptyComponent={emptyRankings}
                                     ListFooterComponent={rankingFooter}
@@ -312,13 +310,13 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                             </Card>
                         )}
                         </DeferredContent>
-                    </View>
+                    </div>
                 </RetainedPanel>
                 <RetainedPanel active={section === 'news'}>
-                    <ScrollView
-                        contentContainerStyle={styles.newsContent}
+                    <ScrollArea
+                        contentClassName={styles.newsContent}
                     >
-                        <View style={styles.controlRow}>
+                        <div className={styles.controlRow}>
                             <SegmentedControl<NewsFeed>
                                 value={feed}
                                 onChange={setFeed}
@@ -330,128 +328,34 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 idBase="dynasty-news-feed"
                                 scrollable
                             />
-                        </View>
+                        </div>
                         {newsError ? (
                             <ErrorBanner message="Failed to load news. Tap to retry." onRetry={() => void refreshNews()} />
                         ) : null}
 
                         <DeferredContent ready={activeNewsHydrated}>
                         {activeNewsHydrated ? (
-                            <Card padding="none" elevated="none" style={styles.listCard}>
-                                <SectionBand label={feed === 'my-news' ? 'My players' : 'All dynasty news'} detail={<Text style={styles.bandDetail} numberOfLines={1}>{activeNews.length}</Text>} />
-                                <View style={styles.newsList}>
+                            <Card padding="none" elevated="none" style={LIST_CARD}>
+                                <SectionBand label={feed === 'my-news' ? 'My players' : 'All dynasty news'} detail={<span className={styles.bandDetail}>{activeNews.length}</span>} />
+                                <div className={styles.newsList}>
                                     {activeNews.length === 0 ? (
                                         <EmptyState message={emptyNewsMessage} fullScreen={false} />
                                     ) : (
                                         activeNews.map((item, index) => (
-                                            <View key={item.id}>
+                                            <div key={item.id} className={styles.newsItem}>
                                                 <NewsRow item={item} dateLabel={formatDate(item.publishedAt, timezone)}
                                                     onYourTeam={feed === 'news' && item.playerId != null && myNewsPlayerIds.has(item.playerId)} />
-                                                {index < activeNews.length - 1 ? <View style={styles.separator} /> : null}
-                                            </View>
+                                                {index < activeNews.length - 1 ? <div className={styles.separator} /> : null}
+                                            </div>
                                         ))
                                     )}
-                                </View>
+                                </div>
                             </Card>
                         ) : null}
                         </DeferredContent>
-                    </ScrollView>
+                    </ScrollArea>
                 </RetainedPanel>
-                </View>
-            </View>
+                </div>
+            </div>
     )
 }
-
-const styles = StyleSheet.create({
-    contentWrap: {
-        flex: 1,
-        width: '100%',
-        maxWidth: layout.contentMaxWidth,
-        alignSelf: 'center',
-        paddingTop: spacing.md,
-    },
-    body: { flex: 1, gap: spacing.md },
-
-    controlRow: {
-        width: '100%',
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-    },
-    searchField: { flex: 1, maxWidth: 420 },
-    teamFilter: { flexShrink: 0, maxWidth: '45%' },
-    unlistedText: { ...textStyles.meta, padding: spacing.md, textAlign: 'center' },
-    searchRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-    },
-    rankRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: spacing.md,
-        paddingHorizontal: spacing.sm,
-        gap: spacing.md,
-    },
-    rankNumber: {
-        minWidth: table.statColWidth,
-        flexShrink: 0,
-        alignItems: 'center',
-        gap: spacing.xxs,
-    },
-    rankNumberText: { ...textStyles.rowTitle, color: colors.primaryDark, fontVariant: ['tabular-nums'] },
-    rankMovement: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.xxs,
-    },
-    rankMovementText: { ...textStyles.meta, ...typeScale.caption },
-    rankMain: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    playerName: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    valueText: { ...textStyles.stat, fontWeight: fontWeight.bold, color: colors.primaryDark },
-    draftBadge: {
-        flexShrink: 0,
-        width: table.headerHeight,
-        height: table.headerHeight,
-        borderRadius: radii.full,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: colors.primaryLight,
-    },
-    decisionMeta: { ...textStyles.meta },
-    newsContent: { paddingBottom: spacing.md, gap: spacing.md, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
-    listCard: { overflow: 'hidden' },
-    rankingCard: { flex: 1, minHeight: 0, overflow: 'hidden' },
-    list: { flex: 1, minHeight: 0 },
-    newsList: { padding: spacing.md },
-    bandDetail: { ...typeScale.caption, color: colors.textMuted },
-    separator: { height: 1, backgroundColor: colors.borderLight },
-    emptyContainer: { flexGrow: 1, justifyContent: 'center' },
-    errorState: {
-        flex: 1,
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.md,
-        padding: spacing['3xl'],
-    },
-    errorTitle: {
-        ...typeScale.title,
-        fontWeight: fontWeight.extrabold,
-        color: colors.textPrimary,
-    },
-    errorText: {
-        ...typeScale.small,
-        maxWidth: 520,
-        textAlign: 'center',
-        color: colors.textMuted,
-    },
-    footerRetry: {
-        minHeight: 54,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.sm,
-    },
-    footerRetryText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.primaryDark },
-})

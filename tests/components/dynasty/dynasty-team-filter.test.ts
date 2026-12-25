@@ -5,14 +5,15 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import type { DynastyRankPlayer } from '@/lib/dynasty'
+import { labelOf, pressables, textHosts } from '../../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({ players: [] as DynastyRankPlayer[] }))
 
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
-vi.mock('@shopify/flash-list', async () => {
+vi.mock('@/components/ui/VirtualList', async () => {
     const RuntimeReact = await import('react')
     return {
-        FlashList: ({ data, renderItem, ListFooterComponent }: {
+        VirtualList: ({ data, renderItem, ListFooterComponent }: {
             data: unknown[]
             renderItem: (args: { item: unknown }) => React.ReactNode
             ListFooterComponent: React.ReactNode
@@ -86,9 +87,9 @@ function ranked(dynastyRank: number, playerId: string | null, displayName: strin
 let renderer: ReactTestRenderer | undefined
 afterEach(async () => { if (renderer) await act(async () => { renderer!.unmount() }); renderer = undefined })
 
-const rows = () => renderer!.root.findAllByType('Pressable' as React.ElementType).map((row) => row.props.accessibilityLabel)
+const rows = () => pressables(renderer!.root).map((row) => labelOf(row))
 const picker = () => renderer!.root.findByType('FilterSelect' as React.ElementType)
-const text = () => renderer!.root.findAllByType('Text' as React.ElementType).map((node) => node.props.children)
+const text = () => textHosts(renderer!.root).map((node) => node.props.children)
 const pick = async (teamId: string) => { await act(async () => { picker().props.onChange(teamId) }) }
 
 describe('dynasty board league team filter', () => {
