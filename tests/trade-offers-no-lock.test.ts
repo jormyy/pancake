@@ -1,6 +1,5 @@
 import './helpers/native-component-mocks'
 import React from 'react'
-import { Pressable } from 'react-native'
 import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
@@ -8,6 +7,7 @@ import { readTradeAssetLocks } from '@/lib/trades'
 import type { AssetLock } from '@/lib/locked-assets'
 import { rosterPlayer } from './helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
+import { findByTestId, press } from './helpers/host-tree'
 
 const state = vi.hoisted(() => ({ data: undefined as unknown }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
@@ -40,12 +40,12 @@ it.each(['pending', 'accepted', 'claim'])('selects assets according to %s locks'
         selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: togglePlayer, onTogglePick: togglePick,
         emptyText: 'No players', testIdPrefix: 'assets',
     })) })
-    const playerRow = view.root.find(node => node.type === Pressable && node.props.testID === `assets-player-${player.players.id}`)
-    const pickRow = view.root.find(node => node.type === Pressable && node.props.testID === 'assets-pick-pick')
+    const playerRow = findByTestId(view.root, `assets-player-${player.players.id}`)
+    const pickRow = findByTestId(view.root, 'assets-pick-pick')
     expect(playerRow.props.disabled).toBe(source !== 'pending')
     expect(pickRow.props.disabled).toBe(source !== 'pending')
     if (source === 'pending') {
-        await act(async () => { playerRow.props.onPress(); pickRow.props.onPress() })
+        await act(async () => { press(playerRow); press(pickRow) })
         expect(togglePlayer).toHaveBeenCalledOnce()
         expect(togglePick).toHaveBeenCalledOnce()
         expect(view.root.findAllByType('LockedAssetNotice' as React.ElementType).every(node => node.props.locks.length === 0)).toBe(true)

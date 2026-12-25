@@ -1,6 +1,5 @@
 import { TradeRemoveButton } from '@/components/trades/TradeRemoveButton'
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useIsFocused } from '@/lib/navigation'
 import { orderTradeAssets, tradeRosterAssetOrder } from '@/lib/trade-assets'
@@ -14,9 +13,12 @@ import { pickLabel, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { yearShort } from '@/lib/format'
 import { playerSeasonContextText } from '@/lib/player-context'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { TextField } from '@/components/ui/TextField'
+import { colors, controlSize } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { canUpdateTradeFaabInput, MAX_TRADE_FAAB_DIGITS, validateTradeFaabInput } from '@/lib/multi-team-trade-state'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
+import styles from './ParticipantTradePanel.module.css'
 
 const SEARCH_THRESHOLD = 8
 
@@ -82,19 +84,19 @@ export function ParticipantTradePanel({
     const closeAdding = () => { setAdding(false); setQuery('') }
 
     const routeChip = (target: RouteTarget, destinationId: string | undefined) => showRoutes ? (
-        <Pressable
-            style={styles.routeChip}
-            onPress={() => setRouting(target)}
-            accessibilityRole="button"
-            accessibilityLabel={`Choose who receives ${target.label}. Now to ${destinationId ? participantName(destinationId) : 'no team'}`}
-            testID={`trade-route-${memberId}-${target.asset}-${target.id}`}
+        <button
+            type="button"
+            className={styles.routeChip}
+            onClick={() => setRouting(target)}
+            aria-label={`Choose who receives ${target.label}. Now to ${destinationId ? participantName(destinationId) : 'no team'}`}
+            data-testid={`trade-route-${memberId}-${target.asset}-${target.id}`}
             id={`trade-route-${memberId}-${target.asset}-${target.id}`}
         >
-            <View style={styles.routePill}>
-                <Text style={styles.routeText} numberOfLines={1}>to {destinationId ? participantName(destinationId) : 'Choose team'}</Text>
+            <div className={styles.routePill}>
+                <span className={styles.routeText}>to {destinationId ? participantName(destinationId) : 'Choose team'}</span>
                 <MaterialIcons name="expand-more" size={controlSize.icon.sm} color={colors.textSecondary} />
-            </View>
-        </Pressable>
+            </div>
+        </button>
     ) : null
 
     const removeControl = (onPress: () => void, label: string, testID: string) => (
@@ -109,74 +111,74 @@ export function ParticipantTradePanel({
         : undefined
 
     return (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={{ overflow: 'hidden' }}>
             <SectionBand label={mine ? 'You send' : `${teamName} sends`} />
             {players.map((row) => {
                 const player = row.players
                 return (
-                    <View key={`player:${player.id}`} style={styles.assetRow}>
-                        <View style={styles.assetLine}>
+                    <div key={`player:${player.id}`} className={styles.assetRow}>
+                        <div className={styles.assetLine}>
                             <TradePlayerLink compact playerId={player.id} name={player.display_name} nbaId={player.nba_id} team={player.nba_team}
                                 positions={player.eligible_positions ?? []} birthdate={player.birthdate} yearsExp={player.years_exp}
                                 careerGames={player.career_regular_season_games} injuryStatus={player.injury_status}
-                                stats={<Text style={styles.statText} numberOfLines={1}>{playerSeasonContextText({
+                                stats={<span className={styles.statText}>{playerSeasonContextText({
                                     yearsExp: player.years_exp,
                                     avgFantasyPoints: avgMap.get(player.id) ?? null,
                                     avgMinutesPlayed: avgStatsMap.get(player.id)?.avg_minutes_played ?? null,
-                                })}</Text>} />
+                                })}</span>} />
                             {removeButton('player', player.id, player.display_name)}
-                        </View>
+                        </div>
                         {routeChip({ asset: 'player', id: player.id, label: player.display_name }, participant.playerDestinationIds[player.id])}
-                    </View>
+                    </div>
                 )
             })}
             {missingPlayerIds.map((id) => {
                 const label = assetLabels?.get(`player:${id}`) ?? 'Player'
                 return (
-                    <View key={`missing-player:${id}`} style={styles.assetRow}>
-                        <View style={styles.assetLine}>
-                            <View style={styles.assetCopy}>
-                                <Text style={styles.assetName} numberOfLines={1}>{label}</Text>
-                                <Text style={styles.unavailable} numberOfLines={1}>Unavailable from this team</Text>
-                            </View>
+                    <div key={`missing-player:${id}`} className={styles.assetRow}>
+                        <div className={styles.assetLine}>
+                            <div className={styles.assetCopy}>
+                                <span className={cx(styles.assetName, styles.oneLine)}>{label}</span>
+                                <span className={styles.unavailable}>Unavailable from this team</span>
+                            </div>
                             {removeButton('player', id, label)}
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                 )
             })}
             {picks.map((pick) => {
                 const label = pickSpokenLabel(pick)
                 return (
-                    <View key={`pick:${pick.pickId}`} style={styles.assetRow}>
-                        <View style={styles.assetLine}>
-                            <View style={styles.pickCircle}>
-                                <Text style={styles.pickCircleText}>{yearShort(pick.seasonYear)}</Text>
-                            </View>
-                            <View style={styles.assetCopy}>
-                                <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
-                                <Text style={styles.assetMeta} numberOfLines={1}>via {pick.originalTeamName}</Text>
-                            </View>
+                    <div key={`pick:${pick.pickId}`} className={styles.assetRow}>
+                        <div className={styles.assetLine}>
+                            <div className={styles.pickCircle}>
+                                <span className={styles.pickCircleText}>{yearShort(pick.seasonYear)}</span>
+                            </div>
+                            <div className={styles.assetCopy}>
+                                <span className={cx(styles.assetName, styles.lines)} style={{ WebkitLineClamp: 2 }} aria-label={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</span>
+                                <span className={styles.assetMeta}>via {pick.originalTeamName}</span>
+                            </div>
                             {removeButton('pick', pick.pickId, `${label} pick via ${pick.originalTeamName}`)}
-                        </View>
+                        </div>
                         {routeChip({ asset: 'pick', id: pick.pickId, label: `${label} pick` }, participant.pickDestinationIds[pick.pickId])}
-                    </View>
+                    </div>
                 )
             })}
             {missingPickIds.map((id) => {
                 const pick = participant.unavailablePicks?.find((entry) => entry.pickId === id)
                 const label = pick ? pickSpokenLabel(pick) : assetLabels?.get(`pick:${id}`) ?? 'Draft pick'
                 return (
-                    <View key={`missing-pick:${id}`} style={styles.assetRow}>
-                        <View style={styles.assetLine}>
-                            <View style={styles.assetCopy}>
+                    <div key={`missing-pick:${id}`} className={styles.assetRow}>
+                        <div className={styles.assetLine}>
+                            <div className={styles.assetCopy}>
                                 {pick ? (
-                                    <Text style={styles.assetName} numberOfLines={2} accessibilityLabel={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</Text>
-                                ) : <Text style={styles.assetName} numberOfLines={1}>{label}</Text>}
-                                <Text style={styles.unavailable} numberOfLines={1}>Unavailable from this team</Text>
-                            </View>
+                                    <span className={cx(styles.assetName, styles.lines)} style={{ WebkitLineClamp: 2 }} aria-label={label}>{pickLabel(pick.seasonYear, pick.round)}{pickSlotText(pick)}</span>
+                                ) : <span className={cx(styles.assetName, styles.oneLine)}>{label}</span>}
+                                <span className={styles.unavailable}>Unavailable from this team</span>
+                            </div>
                             {removeButton('pick', id, label)}
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                 )
             })}
             {faabEnabled ? participant.destinationIds.map((destinationId) => {
@@ -186,50 +188,50 @@ export function ParticipantTradePanel({
                 const toName = participantName(destinationId)
                 const amountLabel = `$${error ? value : amount} FAAB`
                 return (
-                    <View key={`faab:${destinationId}`} style={styles.assetRow}>
-                        <View style={styles.assetLine}>
-                            <Pressable
-                                style={styles.faabSummary}
-                                onPress={openAdding}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Edit ${amountLabel} sent by ${teamName} to ${toName}`}
-                                testID={`trade-faab-edit-${memberId}-${destinationId}`}
+                    <div key={`faab:${destinationId}`} className={styles.assetRow}>
+                        <div className={styles.assetLine}>
+                            <button
+                                type="button"
+                                className={styles.faabSummary}
+                                onClick={openAdding}
+                                aria-label={`Edit ${amountLabel} sent by ${teamName} to ${toName}`}
+                                data-testid={`trade-faab-edit-${memberId}-${destinationId}`}
                                 id={`trade-faab-edit-${memberId}-${destinationId}`}
                             >
-                                <View style={styles.faabCircle}>
-                                    <Text style={styles.pickCircleText}>$</Text>
-                                </View>
-                                <View style={styles.assetCopy}>
-                                    <Text style={styles.assetName} numberOfLines={1}>{amountLabel}</Text>
-                                    <Text style={styles.assetMeta} numberOfLines={1}>to {toName}</Text>
-                                </View>
-                            </Pressable>
+                                <div className={styles.faabCircle}>
+                                    <span className={styles.pickCircleText}>$</span>
+                                </div>
+                                <div className={styles.assetCopy}>
+                                    <span className={cx(styles.assetName, styles.oneLine)}>{amountLabel}</span>
+                                    <span className={styles.assetMeta}>to {toName}</span>
+                                </div>
+                            </button>
                             {removeControl(() => onFaabChange(memberId, destinationId, ''), `${amountLabel} to ${toName}`,
                                 `trade-remove-${memberId}-faab-${destinationId}`)}
-                        </View>
+                        </div>
                         {error ? (
-                            <Text style={styles.faabError} accessibilityRole="alert" accessibilityLiveRegion="polite">
+                            <span className={styles.faabError} role="alert" aria-live="polite">
                                 {error}
-                            </Text>
+                            </span>
                         ) : null}
-                    </View>
+                    </div>
                 )
             }) : null}
-            <Pressable
-                style={styles.addRow}
-                onPress={openAdding}
-                accessibilityRole="button"
-                accessibilityLabel={`${addLabel} from ${mine ? 'your team' : teamName}`}
-                testID={`trade-add-assets-${memberId}`}
+            <button
+                type="button"
+                className={styles.addRow}
+                onClick={openAdding}
+                aria-label={`${addLabel} from ${mine ? 'your team' : teamName}`}
+                data-testid={`trade-add-assets-${memberId}`}
                 id={`trade-add-assets-${memberId}`}
             >
                 <MaterialIcons name="add" size={controlSize.icon.md} color={colors.primaryDark} />
-                <Text style={styles.addText} numberOfLines={1}>{addLabel}</Text>
-            </Pressable>
+                <span className={styles.addText}>{addLabel}</span>
+            </button>
 
             <Sheet visible={adding} suspended={!focused} title={`${mine ? 'Your' : teamName} ${faabEnabled ? 'players, picks and FAAB' : 'players and picks'}`} onClose={closeAdding}>
                 {adding ? (
-                    <View style={styles.sheetBody}>
+                    <div className={styles.sheetBody}>
                         {participant.roster.length > SEARCH_THRESHOLD ? (
                             <Input value={query} onChangeText={setQuery} placeholder="Search players" leftIcon="search"
                                 accessibilityLabel={`Search ${mine ? 'your' : teamName} players`} autoCorrect={false} />
@@ -250,18 +252,18 @@ export function ParticipantTradePanel({
                             testIdPrefix={`trade-${memberId}`}
                         />
                         {faabEnabled && !search ? (
-                            <View>
-                                <Text style={styles.faabHeading}>FAAB</Text>
+                            <div className={styles.faabSection}>
+                                <span className={styles.faabHeading}>FAAB</span>
                                 {participant.destinationIds.map((destinationId) => {
                                     const value = participant.faabInputs[destinationId] ?? ''
                                     const error = validateTradeFaabInput(value).error
                                     const toName = participantName(destinationId)
                                     return (
-                                        <View key={`faab:${destinationId}`} style={styles.faabField}>
-                                            <View style={styles.assetLine}>
-                                                <Text style={styles.faabLabel} numberOfLines={1}>To {toName}</Text>
-                                                <TextInput
-                                                    style={[styles.faabInput, error && styles.faabInputInvalid]}
+                                        <div key={`faab:${destinationId}`} className={styles.faabField}>
+                                            <div className={styles.assetLine}>
+                                                <span className={styles.faabLabel}>To {toName}</span>
+                                                <TextField
+                                                    className={cx(styles.faabInput, error && styles.faabInputInvalid)}
                                                     value={value}
                                                     placeholder="0"
                                                     placeholderTextColor={colors.inputPlaceholder}
@@ -277,19 +279,19 @@ export function ParticipantTradePanel({
                                                     testID={`trade-faab-${memberId}-${destinationId}`}
                                                     id={`trade-faab-${memberId}-${destinationId}`}
                                                 />
-                                            </View>
+                                            </div>
                                             {error ? (
-                                                <Text style={styles.faabError} accessibilityRole="alert" accessibilityLiveRegion="polite"
-                                                    testID={`trade-faab-error-${memberId}-${destinationId}`}>
+                                                <span className={styles.faabError} role="alert" aria-live="polite"
+                                                    data-testid={`trade-faab-error-${memberId}-${destinationId}`}>
                                                     {error}
-                                                </Text>
+                                                </span>
                                             ) : null}
-                                        </View>
+                                        </div>
                                     )
                                 })}
-                            </View>
+                            </div>
                         ) : null}
-                    </View>
+                    </div>
                 ) : null}
             </Sheet>
 
@@ -298,139 +300,28 @@ export function ParticipantTradePanel({
                     const active = destinationId === routeDestinationId
                     const testID = `trade-${routing.asset}-route-${memberId}-${routing.id}-${destinationId}`
                     return (
-                        <Pressable
+                        <button
+                            type="button"
                             key={destinationId}
-                            style={styles.sheetOption}
-                            onPress={() => {
+                            className={styles.sheetOption}
+                            onClick={() => {
                                 if (routing.asset === 'player') onPlayerDestinationChange(memberId, routing.id, destinationId)
                                 else onPickDestinationChange(memberId, routing.id, destinationId)
                                 setRouting(null)
                             }}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Route ${routing.label} to ${participantName(destinationId)}`}
-                            accessibilityState={{ selected: active }}
-                            testID={testID}
+                            aria-label={`Route ${routing.label} to ${participantName(destinationId)}`}
+                            aria-selected={active}
+                            data-testid={testID}
                             id={testID}
                         >
-                            <Text style={[styles.sheetOptionText, active && styles.sheetOptionTextActive]} numberOfLines={1}>
+                            <span className={cx(styles.sheetOptionText, active && styles.sheetOptionTextActive)}>
                                 {participantName(destinationId)}
-                            </Text>
+                            </span>
                             {active ? <MaterialIcons name="check" size={controlSize.icon.md} color={colors.primaryDark} /> : null}
-                        </Pressable>
+                        </button>
                     )
                 }) : null}
             </Sheet>
         </Card>
     )
 }
-
-const rowPadX = componentTokens.sectionBand.paddingHorizontal
-
-const styles = StyleSheet.create({
-    card: { overflow: 'hidden' },
-    assetRow: {
-        paddingHorizontal: rowPadX,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    assetLine: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: componentTokens.playerRow.compact.gap,
-        minHeight: componentTokens.playerRow.compact.minHeight,
-        minWidth: 0,
-    },
-    assetCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    assetName: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0 },
-    assetMeta: { ...textStyles.meta },
-    unavailable: { ...typeScale.caption, color: colors.warningDark, fontWeight: fontWeight.semibold },
-    statText: { ...typeScale.caption, color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    pickCircle: {
-        flexShrink: 0,
-        width: controlSize.avatar.sm,
-        height: controlSize.avatar.sm,
-        borderRadius: radii.full,
-        backgroundColor: colors.info,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    pickCircleText: { ...typeScale.small, color: colors.onAccent, fontWeight: fontWeight.bold },
-    routeChip: {
-        alignSelf: 'flex-start',
-        maxWidth: '100%',
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        marginLeft: componentTokens.playerRow.compact.avatarSize + componentTokens.playerRow.compact.gap,
-    },
-    routePill: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xxs,
-        minWidth: 0,
-        paddingHorizontal: spacing.sm,
-        paddingVertical: spacing.xxs,
-        borderRadius: radii.full,
-        backgroundColor: colors.bgMuted,
-    },
-    routeText: { ...typeScale.caption, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.semibold, color: colors.textSecondary },
-    faabSummary: { flex: 1, minWidth: 0, minHeight: controlSize.minTouch, flexDirection: 'row', alignItems: 'center', gap: componentTokens.playerRow.compact.gap },
-    faabCircle: {
-        flexShrink: 0,
-        width: controlSize.avatar.sm,
-        height: controlSize.avatar.sm,
-        borderRadius: radii.full,
-        backgroundColor: colors.success,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    faabHeading: {
-        ...textStyles.sectionLabel,
-        paddingHorizontal: componentTokens.playerRow.compact.paddingHorizontal,
-        paddingTop: spacing.xs,
-        paddingBottom: spacing.sm,
-    },
-    faabField: {
-        paddingHorizontal: componentTokens.playerRow.compact.paddingHorizontal,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    faabLabel: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    faabInput: {
-        ...typeScale.title,
-        flexShrink: 0,
-        width: controlSize.minTouch + spacing['5xl'],
-        minHeight: controlSize.minTouch,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.md,
-        paddingHorizontal: spacing.md,
-        fontWeight: fontWeight.bold,
-        color: colors.textPrimary,
-        textAlign: 'right',
-    },
-    faabInputInvalid: { borderColor: colors.danger },
-    faabError: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold, paddingBottom: spacing.xs },
-    addRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: rowPadX,
-        paddingVertical: spacing.xs,
-    },
-    addText: { ...typeScale.row, flexShrink: 1, minWidth: 0, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-    sheetBody: { gap: spacing.md },
-    sheetOption: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    sheetOptionText: { ...textStyles.rowTitle, flex: 1, minWidth: 0 },
-    sheetOptionTextActive: { color: colors.primaryDark },
-})

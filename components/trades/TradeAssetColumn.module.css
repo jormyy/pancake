@@ -1,0 +1,96 @@
+.column { composes: view from '../ui/base.module.css'; width: 100%; min-width: 0; }
+
+.subSectionLabel {
+    composes: sectionLabel from '../ui/text.module.css';
+    padding: var(--pancake-space-lg) var(--pancake-player-row-compact-padding-horizontal) var(--pancake-space-sm);
+}
+
+.playerRow {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-player-row-compact-padding-vertical) var(--pancake-player-row-compact-padding-horizontal);
+    min-height: var(--pancake-table-row-height-compact);
+    gap: var(--pancake-player-row-compact-gap);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.playerRowSelected { background-color: var(--pancake-primary-light); }
+.pickRowFrame { composes: view from '../ui/base.module.css'; }
+
+.playerAction {
+    width: calc(var(--pancake-touch) + var(--pancake-space-2xl));
+    flex-shrink: 0;
+    min-width: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+}
+
+.playerActionDisabled { opacity: 0.5; }
+
+.playerActionText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.pickCircle {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-avatar-md);
+    height: var(--pancake-avatar-md);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-info);
+    justify-content: center;
+    align-items: center;
+}
+
+.pickCircleSelected { background-color: var(--pancake-primary); }
+
+.pickCircleText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-on-accent);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.playerInfo { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.pickTitle { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-xs); min-width: 0; }
+.playerName { composes: rowTitle from '../ui/text.module.css'; composes: multiLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; }
+.playerNameSelected { color: var(--pancake-primary-dark); }
+.playerMeta { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+
+.playerContext {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.removeBadge {
+    composes: view from '../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-icon-lg);
+    height: var(--pancake-icon-lg);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-primary);
+    justify-content: center;
+    align-items: center;
+}
+
+.emptyRowText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    padding: var(--pancake-space-lg) var(--pancake-player-row-compact-padding-horizontal);
+    color: var(--pancake-text-placeholder);
+}

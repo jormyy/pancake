@@ -9,3 +9,14 @@
 }
 
 .icon:active { opacity: var(--pancake-pressed-opacity); }
+
+/* react-native-web's Pressable row. */
+.row { composes: button from '../ui/base.module.css'; }
+.lockedRow { composes: view from '../ui/base.module.css'; }
+
+/* The locked row's labelled target covers the row; later siblings, the lock icon among them, paint above it. */
+.target {
+    composes: button from '../ui/base.module.css';
+    position: absolute;
+    inset: 0;
+}

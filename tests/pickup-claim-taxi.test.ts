@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { rosterPlayer } from './helpers/fixtures'
+import { a11yState, findAllByLabel, findByLabel, hintOf, press } from './helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'IR target', injury_status: mocks.injury, years_exp: mocks.years, career_regular_season_games: mocks.games },
@@ -108,12 +109,12 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
-    const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!
+    const drop = findByLabel(screen.root, 'Select Taxi Drop to drop')
     expect(drop).toBeDefined()
     expect(JSON.stringify(screen.toJSON())).toContain('Taxi')
-    await act(async () => drop.props.onPress())
+    await act(async () => press(drop))
     expect(toggle().props.value).toBe(true)
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Select Taxi Drop to drop' }).length).toBeGreaterThan(0)
+    expect(findAllByLabel(screen.root, 'Select Taxi Drop to drop').length).toBeGreaterThan(0)
     await act(async () => submit().props.onPress())
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'taxi-player', { bidAmount: 0, toTaxi: true })
 })
@@ -123,11 +124,11 @@ it('blocks an ineligible Taxi replacement drop, leaving a claim without a drop',
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0, career_regular_season_games: 0 }
     mocks.games = 65; mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!
-    expect(drop.props.accessibilityHint).toBe('Dropping Taxi Drop does not make room for IR target.')
-    await act(async () => drop.props.onPress())
+    const drop = findByLabel(screen.root, 'Select Taxi Drop to drop')
+    expect(hintOf(drop)).toBe('Dropping Taxi Drop does not make room for IR target.')
+    await act(async () => press(drop))
     expect(mocks.alert).toHaveBeenCalledWith('No room', 'Dropping Taxi Drop does not make room for IR target.')
-    expect(screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!.props.accessibilityState.selected).toBe(false)
+    expect(a11yState(findByLabel(screen.root, 'Select Taxi Drop to drop')).selected).toBe(false)
     expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
     await act(async () => submit().props.onPress())
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0 })
@@ -151,20 +152,20 @@ it('keeps the selected Taxi replacement after older SQL rejects the inactive dro
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0 }
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    const drop = () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!
-    await act(async () => drop().props.onPress())
+    const drop = () => findByLabel(screen.root, 'Select Taxi Drop to drop')
+    await act(async () => press(drop()))
     mocks.claim.mockRejectedValueOnce({ code: 'P0001', message: 'Drop player must be on your active roster.' })
     await act(async () => submit().props.onPress())
     expect(mocks.claim).toHaveBeenCalledTimes(1)
     expect(mocks.alert).toHaveBeenCalledWith('Error', 'Drop player must be on your active roster.')
-    expect(drop().props.accessibilityState.selected).toBe(true)
+    expect(a11yState(drop()).selected).toBe(true)
     expect(toggle().props.value).toBe(true)
 })
 
 it('uses an Active drop for Active placement and clears it when choosing Taxi instead', async () => {
     expect(toggle().props.value).toBe(true)
-    const drop = screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Player A to drop')!
-    await act(async () => drop.props.onPress())
+    const drop = findByLabel(screen.root, 'Select Player A to drop')
+    await act(async () => press(drop))
     expect(toggle().props.value).toBe(false)
     await act(async () => toggle().props.onValueChange(true))
     await act(async () => submit().props.onPress())
@@ -186,7 +187,7 @@ it('allows a claim whose chosen drop is the only illegal player', async () => {
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 2, career_regular_season_games: 65 }
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    await act(async () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!.props.onPress())
+    await act(async () => press(findByLabel(screen.root, 'Select Taxi Drop to drop')))
     await act(async () => submit().props.onPress())
     await act(async () => { await vi.dynamicImportSettled() })
     expect(screen.root.findAllByType('IRResolutionModal' as React.ElementType)).toHaveLength(0)
@@ -200,7 +201,7 @@ it('still opens roster resolution when another player is illegal', async () => {
     ir.players = { ...ir.players, id: 'ir-player', display_name: 'Healthy IR', injury_status: null }
     mocks.read.mockResolvedValue([taxi, ir]); mocks.size = 2; mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    await act(async () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Taxi Drop to drop')!.props.onPress())
+    await act(async () => press(findByLabel(screen.root, 'Select Taxi Drop to drop')))
     await act(async () => submit().props.onPress())
     await act(async () => { await vi.dynamicImportSettled() })
     expect(mocks.claim).not.toHaveBeenCalled()
@@ -212,7 +213,7 @@ it('keeps the active limit problem when the chosen drop is Active', async () => 
     extra.players = { ...extra.players, id: 'extra-player', display_name: 'Extra Active' }
     mocks.read.mockResolvedValue([rosterPlayer(), extra]); mocks.games = 65; mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    await act(async () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Select Extra Active to drop')!.props.onPress())
+    await act(async () => press(findByLabel(screen.root, 'Select Extra Active to drop')))
     await act(async () => submit().props.onPress())
     await act(async () => { await vi.dynamicImportSettled() })
     expect(mocks.claim).not.toHaveBeenCalled()
