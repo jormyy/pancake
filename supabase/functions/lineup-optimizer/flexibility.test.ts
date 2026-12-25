@@ -125,3 +125,136 @@ Deno.test('the solver matches exhaustive primary and future-option objectives ac
     assert.deepEqual(solve(slots, roster, result), result)
   }
 })
+
+Deno.test('2-decimal projections preserve tipoff flexibility, starter retention, healthy starters, and idempotency', () => {
+  // Regression for IEEE-754 Float64 drift in chooseAutoSetAssignments breaking exact-zero tie-break checks.
+  const flexRoster = [
+    { ...player('p0', ['PF', 'C'], 31.29, early), avoidInLineup: true },
+    player('p1', ['PG'], 0, late),
+    { ...player('p2', ['PF'], 0, null), hasGame: false },
+    player('p3', ['SG'], 37.84, early),
+    player('p4', ['PG', 'SG'], 15.31, early),
+  ]
+  const flexStored = [assignment('p0', 'UTIL'), assignment('p1', 'PG')]
+  const flexResult = solve(['PG', 'SG', 'UTIL'], flexRoster, flexStored)
+  assert.deepEqual(flexResult, [assignment('p1', 'UTIL'), assignment('p3', 'SG'), assignment('p4', 'PG')])
+  assert.deepEqual(solve(['PG', 'SG', 'UTIL'], flexRoster, flexResult), flexResult)
+
+  const retentionRoster = [
+    player('p0', ['PG'], 35.2, late),
+    { ...player('p1', ['SG'], 31.46, null), hasGame: false },
+    player('p2', ['SG'], 15.88, late),
+    { ...player('p3', ['PF', 'C'], 36.3, early), avoidInLineup: true },
+    player('p4', ['PG', 'SG'], 15.77, late),
+  ]
+  const retentionStored = [assignment('p0', 'UTIL'), assignment('p1', 'PG')]
+  const retentionResult = solve(['PG', 'SG', 'UTIL'], retentionRoster, retentionStored)
+  assert.deepEqual(retentionResult, [assignment('p0', 'UTIL'), assignment('p2', 'SG'), assignment('p4', 'PG')])
+  assert.deepEqual(solve(['PG', 'SG', 'UTIL'], retentionRoster, retentionResult), retentionResult)
+
+  const healthyRoster = [
+    { ...player('p0', ['PG', 'SG'], 16.25, late), avoidInLineup: true },
+    player('p1', ['PG', 'SG'], 15.01, late),
+    player('p2', ['PG', 'SG'], 31.21, late),
+    { ...player('p3', ['PF'], 16.27, late), avoidInLineup: true },
+    player('p4', ['PF'], 0, late),
+  ]
+  const healthyStored = [assignment('p0', 'UTIL'), assignment('p1', 'PG')]
+  const healthyResult = solve(['PG', 'SG', 'UTIL'], healthyRoster, healthyStored)
+  assert.deepEqual(healthyResult, [assignment('p1', 'PG'), assignment('p2', 'SG'), assignment('p4', 'UTIL')])
+  assert.deepEqual(solve(['PG', 'SG', 'UTIL'], healthyRoster, healthyResult), healthyResult)
+})
+
+Deno.test('repeating-decimal projections and non-finite or extreme values preserve lexicographic tie-breaking', () => {
+  const repeatingRoster = [
+    player('early-sg', ['SG'], 100 / 3, early),
+    player('early-g', ['PG', 'SG'], 54 / 7, early),
+    player('late-pg', ['PG'], 35 / 3, late),
+  ]
+  const repeatingResult = solve(['PG', 'SG', 'UTIL'], repeatingRoster, [assignment('late-pg', 'PG')])
+  assert.deepEqual(repeatingResult, [
+    assignment('early-g', 'PG'),
+    assignment('early-sg', 'SG'),
+    assignment('late-pg', 'UTIL'),
+  ])
+  assert.deepEqual(solve(['PG', 'SG', 'UTIL'], repeatingRoster, repeatingResult), repeatingResult)
+
+  const extremeRoster = [
+    player('finite-guard', ['PG'], 1, early),
+    player('nan-late', ['PG'], Number.NaN, late),
+    player('inf-late', ['PG'], Number.POSITIVE_INFINITY, late),
+    player('huge-late', ['SG'], 1e12, late),
+    player('neg-huge', ['SG'], -1e12, early),
+  ]
+  const extremeResult = solve(['PG', 'SG'], extremeRoster)
+  assert.deepEqual(extremeResult, [
+    assignment('finite-guard', 'PG'),
+    assignment('huge-late', 'SG'),
+  ])
+})
+
+Deno.test('the solver matches exact quantized primary and future-option objectives across 200 decimal and repeating-decimal rosters', () => {
+  let seed = 4819
+  const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
+  const positions = LINEUP_SLOT_ALLOWED_POSITIONS.UTIL
+  const times = [early, '2026-11-04T01:00:00Z', late, null]
+  const slots = ['PG', 'G', 'F', 'UTIL']
+  const denoms = [3, 6, 7]
+  const quantize = (value: number) => Math.round(Math.min(Math.max(value, -1e8), 1e8) * 1e4)
+  const allowed = (slot: string, p: ReturnType<typeof player>) =>
+    (LINEUP_SLOT_ALLOWED_POSITIONS[slot as keyof typeof LINEUP_SLOT_ALLOWED_POSITIONS] as readonly string[])
+      .some(position => p.eligiblePositions.includes(position))
+  const compare = (a: number[], b: number[]) => {
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i] - b[i]
+    return 0
+  }
+  for (let trial = 0; trial < 200; trial++) {
+    const useRepeating = trial >= 100
+    const roster = Array.from({ length: 6 }, (_, i) => {
+      const proj = random() < 0.2
+        ? 0
+        : useRepeating
+          ? (Math.floor(random() * 150) - 15) / denoms[Math.floor(random() * denoms.length)]
+          : Math.round((random() * 50 - 5) * 100) / 100
+      return {
+        ...player(String(i), positions.filter(() => random() < 0.45), proj, times[Math.floor(random() * times.length)]),
+        hasGame: random() < 0.8,
+        avoidInLineup: random() < 0.2,
+      }
+    })
+    const tip = (p: ReturnType<typeof player>) => p.hasGame && p.gameTime ? Date.parse(p.gameTime) : Infinity
+    const cutoffs = [...new Set(roster.map(tip).filter(Number.isFinite))].sort((a, b) => a - b)
+      .filter(time => roster.some(p => p.hasGame && !p.avoidInLineup && tip(p) > time))
+    const score = (entries: ReturnType<typeof assignment>[]) => {
+      const playing = entries.map(entry => roster.find(p => p.playerId === entry.playerId)!)
+        .filter(p => p.hasGame && !p.avoidInLineup)
+      return [entries.length, playing.reduce((sum, p) => sum + quantize(p.projected), 0), playing.length,
+        ...cutoffs.flatMap(time => {
+          const locked = entries.filter(entry => tip(roster.find(p => p.playerId === entry.playerId)!) <= time)
+          const future = roster.filter(p => p.hasGame && !p.avoidInLineup && tip(p) > time)
+          return [-locked.reduce((sum, entry) => sum + future.filter(p => allowed(entry.slotType, p)).length, 0),
+            -locked.reduce((sum, entry) => sum + LINEUP_SLOT_ALLOWED_POSITIONS[entry.slotType as keyof typeof LINEUP_SLOT_ALLOWED_POSITIONS].length, 0)]
+        })]
+    }
+    let optimum = score([])
+    const search = (index: number, entries: ReturnType<typeof assignment>[]) => {
+      if (index === slots.length) {
+        const value = score(entries)
+        if (compare(value, optimum) > 0) optimum = value
+        return
+      }
+      search(index + 1, entries)
+      for (const p of roster) {
+        if (entries.some(entry => entry.playerId === p.playerId) || !allowed(slots[index], p)) continue
+        search(index + 1, [...entries, assignment(p.playerId, slots[index])])
+      }
+    }
+    search(0, [])
+    const result = solve(slots, roster)
+    assert.deepEqual(score(result), optimum, `trial ${trial}`)
+    assert.equal(new Set(result.map(entry => entry.playerId)).size, result.length)
+    for (const entry of result) assert(allowed(entry.slotType, roster.find(p => p.playerId === entry.playerId)!))
+    assert.deepEqual(solve([...slots].reverse(), [...roster].reverse()), result)
+    assert.deepEqual(solve(slots, roster, result), result)
+  }
+})

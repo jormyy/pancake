@@ -82,14 +82,17 @@ function chooseBestAssignments(slots, players, hasGame, objective = 'filled') {
     for (let i = 0; i < availCount; i++) {
         const player = available[i];
         playerMasks[i] = positionMask(player.eligiblePositions);
+        // Quantize to exact safe integers so Float64 dual potentials never drift past exact zero checks.
+        const proj = Number.isFinite(player.projected) ? player.projected : 0;
+        const quantized = Math.round(Math.min(Math.max(proj, -1e8), 1e8) * 1e4);
         if (isFilled) {
             w0[i] = -1;
             w1[i] = player.avoidInLineup ? 0 : -1;
             w2[i] = hasGame(player) ? -1 : 0;
-            w3[i] = -player.projected;
+            w3[i] = -quantized;
         }
         else {
-            w0[i] = -player.projected;
+            w0[i] = -quantized;
             w1[i] = -1;
             w2[i] = 0;
             w3[i] = 0;
