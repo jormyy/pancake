@@ -1,9 +1,9 @@
 import { Link } from '@/lib/navigation'
-import { StyleSheet, Text, View } from 'react-native'
 import { AuthScaffold } from '@/components/auth/AuthScaffold'
 import type { AuthHeroContent } from '@/components/auth/AuthHero'
 import { Button, Input } from '@/components/ui'
 import { colors, componentTokens, fontWeight, spacing, typeScale } from '@/constants/tokens'
+import styles from './AuthForms.module.css'
 
 const SIGN_IN_HERO: AuthHeroContent = {
     title: 'A calmer command center for serious dynasty leagues.',
@@ -36,10 +36,10 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
                 </Link>
             )}
         >
-            {!error && restorationNotice ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{restorationNotice}</Text> : null}
-            {error ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+            {!error && restorationNotice ? <span className={styles.error} aria-live="polite">{restorationNotice}</span> : null}
+            {error ? <span className={styles.error} aria-live="polite">{error}</span> : null}
 
-            <View style={formStyles.formBlock}>
+            <div className={styles.formBlock}>
                 <Input
                     label="Email"
                     placeholder="you@example.com"
@@ -61,19 +61,13 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
                     onSubmitEditing={onSubmit}
                 />
                 <Button title="Sign In" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
-            </View>
+            </div>
         </AuthScaffold>
     )
 }
 
-const formStyles = StyleSheet.create({
-    error: {
-        ...typeScale.row,
-        color: colors.dangerDark,
-        fontWeight: fontWeight.semibold,
-        marginBottom: spacing.lg,
-    },
-    formBlock: { gap: spacing.lg },
+// Button and Link still take React Native styles.
+const formStyles = {
     submit: { marginTop: spacing.sm },
 
     link: {
@@ -84,7 +78,7 @@ const formStyles = StyleSheet.create({
         color: colors.primaryDark,
         fontWeight: fontWeight.semibold,
     },
-})
+} as const
 
 const SIGN_UP_HERO: AuthHeroContent = {
     title: 'Set up the league before the league sets the agenda.',
@@ -120,9 +114,9 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                 </Link>
             )}
         >
-            {error ? <Text style={formStyles.error} accessibilityLiveRegion="polite">{error}</Text> : null}
+            {error ? <span className={styles.error} aria-live="polite">{error}</span> : null}
 
-            <View style={formStyles.formBlock}>
+            <div className={styles.formBlock}>
                 <Input
                     label="Display name"
                     placeholder="Maple Manager"
@@ -161,7 +155,7 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                     onSubmitEditing={onSubmit}
                 />
                 <Button title="Create Account" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
-            </View>
+            </div>
         </AuthScaffold>
     )
 }

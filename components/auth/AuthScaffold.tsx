@@ -1,17 +1,8 @@
 import { ReactNode } from 'react'
-import {
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    StyleSheet,
-    Text,
-    View,
-    useWindowDimensions,
-} from 'react-native'
 import { AuthBrandMark } from '@/components/auth/AuthBrandMark'
 import { authWebAttributes } from '@/components/auth/authScaffoldCss'
 import { AuthHero, type AuthHeroContent } from '@/components/auth/AuthHero'
-import { breakpoints, colors, layout, radii, shadows, spacing, textStyles, type WebOnlyViewStyle } from '@/constants/tokens'
+import styles from './AuthScaffold.module.css'
 
 type AuthScaffoldProps = {
     title: string
@@ -26,99 +17,30 @@ export function AuthScaffold({
     children,
     footer,
 }: AuthScaffoldProps) {
-    const { width } = useWindowDimensions()
-    const web = Platform.OS === 'web'
-    const compact = !web && width < breakpoints.phone
-
     return (
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-            <View style={styles.shell} {...authWebAttributes('authShell')}>
-                {web ? <AuthHero content={hero} /> : null}
+        <div className={styles.container}>
+            <div className={styles.shell} {...authWebAttributes('shell')}>
+                <AuthHero content={hero} />
 
-                <View style={styles.formPanel}>
-                    <ScrollView
-                        contentContainerStyle={[styles.formScroll, compact && styles.formScrollCompact]}
-                        {...authWebAttributes('authScroll')}
-                        keyboardShouldPersistTaps="handled"
-                    >
-                        <View style={[styles.formCard, compact && styles.formCardCompact, web && styles.formCardWeb]} {...authWebAttributes('authCard')}>
-                            <View style={styles.heading}>
-                                <MobileBrand />
-                                <Text style={styles.title} role="heading" aria-level={1}>{title}</Text>
-                            </View>
+                <div className={styles.formPanel}>
+                    <div className={styles.scroller} {...authWebAttributes('scroll')}>
+                        <div className={styles.formScroll}>
+                            <div className={styles.formCard} {...authWebAttributes('card')}>
+                                <div className={styles.heading}>
+                                    <div className={styles.mobileBrand} {...authWebAttributes('mobile-brand')}>
+                                        <AuthBrandMark compact />
+                                    </div>
+                                    <span className={styles.title} role="heading" aria-level={1}>{title}</span>
+                                </div>
 
-                            {children}
+                                {children}
 
-                            <View style={styles.footer}>{footer}</View>
-                        </View>
-                    </ScrollView>
-                </View>
-            </View>
-        </KeyboardAvoidingView>
+                                <div className={styles.footer}>{footer}</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
     )
 }
-
-function MobileBrand() {
-    return (
-        <View style={styles.mobileBrand} {...authWebAttributes('authMobileBrand')}>
-            <AuthBrandMark compact />
-        </View>
-    )
-}
-
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: colors.bgScreen,
-    },
-    shell: { flex: 1 },
-
-    formPanel: {
-        flex: 1,
-        justifyContent: 'center',
-        alignItems: 'stretch',
-    },
-    formScroll: {
-        flexGrow: 1,
-        width: '100%',
-        justifyContent: 'center',
-        alignItems: 'center',
-        paddingHorizontal: spacing['2xl'],
-        paddingVertical: spacing['3xl'],
-    },
-
-    formScrollCompact: {
-        justifyContent: 'flex-start',
-        paddingHorizontal: spacing.lg,
-        paddingVertical: spacing.xl,
-    },
-    formCard: {
-        width: '100%',
-        maxWidth: layout.auth.maxWidth,
-        padding: spacing['3xl'],
-        borderRadius: radii['2xl'],
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    formCardCompact: {
-        padding: spacing.xl,
-    },
-    formCardWeb: {
-        boxShadow: shadows.lg,
-    } as WebOnlyViewStyle,
-    mobileBrand: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-    },
-    heading: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg, marginBottom: spacing.xl },
-    title: { ...textStyles.pageTitle, flex: 1 },
-    footer: {
-        marginTop: spacing.md,
-        alignItems: 'center',
-    },
-})

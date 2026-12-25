@@ -1,8 +1,10 @@
 import { breakpoints, spacing } from '@/constants/tokens'
-import { Platform } from 'react-native'
 
-export function authWebAttributes(part: 'authHero' | 'authShell' | 'authScroll' | 'authCard' | 'authMobileBrand') {
-    return Platform.OS === 'web' ? { dataSet: { [part]: '' } } : {}
+type AuthPart = 'hero' | 'shell' | 'scroll' | 'card' | 'mobile-brand'
+
+/** The data attribute AUTH_SCAFFOLD_CSS targets, so the prerendered page lays out before scripts run. */
+export function authWebAttributes(part: AuthPart): Record<`data-auth-${AuthPart}`, ''> {
+    return { [`data-auth-${part}`]: '' } as Record<`data-auth-${AuthPart}`, ''>
 }
 
 export const AUTH_SCAFFOLD_CSS = `

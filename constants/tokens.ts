@@ -522,7 +522,7 @@ export const layout = {
         crestSize: halfUnit(17),
         statusNoticeBottom: { compact: unit(18), regular: unit(36) },
     },
-    auth: { maxWidth: unit(112), markSize: foundation.minTouch, heroMarkSize: unit(24) },
+    auth: { maxWidth: unit(112), markSize: foundation.minTouch, heroMarkSize: unit(24), heroContentWidth: unit(160), heroCopyWidth: unit(140) },
     gameCard: { width: unit(24), compactWidth: unit(22), scoreWidth: unit(6) },
     sheet: { maxWidth: unit(140), headerHeight: unit(13), grabberWidth: unit(9), grabberHeight: unit(1) },
     filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
@@ -798,6 +798,7 @@ export function scaleVariables(): Record<string, string> {
     // react-native-web's `System` font, which Text uses when it sets no family.
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
     vars.scrim = scrim
+    add('brand', brand)
     // White in both themes, like colors.textWhite.
     vars['text-white'] = colors.textWhite
     vars['injury-tag-out'] = colors.injuryTagOut

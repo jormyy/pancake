@@ -1,0 +1,13 @@
+.error {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-danger-dark);
+    font-weight: var(--pancake-weight-semibold);
+    margin-bottom: var(--pancake-space-lg);
+}
+
+.formBlock {
+    composes: view from '../ui/base.module.css';
+    gap: var(--pancake-space-lg);
+}

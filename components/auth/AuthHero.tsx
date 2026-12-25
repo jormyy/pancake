@@ -1,8 +1,7 @@
-import { Platform, StyleSheet, Text, View } from 'react-native'
 import { AuthBrandMark } from '@/components/auth/AuthBrandMark'
 import { authWebAttributes } from '@/components/auth/authScaffoldCss'
-import { MotionView } from '@/components/Motion'
-import { brand, fontFamily, fontWeight, radii, spacing, webBackgrounds, type WebOnlyViewStyle, typeScale } from '@/constants/tokens'
+import { webBackgrounds } from '@/constants/tokens'
+import styles from './AuthHero.module.css'
 
 export type AuthHeroContent = {
     title: string
@@ -10,86 +9,28 @@ export type AuthHeroContent = {
     proofItems: readonly string[]
 }
 
+// The gradient is a token; CSS Modules may not hold gradients.
+const PANEL_BACKGROUND = { backgroundImage: webBackgrounds.authHero }
+
 export function AuthHero({ content }: { content: AuthHeroContent }) {
     return (
-        <View style={[styles.panel, Platform.OS === 'web' && styles.panelWeb]} {...authWebAttributes('authHero')}>
-            <View style={styles.brandTop}>
+        <div className={styles.panel} style={PANEL_BACKGROUND} {...authWebAttributes('hero')}>
+            <div className={styles.brandTop}>
                 <AuthBrandMark />
-            </View>
+            </div>
 
-            <View style={styles.content}>
-                <Text style={styles.title}>{content.title}</Text>
-                <Text style={styles.copy}>{content.copy}</Text>
-            </View>
+            <div className={styles.content}>
+                <span className={styles.title}>{content.title}</span>
+                <span className={styles.copy}>{content.copy}</span>
+            </div>
 
-            <View style={styles.proofGrid}>
-                {content.proofItems.map((item, index) => (
-                    <MotionView
-                        key={item}
-                        delay={120 + index * 70}
-                        preset={index % 2 === 0 ? 'rise' : 'slide-left'}
-                        style={styles.proofCard}
-                    >
-                        <Text style={styles.proofText}>{item}</Text>
-                    </MotionView>
+            <div className={styles.proofGrid}>
+                {content.proofItems.map(item => (
+                    <div key={item} className={styles.proofCard}>
+                        <span className={styles.proofText}>{item}</span>
+                    </div>
                 ))}
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
-
-
-const styles = StyleSheet.create({
-    panel: {
-        flex: 1.16,
-        minWidth: 0,
-        padding: spacing['5xl'],
-        justifyContent: 'center',
-        backgroundColor: brand.surfaceDeep,
-    },
-    panelWeb: {
-        backgroundImage: webBackgrounds.authHero,
-    } as WebOnlyViewStyle,
-    brandTop: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.lg,
-    },
-    content: {
-        marginTop: spacing['3xl'],
-        maxWidth: 640,
-    },
-    title: {
-        ...typeScale.hero,
-        color: brand.on,
-        fontFamily: fontFamily.display,
-        fontWeight: fontWeight.black,
-    },
-    copy: {
-        ...typeScale.title,
-        marginTop: spacing.lg,
-        color: brand.onMuted,
-        maxWidth: 560,
-    },
-    proofGrid: {
-        marginTop: spacing['3xl'],
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        gap: spacing.md,
-        maxWidth: 640,
-    },
-    proofCard: {
-        width: '48%',
-        paddingVertical: spacing.md,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.lg,
-        borderWidth: 1,
-        borderColor: brand.borderSubtle,
-        backgroundColor: brand.overlay,
-    },
-    proofText: {
-        ...typeScale.row,
-        color: brand.onStrong,
-        fontWeight: fontWeight.semibold,
-    },
-})
