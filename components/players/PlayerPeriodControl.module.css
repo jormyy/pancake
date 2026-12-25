@@ -1,0 +1,79 @@
+.root { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xs); }
+
+.trigger {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    padding: 0 var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+}
+
+.trigger:active { background-color: var(--pancake-primary-light); }
+
+.triggerText {
+    composes: text oneLine from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.customBlock { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+.dateRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: flex-end; gap: var(--pancake-space-xs); }
+.dateField { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.fieldLabel { composes: sectionLabel from '../ui/text.module.css'; }
+
+.dateInput {
+    height: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    width: 100%;
+    padding-left: var(--pancake-space-sm);
+    padding-right: var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+    color: var(--pancake-text-primary);
+    font-size: var(--pancake-type-row-size);
+}
+
+.toText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-muted);
+    padding-bottom: var(--pancake-space-sm);
+}
+
+.errorText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-warning-dark);
+}
+
+.optionList { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xxs); }
+
+.option {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    padding: 0 var(--pancake-space-md);
+    border-radius: var(--pancake-radius-md);
+}
+
+.optionSelected { background-color: var(--pancake-primary-light); }
+
+.optionText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-text-primary);
+}
+
+.optionTextSelected { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
