@@ -89,7 +89,6 @@ export function tradeListKey(item: TradeListItem, _index: number): string {
     return `block-pick-${item.pick.pickId}`
 }
 
-export const tradeListItemType = (item: TradeListItem) => item._type
 
 type TradeScreenResource = 'block' | 'trades' | 'history'
 

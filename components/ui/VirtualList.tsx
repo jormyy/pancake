@@ -24,6 +24,10 @@ type Props<T> = {
     ListHeaderComponent?: Slot
     ListFooterComponent?: Slot
     ListEmptyComponent?: Slot
+    /** Lays rows out in this many equal columns, like FlashList's numColumns. */
+    numColumns?: number
+    /** Items that take a whole row of a multi-column list, as FlashList's overrideItemLayout span did. */
+    fullSpan?: (item: T) => boolean
     /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
     onEndReached?: () => void
     onEndReachedThreshold?: number
@@ -54,12 +58,25 @@ function renderSlot(slot: Slot) {
     return slot
 }
 
+/** The index of the first item in the last row of a multi-column list, where full-span items take a row of their own. */
+function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: T) => boolean) {
+    let rowStart = 0
+    let column = 0
+    data.forEach((item, index) => {
+        const span = fullSpan?.(item) ? columns : 1
+        if (column > 0 && column + span > columns) column = 0
+        if (column === 0) rowStart = index
+        column = (column + span) % columns
+    })
+    return rowStart
+}
+
 /**
  * A vertical list in react-native-web's ScrollView box. It renders every row and lets the browser skip the work for
  * rows off screen (`content-visibility`), instead of FlashList's recycling.
  */
 function VirtualListInner<T>({
-    data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent,
+    data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
     onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
     className, contentClassName, style, contentContainerStyle, testID,
@@ -112,17 +129,31 @@ function VirtualListInner<T>({
     }
 
     const Separator = ItemSeparatorComponent
+    const separator = (index: number) => Separator && index < data.length - 1 ? <Separator /> : null
+    // FlashList's cells are exactly a share of the width; the last column takes the rounding remainder so full rows span it all.
+    // Columns keep each separator inside its item's cell, and like FlashList the last row has none.
+    const lastRow = numColumns > 1 ? lastRowStart(data, numColumns, fullSpan) : data.length
+    const rows = numColumns > 1
+        ? <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${numColumns - 1}, calc(100% / ${numColumns})) minmax(0, 1fr)` }}>
+            {data.map((item, index) => (
+                <div key={keyExtractor(item, index)} className={styles.item} style={fullSpan?.(item) ? { gridColumn: '1 / -1' } : undefined}>
+                    {renderItem({ item, index })}
+                    {Separator && index < lastRow ? <Separator /> : null}
+                </div>
+            ))}
+        </div>
+        : data.map((item, index) => (
+            <Fragment key={keyExtractor(item, index)}>
+                <div className={styles.item}>{renderItem({ item, index })}</div>
+                {separator(index)}
+            </Fragment>
+        ))
     return (
         <div ref={scroller} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={handleScroll} data-testid={testID}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
             <div ref={content} className={cx(styles.content, contentClassName)} style={domStyle(contentContainerStyle)}>
                 {renderSlot(ListHeaderComponent)}
-                {data.length === 0 ? renderSlot(ListEmptyComponent) : data.map((item, index) => (
-                    <Fragment key={keyExtractor(item, index)}>
-                        <div className={styles.item}>{renderItem({ item, index })}</div>
-                        {Separator && index < data.length - 1 ? <Separator /> : null}
-                    </Fragment>
-                ))}
+                {data.length === 0 ? renderSlot(ListEmptyComponent) : rows}
                 {renderSlot(ListFooterComponent)}
             </div>
         </div>
