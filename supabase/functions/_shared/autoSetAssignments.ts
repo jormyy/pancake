@@ -69,7 +69,9 @@ export function chooseAutoSetAssignments<Player extends AssignablePlayer & { gam
         const t = Number.isFinite(parsed) ? parsed : Infinity
         pTime[i] = t
         if (t !== Infinity) finiteTimes.push(t)
-        pProj[i] = Number.isFinite(player.projected) ? player.projected : 0
+        // Quantize to exact safe integers so Float64 dual potentials never drift past exact zero checks.
+        const proj = Number.isFinite(player.projected) ? player.projected : 0
+        pProj[i] = Math.round(Math.min(Math.max(proj, -1e8), 1e8) * 1e4)
         pPin[i] = player.lineupPin === 'bench' ? 1 : player.lineupPin === 'start' ? -1 : 0
     }
 

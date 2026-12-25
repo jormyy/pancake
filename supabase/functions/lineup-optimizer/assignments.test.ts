@@ -154,3 +154,85 @@ Deno.test('filled objective solves a 20-player 10-slot roster within 100 ms', ()
   if (result.length !== 10 || new Set(result.map(row => row.playerId)).size !== 10) throw new Error('The lineup is incomplete.')
   if (elapsed >= 100) throw new Error(`20-player lineup takes ${elapsed.toFixed(1)} ms.`)
 })
+
+Deno.test('projection objective fills eligible zero-projection slots under 2-decimal and repeating-decimal projections', () => {
+  // Regression for IEEE-754 Float64 drift in chooseBestAssignments preventing secondary slot-fill tie-breaking.
+  const slots = ['PG', 'SG', 'G', 'UTIL']
+  const twoDecimalPlayers = [
+    player(0, ['SF'], 35.2),
+    player(1, ['PF'], 38.36),
+    player(2, ['SG', 'SF'], 33.22),
+    player(3, ['PG', 'SG'], 10.49),
+    player(4, ['SG'], 0),
+  ]
+  const twoDecimalResult = chooseBestAssignments(slots, twoDecimalPlayers, () => true, 'projection')
+  if (twoDecimalResult.length !== 4 || !twoDecimalResult.some(row => row.playerId === 'p4')) {
+    throw new Error(`2-decimal projection drift left a fillable slot empty: ${JSON.stringify(twoDecimalResult)}`)
+  }
+
+  const repeatingPlayers = [
+    player(0, ['PG', 'SG'], 54 / 7),
+    player(1, ['PF'], 28),
+    player(2, ['SG'], 32),
+    player(3, ['PF', 'C'], 35 / 3),
+    player(4, ['SG', 'SF'], 0),
+  ]
+  const repeatingResult = chooseBestAssignments(slots, repeatingPlayers, () => true, 'projection')
+  if (repeatingResult.length !== 4 || !repeatingResult.some(row => row.playerId === 'p4')) {
+    throw new Error(`Repeating-decimal projection drift left a fillable slot empty: ${JSON.stringify(repeatingResult)}`)
+  }
+
+  const boundedPlayers = [
+    player(0, ['PG'], Number.NaN),
+    player(1, ['SG'], Number.POSITIVE_INFINITY),
+    player(2, ['SF'], 1e12),
+    player(3, ['PF'], -1e12),
+  ]
+  const boundedProjection = chooseBestAssignments(['PG', 'SG', 'SF', 'PF'], boundedPlayers, () => true, 'projection')
+  if (boundedProjection.length !== 3 || boundedProjection.some(row => row.playerId === 'p3')) {
+    throw new Error(`Non-finite or clamped projections behaved unexpectedly in projection mode: ${JSON.stringify(boundedProjection)}`)
+  }
+  const boundedFilled = chooseBestAssignments(['PG', 'SG', 'SF', 'PF'], boundedPlayers, () => true, 'filled')
+  if (boundedFilled.length !== 4) {
+    throw new Error(`Non-finite or clamped projections left a slot empty in filled mode: ${JSON.stringify(boundedFilled)}`)
+  }
+})
+
+Deno.test('projection objective matches exact quantized total and slot count across decimal and repeating-decimal rosters', () => {
+  let seed = 77777
+  const random = () => (seed = Math.imul(seed, 1664525) + 1013904223 >>> 0) / 4294967296
+  const positions = ['PG', 'SG', 'SF', 'PF', 'C']
+  const slots = ['PG', 'SG', 'G', 'UTIL']
+  const denoms = [3, 6, 7, 9]
+  const quantize = (value: number) => Math.round(Math.min(Math.max(value, -1e8), 1e8) * 1e4)
+  for (let trial = 0; trial < 400; trial++) {
+    const useRepeating = trial >= 200
+    const players = Array.from({ length: 6 }, (_, i) => {
+      const eligible = positions.filter(() => random() < 0.45)
+      if (!eligible.length) eligible.push(positions[i % positions.length])
+      const projected = random() < 0.3
+        ? 0
+        : useRepeating
+          ? (Math.floor(random() * 150) + 1) / denoms[Math.floor(random() * denoms.length)]
+          : Math.round((1 + random() * 50) * 100) / 100
+      return player(i, eligible, projected)
+    })
+    const search = (slot: number, used: Set<string>): [number, number] => {
+      if (slot === slots.length) return [0, 0]
+      let best = search(slot + 1, used)
+      for (const p of players) {
+        if (used.has(p.playerId) || !p.eligiblePositions.some(pos => (SLOT_ELIGIBLE[slots[slot]] ?? []).includes(pos))) continue
+        const next = search(slot + 1, new Set([...used, p.playerId]))
+        const candidate: [number, number] = [quantize(p.projected) + next[0], 1 + next[1]]
+        if (candidate[0] > best[0] || (candidate[0] === best[0] && candidate[1] > best[1])) best = candidate
+      }
+      return best
+    }
+    const result = chooseBestAssignments(slots, players, () => true, 'projection')
+    const actualTotal = result.reduce((sum, a) => sum + quantize(players.find(p => p.playerId === a.playerId)!.projected), 0)
+    const [expectedTotal, expectedCount] = search(0, new Set())
+    if (actualTotal !== expectedTotal || result.length !== expectedCount) {
+      throw new Error(`Decimal projection trial ${trial} got (${actualTotal}, ${result.length}) vs exact (${expectedTotal}, ${expectedCount})`)
+    }
+  }
+})
