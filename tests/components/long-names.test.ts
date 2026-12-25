@@ -7,7 +7,7 @@ import { StandingsTable } from '@/components/league/LeagueStandings'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import type { TradeBlockItem } from '@/lib/trades'
 import { playerRow } from '../helpers/fixtures'
-import { findByTestId, isOneLine } from '../helpers/host-tree'
+import { findByLabel, findByTestId, isOneLine } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -47,9 +47,11 @@ it('keeps the trade block name on one line beside Note and Remove', async () => 
         item: { _type: 'blockItem', item: listing }, myMemberId: 'me', blockBusyId: null, onRemove: vi.fn(), onSaveNote: vi.fn(),
     }))
     expect(isOneLine(textNode(root, PLAYER))).toBe(true)
-    for (const label of [`Edit trade block note for ${PLAYER}`, `Remove ${PLAYER} from trade block`]) {
-        expect(flat(root.findByProps({ accessibilityLabel: label }).props.style).flexShrink).toBe(0)
-    }
+    const note = findByLabel(root, `Edit trade block note for ${PLAYER}`)
+    // A native button whose noteButton class keeps it from shrinking (tools/parity/cases/TradeLeaves.tsx shows the row).
+    expect(note.type).toBe('button')
+    expect(String(note.props.className).split(' ')).toContain('noteButton')
+    expect(flat(root.findByProps({ accessibilityLabel: `Remove ${PLAYER} from trade block` }).props.style).flexShrink).toBe(0)
 })
 
 it('keeps a standings team name on one line and its scores whole', async () => {

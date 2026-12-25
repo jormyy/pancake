@@ -18,6 +18,8 @@ type Props = {
     maxLength?: number
     accessibilityLabel?: string
     autoFocus?: boolean
+    /** A one-row textarea that keeps line breaks, like react-native-web's multiline TextInput. */
+    multiline?: boolean
     className?: string
     /** A React Native style from a caller that has not converted yet. */
     style?: Parameters<typeof domStyle>[0]
@@ -38,14 +40,16 @@ function inputKind(keyboardType: KeyboardType | undefined) {
 /** react-native-web's bare TextInput: an unstyled input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
     value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, className, style,
+    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, multiline = false, className, style,
 }, ref) {
     const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
+    const Element = multiline ? 'textarea' : 'input'
     return (
-        <input
-            ref={ref}
+        <Element
+            // A multiline field's ref is its textarea; callers that hold refs use single-line fields.
+            ref={ref as never}
             dir="auto"
-            {...inputKind(keyboardType)}
+            {...multiline ? { rows: 1 } : inputKind(keyboardType)}
             className={cx(styles.input, placeholderTextColor && styles.placeholder, className)}
             style={{ ...placeholderStyle, ...domStyle(style) }}
             value={value}

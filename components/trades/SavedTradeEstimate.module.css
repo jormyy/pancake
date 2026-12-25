@@ -1,0 +1,9 @@
+.estimate { composes: view from '../ui/base.module.css'; }
+
+.value {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-secondary);
+    font-variant: tabular-nums;
+}
