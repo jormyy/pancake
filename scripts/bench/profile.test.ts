@@ -42,9 +42,9 @@ Deno.test('only the published rankings selector permits an external POST', async
 // machines pass, every second iteration times a fixed, independent CPU workload of comparable duration (~5 ms on
 // hosted CI) and typed-array/branch profile before the untimed shorter-league call (so the untimed call re-warms
 // projection buffers before the timed call). Scale factors are floored at 1 so fast hosts never loosen limits;
-// the cold first call uses the 5% trimmed reference mean (absorbing steady throttling without letting single pauses
-// dominate), and p95 adds any excess reference p95 scheduler stall above 1.5x the scaled baseline rather than
-// multiplying it.
+// the cold first call uses the 5% trimmed reference mean plus any excess reference p95 scheduler stall (absorbing
+// both steady throttling and coarse CFS stalls without letting single pauses dominate), and p95 adds that same
+// excess scheduler stall above 1.5x the scaled baseline rather than multiplying it.
 // With PICK_SLOT_SAMPLES naming a file, a run appends its first call and timed calls there as one JSON line, before
 // its limits are checked, so the pooled check also counts a run that fails.
 const MEDIAN_LIMIT_MS = 10
@@ -53,8 +53,9 @@ const FIRST_CALL_LIMIT_MS = 75
 const REF_ROUNDS = 10000
 const REF_TABLE_SIZE = 65536
 const REF_TRIE_SIZE = 16384
-// Measured on Sprite Xeon (~6.1 ms vs ~6.3 ms projection) and calibrated to hosted CI (~5.0 ms at ~5.1 ms projection).
-const REF_BASELINE_MEDIAN_MS = 5.0
+// Measured on hosted CI (5.48 ms at 4.98 ms projection; 5.6 ms covers typical 5.09 ms CI runners at 1.00x)
+// and on a Linux Fly Sprite (~6.1 ms idle, ~13.0 ms under 50% CPU throttling).
+const REF_BASELINE_MEDIAN_MS = 5.6
 
 type ReferenceBuffers = { table: Float64Array; trie: Int32Array; workF: Float64Array; workI: Int32Array }
 let cachedReferenceBuffers: ReferenceBuffers | null = null
@@ -132,7 +133,7 @@ function scaledPickSlotLimits(refSamples: number[], baselineRefMs = REF_BASELINE
     firstScale,
     medianLimitMs: MEDIAN_LIMIT_MS * medianScale,
     p95LimitMs: RUN_P95_LIMIT_MS * medianScale + p95StallMs,
-    firstCallLimitMs: FIRST_CALL_LIMIT_MS * firstScale,
+    firstCallLimitMs: FIRST_CALL_LIMIT_MS * firstScale + p95StallMs,
   }
 }
 
@@ -164,7 +165,7 @@ Deno.test('pick slot limit scaling preserves CI limits on fast hosts and scales 
   approx(cfsThrottled.medianScale, 1.2, 'cfs medianScale')
   approx(cfsThrottled.medianLimitMs, 12, 'cfs medianLimitMs')
   approx(cfsThrottled.p95LimitMs, 65, 'cfs additive p95LimitMs')
-  approx(cfsThrottled.firstCallLimitMs, 75 * ((80 * 6 + 10 * 56) / 90 / 5.0), 'cfs trimmed firstCallLimitMs')
+  approx(cfsThrottled.firstCallLimitMs, 75 * ((80 * 6 + 10 * 56) / 90 / 5.0) + 47, 'cfs trimmed firstCallLimitMs')
 
   const singleOutlier = scaledPickSlotLimits([...Array(99).fill(4.8), 1000], 5.0)
   approx(singleOutlier.medianLimitMs, 10, 'outlier medianLimitMs')
