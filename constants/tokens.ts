@@ -530,7 +530,10 @@ export const layout = {
     gameLog: { compactMinWidth: unit(90) },
     dynasty: { searchMaxWidth: unit(105), errorMaxWidth: unit(130), footerHeight: halfUnit(27) },
     players: { resultsMinHeight: unit(80), sortDirBasis: unit(35), filterCountSize: unit(5) },
-    draft: { pickNumberWidth: unit(7), pickTeamMaxWidth: unit(35), compactBarHeight: halfUnit(27), adminBarCompactWidth: unit(63) },
+    draft: { pickNumberWidth: unit(7), pickTeamMaxWidth: unit(35), compactBarHeight: halfUnit(27), adminBarCompactWidth: unit(63), compactTitleMinWidth: halfUnit(35), compactTitleMaxWidth: unit(24),
+        roomActionWidth: unit(37), chipBasis: halfUnit(39), denseChipBasis: unit(11), timerPresetBasis: unit(50), timerUnitsBasis: unit(45), customTimerWidth: halfUnit(59) },
+    league: { statMinWidth: unit(16), rankWidth: unit(5), tradeCountWidth: unit(19), panelMinHeight: unit(80), playoffScoreMinWidth: unit(22), standingsRankWidth: unit(7), standingsColWidth: unit(16), standingsColNarrowWidth: unit(13),
+        pickRoundWidth: unit(30), pickRoundCompactWidth: unit(22), pickRowDenseMinHeight: unit(7) },
     auction: {
         bidPanelCompactWidth: halfUnit(159),
         bidInputWidth: unit(21),
@@ -857,6 +860,7 @@ export function scaleVariables(): Record<string, string> {
     flatten('section-band', componentTokens.sectionBand)
     flatten('trade-analyzer', componentTokens.tradeAnalyzer)
     flatten('trade', componentTokens.trade)
+    flatten('matchup-row', componentTokens.matchupRow)
     return vars
 }
 

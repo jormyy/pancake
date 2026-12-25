@@ -1,17 +1,19 @@
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime, leagueTimezoneLabel } from '@/lib/timezone'
 import { Badge } from '@/components/ui/Badge'
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
 import { getMockDraftRoomStatus } from '@/lib/mockDraftRooms'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
-import { View, Text, Pressable, StyleSheet, TextInput } from 'react-native'
 import type {
     MockDraftRoom,
     MockDraftRoomKind,
     MockDraftRoomStatus,
 } from '@/lib/mockDraftRooms'
-import { controlSize, colors, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import { TextField } from '@/components/ui/TextField'
 import { countLabel } from '@/lib/format'
 import {
     DraftChips,
@@ -21,7 +23,9 @@ import {
     type DraftControlProps,
 } from '@/components/league/DraftChips'
 import { DraftRuleChips } from '@/components/league/DraftRuleChips'
-import { panelStyles } from '@/components/league/draftPanelStyles'
+import panelStyles from '@/components/league/draftPanel.module.css'
+import { PANEL_SCROLL, PANEL_SCROLL_COMPACT_LANDSCAPE } from '@/components/league/draftPanelScroll'
+import styles from './MockRoomsPanel.module.css'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 import { Button, usePageMetrics } from '@/components/ui'
 
@@ -64,6 +68,23 @@ function roomStartBlockedCopy(room: MockDraftRoom) {
     return `Needs ${missing} more joined ${missing === 1 ? 'team' : 'teams'}`
 }
 
+function PanelButton({ label, onPress, disabled, primary = false, singleLine = false, className, children }: {
+    label: string
+    singleLine?: boolean
+    onPress: () => void
+    disabled: boolean
+    primary?: boolean
+    className?: string
+    children: ReactNode
+}) {
+    return (
+        <button type="button" className={cx(primary ? panelStyles.draftButton : panelStyles.secondaryDraftButton, className)}
+            onClick={onPress} disabled={disabled} aria-label={label}>
+            <span className={cx(primary ? panelStyles.draftButtonText : panelStyles.secondaryDraftButtonText, singleLine && styles.oneLine)}>{children}</span>
+        </button>
+    )
+}
+
 function RoomAction({
     room,
     draftLoading,
@@ -83,39 +104,17 @@ function RoomAction({
     if (room.roomStatus === 'live' || room.roomStatus === 'completed') {
         const actionLabel = room.roomStatus === 'live' ? `Enter ${roomName}` : `View ${roomName}`
         return (
-            <Pressable
-                style={panelStyles.secondaryDraftButton}
-                onPress={() => onOpen(room.id, room.draftType)}
-                disabled={draftLoading}
-                role="button"
-                aria-label={actionLabel}
-                aria-disabled={draftLoading}
-                accessibilityRole="button"
-                accessibilityLabel={actionLabel}
-                accessibilityState={{ disabled: draftLoading }}
-            >
-                <Text style={panelStyles.secondaryDraftButtonText}>
-                    {room.roomStatus === 'live' ? 'Enter Room' : 'View Room'}
-                </Text>
-            </Pressable>
+            <PanelButton label={actionLabel} onPress={() => onOpen(room.id, room.draftType)} disabled={draftLoading}>
+                {room.roomStatus === 'live' ? 'Enter Room' : 'View Room'}
+            </PanelButton>
         )
     }
     if (!room.isJoined) {
         const actionLabel = `Join ${roomName}`
         return (
-            <Pressable
-                style={panelStyles.secondaryDraftButton}
-                onPress={() => onJoin(room)}
-                disabled={draftLoading}
-                role="button"
-                aria-label={actionLabel}
-                aria-disabled={draftLoading}
-                accessibilityRole="button"
-                accessibilityLabel={actionLabel}
-                accessibilityState={{ disabled: draftLoading }}
-            >
-                <Text style={panelStyles.secondaryDraftButtonText}>Join Room</Text>
-            </Pressable>
+            <PanelButton label={actionLabel} onPress={() => onJoin(room)} disabled={draftLoading}>
+                Join Room
+            </PanelButton>
         )
     }
     if (room.isCreator && room.roomStatus === 'active') {
@@ -126,8 +125,6 @@ function RoomAction({
             : startBlockedCopy
               ? `Start ${roomName} unavailable. ${startBlockedCopy}.`
               : `Start ${roomName}`
-        const buttonStyle = canStart ? panelStyles.draftButton : panelStyles.secondaryDraftButton
-        const buttonTextStyle = canStart ? panelStyles.draftButtonText : panelStyles.secondaryDraftButtonText
         const missing = Math.max(0, 2 - room.participants.length)
         const buttonText = draftLoading && canStart
             ? 'Starting...'
@@ -135,37 +132,17 @@ function RoomAction({
               ? `Needs ${missing} ${missing === 1 ? 'Team' : 'Teams'}`
               : 'Start Room'
         return (
-            <Pressable
-                style={[buttonStyle, styles.startButton, (draftLoading || !canStart) && styles.draftButtonDisabled]}
-                onPress={() => onStart(room)}
-                disabled={draftLoading || !canStart}
-                role="button"
-                aria-label={actionLabel}
-                aria-disabled={draftLoading || !canStart}
-                accessibilityRole="button"
-                accessibilityLabel={actionLabel}
-                accessibilityState={{ disabled: draftLoading || !canStart }}
-            >
-                <Text style={buttonTextStyle} numberOfLines={1}>{buttonText}</Text>
-            </Pressable>
+            <PanelButton label={actionLabel} onPress={() => onStart(room)} disabled={draftLoading || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || !canStart) && styles.disabled)}>
+                {buttonText}
+            </PanelButton>
         )
     }
     if (!room.isCreator) {
         const actionLabel = `Leave ${roomName}`
         return (
-            <Pressable
-                style={panelStyles.secondaryDraftButton}
-                onPress={() => onLeave(room)}
-                disabled={draftLoading}
-                role="button"
-                aria-label={actionLabel}
-                aria-disabled={draftLoading}
-                accessibilityRole="button"
-                accessibilityLabel={actionLabel}
-                accessibilityState={{ disabled: draftLoading }}
-            >
-                <Text style={panelStyles.secondaryDraftButtonText}>Leave Room</Text>
-            </Pressable>
+            <PanelButton label={actionLabel} onPress={() => onLeave(room)} disabled={draftLoading}>
+                Leave Room
+            </PanelButton>
         )
     }
     return null
@@ -194,7 +171,7 @@ function RoomCard({
 
     const deletable = room.isCreator && room.roomStatus !== 'live'
     const action = (
-        <View style={styles.roomActionRow}>
+        <div className={styles.roomActionRow}>
             <RoomAction
                 room={room}
                 draftLoading={draftLoading}
@@ -204,52 +181,35 @@ function RoomCard({
                 onStart={onStart}
             />
             {deletable ? (
-                <Pressable
-                    style={panelStyles.secondaryDraftButton}
-                    onPress={() => onDelete(room)}
-                    disabled={draftLoading}
-                    role="button"
-                    aria-label={`Delete ${room.roomName}`}
-                    aria-disabled={draftLoading}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Delete ${room.roomName}`}
-                    accessibilityState={{ disabled: draftLoading }}
-                >
-                    <Text style={panelStyles.secondaryDraftButtonText}>Delete</Text>
-                </Pressable>
+                <PanelButton label={`Delete ${room.roomName}`} onPress={() => onDelete(room)} disabled={draftLoading}>
+                    Delete
+                </PanelButton>
             ) : null}
-        </View>
+        </div>
     )
 
     return (
-        <View
-            key={room.id}
-            style={[styles.roomCard, compact && styles.roomCardCompact]}
-            role="listitem"
-            aria-label={roomCardAccessibilityLabel(room, timezone)}
-            accessibilityRole="text"
-            accessibilityLabel={roomCardAccessibilityLabel(room, timezone)}
-        >
-            <View style={[styles.roomCardTop, compact && styles.roomCardTopCompact]}>
-                <View style={styles.roomTitleWrap}>
-                    <Text style={styles.roomTitle} numberOfLines={1}>{room.roomName}</Text>
+        <div className={compact ? styles.roomCardCompact : styles.roomCard} role="listitem" aria-label={roomCardAccessibilityLabel(room, timezone)}>
+            <div className={compact ? styles.roomCardTopCompact : styles.roomCardTop}>
+                <div className={styles.roomTitleWrap}>
+                    <span className={styles.roomTitle}>{room.roomName}</span>
                     {compact ? null : (
-                        <Text style={styles.roomMeta} numberOfLines={1}>
+                        <span className={styles.roomMeta}>
                             {room.draftType === 'snake' ? 'Rookie' : 'Auction'} - {formatRoomTime(room.scheduledAt, timezone)}
-                        </Text>
+                        </span>
                     )}
-                </View>
-                {compact ? <View style={styles.roomCompactActionWrap}>{action}</View> : (
+                </div>
+                {compact ? <div className={styles.roomCompactActionWrap}>{action}</div> : (
                     <Badge size="outlined" variant="solid" color={colors.bgSubtle} textColor={colors.textSecondary} label={ROOM_STATUS_LABELS[room.roomStatus]} />
                 )}
-            </View>
+            </div>
             {compact ? null : (
-                <Text style={styles.roomMeta} numberOfLines={1}>
+                <span className={styles.roomMeta}>
                     Creator: {room.creatorTeamName} · {room.participants.length} joined
-                </Text>
+                </span>
             )}
             {compact ? null : action}
-        </View>
+        </div>
     )
 }
 
@@ -259,16 +219,9 @@ function MockRoomsEmptyState({ compact }: { compact: boolean }) {
     const accessibilityLabel = `${title} ${fullBody}`
 
     return (
-        <View
-            style={[styles.mockRoomsEmptyState, compact && styles.mockRoomsEmptyStateCompact]}
-            role="status"
-            aria-label={accessibilityLabel}
-            aria-live="polite"
-            accessibilityLabel={accessibilityLabel}
-            accessibilityLiveRegion="polite"
-        >
-            <Text style={[styles.mockRoomsEmptyTitle, compact && styles.mockRoomsEmptyTitleCompact]} numberOfLines={1}>{title}</Text>
-        </View>
+        <div className={compact ? styles.emptyStateCompact : styles.emptyState} role="status" aria-label={accessibilityLabel} aria-live="polite">
+            <span className={compact ? styles.emptyTitleCompact : styles.emptyTitle}>{title}</span>
+        </div>
     )
 }
 
@@ -338,44 +291,18 @@ export function MockRoomsPanel({
     const statuses: MockDraftRoomStatus[] = ['live', 'active', 'scheduled', 'completed']
 
     const createButton = (
-        <Pressable
-            style={panelStyles.draftButton}
-            onPress={async () => { if (await onCreateRoom()) setCreating(false) }}
-            disabled={roomSubmitting}
-            role="button"
-            aria-label="Create mock draft room"
-            aria-disabled={roomSubmitting}
-            accessibilityRole="button"
-            accessibilityLabel="Create mock draft room"
-            accessibilityState={{ disabled: roomSubmitting }}
-        >
-            <Text style={panelStyles.draftButtonText}>Create Room</Text>
-        </Pressable>
+        <PanelButton label="Create mock draft room" onPress={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting} primary>
+            Create Room
+        </PanelButton>
     )
 
     const roomSections = () => statuses.map((status) => {
         const statusRooms = currentRooms.filter((room) => room.roomStatus === status)
         if (statusRooms.length === 0) return null
         return (
-            <View key={status} style={styles.roomSection}>
-                {compactComposer ? null : (
-                    <Text
-                        style={styles.sectionLabel}
-                        role="heading"
-                        aria-level={2}
-                        accessibilityRole="header"
-                        accessibilityLabel={ROOM_STATUS_LABELS[status]}
-                    >
-                        {ROOM_STATUS_LABELS[status]}
-                    </Text>
-                )}
-                <View
-                    style={styles.roomList}
-                    role="list"
-                    aria-label={roomSectionAccessibilityLabel(status, statusRooms.length)}
-                    accessibilityRole="list"
-                    accessibilityLabel={roomSectionAccessibilityLabel(status, statusRooms.length)}
-                >
+            <div key={status} className={styles.roomSection}>
+                {compactComposer ? null : <span className={styles.sectionLabel} role="heading" aria-level={2}>{ROOM_STATUS_LABELS[status]}</span>}
+                <div className={styles.roomList} role="list" aria-label={roomSectionAccessibilityLabel(status, statusRooms.length)}>
                     {statusRooms.map((room) => (
                         <RoomCard
                             key={room.id}
@@ -389,15 +316,15 @@ export function MockRoomsPanel({
                             onDelete={onDeleteRoom}
                         />
                     ))}
-                </View>
-            </View>
+                </div>
+            </div>
         )
     })
 
     const panelContent = (
         <>
-            <View style={styles.mockHeader}>
-                <Text style={panelStyles.panelTitle}>Mock rooms</Text>
+            <div className={styles.mockHeader}>
+                <span className={panelStyles.panelTitle}>Mock rooms</span>
                 <Button
                     title={creating ? 'Cancel' : 'New mock room'}
                     variant="outline"
@@ -405,17 +332,17 @@ export function MockRoomsPanel({
                     disabled={roomSubmitting}
                     onPress={() => { setInitialInput(input); setCreating(!creating) }}
                 />
-            </View>
-            {creating ? <View style={[panelStyles.panelCard, compactComposer && panelStyles.panelCardCompact]}>
-                <TextInput
-                    style={styles.textInput}
+            </div>
+            {creating ? <div className={cx(panelStyles.panelCard, compactComposer && panelStyles.panelCardCompact)}>
+                <TextField
+                    className={styles.textInput}
                     value={roomName}
                     onChangeText={onRoomNameChange}
                     placeholder="Room name"
                     placeholderTextColor={colors.inputPlaceholder}
                     accessibilityLabel="Mock room name"
                 />
-                <Text style={panelStyles.nominationModeLabel}>Room type</Text>
+                <span className={panelStyles.nominationModeLabel}>Room type</span>
                 <DraftChips
                     options={MOCK_ROOM_TYPE_CHIPS}
                     selectedValue={roomDraftType}
@@ -423,9 +350,9 @@ export function MockRoomsPanel({
                     groupLabel="Mock room type"
                     accessibilityLabelForOption={mockRoomTypeChipLabel}
                 />
-                <Text style={panelStyles.nominationModeLabel}>Starts</Text>
-                <TextInput
-                    style={styles.textInput}
+                <span className={panelStyles.nominationModeLabel}>Starts</span>
+                <TextField
+                    className={styles.textInput}
                     value={roomScheduledAt}
                     onChangeText={onRoomScheduledAtChange}
                     placeholder={`YYYY-MM-DD HH:mm (${leagueTimezoneLabel(timezone)})`}
@@ -433,7 +360,7 @@ export function MockRoomsPanel({
                     autoCapitalize="none"
                     accessibilityLabel="Mock room start time"
                 />
-                <Text style={panelStyles.nominationModeLabel}>Timer</Text>
+                <span className={panelStyles.nominationModeLabel}>Timer</span>
                 <DraftTimerControl
                     selectedValue={draftTimerSeconds}
                     onSelect={onDraftTimerSecondsChange}
@@ -445,94 +372,21 @@ export function MockRoomsPanel({
                     rookieRounds={rookieRounds} onRookieRoundsChange={onRookieRoundsChange}
                     rookieTimerExpiryBehavior={rookieTimerExpiryBehavior} onRookieTimerExpiryBehaviorChange={onRookieTimerExpiryBehaviorChange} />
                 {createButton}
-            </View> : null}
+            </div> : null}
             {rooms.length ? roomSections() : null}
             {rooms.length || creating ? null : <MockRoomsEmptyState compact={compactComposer} />}
         </>
     )
 
-    if (embedded) return <View style={styles.embedded}>{panelContent}</View>
+    if (embedded) return <div className={styles.embedded}>{panelContent}</div>
 
     return (
-        <ScrollView contentContainerStyle={compactComposer ? undefined : [panelStyles.panelScroll, { paddingHorizontal: padX }]}>
+        <ScrollView contentContainerStyle={compactComposer ? undefined : [PANEL_SCROLL, { paddingHorizontal: padX }]}>
             {compactComposer ? (
-                <View style={[panelStyles.panelScroll, { paddingHorizontal: padX }, panelStyles.panelScrollCompactLandscape, styles.mockRoomsScrollCompact]}>
+                <div className={styles.view} style={domStyle([PANEL_SCROLL, { paddingHorizontal: padX }, PANEL_SCROLL_COMPACT_LANDSCAPE, { paddingTop: spacing.xs }])}>
                     {panelContent}
-                </View>
+                </div>
             ) : panelContent}
         </ScrollView>
     )
 }
-
-const styles = StyleSheet.create({
-    embedded: { gap: spacing.md },
-    mockHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md },
-    draftButtonDisabled: { opacity: 0.5 },
-    startButton: { minWidth: layout.gameCard.width },
-    textInput: {
-        height: controlSize.minTouch,
-        borderWidth: 1,
-        borderColor: colors.border,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        paddingHorizontal: spacing.lg,
-        fontSize: controlSize.field.fontSize,
-        color: colors.textPrimary,
-        backgroundColor: colors.bgScreen,
-    },
-    mockRoomsScrollCompact: {
-        paddingTop: spacing.xs,
-    },
-    roomSection: { gap: spacing.sm },
-    roomList: { gap: spacing.sm },
-    sectionLabel: { ...textStyles.sectionLabel, marginLeft: spacing.xs },
-    roomCard: {
-        backgroundColor: colors.bgCard,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        padding: spacing.lg,
-        gap: spacing.md,
-    },
-    roomCardCompact: {
-        minHeight: controlSize.minTouch,
-        paddingVertical: spacing.none,
-        paddingHorizontal: spacing.lg,
-        gap: spacing.none,
-        justifyContent: 'center',
-    },
-    roomCardTop: { flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' },
-    roomCardTopCompact: { alignItems: 'center' },
-    roomTitleWrap: { flex: 1, minWidth: 0 },
-    roomTitle: { ...textStyles.rowTitle },
-    roomMeta: { ...textStyles.meta },
-    roomActionRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        flexWrap: 'wrap',
-    },
-    roomCompactActionWrap: {
-        width: 148,
-        flexShrink: 0,
-    },
-    mockRoomsEmptyState: {
-        backgroundColor: colors.bgCard,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        padding: spacing.lg,
-        gap: spacing.xs,
-    },
-    mockRoomsEmptyStateCompact: {
-        minHeight: controlSize.minTouch,
-        paddingVertical: spacing.md,
-        paddingHorizontal: spacing.lg,
-        gap: spacing.xxs,
-        justifyContent: 'center',
-    },
-    mockRoomsEmptyTitle: { ...textStyles.rowTitle },
-    mockRoomsEmptyTitleCompact: { ...typeScale.small },
-})

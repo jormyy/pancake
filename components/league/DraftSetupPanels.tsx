@@ -1,6 +1,5 @@
 import { useState, type ReactNode } from 'react'
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { View, Text } from 'react-native'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
 import { Button, usePageMetrics } from '@/components/ui'
 import {
@@ -12,8 +11,8 @@ import type { LeagueStatus } from '@/types/database'
 import { DraftTimerControl, type DraftControlProps } from '@/components/league/DraftChips'
 import { DraftRuleChips } from '@/components/league/DraftRuleChips'
 import { ActiveDraftEntry, ActiveDraftErrorNotice } from '@/components/league/DraftActiveState'
-import { panelStyles } from '@/components/league/draftPanelStyles'
-import { textStyles } from '@/constants/tokens'
+import panelStyles from '@/components/league/draftPanel.module.css'
+import { PANEL_SCROLL } from '@/components/league/draftPanelScroll'
 
 export function DraftPanel({
     activeDraft,
@@ -64,7 +63,7 @@ export function DraftPanel({
         : `Start rookie draft, ${rookieRounds} rounds, ${draftTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
 
     return (
-        <ScrollView contentContainerStyle={[panelStyles.panelScroll, { paddingHorizontal: padX }]}>
+        <ScrollView contentContainerStyle={[PANEL_SCROLL, { paddingHorizontal: padX }]}>
             <ActiveDraftErrorNotice activeDraftError={activeDraftError} onRetryActiveDraft={onRetryActiveDraft} />
             <ActiveDraftEntry
                 activeDraft={activeDraft}
@@ -76,9 +75,9 @@ export function DraftPanel({
                 onReseedRookiePicks={onReseedRookiePicks}
             />
             {canStart ? (
-                <View style={panelStyles.panelCard}>
-                    <Text style={panelStyles.panelTitle}>{canStartAuction ? 'Auction setup' : 'Rookie draft setup'}</Text>
-                    <Text style={panelStyles.nominationModeLabel}>Timer</Text>
+                <div className={panelStyles.panelCard}>
+                    <span className={panelStyles.panelTitle}>{canStartAuction ? 'Auction setup' : 'Rookie draft setup'}</span>
+                    <span className={panelStyles.nominationModeLabel}>Timer</span>
                     <DraftTimerControl
                         selectedValue={draftTimerSeconds}
                         onSelect={onDraftTimerSecondsChange}
@@ -96,8 +95,8 @@ export function DraftPanel({
                         disabled={draftLoading || !timerValid}
                         accessibilityLabel={startLabel}
                     />
-                </View>
-            ) : ready && !activeDraft ? <Text style={textStyles.meta}>No live draft.</Text> : null}
+                </div>
+            ) : ready && !activeDraft ? <span className={panelStyles.meta}>No live draft.</span> : null}
             {children}
         </ScrollView>
     )

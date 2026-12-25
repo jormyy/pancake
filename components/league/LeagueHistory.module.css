@@ -1,0 +1,34 @@
+.column { composes: view from '../ui/base.module.css'; width: 100%; max-width: var(--pancake-layout-content-max-width); align-self: center; gap: var(--pancake-space-md); }
+.panel { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+.copy { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+.stats { composes: view from '../ui/base.module.css'; flex-direction: row; flex-wrap: wrap; gap: var(--pancake-space-lg); padding-top: var(--pancake-space-sm); }
+.stat { composes: view from '../ui/base.module.css'; flex-grow: 1; min-width: var(--pancake-layout-league-stat-min-width); gap: var(--pancake-space-xs); }
+.list { composes: view from '../ui/base.module.css'; }
+
+.standing {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-md) var(--pancake-space-sm);
+    gap: var(--pancake-space-xs);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.champion { background-color: var(--pancake-primary-light); }
+.team { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xs); }
+.teamHeader { composes: tableHeader from '../ui/text.module.css'; flex: 1; min-width: 0; }
+.rankHeader { composes: tableHeader from '../ui/text.module.css'; width: var(--pancake-layout-league-rank-width); text-align: center; flex-shrink: 0; }
+.rankCell { composes: tableCell from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; width: var(--pancake-layout-league-rank-width); text-align: center; flex-shrink: 0; }
+.recordHeader { composes: tableHeader from '../ui/text.module.css'; width: var(--pancake-table-stat-col-width); text-align: right; flex-shrink: 0; }
+.recordCell { composes: tableCell from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; width: var(--pancake-table-stat-col-width); text-align: right; flex-shrink: 0; }
+.pointsHeader { composes: tableHeader from '../ui/text.module.css'; width: var(--pancake-matchup-row-points-width); text-align: right; flex-shrink: 0; }
+.pointsCell { composes: tableCell from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; width: var(--pancake-matchup-row-points-width); text-align: right; flex-shrink: 0; }
+.chevron { composes: rowTitle from '../ui/text.module.css'; flex-shrink: 0; }
+.seasonRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); }
+.seasonCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-sm); }
+.sectionLabel { composes: sectionLabel from '../ui/text.module.css'; }
+.pageTitle { composes: pageTitle from '../ui/text.module.css'; }
+.rowTitle { composes: rowTitle from '../ui/text.module.css'; }
+.meta { composes: meta from '../ui/text.module.css'; }
+.body { composes: body from '../ui/text.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }

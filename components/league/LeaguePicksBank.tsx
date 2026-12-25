@@ -5,20 +5,28 @@ import { Card } from '@/components/ui/Card'
 import { comparePickPlaces, pickSlot, pickSpokenLabel } from '@/lib/picks'
 import { pickSlotText } from '@/components/PickSlotText'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
-import { View, Text, StyleSheet } from 'react-native'
 import { Fragment, useEffect, useMemo, useState } from 'react'
 import { LeaguePickItem } from '@/lib/rookieDraft'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { borderWidth, colors, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
+import { layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { countLabel } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { EmptyState } from '@/components/EmptyState'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
-import { tableStyles } from '@/components/league/leagueTableStyles'
+import tableStyles from '@/components/league/leagueTable.module.css'
+import styles from './LeaguePicksBank.module.css'
 import { useWebViewport } from '@/hooks/use-web-viewport'
 import { usePageMetrics } from '@/components/ui/Page'
 
 type PickLedgerFilter = 'mine' | 'all' | 'traded'
+
+/** React Native styles for the converted Card and status scroll view, which still take them. */
+const SCROLL = { flex: 1 }
+const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' } as const
+const TABLE_CARD = { overflow: 'hidden' } as const
+
+const padding = (padX: number) => ({ paddingLeft: padX, paddingRight: padX })
 
 const PICK_FILTER_OPTIONS: SegmentOption<PickLedgerFilter>[] = [
     { value: 'mine', label: 'Mine' },
@@ -66,15 +74,7 @@ function PicksBankYearHeader({ year }: { year: number }) {
 
 function PicksBankDivider({ kind }: { kind: PickDivider }) {
     if (kind === 'row') return <ItemSeparator />
-    return (
-        <View
-            testID={`pick-${kind}-divider`}
-            style={kind === 'year' ? styles.yearDivider : styles.roundDivider}
-            aria-hidden
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-        />
-    )
+    return <div data-testid={`pick-${kind}-divider`} className={kind === 'year' ? styles.yearDivider : styles.roundDivider} aria-hidden />
 }
 
 function pickRowLabel(pick: LeaguePickItem, isMine: boolean) {
@@ -102,59 +102,41 @@ function PicksBankRow({
 }) {
     const mine = isMine && highlightMine
     const label = pickRowLabel(pick, isMine)
+    const round = mine ? styles.roundMe : styles.round
     return (
-        <View
-            style={[
-                styles.picksBankRow,
-                { paddingHorizontal: padX },
-                landscapeDense && styles.picksBankRowLandscapeDense,
-                mine && tableStyles.rowMe,
-            ]}
-            role="listitem"
-            aria-label={label}
-            accessibilityRole="text"
-            accessibilityLabel={label}
-        >
+        <div className={cx(landscapeDense ? styles.rowDense : styles.row, mine && tableStyles.rowMe)} style={padding(padX)} role="listitem" aria-label={label}>
             {compact ? (
                 // The narrow cell gives the slot a line of its own, so a lock icon beside the year cannot squeeze it out.
-                <View style={[styles.picksBankRoundCompact, styles.pickLabelStacked]}>
-                    <View style={styles.pickLabel}>
-                        <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>
-                            {`${pick.seasonYear} R${pick.round}`}
-                        </Text>
+                <div className={styles.roundCompact}>
+                    <div className={styles.pickLabel}>
+                        <span className={round}>{`${pick.seasonYear} R${pick.round}`}</span>
                         <LockedAssetNotice locks={locks} />
-                    </View>
-                    {pickSlot(pick) ? (
-                        <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>{pickSlotText(pick, '')}</Text>
-                    ) : null}
-                </View>
+                    </div>
+                    {pickSlot(pick) ? <span className={round}>{pickSlotText(pick, '')}</span> : null}
+                </div>
             ) : (
-                <View style={[styles.pickLabel, styles.pickLabelWide]}>
-                    <Text style={[styles.picksBankRound, mine && tableStyles.textMe]} numberOfLines={1}>
+                <div className={styles.pickLabelWide}>
+                    <span className={round}>
                         {`R${pick.round}`}
                         {pickSlotText(pick)}
-                    </Text>
+                    </span>
                     <LockedAssetNotice locks={locks} />
-                </View>
+                </div>
             )}
-            <View style={styles.picksBankFromWrap}>
-                <Text style={[styles.picksBankFrom, mine && tableStyles.textMe]} numberOfLines={1}>
-                    {pick.originalTeamName}
-                </Text>
-            </View>
-            <Text style={[styles.picksBankOwner, mine && tableStyles.textMe]} numberOfLines={1}>
-                {isMine ? 'You' : pick.currentTeamName}
-            </Text>
-        </View>
+            <div className={styles.fromWrap}>
+                <span className={mine ? styles.fromMe : styles.from}>{pick.originalTeamName}</span>
+            </div>
+            <span className={mine ? styles.ownerMe : styles.owner}>{isMine ? 'You' : pick.currentTeamName}</span>
+        </div>
     )
 }
 
 function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean }) {
     return (
         <ListHeader style={{ paddingHorizontal: padX }}>
-            <Text style={[textStyles.tableHeader, styles.picksBankHeaderRound, compact && styles.picksBankRoundCompact]} numberOfLines={1} accessibilityLabel="Draft round">{compact ? 'Pick' : 'Round'}</Text>
-            <Text style={[textStyles.tableHeader, styles.picksBankHeaderFrom]} accessibilityLabel="Original team">From</Text>
-            <Text style={[textStyles.tableHeader, styles.picksBankHeaderOwner]} accessibilityLabel="Current owner">Owner</Text>
+            <span className={compact ? styles.headerRoundCompact : styles.headerRound} aria-label="Draft round">{compact ? 'Pick' : 'Round'}</span>
+            <span className={styles.headerFrom} aria-label="Original team">From</span>
+            <span className={styles.headerOwner} aria-label="Current owner">Owner</span>
         </ListHeader>
     )
 }
@@ -217,17 +199,8 @@ function PicksLedgerHeader({
 
     return (
         <>
-            <View
-                style={[styles.picksLedgerIntro, { paddingHorizontal: padX }]}
-                role="group"
-                aria-label={headerAccessibilityLabel}
-                aria-live="polite"
-                aria-busy={loading ? true : undefined}
-                accessibilityLabel={headerAccessibilityLabel}
-                accessibilityLiveRegion="polite"
-                accessibilityState={{ busy: loading }}
-            >
-                <Text style={srOnly} role="heading" aria-level={2} accessibilityRole="header">Draft assets</Text>
+            <div className={styles.intro} style={padding(padX)} role="group" aria-label={headerAccessibilityLabel} aria-live="polite" aria-busy={loading ? true : undefined}>
+                <span className={styles.srOnly} role="heading" aria-level={2}>Draft assets</span>
                 <SegmentedControl
                     options={options}
                     value={filter}
@@ -237,8 +210,8 @@ function PicksLedgerHeader({
                     controlledPanelId={PICK_FILTER_PANEL_ID}
                     equalWidth
                 />
-                {summary ? <Text style={styles.pickSummary}>{summary}</Text> : null}
-            </View>
+                {summary ? <span className={styles.summary}>{summary}</span> : null}
+            </div>
             {flatHasRows ? <PicksBankColumns padX={padX} compact={compactColumns} /> : null}
         </>
     )
@@ -413,29 +386,22 @@ export function PicksBankList({
 
     return (
         <ScrollView
-            style={styles.picksBankScroll}
-            contentContainerStyle={[styles.picksBankContent, styles.column, { paddingHorizontal: padX }]}
+            style={SCROLL}
+            contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}
         >
-            <Card padding="none" elevated="none" style={styles.tableCard}>
+            <Card padding="none" elevated="none" style={TABLE_CARD}>
             {ledgerHeader}
-            <View
-                nativeID={PICK_FILTER_PANEL_ID}
+            <div
+                id={PICK_FILTER_PANEL_ID}
+                className={styles.view}
                 role="tabpanel"
                 aria-live="polite"
                 aria-busy={loading ? true : undefined}
                 aria-label={panelAccessibilityLabel}
                 aria-labelledby={pickFilterTabId(activeFilter)}
-                accessibilityLabel={panelAccessibilityLabel}
-                accessibilityState={{ busy: loading }}
-                accessibilityLiveRegion="polite"
             >
                 {flatData.length ? (
-                    <View
-                        role="list"
-                        aria-label={listAccessibilityLabel}
-                        accessibilityRole="list"
-                        accessibilityLabel={listAccessibilityLabel}
-                    >
+                    <div className={styles.view} role="list" aria-label={listAccessibilityLabel}>
                         {flatData.map((item) => (
                             <Fragment key={item.id}>
                                 {item.divider ? <PicksBankDivider kind={item.divider} /> : null}
@@ -455,71 +421,14 @@ export function PicksBankList({
                                 )}
                             </Fragment>
                         ))}
-                    </View>
+                    </div>
                 ) : (
-                    <View
-                        role="status"
-                        aria-live="polite"
-                        aria-busy={loading ? true : undefined}
-                        aria-label={panelAccessibilityLabel}
-                        accessibilityLabel={panelAccessibilityLabel}
-                        accessibilityState={{ busy: loading }}
-                        accessibilityLiveRegion="polite"
-                    >
-                        <View style={loading ? { minHeight: 320 } : undefined}>{!loading ? <EmptyState message={empty.message} description={empty.description} fullScreen={false} /> : null}</View>
-                    </View>
+                    <div className={styles.view} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={panelAccessibilityLabel}>
+                        <div className={loading ? styles.loading : styles.view}>{!loading ? <EmptyState message={empty.message} description={empty.description} fullScreen={false} /> : null}</div>
+                    </div>
                 )}
-            </View>
+            </div>
             </Card>
         </ScrollView>
     )
 }
-
-const styles = StyleSheet.create({
-    tableCard: { overflow: 'hidden' },
-    column: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' },
-    picksBankHeaderRound: { width: 120 },
-    picksBankHeaderFrom: { flex: 1, marginLeft: spacing.lg },
-
-    picksBankHeaderOwner: { flexShrink: 0, marginLeft: spacing.md, textAlign: 'right' },
-    picksBankRow: {
-        minHeight: table.rowHeightCompact,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: spacing.sm,
-    },
-    roundDivider: { height: borderWidth.strong, backgroundColor: colors.border },
-    yearDivider: {
-        height: spacing.lg,
-        backgroundColor: colors.bgSubtle,
-        borderTopWidth: borderWidth.thin,
-        borderBottomWidth: borderWidth.thin,
-        borderColor: colors.border,
-    },
-    picksBankRowLandscapeDense: {
-        minHeight: 28,
-        paddingVertical: spacing.xs,
-    },
-    pickLabel: { flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.xxs },
-    pickLabelWide: { width: 120 },
-    pickLabelStacked: { flexShrink: 0 },
-    picksBankRound: { ...typeScale.row, flexShrink: 1, fontWeight: fontWeight.bold, color: colors.textSecondary },
-    picksBankRoundCompact: { width: 88 },
-    picksBankFromWrap: {
-        flex: 1,
-        minWidth: 0,
-        marginLeft: spacing.lg,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-    },
-    picksBankFrom: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textSecondary },
-    picksBankOwner: { ...typeScale.small, flexShrink: 1, maxWidth: '45%', marginLeft: spacing.md, textAlign: 'right', fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    pickSummary: { ...textStyles.body, marginTop: spacing.md },
-    picksLedgerIntro: {
-        paddingTop: spacing.md,
-        paddingBottom: spacing.md,
-    },
-    picksBankScroll: { flex: 1 },
-    picksBankContent: { paddingTop: spacing.md, paddingBottom: spacing.md },
-})

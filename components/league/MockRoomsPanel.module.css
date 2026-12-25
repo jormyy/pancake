@@ -1,0 +1,56 @@
+.view { composes: view from '../ui/base.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+.embedded { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+.mockHeader { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--pancake-space-md); }
+.disabled { opacity: 0.5; }
+.startButton { min-width: var(--pancake-layout-game-card-width); }
+
+.textInput {
+    height: var(--pancake-touch);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    border-radius: var(--pancake-radius-md);
+    padding: 0 var(--pancake-space-lg);
+    font-size: var(--pancake-field-font-size);
+    color: var(--pancake-text-primary);
+    background-color: var(--pancake-bg-screen);
+}
+
+.roomSection { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.roomList { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.sectionLabel { composes: sectionLabel from '../ui/text.module.css'; margin-left: var(--pancake-space-xs); }
+
+.roomCard {
+    composes: view from '../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    padding: var(--pancake-space-lg);
+    gap: var(--pancake-space-md);
+}
+
+.roomCardCompact { composes: roomCard; min-height: var(--pancake-touch); padding: 0 var(--pancake-space-lg); gap: 0; justify-content: center; }
+.roomCardTop { composes: view from '../ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-md); align-items: flex-start; }
+.roomCardTopCompact { composes: roomCardTop; align-items: center; }
+.roomTitleWrap { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.roomTitle { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+.roomMeta { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+.roomActionRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-xs); flex-wrap: wrap; }
+.roomCompactActionWrap { composes: view from '../ui/base.module.css'; width: var(--pancake-layout-draft-room-action-width); flex-shrink: 0; }
+
+.emptyState {
+    composes: view from '../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    padding: var(--pancake-space-lg);
+    gap: var(--pancake-space-xs);
+}
+
+.emptyStateCompact { composes: emptyState; min-height: var(--pancake-touch); padding: var(--pancake-space-md) var(--pancake-space-lg); gap: var(--pancake-space-xxs); justify-content: center; }
+.emptyTitle { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+
+.emptyTitleCompact {
+    composes: emptyTitle;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+}

@@ -18,6 +18,10 @@ type Props = {
     maxLength?: number
     accessibilityLabel?: string
     autoFocus?: boolean
+    /** react-native-web's onEndEditing, which fires on blur. */
+    onEndEditing?: () => void
+    /** react-native-web's onSubmitEditing: Enter in a single-line field, which then blurs it. */
+    onSubmitEditing?: () => void
     /** A one-row textarea that keeps line breaks, like react-native-web's multiline TextInput. */
     multiline?: boolean
     /** A multiline field's rows, as react-native-web's numberOfLines set them. */
@@ -45,7 +49,7 @@ function inputKind(keyboardType: KeyboardType | undefined) {
 /** react-native-web's bare TextInput: an unstyled input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
     value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, multiline = false, numberOfLines, id, testID, 'aria-invalid': ariaInvalid, className, style,
+    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, onEndEditing, onSubmitEditing, multiline = false, numberOfLines, id, testID, 'aria-invalid': ariaInvalid, className, style,
 }, ref) {
     const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
     const Element = multiline ? 'textarea' : 'input'
@@ -60,6 +64,12 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
             value={value}
             onChange={event => onChangeText?.(event.currentTarget.value)}
             onFocus={selectTextOnFocus ? event => event.currentTarget.select() : undefined}
+            onBlur={onEndEditing}
+            onKeyDown={onSubmitEditing && !multiline ? event => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                onSubmitEditing()
+                event.currentTarget.blur()
+            } : undefined}
             placeholder={placeholder}
             aria-label={accessibilityLabel}
             aria-invalid={ariaInvalid}

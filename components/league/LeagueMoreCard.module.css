@@ -1,0 +1,19 @@
+.row {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+}
+
+.divider { border-bottom: var(--pancake-border-thin) solid var(--pancake-border); }
+.row:active { opacity: var(--pancake-pressed-opacity); }
+
+/* react-native-web reports hover only for a mouse. */
+@media (hover: hover) {
+    .row:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.label { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.labelActive { color: var(--pancake-primary-dark); }

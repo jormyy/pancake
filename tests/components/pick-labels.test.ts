@@ -41,7 +41,7 @@ it('shows the three stored pick years and labels accessible pick rows', async ()
     await act(async () => { screen = create(React.createElement(PicksBankList, { picks: [2028, 2029, 2030].map(year => ({ ...pick, id: String(year), seasonYear: storedDraftYear(year) })) })) })
     for (const year of [2028, 2029, 2030]) expect(text()).toContain(`${year} R1`)
     expect(text()).not.toContain('2031')
-    expect(screen.root.findAll(node => typeof node.props?.accessibilityLabel === 'string' && node.props?.accessibilityLabel.startsWith('2028 Round 1, from A')).length).toBeGreaterThan(0)
+    expect(screen.root.findAll(node => String(labelOf(node) ?? '').startsWith('2028 Round 1, from A')).length).toBeGreaterThan(0)
 })
 
 it('uses the stored pick year in roster, trade, trade block and accessible selection labels', async () => {
@@ -64,7 +64,7 @@ it('shows every currently owned pick in Mine and excludes traded-away picks', as
     await act(async () => { screen = create(React.createElement(PicksBankList, { picks: [retained, received, sent], myMemberId: 'a' })) })
     const rows = () => screen.root.findAll(node => node.props.role === 'listitem')
     expect(rows()).toHaveLength(2)
-    expect(rows().map(row => row.props.accessibilityLabel)).toEqual([
+    expect(rows().map(labelOf)).toEqual([
         '2028 Round 1, from A, owner You, original pick',
         '2028 Round 1, from B, owner You, traded pick',
     ])
@@ -224,7 +224,7 @@ describe('slot beside every pick', () => {
         const line = slots[0].parent!
         expect(slots[1].parent).toBe(line)
         expect(shownText(line)).toBe('Received 2028 Round 1 (proj.\u00a01.04) (orig. B) · 2028 Round 2 (2.07) (orig. B) · $5 FAAB')
-        expect(line.props.accessibilityLabel).toBe('Received 2028 Round 1 (projected pick 4 of round 1) (orig. B) · 2028 Round 2 (pick 7 of round 2) (orig. B) · $5 FAAB')
+        expect(labelOf(line)).toBe('Received 2028 Round 1 (projected pick 4 of round 1) (orig. B) · 2028 Round 2 (pick 7 of round 2) (orig. B) · $5 FAAB')
         expect(spokenLabels()).toContain('Received 2029 Round 1 (orig. A)')
     })
 

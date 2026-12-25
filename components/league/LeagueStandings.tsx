@@ -1,14 +1,15 @@
 import { Badge } from '@/components/ui/Badge'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { ScreenStatusScrollView as ScrollView } from '@/components/ui/ScreenStatusOverlay'
-import { View, Text, Pressable, StyleSheet } from 'react-native'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { compareStandingsRows, type StandingRow } from '@/lib/scoring'
-import { colors, controlSize, fontWeight, layout, spacing, srOnly, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { countLabel, formatPoints } from '@/lib/format'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { StatusEmptyState } from '@/components/EmptyState'
-import { tableStyles } from '@/components/league/leagueTableStyles'
+import tableStyles from '@/components/league/leagueTable.module.css'
+import styles from './LeagueStandings.module.css'
 import { usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
@@ -16,14 +17,14 @@ import { Avatar } from '@/components/Avatar'
 import type { LeagueStatus } from '@/types/database'
 
 type StandingsSortKey = 'wins' | 'pf' | 'maxPf' | 'pa'
-type PressableState = { hovered?: boolean; pressed?: boolean }
 
 const STANDINGS_LIST_ID = 'league-standings-results'
-const RANK_W = 28
-const RECORD_W = 64
-const POINTS_W = 64
-const POINTS_W_NARROW = 52
-const RECORD_W_NARROW = POINTS_W_NARROW
+
+/** React Native styles for the converted Card, ListHeader and status scroll view, which still take them. */
+const SCROLL = { flex: 1 }
+const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
+const TABLE_COLUMN = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
+const HEADER = { gap: spacing.sm, paddingHorizontal: spacing.lg }
 
 const STANDINGS_SORT_LABELS: Record<StandingsSortKey, string> = {
     wins: 'wins',
@@ -95,7 +96,6 @@ function StandingsRow({
     showPa,
     showTies,
     narrow,
-    padX,
 }: {
     item: StandingRow
     index: number
@@ -105,46 +105,29 @@ function StandingsRow({
     showPa: boolean
     showTies: boolean
     narrow: boolean
-    padX: number
 }) {
     const label = standingsRowAccessibilityLabel(item, index, isMe, showMaxPf, showPa)
-    const cell = [styles.cell, isMe && tableStyles.textMe]
-    const recordCol = { width: narrow ? RECORD_W_NARROW : RECORD_W }
-    const pointsCol = { width: narrow ? POINTS_W_NARROW : POINTS_W }
+    const cell = cx(isMe ? styles.cellMe : styles.cell, narrow && styles.colNarrow)
 
     return (
-        <Pressable
-            style={({ hovered }: PressableState) => [
-                styles.row,
-                { paddingHorizontal: padX },
-                isMe && tableStyles.rowMe,
-                hovered && !isMe && styles.rowHover,
-            ]}
-            onPress={onPress}
-            role="button"
-            aria-label={label}
-            accessibilityRole="button"
-            accessibilityLabel={label}
-        >
-            <Text style={[styles.rank, isMe && tableStyles.textMe]} numberOfLines={1}>{index + 1}</Text>
-            <View style={styles.fixed} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <button type="button" className={cx(styles.row, isMe ? tableStyles.rowMe : styles.rowHoverable)} onClick={onPress} aria-label={label}>
+            <span className={isMe ? styles.rankMe : styles.rank}>{index + 1}</span>
+            <div className={styles.fixed} aria-hidden>
                 <Avatar name={item.teamName} size={controlSize.avatar.sm} />
-            </View>
-            <View style={styles.teamWrap}>
-                <Text style={[styles.teamName, isMe && tableStyles.textMe]} numberOfLines={1}>
-                    {item.teamName}
-                </Text>
+            </div>
+            <div className={styles.teamWrap}>
+                <span className={isMe ? styles.teamNameMe : styles.teamName}>{item.teamName}</span>
                 {isMe ? (
-                    <View style={styles.fixed} aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                    <div className={styles.fixed} aria-hidden>
                         <Badge size="small" variant="solid" color={colors.primary} label="You" />
-                    </View>
+                    </div>
                 ) : null}
-            </View>
-            <Text style={[cell, recordCol]} numberOfLines={1}>{standingsRecordLabel(item, showTies)}</Text>
-            <Text style={[cell, pointsCol]} numberOfLines={1}>{formatPoints(item.pointsFor)}</Text>
-            {showMaxPf ? <Text style={[cell, pointsCol]} numberOfLines={1}>{formatPoints(item.maxPointsFor)}</Text> : null}
-            {showPa ? <Text style={[cell, pointsCol]} numberOfLines={1}>{formatPoints(item.pointsAgainst)}</Text> : null}
-        </Pressable>
+            </div>
+            <span className={cell}>{standingsRecordLabel(item, showTies)}</span>
+            <span className={cell}>{formatPoints(item.pointsFor)}</span>
+            {showMaxPf ? <span className={cell}>{formatPoints(item.maxPointsFor)}</span> : null}
+            {showPa ? <span className={cell}>{formatPoints(item.pointsAgainst)}</span> : null}
+        </button>
     )
 }
 
@@ -154,34 +137,29 @@ function SortHeader({
     sortBy,
     sortDir,
     onSort,
-    style,
+    narrow,
 }: {
     sortKey: StandingsSortKey
     label: string
     sortBy: StandingsSortKey
     sortDir: 'asc' | 'desc'
     onSort: (key: StandingsSortKey) => void
-    style: { width: number }
+    narrow: boolean
 }) {
     const active = sortBy === sortKey
-    const accessibilityLabel = standingsSortAccessibilityLabel(sortKey, sortBy, sortDir)
     return (
-        <Pressable
-            style={[styles.headerCell, styles.headerCellNumeric, style]}
-            onPress={() => onSort(sortKey)}
-            hitSlop={6}
-            role="button"
-            aria-label={accessibilityLabel}
+        <button
+            type="button"
+            className={cx(styles.headerCell, narrow && styles.colNarrow)}
+            onClick={() => onSort(sortKey)}
+            aria-label={standingsSortAccessibilityLabel(sortKey, sortBy, sortDir)}
             aria-controls={STANDINGS_LIST_ID}
             aria-pressed={active}
-            accessibilityRole="button"
-            accessibilityLabel={accessibilityLabel}
-            accessibilityState={{ selected: active }}
         >
-            <Text style={[textStyles.tableHeader, active && styles.headerActive]} numberOfLines={1}>
+            <span className={active ? styles.headerTextActive : styles.headerText}>
                 {label}{active ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-            </Text>
-        </Pressable>
+            </span>
+        </button>
     )
 }
 
@@ -192,7 +170,6 @@ function StandingsHeader({
     showMaxPf,
     showPa,
     narrow,
-    padX,
 }: {
     sortBy: StandingsSortKey
     sortDir: 'asc' | 'desc'
@@ -200,37 +177,21 @@ function StandingsHeader({
     showMaxPf: boolean
     showPa: boolean
     narrow: boolean
-    padX: number
 }) {
     const sortControlsLabel = standingsSortControlsAccessibilityLabel(sortBy, sortDir)
-    const sortProps = { sortBy, sortDir, onSort }
-    const recordCol = { width: narrow ? RECORD_W_NARROW : RECORD_W }
-    const pointsCol = { width: narrow ? POINTS_W_NARROW : POINTS_W }
+    const sortProps = { sortBy, sortDir, onSort, narrow }
     return (
         <Fragment>
-            <View
-                style={srOnly}
-                role="status"
-                aria-label={sortControlsLabel}
-                aria-live="polite"
-                accessibilityLabel={sortControlsLabel}
-                accessibilityLiveRegion="polite"
-            >
-                <Text>{sortControlsLabel}</Text>
-            </View>
-            <ListHeader
-                interactive
-                style={[styles.header, { paddingHorizontal: padX }]}
-                role="toolbar"
-                aria-label={sortControlsLabel}
-                accessibilityLabel={sortControlsLabel}
-            >
-                <Text style={[textStyles.tableHeader, styles.rank]} accessibilityLabel="Rank">#</Text>
-                <Text style={[textStyles.tableHeader, styles.teamWrap]} accessibilityLabel="Team name">Team</Text>
-                <SortHeader sortKey="wins" label="W-L" style={recordCol} {...sortProps} />
-                <SortHeader sortKey="pf" label="PF" style={pointsCol} {...sortProps} />
-                {showMaxPf ? <SortHeader sortKey="maxPf" label="Max PF" style={pointsCol} {...sortProps} /> : null}
-                {showPa ? <SortHeader sortKey="pa" label="PA" style={pointsCol} {...sortProps} /> : null}
+            <div className={styles.srOnly} role="status" aria-label={sortControlsLabel} aria-live="polite">
+                <span className={styles.text}>{sortControlsLabel}</span>
+            </div>
+            <ListHeader interactive style={HEADER} role="toolbar" aria-label={sortControlsLabel}>
+                <span className={styles.rankHeader} aria-label="Rank">#</span>
+                <span className={styles.teamHeader} aria-label="Team name">Team</span>
+                <SortHeader sortKey="wins" label="W-L" {...sortProps} />
+                <SortHeader sortKey="pf" label="PF" {...sortProps} />
+                {showMaxPf ? <SortHeader sortKey="maxPf" label="Max PF" {...sortProps} /> : null}
+                {showPa ? <SortHeader sortKey="pa" label="PA" {...sortProps} /> : null}
             </ListHeader>
         </Fragment>
     )
@@ -240,20 +201,13 @@ function playoffTeamCount(teamCount: number) {
     return teamCount >= 10 ? 6 : 4
 }
 
-function PlayoffCutLine({ teamCount, padX }: { teamCount: number; padX: number }) {
-    const label = `Playoff line: the top ${teamCount} teams qualify for the playoffs`
+function PlayoffCutLine({ teamCount }: { teamCount: number }) {
     return (
-        <View
-            style={[styles.playoffCutRow, { paddingHorizontal: padX }]}
-            role="separator"
-            aria-label={label}
-            accessibilityRole="text"
-            accessibilityLabel={label}
-        >
-            <View style={styles.playoffCutRule} />
-            <Text style={styles.playoffCutLabel}>Playoff line</Text>
-            <View style={styles.playoffCutRule} />
-        </View>
+        <div className={styles.playoffCutRow} role="separator" aria-label={`Playoff line: the top ${teamCount} teams qualify for the playoffs`}>
+            <div className={styles.playoffCutRule} />
+            <span className={styles.playoffCutLabel}>Playoff line</span>
+            <div className={styles.playoffCutRule} />
+        </div>
     )
 }
 
@@ -328,28 +282,25 @@ export function StandingsTable({
               accessibilityLabel: 'No league members yet. Invite managers to fill the standings table before the draft.',
           }
 
-    const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} padX={spacing.lg} />
+    const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} />
 
     const tableBody = sorted.length ? (
-        <View
-            nativeID={STANDINGS_LIST_ID}
+        <div
+            id={STANDINGS_LIST_ID}
+            className={styles.list}
             role="list"
             aria-live="polite"
             aria-busy={loading ? true : undefined}
             aria-label={listAccessibilityLabel}
-            accessibilityRole="list"
-            accessibilityLabel={listAccessibilityLabel}
-            accessibilityState={{ busy: loading }}
-            accessibilityLiveRegion="polite"
         >
             {sorted.map((item, index) => (
                 <Fragment key={item.memberId}>
                     {index === playoffCutIndex ? (
-                        <PlayoffCutLine teamCount={cutTeamCount} padX={spacing.lg} />
+                        <PlayoffCutLine teamCount={cutTeamCount} />
                     ) : index > 0 ? (
                         <ItemSeparator />
                     ) : null}
-                    <View role="listitem" accessibilityRole="text">
+                    <div className={styles.list} role="listitem">
                         <StandingsRow
                             item={item}
                             index={index}
@@ -359,22 +310,21 @@ export function StandingsTable({
                             showPa={showPa}
                             showTies={showTies}
                             narrow={narrow}
-                            padX={spacing.lg}
                         />
-                    </View>
+                    </div>
                 </Fragment>
             ))}
-        </View>
+        </div>
     ) : (
         <StatusEmptyState nativeID={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
     )
 
     return (
-        <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingHorizontal: padX }]}>
-            <Card padding="none" elevated="none" style={styles.tableColumn}>
+        <ScrollView style={SCROLL} contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+            <Card padding="none" elevated="none" style={TABLE_COLUMN}>
                 <SectionBand
                     label="Standings"
-                    detail={<Text style={styles.bandDetail}>{countLabel(sorted.length, 'team')}</Text>}
+                    detail={<span className={styles.bandDetail}>{countLabel(sorted.length, 'team')}</span>}
                 />
                 {header}
                 {tableBody}
@@ -383,35 +333,3 @@ export function StandingsTable({
         </ScrollView>
     )
 }
-
-const styles = StyleSheet.create({
-    scroll: { flex: 1 },
-    content: { paddingTop: spacing.md, paddingBottom: spacing.md },
-    tableColumn: { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' },
-    header: { gap: spacing.sm },
-    headerCell: { minHeight: controlSize.minTouch, justifyContent: 'center', flexShrink: 0 },
-    headerCellNumeric: { alignItems: 'flex-end' },
-    headerActive: { color: colors.primaryDark },
-    row: {
-        minHeight: table.rowHeightCompact,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-    },
-    rowHover: { backgroundColor: colors.bgSubtle },
-    fixed: { flexShrink: 0 },
-    rank: { ...typeScale.small, width: RANK_W, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted, fontVariant: ['tabular-nums'] as const },
-    teamWrap: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-
-    teamName: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0, color: colors.primaryDark },
-    cell: { ...textStyles.tableCell, flexShrink: 0, textAlign: 'right' },
-    bandDetail: { ...textStyles.meta, color: colors.info },
-    playoffCutRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        paddingVertical: spacing.xs,
-    },
-    playoffCutRule: { flex: 1, height: 1, backgroundColor: colors.border },
-    playoffCutLabel: { ...textStyles.tableHeader },
-})

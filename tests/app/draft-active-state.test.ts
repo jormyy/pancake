@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { ActiveDraftEntry } from '@/components/league/DraftActiveState'
 import type { Draft } from '@/lib/draft'
+import { labelOf, pressables, textHosts } from '@/tests/helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
 vi.mock('react-native', () => ({
@@ -34,8 +35,8 @@ it.each([
         }))
     })
     try {
-        const texts = card.root.findAllByType('Text' as React.ElementType).map((node) => node.props.children)
+        const texts = textHosts(card.root).map((node) => node.props.children)
         expect(texts[0]).toBe(title)
-        expect(card.root.findByType('Pressable' as React.ElementType).props.accessibilityLabel).toBe(action)
+        expect(pressables(card.root).map(labelOf)).toEqual([action])
     } finally { await act(async () => card.unmount()) }
 })

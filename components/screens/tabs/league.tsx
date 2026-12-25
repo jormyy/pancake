@@ -5,8 +5,6 @@ import { screenScope } from '@/lib/cache/screen-scope'
 import type { RosterView } from '@/lib/cache/view-types'
 import { ScreenStatusOverlay, ScreenStatusProvider } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { View, Text, StyleSheet } from 'react-native'
-import { colors, spacing, typeScale } from '@/constants/tokens'
 import { ErrorBanner, LoadingState, Page, PageHeader, SegmentedControl } from '@/components/ui'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { StandingsTable } from '@/components/league/LeagueStandings'
@@ -23,6 +21,7 @@ import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
 import { SettingsPanel } from '@/components/league/SettingsPanel'
 import { LeagueSchedule } from '@/components/league/LeagueSchedule'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
+import styles from './league.module.css'
 
 const LEAGUE_TAB_LABELS = Object.fromEntries(
     LEAGUE_TABS.map((tab) => [tab.key, tab.label]),
@@ -78,7 +77,7 @@ function LeagueScreen() {
         if (screen.tab === 'bracket') return <LeaguePlayoffs key={screen.currentLeague?.id} standings={screen.standings} playoffEntrants={screen.currentLeague?.playoff_entrants} />
 
         if (screen.tab === 'seasons') {
-            return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} trades={screen.trades} tradeCounts={screen.tradeCounts} tradeSeasons={screen.tradeSeasons} onRefresh={screen.retryCurrentTab} refreshing={screen.isTabRefreshing} />
+            return <LeagueHistory key={screen.currentLeague?.id} seasons={screen.seasons} trades={screen.trades} tradeCounts={screen.tradeCounts} tradeSeasons={screen.tradeSeasons} />
         }
 
         if (screen.tab === 'draft') {
@@ -197,21 +196,20 @@ function LeagueScreen() {
                     />
                 ) : undefined}
             />
-            <View
-                nativeID={activePanelId}
-                style={styles.panel}
+            <div
+                id={activePanelId}
+                className={styles.panel}
                 role="tabpanel"
                 aria-label={`${activeTabLabel} league section`}
                 aria-labelledby={primary ? activeTabId : undefined}
-                accessibilityLabel={`${activeTabLabel} league section`}
             >
                 <DeferredContent key={screen.tab} ready={screen.isTabLoaded && (screen.tab !== 'draft' || screen.activeDraftLoaded)} busy={screen.isTabRefreshing || screen.isTabLoading} fallback={<LeagueTabSkeleton label={activeTabLabel} />}>{renderTabContent()}</DeferredContent>
-            </View>
+            </div>
             <ScreenStatusOverlay>
                 {screen.tab !== 'draft' && screen.isTabLoaded && !screen.isOnline ? (
-                    <Text style={styles.freshness} accessibilityLiveRegion="polite">
+                    <span className={styles.freshness} aria-live="polite">
                         {`Offline. Showing saved ${activeTabLabel} data.`}
-                    </Text>
+                    </span>
                 ) : screen.tabErr && !screen.isTabLoading ? (
                     <ErrorBanner
                         message={screen.isTabLoaded
@@ -224,13 +222,6 @@ function LeagueScreen() {
         </Page>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-    freshness: { ...typeScale.small, color: colors.textSecondary, padding: spacing.md },
-    panel: { flex: 1, minHeight: 0 },
-})
-
 
 export default function LeagueScreenWithStatus() {
     return <ScreenStatusProvider><LeagueScreen /></ScreenStatusProvider>

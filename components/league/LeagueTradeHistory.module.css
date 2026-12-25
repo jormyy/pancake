@@ -1,0 +1,27 @@
+.copy { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+.list { composes: view from '../ui/base.module.css'; }
+
+.managerRow {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-md) var(--pancake-space-sm);
+    gap: var(--pancake-space-xs);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.teamHeader { composes: tableHeader from '../ui/text.module.css'; flex: 1; min-width: 0; }
+.team { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex: 1; min-width: 0; }
+.seasonColumn { composes: view from '../ui/base.module.css'; width: var(--pancake-layout-league-trade-count-width); align-items: flex-end; flex-shrink: 0; }
+.countHeader { composes: tableHeader from '../ui/text.module.css'; width: var(--pancake-layout-league-trade-count-width); text-align: right; flex-shrink: 0; }
+.countMeta { composes: meta from '../ui/text.module.css'; width: var(--pancake-layout-league-trade-count-width); text-align: right; flex-shrink: 0; }
+.countCell { composes: tableCell from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; width: var(--pancake-layout-league-trade-count-width); text-align: right; flex-shrink: 0; }
+.trades { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+.tradeHeader { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; justify-content: space-between; gap: var(--pancake-space-sm); flex-wrap: wrap; }
+.participants { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.participant { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xxs); }
+.pageTitle { composes: pageTitle from '../ui/text.module.css'; }
+.rowTitle { composes: rowTitle from '../ui/text.module.css'; }
+.sectionLabel { composes: sectionLabel from '../ui/text.module.css'; }
+.meta { composes: meta from '../ui/text.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }

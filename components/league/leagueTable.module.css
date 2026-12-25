@@ -1,0 +1,3 @@
+/* The signed-in manager's row in league tables. */
+.rowMe { background-color: var(--pancake-primary-light); }
+.textMe { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }

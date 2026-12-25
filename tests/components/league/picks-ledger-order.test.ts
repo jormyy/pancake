@@ -1,12 +1,13 @@
 import '../../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { storedDraftYear } from '@/lib/picks'
-import { borderWidth } from '@/constants/tokens'
+import { borderWidth, spacing } from '@/constants/tokens'
+import { findByTestId, labelOf, testIdOf } from '@/tests/helpers/host-tree'
 
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
@@ -34,7 +35,7 @@ const projected = [
     pick(2028, 1, 1, { projectedSlot: 10 }), pick(2028, 1, 2, { projectedSlot: 9 }), pick(2028, 1, 3, { projectedSlot: 8 }),
 ]
 const show = async (picks: ReturnType<typeof pick>[]) => { await act(async () => { screen = create(React.createElement(PicksBankList, { picks })) }) }
-const rows = () => screen.root.findAll(node => node.props.role === 'listitem').map(row => String(row.props.accessibilityLabel))
+const rows = () => screen.root.findAll(node => node.props.role === 'listitem').map(row => String(labelOf(row)))
 
 // The ask: order the Picks screen by the projected slot.
 it('orders each round of each year by projected slot', async () => {
@@ -70,13 +71,12 @@ it('orders a round by its draft order once set, and keeps a pick with no slot af
 
 // Everything the list draws, top to bottom: each row by its year and round, and what is drawn between rows.
 const drawn = () => screen.root.findAll(node => node.type === ItemSeparator || node.type === SectionBand
-    || node.props.role === 'listitem' || node.props.testID === 'pick-round-divider' || node.props.testID === 'pick-year-divider').map(node =>
+    || node.props.role === 'listitem' || testIdOf(node) === 'pick-round-divider' || testIdOf(node) === 'pick-year-divider').map(node =>
     node.type === ItemSeparator ? 'line'
         : node.type === SectionBand ? `band ${node.props.label}`
-            : node.props.testID === 'pick-round-divider' ? 'round rule'
-                : node.props.testID === 'pick-year-divider' ? 'year gap'
-                    : String(node.props.accessibilityLabel).split(' (')[0])
-const height = (node: ReactTestInstance) => Number(node.props.style.height)
+            : testIdOf(node) === 'pick-round-divider' ? 'round rule'
+                : testIdOf(node) === 'pick-year-divider' ? 'year gap'
+                    : String(labelOf(node)).split(' (')[0])
 
 // The ask: borders between years, and between rounds within a year.
 it('separates years with a gap and rounds with a rule on a phone, each heavier than the line between rows', async () => {
@@ -89,11 +89,11 @@ it('separates years with a gap and rounds with a rule on a phone, each heavier t
         '2028 Round 1', 'line', '2028 Round 1', 'line', '2028 Round 1',
     ])
     expect(screen.root.findAllByType(ItemSeparator)[0].findByType('div' as React.ElementType).props.className).toContain('separator')
-    const line = borderWidth.thin
-    const roundRule = height(screen.root.findByProps({ testID: 'pick-round-divider' }))
-    const yearGap = height(screen.root.findByProps({ testID: 'pick-year-divider' }))
-    expect(roundRule).toBeGreaterThan(line)
-    expect(yearGap).toBeGreaterThan(roundRule)
+    // The roundDivider class is a strong border tall and the yearDivider class a large space tall (tools/parity/cases/LeagueTables.tsx draws both).
+    expect(findByTestId(screen.root, 'pick-round-divider').props.className).toContain('roundDivider')
+    expect(findByTestId(screen.root, 'pick-year-divider').props.className).toContain('yearDivider')
+    expect(borderWidth.strong).toBeGreaterThan(borderWidth.thin)
+    expect(spacing.lg).toBeGreaterThan(borderWidth.strong)
 })
 
 // The ask's borders in the wide table, where a band already names each year and so is its border.

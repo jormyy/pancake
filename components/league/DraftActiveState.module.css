@@ -1,0 +1,32 @@
+.oneLineButtonText { composes: draftButtonText from './draftPanel.module.css'; composes: oneLine from '../ui/base.module.css'; }
+.oneLineSecondaryText { composes: secondaryDraftButtonText from './draftPanel.module.css'; composes: oneLine from '../ui/base.module.css'; }
+
+.errorNotice {
+    composes: button from '../ui/base.module.css';
+    background-color: var(--pancake-danger-light);
+    border: var(--pancake-border-thin) solid var(--pancake-danger);
+    border-radius: var(--pancake-radius-md);
+    padding: var(--pancake-space-lg);
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+}
+
+.errorNoticeText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-danger-dark);
+}
+
+.activeDraftCompactRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: stretch; gap: var(--pancake-space-sm); }
+.syncWrap { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); margin-top: var(--pancake-space-md); }
+
+.syncHint {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-muted);
+    padding: 0 var(--pancake-space-xs);
+}
