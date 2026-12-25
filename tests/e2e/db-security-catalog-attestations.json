@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270114000000",
+  "candidateVersion": "20270115000000",
   "common": {
     "functions": [
       {
@@ -3020,6 +3020,10 @@
     {
       "filename": "20270114000000_edge_invocation_wait_and_sleeper_offset.sql",
       "sha256": "0cd8b13330b64d7d0fd44b0d77b9a81003d4e9d54fc08fd6681cbaffc967140e"
+    },
+    {
+      "filename": "20270115000000_restrict_trade_value_review_auth.sql",
+      "sha256": "555974d261f9d3b19daa76fd8fce25da373c967787e1470664c244d7034b4714"
     }
   ],
   "preMigration": {
