@@ -117,7 +117,7 @@ BEGIN
         THEN format('Your accepted trade could not be completed: %s', lower(left(v_reason,1)) || substr(v_reason,2))
       ELSE 'Your accepted trade could not be completed.'
     END,
-    jsonb_build_object('tradeId', v_trade.id, 'reason', v_reason),
+    jsonb_build_object('tradeId', v_trade.id, 'leagueId', v_trade.league_id, 'reason', v_reason),
     'trade'
   FROM (
     SELECT participant.member_id

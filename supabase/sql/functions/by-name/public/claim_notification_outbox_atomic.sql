@@ -25,7 +25,7 @@ DECLARE
 BEGIN
   RETURN QUERY
   WITH pending AS MATERIALIZED (
-    SELECT queued.id, queued.member_id, queued.event_type, queued.data, queued.category,
+    SELECT queued.id, queued.member_id, member.league_id, queued.event_type, queued.data, queued.category,
       queued.available_at, queued.created_at, member.user_id, league.deleted_at
     FROM public.notification_outbox queued
     JOIN public.league_members member ON member.id=queued.member_id
@@ -67,7 +67,7 @@ BEGIN
         THEN 'preferences_disabled' END AS suppression
     FROM deferred
   ), delivery AS MATERIALIZED (
-    SELECT classified.id FROM classified WHERE classified.suppression IS NULL AND classified.resume_at IS NULL
+    SELECT classified.id, classified.league_id FROM classified WHERE classified.suppression IS NULL AND classified.resume_at IS NULL
     ORDER BY classified.available_at,classified.created_at,classified.id LIMIT v_limit
   ), changed AS (
     UPDATE public.notification_outbox queued SET
@@ -82,7 +82,10 @@ BEGIN
     RETURNING queued.*
   )
   SELECT changed.id,changed.claim_token,changed.member_id,changed.title,changed.body,
-    changed.data||jsonb_build_object('notificationEvent',changed.event_type,'outboxId',changed.id),changed.category
+    changed.data
+      || CASE WHEN NULLIF(BTRIM(changed.data->>'leagueId'),'') IS NULL
+        THEN jsonb_build_object('leagueId',delivery.league_id) ELSE '{}'::jsonb END
+      || jsonb_build_object('notificationEvent',changed.event_type,'outboxId',changed.id),changed.category
   FROM changed JOIN delivery ON delivery.id=changed.id
   ORDER BY changed.available_at,changed.created_at,changed.id;
 END;

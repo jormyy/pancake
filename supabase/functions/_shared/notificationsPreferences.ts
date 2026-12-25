@@ -77,6 +77,13 @@ export const notificationEvents = [
     'legacy': 'trade_enabled'
   },
   {
+    'key': 'trade_needs_attention',
+    'category': 'trade',
+    'label': 'Needs attention',
+    'defaultEnabled': true,
+    'legacy': 'trade_enabled'
+  },
+  {
     'key': 'trade_claim_cancelled',
     'category': 'trade',
     'label': 'Claim cancelled',

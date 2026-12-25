@@ -18,7 +18,7 @@ BEGIN
   INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
   SELECT format('trade_attention:%s:%s:%s',p_trade_id,member_id,md5(v_reasons::text)),member_id,'trade_needs_attention','Trade needs attention',
     rtrim(COALESCE(v_message,'This trade needs a change.'),'.')||'.',
-    jsonb_build_object('tradeId',p_trade_id,'reasons',v_reasons),'trade'
+    jsonb_build_object('tradeId',p_trade_id,'leagueId',v_trade.league_id,'reasons',v_reasons),'trade'
     FROM trade_participants WHERE trade_id=p_trade_id ON CONFLICT(dedupe_key) DO NOTHING;
 END;
 $$;
