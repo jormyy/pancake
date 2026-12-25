@@ -1,0 +1,332 @@
+/* react-native-web's vertical ScrollView. */
+.screen {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    flex-shrink: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    transform: translateZ(0);
+    background-color: var(--pancake-bg-screen);
+}
+
+.root {
+    composes: view from '../ui/base.module.css';
+    width: 100%;
+    max-width: var(--pancake-layout-form-max-width);
+    align-self: center;
+    padding-top: var(--pancake-space-md);
+    padding-bottom: var(--pancake-space-md);
+}
+
+.content { composes: view from '../ui/base.module.css'; width: 100%; gap: var(--pancake-space-sm); }
+.pickerCard { composes: view from '../ui/base.module.css'; }
+
+/* stickyHeaderIndices={[0]} */
+.stickySlots {
+    composes: view from '../ui/base.module.css';
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    width: 100%;
+    padding-bottom: var(--pancake-space-sm);
+    background-color: var(--pancake-bg-screen);
+}
+
+.slotsRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: stretch; gap: var(--pancake-space-sm); }
+
+.slot {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    min-height: calc(var(--pancake-touch) + 2 * var(--pancake-border-thin));
+    flex-direction: row;
+    align-items: stretch;
+    overflow: hidden;
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+}
+
+.slotActive {
+    border-color: var(--pancake-primary);
+    box-shadow: 0 0 0 var(--pancake-border-strong) var(--pancake-primary-light);
+}
+
+.slotProfile {
+    composes: button from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    padding-left: var(--pancake-space-sm);
+    padding-right: var(--pancake-space-xs);
+}
+
+.slotCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.slotName {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}
+
+.slotMeta {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-muted);
+}
+
+.slotAction {
+    composes: button from '../ui/base.module.css';
+    min-width: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    align-items: center;
+    justify-content: center;
+    border-left: var(--pancake-border-thin) solid var(--pancake-primary-border);
+    background-color: var(--pancake-primary-light);
+}
+
+.slotActionText {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+}
+
+.slotInput {
+    flex: 1;
+    min-width: 0;
+    padding: 0 var(--pancake-space-xs);
+    font-size: var(--pancake-field-font-size);
+    font-family: var(--pancake-font-control);
+    color: var(--pancake-text-primary);
+    outline-width: 0;
+}
+
+.slotChoose {
+    composes: button from '../ui/base.module.css';
+    flex: 1;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-xxs);
+    padding: 0 var(--pancake-space-sm);
+    background-color: var(--pancake-primary-light);
+}
+
+.slotEmptyText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    align-self: center;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-primary-dark);
+}
+
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+
+.periodBar { composes: view from '../ui/base.module.css'; width: 100%; gap: var(--pancake-space-xs); }
+.periodRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: stretch; gap: var(--pancake-space-sm); }
+
+.separateToggle {
+    composes: button from '../ui/base.module.css';
+    align-self: flex-start;
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-xs);
+    justify-content: center;
+    padding: 0 var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-md);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    background-color: var(--pancake-bg-card);
+}
+
+.separateToggleOn { border-color: var(--pancake-primary-border); background-color: var(--pancake-primary-light); }
+
+.toggleIndicator {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-badge-height);
+    height: var(--pancake-badge-height);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-sm);
+    border: var(--pancake-border-thin) solid var(--pancake-border);
+    background-color: var(--pancake-bg-card);
+}
+
+.toggleIndicatorOn { border-color: var(--pancake-primary); background-color: var(--pancake-primary); }
+
+.separateText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}
+
+.separateTextOn { color: var(--pancake-primary-dark); }
+
+.coverage { composes: view from '../ui/base.module.css'; width: 100%; gap: var(--pancake-space-xxs); }
+
+.micro {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    color: var(--pancake-text-muted);
+}
+
+.coverageShared { composes: micro; }
+.spanRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: flex-start; gap: var(--pancake-space-sm); }
+.spanColumn { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+
+.spanText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}
+
+.spanDetail { composes: micro; }
+.spanNote { composes: micro; color: var(--pancake-warning-dark); }
+
+/* Nested in the shared coverage line, as a nested Text inherits its font. */
+.spanNoteInline { color: var(--pancake-warning-dark); }
+
+.pickerList { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xxs); }
+
+.resultRow {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-touch);
+    padding: 0 var(--pancake-space-sm);
+    border-radius: var(--pancake-radius-md);
+}
+
+.resultCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.resultName {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.resultMeta {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-muted);
+}
+
+.pickerLoadingText { composes: meta from '../ui/text.module.css'; padding: var(--pancake-space-xs) 0; text-align: center; }
+.offlineNote { composes: meta from '../ui/text.module.css'; color: var(--pancake-warning-dark); padding: var(--pancake-space-xs) 0; }
+
+.summaryRow { composes: view from '../ui/base.module.css'; padding: var(--pancake-space-sm) var(--pancake-space-md); }
+
+.summaryText {
+    composes: text multiLine from '../ui/base.module.css';
+    -webkit-line-clamp: 2;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+    font-variant: tabular-nums;
+}
+
+.group { composes: view from '../ui/base.module.css'; }
+.groupDivided { border-top: var(--pancake-border-thin) solid var(--pancake-separator); }
+
+.groupHeader {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    min-height: var(--pancake-touch);
+    padding: 0 var(--pancake-space-md);
+}
+
+.groupLabel {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+}
+
+.groupDetail { composes: micro; }
+.groupSpacer { composes: view from '../ui/base.module.css'; flex: 1; }
+
+.row {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-avatar-md);
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.valueColumn { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; align-items: center; padding: 0 var(--pancake-space-xxs); }
+
+.metricColumn {
+    composes: view from '../ui/base.module.css';
+    width: calc(2 * var(--pancake-avatar-lg));
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+}
+
+.metricLabel {
+    composes: text multiLine from '../ui/base.module.css';
+    -webkit-line-clamp: 2;
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-muted);
+    text-align: center;
+}
+
+.valuePill {
+    composes: view from '../ui/base.module.css';
+    min-width: var(--pancake-avatar-md);
+    max-width: 100%;
+    padding: var(--pancake-space-xxs) var(--pancake-space-xs);
+    border-radius: var(--pancake-radius-sm);
+    align-items: center;
+}
+
+.valuePillLeader { background-color: var(--pancake-primary-light); }
+
+.valueText {
+    composes: text multiLine from '../ui/base.module.css';
+    -webkit-line-clamp: 2;
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-variant: tabular-nums;
+    color: var(--pancake-text-secondary);
+    text-align: center;
+}
+
+.valueTextLeader { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
+
+.valueDetail {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    color: var(--pancake-text-muted);
+    text-align: center;
+}
+
+.legend {
+    composes: micro;
+    padding: var(--pancake-space-sm) var(--pancake-space-md);
+    border-top: var(--pancake-border-thin) solid var(--pancake-separator);
+}
