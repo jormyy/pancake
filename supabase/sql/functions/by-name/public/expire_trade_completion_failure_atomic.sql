@@ -124,6 +124,11 @@ BEGIN
       FROM trade_participants AS participant
      WHERE participant.trade_id = v_trade.id
   ) AS recipient
+  WHERE EXISTS (
+    SELECT 1 FROM league_members AS member
+     WHERE member.id = recipient.member_id
+       AND member.league_id = v_trade.league_id
+  )
   ON CONFLICT (dedupe_key) DO NOTHING;
 END;
 $$;

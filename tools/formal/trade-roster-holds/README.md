@@ -32,13 +32,12 @@ The expected failures keep the model able to fail. If a historical run stops fai
 The script fails before running TLC when the code the model describes may have moved:
 
 - **Migration SQL.** `coverage.json` records the migration set the model was reviewed against: the last file name in `supabase/migrations` and a sha256 of every `*.sql` name and its bytes up to it. A new or edited migration fails whether it is committed, staged, untracked or ignored by Git. Review each listed file against the Model table, update the model and replay if behavior changed, then run `node tools/formal/trade-roster-holds/check.mjs --record-migrations` and rerun the check.
-- **Named sources.** `git diff syncCommit` over the by-name function files in `files`. Recheck the model, then move `syncCommit`.
+- **Named sources.** `coverage.json` records `filesSha256`, a sha256 over every by-name function file in `files` and its bytes (avoiding dependence on pre-squash branch commit SHAs). Recheck the model when any covered file changes, then run `node tools/formal/trade-roster-holds/check.mjs --record-files` (or `--record` for both migrations and covered files) and rerun the check.
 
 The migration guard is deliberately broad. Any unrelated migration, whitespace or comment edit, deleted or renamed migration, stray `.sql` scratch file in `supabase/migrations`, or line-ending change needs a review and re-record even when the model does not change. It does not parse SQL.
 
 ## What a run needs
 
-- **Clone depth.** The named-source guard diffs against `syncCommit`, so the clone must contain that commit. A shallow clone fails with an instruction to fetch it.
 - **Database baseline.** The replay needs a disposable local stack whose schema is every migration in the checked-out `supabase/migrations`, applied in order by `supabase start` or `supabase db reset` from that checkout, with no hosted data. Replaying against a stack migrated from another commit tests that commit, not this one.
 
 The database replay of the same failure paths runs on a disposable stack:
@@ -94,5 +93,5 @@ Update `tests/db/trade-hold-model-replay.sql` when a failure path changes.
 
 ## Coverage record
 
-`tools/formal/trade-roster-holds/coverage.json` lists the covered files, the reviewed migration set, the TLC version and checksum, and the expected result of each run.
-`syncCommit` is the last commit at which the model was confirmed against those files. Move it only after you have rechecked the model at the new commit.
+`tools/formal/trade-roster-holds/coverage.json` lists the covered files and their `filesSha256` digest, the reviewed migration set, the TLC version and checksum, and the expected result of each run.
+Update `filesSha256` and `migrations.sha256` with `--record-files`, `--record-migrations`, or `--record` only after rechecking the model against the changed files.

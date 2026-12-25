@@ -29,6 +29,15 @@ BEGIN
         AND m.home_points IS NOT NULL AND m.away_points IS NOT NULL
         AND abs(m.home_points-m.away_points)<=greatest(10,(m.home_points+m.away_points)*0.025));
   END IF;
+  IF p_event = 'trade_needs_attention' THEN
+    IF NOT coalesce(pg_input_is_valid(p_data->>'tradeId','uuid'),false) THEN RETURN true; END IF;
+    RETURN NOT EXISTS(SELECT 1 FROM public.trades t
+      WHERE t.id = (p_data->>'tradeId')::uuid
+        AND t.status = 'accepted'::public.trade_status
+        AND jsonb_typeof(t.legality_issues) = 'array'
+        AND jsonb_array_length(t.legality_issues) > 0
+        AND (NULLIF(BTRIM(p_data->>'leagueId'),'') IS NULL OR t.league_id::text = p_data->>'leagueId'));
+  END IF;
   IF p_event NOT IN ('draft_on_clock','draft_coming_soon','draft_timer_expiring') THEN RETURN false; END IF;
   IF p_data ? 'draftId' AND p_data ? 'nominationOrder' THEN
     SELECT * INTO d FROM public.drafts WHERE id::text = p_data->>'draftId';

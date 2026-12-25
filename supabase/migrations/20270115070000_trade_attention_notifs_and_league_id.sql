@@ -1,6 +1,17 @@
 SET lock_timeout = '5s';
 SET statement_timeout = '2min';
 
+UPDATE public.notification_outbox
+   SET suppressed_at = clock_timestamp(),
+       suppression_reason = 'preferences_disabled',
+       claimed_at = NULL,
+       claim_token = NULL
+ WHERE event_type = 'trade_needs_attention'
+   AND delivered_at IS NULL
+   AND dead_lettered_at IS NULL
+   AND suppressed_at IS NULL
+   AND expo_ticket_id IS NULL;
+
 INSERT INTO public.notif_event_catalog(event_type, category, label, default_enabled, legacy_column)
 VALUES ('trade_needs_attention', 'trade', 'Needs attention', true, 'trade_enabled')
 ON CONFLICT (event_type) DO UPDATE
@@ -8,6 +19,67 @@ ON CONFLICT (event_type) DO UPDATE
        label = EXCLUDED.label,
        default_enabled = EXCLUDED.default_enabled,
        legacy_column = EXCLUDED.legacy_column;
+
+CREATE OR REPLACE FUNCTION private.notif_is_stale(p_event text, p_data jsonb)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  d public.drafts%ROWTYPE;
+  p public.snake_draft_picks%ROWTYPE;
+  deadline timestamptz;
+BEGIN
+  IF p_event IN ('lineup_inactive','lineup_empty') THEN
+    IF NOT coalesce(pg_input_is_valid(p_data->>'leagueId','uuid'),false)
+      OR NOT coalesce(pg_input_is_valid(p_data->>'memberId','uuid'),false) THEN RETURN true; END IF;
+    RETURN NOT EXISTS(SELECT 1 FROM private.notif_lineup_candidates_scoped(clock_timestamp(),(p_data->>'leagueId')::uuid,(p_data->>'memberId')::uuid) c
+      WHERE c.event_type=p_event AND c.league_id::text=p_data->>'leagueId'
+        AND c.member_id::text=p_data->>'memberId' AND c.game_date::text=p_data->>'gameDate'
+        AND (p_event='lineup_empty' OR c.player_id::text=p_data->>'playerId'));
+  END IF;
+  IF p_event='matchup_close' THEN
+    RETURN NOT EXISTS(SELECT 1 FROM public.matchups m
+      JOIN public.league_seasons s ON s.id=m.league_season_id AND s.is_current
+      JOIN public.season_weeks ending ON ending.season_year=s.season_year AND ending.week_number=COALESCE(m.end_week_number,m.week_number)
+      WHERE m.id::text=p_data->>'matchupId' AND NOT m.is_finalized AND NOT m.is_voided AND m.winner_member_id IS NULL
+        AND NOT m.week_number=ANY(s.skipped_weeks)
+        AND (clock_timestamp() AT TIME ZONE 'America/New_York')::date=ending.week_end
+        AND m.home_points IS NOT NULL AND m.away_points IS NOT NULL
+        AND abs(m.home_points-m.away_points)<=greatest(10,(m.home_points+m.away_points)*0.025));
+  END IF;
+  IF p_event = 'trade_needs_attention' THEN
+    IF NOT coalesce(pg_input_is_valid(p_data->>'tradeId','uuid'),false) THEN RETURN true; END IF;
+    RETURN NOT EXISTS(SELECT 1 FROM public.trades t
+      WHERE t.id = (p_data->>'tradeId')::uuid
+        AND t.status = 'accepted'::public.trade_status
+        AND jsonb_typeof(t.legality_issues) = 'array'
+        AND jsonb_array_length(t.legality_issues) > 0
+        AND (NULLIF(BTRIM(p_data->>'leagueId'),'') IS NULL OR t.league_id::text = p_data->>'leagueId'));
+  END IF;
+  IF p_event NOT IN ('draft_on_clock','draft_coming_soon','draft_timer_expiring') THEN RETURN false; END IF;
+  IF p_data ? 'draftId' AND p_data ? 'nominationOrder' THEN
+    SELECT * INTO d FROM public.drafts WHERE id::text = p_data->>'draftId';
+    IF d.id IS NULL OR d.is_mock OR d.draft_type <> 'auction' OR d.status NOT IN ('in_progress','paused')
+      OR p_event = 'draft_timer_expiring'
+      OR (SELECT count(*) FROM public.draft_audit_logs WHERE draft_id = d.id AND action = 'reset')::text IS DISTINCT FROM p_data->>'resets'
+      THEN RETURN true; END IF;
+    IF p_event = 'draft_coming_soon' THEN
+      RETURN (d.current_nomination_order + 1)::text IS DISTINCT FROM p_data->>'nominationOrder';
+    END IF;
+    RETURN d.current_nomination_order::text IS DISTINCT FROM p_data->>'nominationOrder'
+      OR EXISTS (SELECT 1 FROM public.nominations WHERE draft_id = d.id AND status = 'open');
+  END IF;
+  IF NOT (p_data ? 'draftId' AND p_data ? 'pickId') THEN RETURN true; END IF;
+  SELECT * INTO d FROM public.drafts WHERE id::text = p_data->>'draftId';
+  IF d.id IS NULL OR d.is_mock OR d.status NOT IN ('in_progress','paused') THEN RETURN true; END IF;
+  SELECT * INTO p FROM public.snake_draft_picks WHERE id::text = p_data->>'pickId' AND draft_id = d.id;
+  IF p.id IS NULL OR p.picked_at IS NOT NULL OR p.skipped_at IS NOT NULL THEN RETURN true; END IF;
+  IF d.status = 'paused' THEN RETURN false; END IF;
+  SELECT timer_expires_at INTO deadline FROM public.snake_draft_picks
+    WHERE draft_id = d.id AND picked_at IS NULL AND skipped_at IS NULL ORDER BY overall_pick LIMIT 1;
+  RETURN deadline IS NULL OR deadline <= clock_timestamp();
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION public.claim_notification_outbox_atomic(
   p_limit int DEFAULT 100,
@@ -57,13 +129,16 @@ BEGIN
       clock_timestamp(),context.league_key::uuid,context.member_key::uuid) candidate
   ), stale AS MATERIALIZED (
     SELECT pending.*, CASE WHEN pending.deleted_at IS NOT NULL THEN 'league_deleted'
-      WHEN pending.event_type IN ('lineup_inactive','lineup_empty') THEN
-        CASE WHEN NOT EXISTS(SELECT 1 FROM lineup_current candidate
+      WHEN pending.event_type IN ('lineup_inactive','lineup_empty')
+        AND NOT EXISTS(SELECT 1 FROM lineup_current candidate
           WHERE candidate.league_key=pending.data->>'leagueId' AND candidate.member_key=pending.data->>'memberId'
             AND candidate.event_type=pending.event_type AND candidate.league_id::text=pending.data->>'leagueId'
             AND candidate.member_id::text=pending.data->>'memberId' AND candidate.game_date::text=pending.data->>'gameDate'
-            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale' END
-      WHEN private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
+            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale'
+      WHEN NULLIF(BTRIM(pending.data->>'leagueId'),'') IS NOT NULL
+        AND pending.data->>'leagueId' IS DISTINCT FROM pending.league_id::text THEN 'league_mismatch'
+      WHEN pending.event_type NOT IN ('lineup_inactive','lineup_empty')
+        AND private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
     FROM pending
   ), deferred AS MATERIALIZED (
     SELECT stale.*, CASE WHEN stale.reason IS NULL THEN private.notif_draft_deferred_until(stale.event_type,stale.data) END AS resume_at
@@ -98,9 +173,68 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION public.notif_admit_delivery_atomic(p_id uuid, p_claim_token uuid)
+RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  r public.notification_outbox%ROWTYPE;
+  v_league_id uuid;
+  v_user_id uuid;
+  v_deleted_at timestamptz;
+  reason text;
+  deferred_until timestamptz;
+BEGIN
+  SELECT * INTO r FROM public.notification_outbox WHERE id = p_id AND claim_token = p_claim_token FOR UPDATE;
+  IF NOT FOUND THEN
+    IF EXISTS (SELECT 1 FROM public.notification_outbox WHERE id = p_id AND suppressed_at IS NOT NULL) THEN RETURN false; END IF;
+    RAISE EXCEPTION 'Notification delivery lease lost';
+  END IF;
+  IF r.delivered_at IS NOT NULL OR r.dead_lettered_at IS NOT NULL OR r.suppressed_at IS NOT NULL OR r.expo_ticket_id IS NOT NULL THEN RETURN false; END IF;
+  SELECT member.league_id, member.user_id, league.deleted_at
+    INTO v_league_id, v_user_id, v_deleted_at
+    FROM public.league_members member
+    JOIN public.leagues league ON league.id = member.league_id
+   WHERE member.id = r.member_id;
+  IF NOT FOUND OR v_deleted_at IS NOT NULL THEN
+    reason := 'league_deleted';
+  ELSIF r.event_type IN ('lineup_inactive','lineup_empty') AND private.notif_is_stale(r.event_type,r.data) THEN
+    reason := 'stale';
+  ELSIF NULLIF(BTRIM(r.data->>'leagueId'), '') IS NOT NULL
+    AND r.data->>'leagueId' IS DISTINCT FROM v_league_id::text THEN
+    reason := 'league_mismatch';
+  ELSIF r.event_type NOT IN ('lineup_inactive','lineup_empty') AND private.notif_is_stale(r.event_type,r.data) THEN
+    reason := 'stale';
+  ELSE
+    deferred_until := private.notif_draft_deferred_until(r.event_type,r.data);
+    IF deferred_until IS NOT NULL THEN
+      UPDATE public.notification_outbox SET available_at=CASE WHEN deferred_until='infinity'::timestamptz THEN clock_timestamp() ELSE deferred_until END,claimed_at=NULL,claim_token=NULL WHERE id=r.id;
+      RETURN false;
+    END IF;
+    IF NOT private.notif_preference_enabled(v_user_id,r.event_type,r.category) THEN
+      reason := 'preferences_disabled';
+    END IF;
+  END IF;
+  IF reason IS NOT NULL THEN
+    UPDATE public.notification_outbox SET suppressed_at = clock_timestamp(), suppression_reason = reason,
+      claimed_at = NULL, claim_token = NULL WHERE id = r.id;
+    RETURN false;
+  END IF;
+  UPDATE public.notification_outbox SET admitted_at=COALESCE(admitted_at,clock_timestamp()) WHERE id=r.id;
+  RETURN true;
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION public.hold_trade_for_legality_atomic(p_trade_id uuid,p_reason text DEFAULT NULL)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path=public AS $$
-DECLARE v_trade trades%ROWTYPE; v_teams jsonb; v_reasons jsonb; v_message text;
+DECLARE
+  v_trade trades%ROWTYPE;
+  v_teams jsonb;
+  v_reasons jsonb;
+  v_message text;
+  v_prior_issues jsonb;
+  v_next_issues jsonb;
+  v_has_new_issue boolean;
 BEGIN
   SELECT * INTO STRICT v_trade FROM trades WHERE id=p_trade_id AND status='accepted' FOR UPDATE;
   SELECT public.get_trade_roster_preview(p_trade_id,user_id) INTO v_teams FROM league_members WHERE id=v_trade.proposer_member_id;
@@ -110,12 +244,67 @@ BEGIN
     v_message:=COALESCE(p_reason,'Review this trade before execution.');
     v_reasons:=jsonb_build_array(jsonb_build_object('rule','execution','message',v_message,'suggestedMoves','[]'::jsonb));
   END IF;
-  UPDATE trades SET legality_issues=v_reasons,completion_failure_reason=v_message WHERE id=p_trade_id;
-  INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
-  SELECT format('trade_attention:%s:%s:%s',p_trade_id,member_id,md5(v_reasons::text)),member_id,'trade_needs_attention','Trade needs attention',
-    rtrim(COALESCE(v_message,'This trade needs a change.'),'.')||'.',
-    jsonb_build_object('tradeId',p_trade_id,'leagueId',v_trade.league_id,'reasons',v_reasons),'trade'
-    FROM trade_participants WHERE trade_id=p_trade_id ON CONFLICT(dedupe_key) DO NOTHING;
+  -- Deduplicate attention notices on structural issues alone so volatile suggestedMoves, copy edits, or retention pruning do not re-alert on 1-minute retries.
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object('memberId', issue.member_id, 'rule', issue.rule, 'playerId', issue.player_id)
+      ORDER BY issue.member_id, issue.rule, issue.player_id
+    ),
+    '[]'::jsonb
+  ) INTO v_prior_issues
+    FROM (
+      SELECT DISTINCT
+        COALESCE(reason->>'memberId', '') AS member_id,
+        COALESCE(reason->>'rule', '') AS rule,
+        COALESCE(reason->>'playerId', '') AS player_id
+      FROM jsonb_array_elements(
+        CASE WHEN jsonb_typeof(v_trade.legality_issues) = 'array' THEN v_trade.legality_issues ELSE '[]'::jsonb END
+      ) AS reason
+    ) AS issue;
+  SELECT COALESCE(
+    jsonb_agg(
+      jsonb_build_object('memberId', issue.member_id, 'rule', issue.rule, 'playerId', issue.player_id)
+      ORDER BY issue.member_id, issue.rule, issue.player_id
+    ),
+    '[]'::jsonb
+  ) INTO v_next_issues
+    FROM (
+      SELECT DISTINCT
+        COALESCE(reason->>'memberId', '') AS member_id,
+        COALESCE(reason->>'rule', '') AS rule,
+        COALESCE(reason->>'playerId', '') AS player_id
+      FROM jsonb_array_elements(v_reasons) AS reason
+    ) AS issue;
+  IF v_trade.legality_issues IS DISTINCT FROM v_reasons
+    OR v_trade.completion_failure_reason IS DISTINCT FROM v_message THEN
+    UPDATE trades SET legality_issues=v_reasons,completion_failure_reason=v_message WHERE id=p_trade_id;
+  END IF;
+  v_has_new_issue := jsonb_array_length(v_prior_issues) = 0
+    OR EXISTS (
+      SELECT 1
+        FROM jsonb_array_elements(v_next_issues) AS next_issue
+       WHERE NOT EXISTS (
+         SELECT 1
+           FROM jsonb_array_elements(v_prior_issues) AS prior_issue
+          WHERE prior_issue = next_issue
+       )
+    );
+  IF v_has_new_issue THEN
+    INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
+    SELECT format('trade_attention:%s:%s:%s',p_trade_id,participant.member_id,md5(v_next_issues::text)),
+      participant.member_id,'trade_needs_attention','Trade needs attention',
+      rtrim(COALESCE(v_message,'This trade needs a change.'),'.')||'.',
+      jsonb_build_object('tradeId',p_trade_id,'leagueId',v_trade.league_id,'reasons',v_reasons),'trade'
+      FROM trade_participants AS participant
+     WHERE participant.trade_id=p_trade_id
+       AND EXISTS (
+         SELECT 1
+           FROM league_members AS member
+          WHERE member.id=participant.member_id
+            AND member.league_id=v_trade.league_id
+       )
+    ON CONFLICT(dedupe_key) DO NOTHING;
+  END IF;
 END;
 $$;
 
@@ -322,10 +511,15 @@ BEGIN
      RETURNING claim.id, claim.member_id, claim.failure_reason
   )
   INSERT INTO notification_outbox(dedupe_key, member_id, event_type, title, body, data, category)
-  SELECT 'trade_claim_cancelled:' || id, member_id, 'trade_claim_cancelled', 'Waiver claim cancelled',
-    'Your waiver claim was cancelled: ' || rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(failure_reason), ''), 'the player is no longer available')), '.') || '.',
-    jsonb_build_object('claimId', id, 'leagueId', v_trade.league_id), 'trade'
+  SELECT 'trade_claim_cancelled:' || changed_claims.id, changed_claims.member_id, 'trade_claim_cancelled', 'Waiver claim cancelled',
+    'Your waiver claim was cancelled: ' || rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(changed_claims.failure_reason), ''), 'the player is no longer available')), '.') || '.',
+    jsonb_build_object('claimId', changed_claims.id, 'leagueId', v_trade.league_id), 'trade'
   FROM changed_claims
+  WHERE EXISTS (
+    SELECT 1 FROM league_members AS member
+     WHERE member.id = changed_claims.member_id
+       AND member.league_id = v_trade.league_id
+  )
   ON CONFLICT (dedupe_key) DO NOTHING;
 
   UPDATE waiver_claims AS claim
@@ -520,10 +714,15 @@ BEGIN
          RETURNING id, member_id, failure_reason
       )
       INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
-      SELECT 'trade_claim_cancelled:'||id,member_id,'trade_claim_cancelled','Waiver claim cancelled',
-        'Your waiver claim was cancelled: '||rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(failure_reason),''),'the player is no longer available')),'.')||'.',
-        jsonb_build_object('claimId',id,'leagueId',OLD.league_id),'trade'
+      SELECT 'trade_claim_cancelled:'||changed_claims.id,changed_claims.member_id,'trade_claim_cancelled','Waiver claim cancelled',
+        'Your waiver claim was cancelled: '||rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(changed_claims.failure_reason),''),'the player is no longer available')),'.')||'.',
+        jsonb_build_object('claimId',changed_claims.id,'leagueId',OLD.league_id),'trade'
       FROM changed_claims
+      WHERE EXISTS (
+        SELECT 1 FROM league_members AS member
+         WHERE member.id = changed_claims.member_id
+           AND member.league_id = OLD.league_id
+      )
       ON CONFLICT (dedupe_key) DO NOTHING;
     ELSE
       UPDATE waiver_claims
@@ -551,16 +750,25 @@ CREATE OR REPLACE FUNCTION public.enqueue_rookie_pick_notification(p_draft_id uu
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path='' SET lock_timeout='250ms' SET statement_timeout='3s' AS $$
 DECLARE
   v_league_id uuid;
+  v_draft_league_id uuid;
 BEGIN
   SELECT member.league_id INTO v_league_id
   FROM public.league_members member
   WHERE member.id = p_member_id;
+  IF v_league_id IS NULL THEN
+    RETURN;
+  END IF;
+  SELECT draft.league_id INTO v_draft_league_id
+  FROM public.drafts draft
+  WHERE draft.id = p_draft_id;
+  IF v_draft_league_id IS NOT NULL AND v_draft_league_id <> v_league_id THEN
+    RETURN;
+  END IF;
   PERFORM private.enqueue_notifications(jsonb_build_array(jsonb_build_object(
     'dedupe_key','rookie-pick:'||p_pick_id::text||':'||p_member_id::text,
     'member_id',p_member_id,'event_type','rookie_draft_pick','title','Rookie pick made',
     'body','You drafted a player.',
-    'data',jsonb_build_object('draftId',p_draft_id,'playerId',p_player_id,'pickId',p_pick_id)
-      || CASE WHEN v_league_id IS NOT NULL THEN jsonb_build_object('leagueId',v_league_id) ELSE '{}'::jsonb END,
+    'data',jsonb_build_object('draftId',p_draft_id,'playerId',p_player_id,'pickId',p_pick_id,'leagueId',v_league_id),
     'category','draft')));
 END;
 $$;
@@ -687,6 +895,11 @@ BEGIN
       FROM trade_participants AS participant
      WHERE participant.trade_id = v_trade.id
   ) AS recipient
+  WHERE EXISTS (
+    SELECT 1 FROM league_members AS member
+     WHERE member.id = recipient.member_id
+       AND member.league_id = v_trade.league_id
+  )
   ON CONFLICT (dedupe_key) DO NOTHING;
 END;
 $$;

@@ -50,13 +50,16 @@ BEGIN
       clock_timestamp(),context.league_key::uuid,context.member_key::uuid) candidate
   ), stale AS MATERIALIZED (
     SELECT pending.*, CASE WHEN pending.deleted_at IS NOT NULL THEN 'league_deleted'
-      WHEN pending.event_type IN ('lineup_inactive','lineup_empty') THEN
-        CASE WHEN NOT EXISTS(SELECT 1 FROM lineup_current candidate
+      WHEN pending.event_type IN ('lineup_inactive','lineup_empty')
+        AND NOT EXISTS(SELECT 1 FROM lineup_current candidate
           WHERE candidate.league_key=pending.data->>'leagueId' AND candidate.member_key=pending.data->>'memberId'
             AND candidate.event_type=pending.event_type AND candidate.league_id::text=pending.data->>'leagueId'
             AND candidate.member_id::text=pending.data->>'memberId' AND candidate.game_date::text=pending.data->>'gameDate'
-            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale' END
-      WHEN private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
+            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale'
+      WHEN NULLIF(BTRIM(pending.data->>'leagueId'),'') IS NOT NULL
+        AND pending.data->>'leagueId' IS DISTINCT FROM pending.league_id::text THEN 'league_mismatch'
+      WHEN pending.event_type NOT IN ('lineup_inactive','lineup_empty')
+        AND private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
     FROM pending
   ), deferred AS MATERIALIZED (
     SELECT stale.*, CASE WHEN stale.reason IS NULL THEN private.notif_draft_deferred_until(stale.event_type,stale.data) END AS resume_at
