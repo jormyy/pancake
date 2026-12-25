@@ -9,9 +9,6 @@ import type { TradeStatus } from '@pancake/core'
 import type { TradeEstimateSummary } from '@/lib/trade-estimates'
 import type { TradeLegalityReason } from '@/lib/trade-legality'
 import { rosterLocation } from '@/lib/roster-capacity'
-export {
-    needsMemberAcceptance,
-} from '@/lib/trade-perspective'
 
 export function readTradeAssetLocks(value: unknown): AssetLock[] {
     if (!value || typeof value !== 'object' || !('tradeLockedAssets' in value)) return []

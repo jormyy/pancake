@@ -10,13 +10,13 @@ import { View, Text, StyleSheet } from 'react-native'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import { useRouter } from '@/lib/navigation'
 import { TRADE_STATUS_COLORS, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
-import { Trade, TradeItem, type TradeRosterPlan, needsMemberAcceptance } from '@/lib/trades'
+import type { Trade, TradeItem, TradeRosterPlan } from '@/lib/trades'
 import { MotionPressable } from '@/components/Motion'
 
 import { playerEligiblePositions, playerSeasonContextText } from '@/lib/player-context'
 
 import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/MultiTeamTradeOverview'
-import { canUndoAcceptance, tradeDisplayPerspective } from '@/lib/trade-perspective'
+import { canUndoAcceptance, needsMemberAcceptance, tradeDisplayPerspective } from '@/lib/trade-perspective'
 import type { TradeVetoMode } from '@/types/app'
 import type { TradeTabKey } from '@/lib/trade-ui-model'
 

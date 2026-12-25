@@ -16,8 +16,6 @@ vi.mock('@/lib/trades', () => ({
     rejectTrade: mocks.rejectTrade,
     vetoTrade: mocks.vetoTrade,
     withdrawTrade: mocks.withdrawTrade,
-    needsMemberAcceptance: (offer: { status: string; participants: { memberId: string; acceptedAt: string | null }[] }, memberId: string) =>
-        offer.status === 'pending' && offer.participants.some(participant => participant.memberId === memberId && participant.acceptedAt == null),
 }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
 vi.mock('@/lib/trade-perspective', async (importOriginal) => ({

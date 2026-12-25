@@ -61,16 +61,35 @@ const publicDelivery = async (root) => {
   }
 }
 
+const tagAttributes = (tag) => {
+  /** @type {Record<string, string>} */
+  const attributes = {}
+  for (const [, name, doubleQuoted, singleQuoted] of tag.matchAll(/\s([a-zA-Z0-9:-]+)=(?:"([^"]*)"|'([^']*)')/g)) {
+    attributes[name.toLowerCase()] = doubleQuoted ?? singleQuoted ?? ''
+  }
+  return attributes
+}
+
 const bootAssets = (html, assets) => {
   const urls = new Set(['/'])
   for (const [, src] of html.matchAll(/<script[^>]+src="([^"]+)"/g)) {
     if (isSameOriginPath(src)) urls.add(src)
   }
-  for (const [, href] of html.matchAll(/<link[^>]+rel="stylesheet"[^>]+href="([^"]+)"/g)) {
-    if (isSameOriginPath(href)) urls.add(href)
+  for (const [tag] of html.matchAll(/<link\b[^>]*>/gi)) {
+    const attributes = tagAttributes(tag)
+    const href = attributes.href
+    if (!href || !isSameOriginPath(href)) continue
+    const rels = new Set((attributes.rel ?? '').toLowerCase().split(/\s+/).filter(Boolean))
+    if (rels.has('stylesheet') || rels.has('modulepreload')) {
+      urls.add(href)
+    } else if (rels.has('preload') && attributes.as?.toLowerCase() === 'font') {
+      urls.add(href)
+    } else if (rels.has('manifest') && /manifest[^/]*\.webmanifest$/.test(href)) {
+      urls.add(href)
+    }
   }
-  for (const [, url] of html.matchAll(/<(?:link[^>]+rel="manifest"[^>]+href|img[^>]+src)="([^"]+)"/g)) {
-    if (isSameOriginPath(url) && (/manifest[^/]*\.webmanifest$/.test(url) || /boot-logo[^/]*\.png$/.test(url))) urls.add(url)
+  for (const [, src] of html.matchAll(/<img[^>]+src="([^"]+)"/g)) {
+    if (isSameOriginPath(src) && /boot-logo[^/]*\.png$/.test(src)) urls.add(src)
   }
   for (const url of assets.fonts) urls.add(url)
   return [...urls].sort()
@@ -88,15 +107,20 @@ const sourceText = async (dir) => {
   return parts.join('\n')
 }
 
+const fontFamilyNames = (url) => {
+  const stem = (url.split('/').pop() ?? '').split('.')[0]
+  if (!stem) return []
+  // Vite appends an 8-character base64url content hash (`-[A-Za-z0-9_-]{8}`) that can contain hyphens.
+  const withoutViteHash = stem.replace(/-[A-Za-z0-9_-]{8}$/, '')
+  return withoutViteHash && withoutViteHash !== stem ? [stem, withoutViteHash] : [stem]
+}
+
 const referencedFonts = async (root, assets) => {
   const fonts = assets.filter((url) => /\.(?:ttf|otf|woff2?)$/.test(url))
   if (fonts.length === 0) return []
   const sources = await Promise.all(FONT_SOURCE_ROOTS.map((dir) => sourceText(path.join(root, dir))))
   const appSource = sources.join('\n')
-  return fonts.filter((url) => {
-    const family = (url.split('/').pop() ?? '').split('.')[0]
-    return family.length > 0 && appSource.includes(family)
-  })
+  return fonts.filter((url) => fontFamilyNames(url).some((family) => appSource.includes(family)))
 }
 
 const setServiceWorkerPrecache = async (root) => {

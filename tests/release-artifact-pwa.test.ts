@@ -75,3 +75,76 @@ it('includes shared document code in the verified boot and retained asset manife
         expect(exported).not.toContain(script)
     } finally { await rm(root, { recursive: true, force: true }) }
 })
+
+it('precaches Vite modulepreload JS chunks and preloaded hyphen-hashed Outfit fonts regardless of link attribute order', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'pwa-vite-precache-'))
+    try {
+        await mkdir(path.join(root, 'dist/assets'), { recursive: true })
+        for (const input of FRONTEND_DEPLOYMENT_INPUTS) await writeFile(path.join(root, input), '{}')
+        const html = [
+            '<meta name="pancake-release" content="pancake-build">',
+            '<link rel="preload" href="/assets/Outfit_500Medium-DE6gTLto.woff2" as="font" type="font/woff2" crossorigin="anonymous">',
+            '<link as="font" href="/assets/Outfit_700Bold-C6xnXYK5.woff2" rel="preload" type="font/woff2">',
+            '<link rel="preload" href="/assets/pancake_logo-AXgoJd95.png" as="image">',
+            '<link rel="manifest" href="/manifest.webmanifest">',
+            '<link href="/assets/main-DkWkFmY6.css" rel="stylesheet">',
+            '<link rel="modulepreload" href="/assets/rolldown-runtime-BLXQ4ufn.js" crossorigin="">',
+            '<link href="/assets/deferred-screens-xfU_MsM-.js" rel="modulepreload">',
+            '<link rel="modulepreload" href="https://cdn.example.com/off-origin.js">',
+            '<script type="module" crossorigin="" src="/assets/main-Ab12_x.js"></script>',
+        ].join('')
+        for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
+        await writeFile(path.join(root, 'dist/manifest.webmanifest'), '{}')
+        await writeFile(path.join(root, 'dist/assets/main-DkWkFmY6.css'), 'body{margin:0}')
+        await writeFile(path.join(root, 'dist/assets/main-Ab12_x.js'), "import './rolldown-runtime-BLXQ4ufn.js'")
+        await writeFile(path.join(root, 'dist/assets/rolldown-runtime-BLXQ4ufn.js'), 'export const r = 1')
+        await writeFile(path.join(root, 'dist/assets/deferred-screens-xfU_MsM-.js'), 'export const d = 2')
+        await writeFile(path.join(root, 'dist/assets/Outfit_500Medium-DE6gTLto.woff2'), 'font-500')
+        await writeFile(path.join(root, 'dist/assets/Outfit_700Bold-C6xnXYK5.woff2'), 'font-700')
+        await writeFile(path.join(root, 'dist/assets/Outfit_900Black-DE6gTLto.woff2'), 'unused-font')
+        await writeFile(path.join(root, 'dist/assets/pancake_logo-AXgoJd95.png'), 'logo')
+        await writeFile(path.join(root, 'dist/sw.js'), await readFile('public/sw.js'))
+
+        await stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })
+        const release = await readPwaRelease(path.join(root, 'dist'))
+        const bootUrls = Object.keys(release.bootHashes)
+        expect(bootUrls).toEqual(expect.arrayContaining([
+            '/',
+            '/assets/main-DkWkFmY6.css',
+            '/assets/main-Ab12_x.js',
+            '/assets/rolldown-runtime-BLXQ4ufn.js',
+            '/assets/deferred-screens-xfU_MsM-.js',
+            '/assets/Outfit_500Medium-DE6gTLto.woff2',
+            '/assets/Outfit_700Bold-C6xnXYK5.woff2',
+        ]))
+        expect(bootUrls).not.toContain('https://cdn.example.com/off-origin.js')
+        expect(bootUrls).not.toContain('/assets/pancake_logo-AXgoJd95.png')
+        expect(bootUrls).not.toContain('/assets/Outfit_900Black-DE6gTLto.woff2')
+
+        await rm(path.join(root, 'dist/assets/rolldown-runtime-BLXQ4ufn.js'))
+        await expect(stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })).rejects.toThrow(/Required boot asset is missing/)
+    } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('matches Vite hyphen-hashed fonts referenced in app source including hyphens inside the 8-character hash', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'pwa-vite-fonts-'))
+    try {
+        await mkdir(path.join(root, 'dist/assets'), { recursive: true })
+        await mkdir(path.join(root, 'constants'), { recursive: true })
+        for (const input of FRONTEND_DEPLOYMENT_INPUTS) await writeFile(path.join(root, input), '{}')
+        await writeFile(path.join(root, 'constants/tokens.ts'), "export const font = 'Outfit_600SemiBold'\n")
+        const html = '<meta name="pancake-release" content="pancake-build"><link rel="manifest" href="/manifest.webmanifest"><script type="module" src="/assets/main-Ab12_x.js"></script>'
+        for (const file of ['index.html', 'sign-in.html']) await writeFile(path.join(root, 'dist', file), html)
+        await writeFile(path.join(root, 'dist/manifest.webmanifest'), '{}')
+        await writeFile(path.join(root, 'dist/assets/main-Ab12_x.js'), 'globalThis.booted = true')
+        await writeFile(path.join(root, 'dist/assets/Outfit_600SemiBold-xfU_MsM-.woff2'), 'font-600')
+        await writeFile(path.join(root, 'dist/assets/Outfit_900Black-xfU_MsM-.woff2'), 'unused-font')
+        await writeFile(path.join(root, 'dist/sw.js'), await readFile('public/sw.js'))
+
+        await stampReleaseProvenance({ root, commitSha: 'a'.repeat(40) })
+        const release = await readPwaRelease(path.join(root, 'dist'))
+        const bootUrls = Object.keys(release.bootHashes)
+        expect(bootUrls).toContain('/assets/Outfit_600SemiBold-xfU_MsM-.woff2')
+        expect(bootUrls).not.toContain('/assets/Outfit_900Black-xfU_MsM-.woff2')
+    } finally { await rm(root, { recursive: true, force: true }) }
+})
