@@ -16,3 +16,6 @@
     content-visibility: auto;
     contain-intrinsic-size: auto var(--pancake-table-row-height);
 }
+
+/* FlashList's numColumns: equal columns, each row as tall as its tallest cell, cells not stretched. */
+.grid { display: grid; align-items: start; }

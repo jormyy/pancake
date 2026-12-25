@@ -3,15 +3,15 @@ import { useRosterLegality } from '@/hooks/use-roster-legality'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { ScreenStatusScrollView as ScrollView, ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { StyleSheet, Text, View } from 'react-native'
-import { FlashList } from '@shopify/flash-list'
+import { VirtualList } from '@/components/ui/VirtualList'
 import { useLocalSearchParams, useRouter , useIsFocused } from '@/lib/navigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
 import { NoLeagueState } from '@/components/NoLeagueState'
 import { isTradingClosed } from '@/lib/league'
 import { type Trade } from '@/lib/trades'
-import { colors, layout, spacing, typeScale } from '@/constants/tokens'
+import { spacing } from '@/constants/tokens'
+import styles from './trades.module.css'
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl'
 import { ErrorBanner, Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
@@ -43,7 +43,6 @@ import { useAuth } from '@/hooks/use-auth'
 import {
     buildTradeScreenModel,
     tradeCardEdges,
-    tradeListItemType,
     tradeListKey,
     tradeScreenResource,
     type TradeListItem,
@@ -52,6 +51,8 @@ import {
 
 
 const STATIC_TRADE_LIMIT = 10
+/** The detail scroller's content box, a React Native style that ScreenStatusScrollView reads to keep room for the status notice. */
+const TRADE_DETAILS = { padding: spacing.lg, paddingBottom: spacing['2xl'] }
 
 function blockColumns(usableWidth: number) {
     if (usableWidth >= 1080) return 3
@@ -60,7 +61,7 @@ function blockColumns(usableWidth: number) {
 }
 
 function CardGap() {
-    return <View style={styles.cardGap} />
+    return <div className={styles.cardGap} />
 }
 
 function TradesScreen() {
@@ -287,7 +288,7 @@ function TradesScreen() {
             onPropose={proposeTrade}
         />
     ) : null
-    const needsHeader = needsCard ? <View style={styles.needsHeader}>{needsCard}</View> : null
+    const needsHeader = needsCard ? <div className={styles.needsHeader}>{needsCard}</div> : null
 
     if (memberships.length === 0 && leagueLoading) {
         return <Page title="Trades"><PageHeader tabs={tradeTabs} /></Page>
@@ -313,13 +314,11 @@ function TradesScreen() {
         onUndoAcceptance: () => tradeActions.undoAcceptance(openTrade),
     } : null
     const list = (
-        <FlashList onScroll={statusScroll.onScroll} scrollEventThrottle={16} data={listData} keyExtractor={tradeListKey} getItemType={tradeListItemType}
+        <VirtualList onScroll={statusScroll.onScroll} data={listData} keyExtractor={tradeListKey}
             key={`${tab}:${gridColumns}`}
             numColumns={gridColumns}
             ListHeaderComponent={needsHeader ?? undefined}
-            overrideItemLayout={(itemLayout, item, _index, maxColumns) => {
-                if (item._type === 'header' || item._type === 'empty') itemLayout.span = maxColumns
-            }}
+            fullSpan={item => item._type === 'header' || item._type === 'empty'}
             ItemSeparatorComponent={gridColumns > 1 ? CardGap : undefined}
             renderItem={renderItem}
             contentContainerStyle={statusScroll.contentStyle({ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] })}
@@ -334,14 +333,14 @@ function TradesScreen() {
             ? `${resourceLabel[0].toUpperCase() + resourceLabel.slice(1)} refresh failed. Showing a saved snapshot.${online ? ' Tap to retry.' : ' Reconnect to update.'}`
             : `${online ? 'Could not load' : 'Offline. No saved'} ${resourceLabel}.${online ? ' Tap to retry.' : ' Reconnect to load.'}`}
             onRetry={() => { if (online) void retryActiveResource() }} />
-            : hasSavedData && isSnapshot && !online ? <Text style={styles.freshness} accessibilityLiveRegion="polite">
+            : hasSavedData && isSnapshot && !online ? <span className={styles.freshness} aria-live="polite">
                 {`Offline. Showing a saved ${resourceLabel} snapshot.`}
-            </Text> : null}
+            </span> : null}
     </ScreenStatusOverlay>
 
     if (tradeContext && detailActions) return <Page title="Trade details">
         <PageHeader title={tradeCardModel(tradeContext).opponentName} showTitle onBack={() => setOpenTradeId(null)} backLabel="Back to trades" />
-        <ScrollView contentContainerStyle={styles.tradeDetails}>
+        <ScrollView contentContainerStyle={TRADE_DETAILS}>
             <TradeDetailsPanel context={tradeContext} actions={detailActions} analysisDisabled={tradeActions.busyTradeId !== null} showHeader={false}
                 onAnalyze={() => { setOpenTradeId(null); openAnalyzer(tradeContext.trade) }} />
         </ScrollView>
@@ -360,13 +359,13 @@ function TradesScreen() {
         {!activeError && activeActionError ? <ErrorBanner message={`${activeActionError.replace(/[.!]?\s*$/, '.')} Tap to refresh.`}
             onRetry={() => { void retryActiveResource() }} /> : null}
         <DeferredContent ready={!activeTabLoading}>
-        {activeTabLoading ? <View style={styles.loading} aria-busy accessibilityState={{ busy: true }} />
+        {activeTabLoading ? <div className={styles.loading} aria-busy />
                     : gridColumns === 1 && (staticTradeList || tab === 'block' || listData.every((item) => item._type === 'empty')) ? (
                         <ScrollView contentContainerStyle={{ paddingHorizontal: padX, paddingTop: spacing.md, paddingBottom: spacing['2xl'] }}>
                             {needsHeader}
-                            {(offersEmpty ? [] : listData).map((item, index) => <View key={tradeListKey(item, index)}>
+                            {(offersEmpty ? [] : listData).map((item, index) => <div key={tradeListKey(item, index)} className={styles.staticRow}>
                                 {renderItem({ item, index })}
-                            </View>)}
+                            </div>)}
                         </ScrollView>
                     ) : list}
         </DeferredContent>
@@ -374,14 +373,6 @@ function TradesScreen() {
         {rosterLegality.modalProps.visible ? <IRResolutionModal {...rosterLegality.modalProps} /> : null}
     </Page>
 }
-
-const styles = StyleSheet.create({
-    freshness: { ...typeScale.small, color: colors.textSecondary, paddingHorizontal: spacing.xl, paddingVertical: spacing.sm },
-    needsHeader: { paddingBottom: spacing.md },
-    cardGap: { height: spacing.md },
-    tradeDetails: { padding: spacing.lg, paddingBottom: spacing['2xl'] },
-    loading: { flex: 1, minHeight: layout.loadingMinHeight },
-})
 
 export default function TradesScreenWithStatus() {
     return <ScreenStatusProvider><TradesScreen /></ScreenStatusProvider>

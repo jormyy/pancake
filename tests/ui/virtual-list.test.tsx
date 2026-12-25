@@ -71,3 +71,15 @@ it('passes touches through for pull to refresh', () => {
     expect(touches).toEqual([20])
     expect(onTouchEnd).toHaveBeenCalledOnce()
 })
+
+it('lays out columns with full-row items and keeps separators inside their cells, none on the last row', () => {
+    const items = [{ id: 'head', label: 'Header', wide: true }, ...rows(5).map(row => ({ ...row, wide: false }))]
+    render(<VirtualList testID="list" data={items} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
+        numColumns={3} fullSpan={item => item.wide} ItemSeparatorComponent={Separator} />)
+    const grid = screen.getByTestId('list').firstElementChild!.firstElementChild as HTMLElement
+    expect(grid.style.gridTemplateColumns).toBe('repeat(2, calc(100% / 3)) minmax(0, 1fr)')
+    const cells = [...grid.children] as HTMLElement[]
+    expect(cells.map(cell => cell.style.gridColumn)).toEqual(['1 / -1', '', '', '', '', ''])
+    // FlashList draws no separator under any cell of the last row.
+    expect(cells.map(cell => cell.querySelectorAll('[data-testid="separator"]').length)).toEqual([1, 1, 1, 1, 0, 0])
+})
