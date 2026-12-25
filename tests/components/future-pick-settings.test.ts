@@ -3,6 +3,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { FuturePickYearsSetting } from '@/components/commissioner/FuturePickYearsSetting'
+import { TextField } from '@/components/ui/TextField'
 
 const state = vi.hoisted(() => ({ years: 5, failure: null as Error | null, update: vi.fn() }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'official' } }) }))
@@ -14,7 +15,7 @@ vi.mock('@/lib/league', () => ({
 let screen: ReactTestRenderer
 beforeEach(() => { state.years = 5; state.failure = null; state.update.mockClear() })
 afterEach(async () => { await act(async () => screen?.unmount()) })
-const input = () => screen.root.findByType('TextInput' as React.ElementType)
+const input = () => screen.root.findByType(TextField)
 const button = () => screen.root.findByType('Button' as React.ElementType)
 const render = async (disabled = false) => { await act(async () => { screen = create(React.createElement(FuturePickYearsSetting, { disabled })) }) }
 

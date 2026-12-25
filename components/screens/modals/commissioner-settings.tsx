@@ -1,24 +1,19 @@
 import { FuturePickYearsSetting } from '@/components/commissioner/FuturePickYearsSetting'
 import { NotificationAnnouncementComposer } from '@/components/settings/NotificationAnnouncementComposer'
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    ScrollView,
-    useWindowDimensions,
-    type ViewStyle,
-} from 'react-native'
+import { useWindowDimensions } from 'react-native'
 
 import type { ReactNode } from 'react'
 import type { TradeVetoMode, WaiverMode } from '@/lib/league'
-import { colors, controlSize, spacing } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import { TextField } from '@/components/ui/TextField'
 import {
     ARCHIVE_LEAGUE_DESCRIPTION,
     type CommissionerAction,
 } from '@/lib/commissioner-settings-policy'
 import { LINEUP_SLOT_TYPES } from '@pancake/core'
-import { styles } from '@/components/commissioner/settings-styles'
+import styles from '@/components/commissioner/settings.module.css'
 import { EmptyState } from '@/components/EmptyState'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { ErrorBanner, usePageMetrics } from '@/components/ui'
@@ -48,18 +43,17 @@ export default function CommissionerSettingsScreen() {
     } = draft
 
     const saveAction = loadState === 'ready' || loadState === 'loading' ? (
-                <Pressable
-                    style={[styles.headerSave, saveStyles.stable, (saving || !authorityReady || loadState !== 'ready') && styles.headerSaveDisabled]}
-                    onPress={save}
+                <button
+                    type="button"
+                    className={styles.headerSave}
+                    onClick={save}
                     disabled={saving || !authorityReady || loadState !== 'ready'}
-                    role="button"
                     aria-label="Save league settings"
-                    accessibilityRole="button"
-                    accessibilityLabel="Save league settings"
-                    accessibilityState={{ disabled: saving || !authorityReady || loadState !== 'ready', busy: saving }}
+                    aria-disabled={saving || !authorityReady || loadState !== 'ready'}
+                    aria-busy={saving}
                 >
-                    <Text style={styles.headerSaveText} numberOfLines={1}>{saving ? 'Saving…' : 'Save'}</Text>
-                </Pressable>
+                    <span className={styles.headerSaveText}>{saving ? 'Saving…' : 'Save'}</span>
+                </button>
     ) : null
     const frame = (children: ReactNode) => (
         <ModalScreen title="League Settings" onBack={navigateBack} backLabel="Back to league settings" actions={saveAction}>
@@ -70,14 +64,14 @@ export default function CommissionerSettingsScreen() {
     if ((!hasDraft && loadState !== 'ready') || loadState === 'unauthorized') {
 
         return <>
-            {frame(<View style={styles.loadingFrame} aria-busy={loadState === 'loading'} accessibilityState={{ busy: loadState === 'loading' }}>
+            {frame(<div className={styles.loadingFrame} aria-busy={loadState === 'loading'}>
                 {loadState === 'error' ? <ErrorBanner message={`${loadError ?? 'Could not load league settings.'} Tap to retry.`} onRetry={retryLoad} /> : null}
                 {loadState === 'unauthorized' || loadState === 'error' ? (
                     <EmptyState fullScreen={false}
                         message={loadState === 'unauthorized' ? 'Commissioner access required' : 'Settings unavailable'}
                         description={loadState === 'unauthorized' ? 'Only league commissioners can manage these settings.' : 'League controls will appear when the current configuration is ready.'} />
                 ) : null}
-            </View>)}
+            </div>)}
         </>
     }
 
@@ -86,55 +80,52 @@ export default function CommissionerSettingsScreen() {
         const color = action.intent === 'danger' ? colors.danger : colors.primaryDark
         const accessibilityLabel = action.description ? `${action.label}. ${action.description}` : action.label
         const button = (
-            <Pressable
+            <button
+                type="button"
                 key={`${action.id}:${action.label}`}
-                style={[styles.actionButton, grid && !action.description && styles.actionButtonGrid, { borderColor: color }]}
-                onPress={action.onPress}
+                className={cx(styles.actionButton, grid && !action.description && styles.actionButtonGrid)}
+                style={{ borderColor: color }}
+                onClick={action.onPress}
                 disabled={busyAction !== null || !authorityReady}
-                role="button"
                 aria-label={accessibilityLabel}
                 aria-disabled={busyAction !== null || !authorityReady}
-                accessibilityRole="button"
-                accessibilityLabel={accessibilityLabel}
-                accessibilityState={{ disabled: busyAction !== null }}
             >
-                <Text style={[styles.actionButtonText, { color }]}>{action.label}</Text>
-            </Pressable>
+                <span className={styles.actionButtonText} style={{ color }}>{action.label}</span>
+            </button>
         )
         if (!action.description) return button
         return (
-            <View key={`${action.id}:${action.label}`} style={[styles.actionWrap, grid && styles.actionButtonGrid]}>
+            <div key={`${action.id}:${action.label}`} className={cx(styles.actionWrap, grid && styles.actionButtonGrid)}>
                 {button}
-                <Text style={styles.actionDescription}>{action.description}</Text>
-            </View>
+                <span className={styles.actionDescription}>{action.description}</span>
+            </div>
         )
     }
 
     return (
         <>
             {frame(
-                <ScrollView
-                    aria-busy={!authorityReady}
-                    accessibilityState={{ busy: !authorityReady }}
-                    contentContainerStyle={[styles.scroll, { paddingHorizontal: padX }, compactLandscape && styles.scrollCompact]}
-                    keyboardShouldPersistTaps="handled"
+                <ScrollArea
+                    busy={!authorityReady}
+                    contentClassName={cx(styles.scroll, compactLandscape && styles.scrollCompact)}
+                    contentStyle={{ paddingHorizontal: padX }}
                 >
                     {loadState === 'error' ? <ErrorBanner message={`${loadError ?? 'Could not load league settings.'} Tap to retry.`} onRetry={retryLoad} /> : null}
-                    <View style={[styles.lifecycleCard, compactLandscape && styles.lifecycleCardCompact]}>
-                        <View style={styles.lifecycleCopy}>
-                            <Text style={styles.lifecycleTitle}>{lifecycle.label}</Text>
-                        </View>
-                        <View style={[styles.lifecycleActions, compactLandscape && styles.lifecycleActionsCompact]}>
+                    <div className={cx(styles.lifecycleCard, compactLandscape && styles.lifecycleCardCompact)}>
+                        <div className={styles.lifecycleCopy}>
+                            <span className={styles.lifecycleTitle}>{lifecycle.label}</span>
+                        </div>
+                        <div className={cx(styles.lifecycleActions, compactLandscape && styles.lifecycleActionsCompact)}>
                             {lifecycle.actions.map((action) => renderAction(action, true))}
-                        </View>
-                    </View>
+                        </div>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Timezone</Text>
-                    <View style={styles.card}>
-                        <View style={styles.row}>
-                            <Text style={styles.rowLabel}>League timezone</Text>
-                            <TextInput
-                                style={[styles.scoreInput, { flex: 1 }]}
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Timezone</span>
+                    <div className={styles.card}>
+                        <div className={styles.row}>
+                            <span className={styles.rowLabel}>League timezone</span>
+                            <TextField
+                                className={cx(styles.scoreInput, styles.scoreInputWide)}
                                 accessibilityLabel="League timezone"
                                 value={timezone ?? 'America/Los_Angeles'}
                                 placeholder="America/Los_Angeles"
@@ -143,23 +134,20 @@ export default function CommissionerSettingsScreen() {
                                 editable={authorityReady && !saving}
                                 onChangeText={value => updateField('timezone', value)}
                             />
-                        </View>
-                        <Text style={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</Text>
-                    </View>
+                        </div>
+                        <span className={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</span>
+                    </div>
                     <NotificationAnnouncementComposer />
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Scoring</Text>
-                    <View style={styles.card}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Scoring</span>
+                    <div className={styles.card}>
                         {COMMISSIONER_SCORING_FIELDS.map(({ key, label }, i) => (
-                            <View
+                            <div
                                 key={key}
-                                style={[
-                                    styles.row,
-                                    i < COMMISSIONER_SCORING_FIELDS.length - 1 && styles.rowBorder,
-                                ]}
+                                className={cx(styles.row, i < COMMISSIONER_SCORING_FIELDS.length - 1 && styles.rowBorder)}
                             >
-                                <Text style={styles.rowLabel}>{label}</Text>
-                                <TextInput
-                                    style={styles.scoreInput}
+                                <span className={styles.rowLabel}>{label}</span>
+                                <TextField
+                                    className={styles.scoreInput}
                                     accessibilityLabel={`${label} weight`}
                                     value={scoring[key] ?? ''}
                                     onChangeText={(v) => {
@@ -170,45 +158,43 @@ export default function CommissionerSettingsScreen() {
                                     keyboardType="default"
                                     selectTextOnFocus
                                 />
-                            </View>
+                            </div>
                         ))}
-                    </View>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Lineup slots</Text>
-                    <View style={styles.card}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Lineup slots</span>
+                    <div className={styles.card}>
                         {SLOT_TYPES.map((type, i) => (
-                            <View
+                            <div
                                 key={type}
-                                style={[styles.row, i < SLOT_TYPES.length - 1 && styles.rowBorder]}
+                                className={cx(styles.row, i < SLOT_TYPES.length - 1 && styles.rowBorder)}
                             >
-                                <Text style={styles.rowLabel}>{type}</Text>
-                                <View style={styles.stepper}>
-                                    <Pressable
-                                        style={styles.stepBtn}
-                                        onPress={() => adjustSlot(type, -1)}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Decrease ${type} slots`}
-                                        hitSlop={8}
+                                <span className={styles.rowLabel}>{type}</span>
+                                <div className={styles.stepper}>
+                                    <button
+                                        type="button"
+                                        className={styles.stepBtn}
+                                        onClick={() => adjustSlot(type, -1)}
+                                        aria-label={`Decrease ${type} slots`}
                                     >
-                                        <Text style={styles.stepBtnText}>−</Text>
-                                    </Pressable>
-                                    <Text style={styles.stepValue}>{slots[type] ?? 0}</Text>
-                                    <Pressable
-                                        style={styles.stepBtn}
-                                        onPress={() => adjustSlot(type, 1)}
-                                        accessibilityRole="button"
-                                        accessibilityLabel={`Increase ${type} slots`}
-                                        hitSlop={8}
+                                        <span className={styles.stepBtnText}>−</span>
+                                    </button>
+                                    <span className={styles.stepValue}>{slots[type] ?? 0}</span>
+                                    <button
+                                        type="button"
+                                        className={styles.stepBtn}
+                                        onClick={() => adjustSlot(type, 1)}
+                                        aria-label={`Increase ${type} slots`}
                                     >
-                                        <Text style={styles.stepBtnText}>+</Text>
-                                    </Pressable>
-                                </View>
-                            </View>
+                                        <span className={styles.stepBtnText}>+</span>
+                                    </button>
+                                </div>
+                            </div>
                         ))}
-                    </View>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">General</Text>
-                    <View style={styles.card}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>General</span>
+                    <div className={styles.card}>
                         {[
                             { label: 'Active Roster Size', value: rosterSize, set: (value: string) => updateField('rosterSize', value) },
                             { label: 'IR Slots', value: irSlots, set: (value: string) => updateField('irSlots', value) },
@@ -229,68 +215,69 @@ export default function CommissionerSettingsScreen() {
                                 set: (value: string) => updateField('faabBudget', value),
                             },
                         ].map(({ label, value, set }, i, arr) => (
-                            <View
+                            <div
                                 key={label}
-                                style={[styles.row, i < arr.length - 1 && styles.rowBorder]}
+                                className={cx(styles.row, i < arr.length - 1 && styles.rowBorder)}
                             >
-                                <Text style={styles.rowLabel}>{label}</Text>
-                                <TextInput
-                                    style={styles.scoreInput}
+                                <span className={styles.rowLabel}>{label}</span>
+                                <TextField
+                                    className={styles.scoreInput}
                                     accessibilityLabel={label}
                                     value={value}
                                     onChangeText={set}
                                     keyboardType="numeric"
                                     selectTextOnFocus
                                 />
-                            </View>
+                            </div>
                         ))}
-                        <View style={[styles.row, styles.rowBorder]}>
-                            <Text style={styles.rowLabel}>Waiver Mode</Text>
-                            <View style={styles.segmentRow}>
+                        <div className={cx(styles.row, styles.rowBorder)}>
+                            <span className={styles.rowLabel}>Waiver Mode</span>
+                            <div className={styles.segmentRow}>
                                 {(['faab', 'rolling'] as WaiverMode[]).map((mode) => {
                                     const active = waiverMode === mode
                                     return (
-                                        <Pressable
+                                        <button
+                                            type="button"
                                             key={mode}
-                                            style={[styles.segmentButton, active && styles.segmentButtonActive]}
-                                            onPress={() => updateField('waiverMode', mode)}
+                                            className={cx(styles.segmentButton, active && styles.segmentButtonActive)}
+                                            onClick={() => updateField('waiverMode', mode)}
                                         >
-                                            <Text style={[styles.segmentButtonText, active && styles.segmentButtonTextActive]}>
+                                            <span className={cx(styles.chipText, active && styles.chipTextActive)}>
                                                 {mode === 'faab' ? 'FAAB' : 'Rolling'}
-                                            </Text>
-                                        </Pressable>
+                                            </span>
+                                        </button>
                                     )
                                 })}
-                            </View>
-                        </View>
-                    </View>
+                            </div>
+                        </div>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">League and taxi rules</Text>
-                    <View style={styles.card}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>League and taxi rules</span>
+                    <div className={styles.card}>
                         {[
                             { label: 'Team Limit', value: draft.teamLimit ?? '10', set: (value: string) => updateField('teamLimit', value) },
                             { label: 'Taxi Tenure (seasons)', value: draft.taxiMaxSeasons ?? '', set: (value: string) => updateField('taxiMaxSeasons', value) },
-                        ].map(({ label, value, set }) => <View key={label} style={styles.row}>
-                            <Text style={styles.rowLabel}>{label}</Text>
-                            <TextInput style={styles.scoreInput} accessibilityLabel={label} value={value} onChangeText={set} keyboardType="numeric" />
-                        </View>)}
+                        ].map(({ label, value, set }) => <div key={label} className={styles.row}>
+                            <span className={styles.rowLabel}>{label}</span>
+                            <TextField className={styles.scoreInput} accessibilityLabel={label} value={value} onChangeText={set} keyboardType="numeric" />
+                        </div>)}
 
-                        <Pressable accessibilityRole="checkbox" aria-checked={draft.allowInactiveTrades ?? false} accessibilityState={{ checked: draft.allowInactiveTrades ?? false }}
-                            onPress={() => updateField('allowInactiveTrades', !draft.allowInactiveTrades)} style={styles.row}>
-                            <Text style={styles.rowLabel}>Allow IR and taxi trades</Text><Text>{draft.allowInactiveTrades ? 'On' : 'Off'}</Text>
-                        </Pressable>
-                        <Text style={styles.settingHint}>Team count locks after setup. Taxi rules apply at acquisition and season rollover. Expired tenure promotes the player; roster overflow needs resolution.</Text>
-                    </View>
+                        <button type="button" role="checkbox" aria-checked={draft.allowInactiveTrades ?? false}
+                            onClick={() => updateField('allowInactiveTrades', !draft.allowInactiveTrades)} className={cx(styles.row, styles.pressableRow)}>
+                            <span className={styles.rowLabel}>Allow IR and taxi trades</span><span className={styles.rowValue}>{draft.allowInactiveTrades ? 'On' : 'Off'}</span>
+                        </button>
+                        <span className={styles.settingHint}>Team count locks after setup. Taxi rules apply at acquisition and season rollover. Expired tenure promotes the player; roster overflow needs resolution.</span>
+                    </div>
 
                     <FuturePickYearsSetting disabled={!authorityReady || saving || busyAction !== null} />
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Playoffs</Text>
-                    <View style={styles.card}>
-                        <Text style={styles.settingHint} accessibilityRole={playoffFitStatus === 'fit' ? undefined : 'alert'}>{playoffFitMessage}</Text>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Playoffs</span>
+                    <div className={styles.card}>
+                        <span className={styles.settingHint} role={playoffFitStatus === 'fit' ? undefined : 'alert'}>{playoffFitMessage}</span>
                         {playoffRoundsNeedReview && (
-                            <Text style={styles.settingHint}>
+                            <span className={styles.settingHint}>
                                 The team count changed. Review the round lengths and total before starting a draft or generating the schedule.
-                            </Text>
+                            </span>
                         )}
                         {[
                             { label: 'Playoff Start Week', value: playoffWeek, set: (value: string) => updateField('playoffWeek', value) },
@@ -306,33 +293,33 @@ export default function CommissionerSettingsScreen() {
                                     Array.from({ length: playoffRoundWeeks.length }, (_, round) => round === index ? value : playoffRoundWeeks[round] ?? '')),
                             })),
                         ].map(({ label, value, set }) => (
-                            <View key={label} style={[styles.row, styles.rowBorder]}>
-                                <Text style={styles.rowLabel}>{label}</Text>
-                                <TextInput style={styles.scoreInput} accessibilityLabel={label} value={value}
+                            <div key={label} className={cx(styles.row, styles.rowBorder)}>
+                                <span className={styles.rowLabel}>{label}</span>
+                                <TextField className={styles.scoreInput} accessibilityLabel={label} value={value}
                                     onChangeText={set} keyboardType="numeric" selectTextOnFocus />
-                            </View>
+                            </div>
                         ))}
-                    </View>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Skipped weeks (Pacific)</Text>
-                    <View style={styles.card}>
-                        <Text style={styles.settingHint}>Skipped weeks have no scores or records. Saved skips cannot be restored. Playoff seeds lock this control.</Text>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Skipped weeks (Pacific)</span>
+                    <div className={styles.card}>
+                        <span className={styles.settingHint}>Skipped weeks have no scores or records. Saved skips cannot be restored. Playoff seeds lock this control.</span>
                         {(playoffCalendar?.ranges ?? []).filter((week) => week.week_number < Number(playoffWeek)).map((week) => {
                             const skipped = draft.skippedWeeks?.includes(week.week_number) ?? false
-                            return <Pressable key={week.week_number} accessibilityRole="checkbox" aria-checked={skipped} accessibilityState={{ checked: skipped }} style={styles.row}
-                                onPress={() => updateField('skippedWeeks', skipped ? (draft.skippedWeeks ?? []).filter((value) => value !== week.week_number) : [...draft.skippedWeeks ?? [], week.week_number].sort((a, b) => a - b))}>
-                                <Text style={styles.rowLabel}>Week {week.week_number}: {week.week_start}–{week.week_end} PT</Text>
-                                <Text>{skipped ? 'Skipped' : 'Play'}</Text>
-                            </Pressable>
+                            return <button type="button" key={week.week_number} role="checkbox" aria-checked={skipped} className={cx(styles.row, styles.pressableRow)}
+                                onClick={() => updateField('skippedWeeks', skipped ? (draft.skippedWeeks ?? []).filter((value) => value !== week.week_number) : [...draft.skippedWeeks ?? [], week.week_number].sort((a, b) => a - b))}>
+                                <span className={styles.rowLabel}>Week {week.week_number}: {week.week_start}–{week.week_end} PT</span>
+                                <span className={styles.rowValue}>{skipped ? 'Skipped' : 'Play'}</span>
+                            </button>
                         })}
-                    </View>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Trade deadline</Text>
-                    <View style={styles.card}>
-                        <View style={[styles.row, styles.rowBorder]}>
-                            <Text style={styles.rowLabel}>Deadline (month/day)</Text>
-                            <TextInput
-                                style={styles.scoreInput}
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Trade deadline</span>
+                    <div className={styles.card}>
+                        <div className={cx(styles.row, styles.rowBorder)}>
+                            <span className={styles.rowLabel}>Deadline (month/day)</span>
+                            <TextField
+                                className={styles.scoreInput}
                                 value={tradeDeadline}
                                 onChangeText={(value) => updateField('tradeDeadline', value)}
                                 placeholder="None"
@@ -340,17 +327,17 @@ export default function CommissionerSettingsScreen() {
                                 accessibilityLabel="Trade deadline, month and day"
                                 selectTextOnFocus
                             />
-                        </View>
-                        <Text style={styles.settingHint}>
+                        </div>
+                        <span className={styles.settingHint}>
                             Repeats every season. Trades lock after this day and reopen once a champion is crowned. Leave blank for no deadline.
-                        </Text>
-                    </View>
+                        </span>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Trade veto</Text>
-                    <View style={styles.card}>
-                        <View style={[styles.row, styles.rowBorder, compactMobile && styles.rowStacked]}>
-                            <Text style={styles.rowLabel}>Veto Mode</Text>
-                            <View style={[styles.segmentRow, compactMobile && styles.segmentRowCompact]}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Trade veto</span>
+                    <div className={styles.card}>
+                        <div className={cx(styles.row, styles.rowBorder, compactMobile && styles.rowStacked)}>
+                            <span className={styles.rowLabel}>Veto Mode</span>
+                            <div className={cx(styles.segmentRow, compactMobile && styles.segmentRowCompact)}>
                                 {([
                                     { value: 'member_vote', label: 'Members' },
                                     { value: 'commissioner', label: 'Commish' },
@@ -358,94 +345,96 @@ export default function CommissionerSettingsScreen() {
                                 ] as { value: TradeVetoMode; label: string }[]).map((mode) => {
                                     const active = tradeVetoMode === mode.value
                                     return (
-                                        <Pressable
+                                        <button
+                                            type="button"
                                             key={mode.value}
-                                            style={[styles.segmentButton, compactMobile && styles.segmentButtonCompact, active && styles.segmentButtonActive]}
-                                            onPress={() => updateField('tradeVetoMode', mode.value)}
+                                            className={cx(styles.segmentButton, compactMobile && styles.segmentButtonCompact, active && styles.segmentButtonActive)}
+                                            onClick={() => updateField('tradeVetoMode', mode.value)}
                                         >
-                                            <Text style={[styles.segmentButtonText, active && styles.segmentButtonTextActive]}>
+                                            <span className={cx(styles.chipText, active && styles.chipTextActive)}>
                                                 {mode.label}
-                                            </Text>
-                                        </Pressable>
+                                            </span>
+                                        </button>
                                     )
                                 })}
-                            </View>
-                        </View>
-                        <Text style={styles.settingHint}>{tradeVetoModeDescription}</Text>
-                        <View style={[styles.row, styles.rowBorder]}>
-                            <Text style={styles.rowLabel}>Veto Window Hours</Text>
-                            <TextInput
-                                style={styles.scoreInput}
+                            </div>
+                        </div>
+                        <span className={styles.settingHint}>{tradeVetoModeDescription}</span>
+                        <div className={cx(styles.row, styles.rowBorder)}>
+                            <span className={styles.rowLabel}>Veto Window Hours</span>
+                            <TextField
+                                className={styles.scoreInput}
                                 value={tradeVetoWindowHours}
                                 onChangeText={(value) => updateField('tradeVetoWindowHours', value)}
                                 keyboardType="numeric"
                                 selectTextOnFocus
                             />
-                        </View>
-                        <View style={styles.row}>
-                            <Text style={styles.rowLabel}>Member Threshold %</Text>
-                            <TextInput
-                                style={styles.scoreInput}
+                        </div>
+                        <div className={styles.row}>
+                            <span className={styles.rowLabel}>Member Threshold %</span>
+                            <TextField
+                                className={styles.scoreInput}
                                 value={tradeVetoThresholdPercent}
                                 onChangeText={(value) => updateField('tradeVetoThresholdPercent', value)}
                                 keyboardType="numeric"
                                 selectTextOnFocus
                             />
-                        </View>
-                    </View>
+                        </div>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Transaction overrides</Text>
-                    <View style={styles.card}>
-                        <View style={styles.memberChipRow}>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Transaction overrides</span>
+                    <div className={styles.card}>
+                        <div className={styles.memberChipRow}>
                             {members.map((member) => {
                                 const active = overrideMemberId === member.id
                                 return (
-                                    <Pressable
+                                    <button
+                                        type="button"
                                         key={member.id}
-                                        style={[styles.memberChip, active && styles.memberChipActive]}
-                                        onPress={() => setOverrideMemberId(member.id)}
+                                        className={cx(styles.memberChip, active && styles.memberChipActive)}
+                                        onClick={() => setOverrideMemberId(member.id)}
                                     >
-                                        <Text style={[styles.memberChipText, active && styles.memberChipTextActive]}>
+                                        <span className={cx(styles.chipText, active && styles.chipTextActive)}>
                                             {member.team_name ?? 'Unnamed'}
-                                        </Text>
-                                    </Pressable>
+                                        </span>
+                                    </button>
                                 )
                             })}
-                        </View>
-                        <View style={styles.overrideRow}>
-                            <TextInput
-                                style={styles.overrideInput}
+                        </div>
+                        <div className={styles.overrideRow}>
+                            <TextField
+                                className={styles.overrideInput}
                                 value={overrideFaab}
                                 onChangeText={setOverrideFaab}
                                 keyboardType="numeric"
                                 placeholder="FAAB balance"
                                 placeholderTextColor={colors.inputPlaceholder}
                             />
-                            <Pressable style={styles.overrideButton} onPress={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
-                                <Text style={styles.overrideButtonText}>Set FAAB</Text>
-                            </Pressable>
-                        </View>
-                        <View style={styles.overrideRow}>
-                            <TextInput
-                                style={styles.overrideInput}
+                            <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
+                                <span className={cx(styles.chipText, styles.chipTextActive)}>Set FAAB</span>
+                            </button>
+                        </div>
+                        <div className={styles.overrideRow}>
+                            <TextField
+                                className={styles.overrideInput}
                                 value={overrideAdds}
                                 onChangeText={setOverrideAdds}
                                 keyboardType="numeric"
                                 placeholder="Weekly adds used"
                                 placeholderTextColor={colors.inputPlaceholder}
                             />
-                            <Pressable style={styles.overrideButton} onPress={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
-                                <Text style={styles.overrideButtonText}>Set Adds</Text>
-                            </Pressable>
-                        </View>
-                    </View>
+                            <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
+                                <span className={cx(styles.chipText, styles.chipTextActive)}>Set Adds</span>
+                            </button>
+                        </div>
+                    </div>
 
-                    <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Commissioner actions</Text>
+                    <span className={styles.sectionTitle} role="heading" aria-level={2}>Commissioner actions</span>
                     {lowerPriorityActions.map((action) => renderAction(action))}
 
                     {isCommissioner ? (
                         <>
-                            <Text style={styles.sectionTitle} role="heading" aria-level={2} accessibilityRole="header">Danger zone</Text>
+                            <span className={styles.sectionTitle} role="heading" aria-level={2}>Danger zone</span>
                             {renderAction({
                                 id: 'delete-league',
                                 label: 'Archive League',
@@ -455,13 +444,8 @@ export default function CommissionerSettingsScreen() {
                             })}
                         </>
                     ) : null}
-                </ScrollView>,
+                </ScrollArea>,
             )}
         </>
     )
-}
-
-
-const saveStyles: { stable: ViewStyle } = {
-    stable: { flexShrink: 0, minWidth: controlSize.minTouch + spacing['5xl'] },
 }

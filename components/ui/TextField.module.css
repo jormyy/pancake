@@ -1,0 +1,14 @@
+:where(.input) {
+    -moz-appearance: textfield;
+    -webkit-appearance: none;
+    background-color: transparent;
+    border: 0 solid black;
+    border-radius: 0;
+    box-sizing: border-box;
+    font: var(--pancake-font-size-2md) var(--pancake-font-system);
+    margin: 0;
+    padding: 0;
+    resize: none;
+}
+
+.placeholder::placeholder { color: var(--placeholder-color); }

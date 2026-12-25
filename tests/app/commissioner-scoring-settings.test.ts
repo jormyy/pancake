@@ -3,6 +3,11 @@ import { act, create } from 'react-test-renderer'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CommissionerSettingsScreen from '@/components/screens/modals/commissioner-settings'
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
+import { textHosts } from '../helpers/host-tree'
+import { TextField } from '@/components/ui/TextField'
+import type { ReactTestInstance } from 'react-test-renderer'
+
+const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props.accessibilityLabel === label)!
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))
 
@@ -14,7 +19,6 @@ vi.mock('react-native', () => ({
 }))
 vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null } }))
 vi.mock('@/constants/tokens', () => ({ colors: {}, controlSize: { minTouch: 44 }, spacing: { '5xl': 40 } }))
-vi.mock('@/components/commissioner/settings-styles', () => ({ styles: {} }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
 vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: 'ModalScreen' }))
@@ -43,7 +47,7 @@ describe('commissioner scoring bonus inputs', () => {
         let renderer!: ReturnType<typeof create>
         await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
         try {
-            const input = renderer.root.findByProps({ accessibilityLabel: `${label} weight` })
+            const input = field(renderer.root, `${label} weight`)
             expect(input.props.value).toBe(value)
             await act(async () => { input.props.onChangeText(changed) })
             expect(mocks.updateScoring).toHaveBeenCalledWith(key, changed)
@@ -57,7 +61,7 @@ describe('commissioner scoring bonus inputs', () => {
 it('keeps Taxi Tenure and removes the league eligibility toggle', async () => {
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
-    const text = renderer.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
+    const text = textHosts(renderer.root).map(node => node.props.children).join(' ')
     expect(text).toContain('Taxi Tenure')
     expect(text).not.toContain('Taxi: rookie or fewer than 65 NBA games')
     await act(async () => renderer.unmount())
@@ -72,12 +76,12 @@ it('shows the league timezone and explains its clock boundaries', async () => {
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
     try {
-        const input = renderer.root.findByProps({ accessibilityLabel: 'League timezone' })
+        const input = field(renderer.root, 'League timezone')
         expect(input.props.value).toBe('America/Chicago')
         expect(input.props.editable).toBe(true)
         await act(async () => input.props.onChangeText('Asia/Tokyo'))
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
-        const text = renderer.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).join(' ')
+        const text = textHosts(renderer.root).map(node => node.props.children).join(' ')
         expect(text).toContain('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.')
     } finally {
         await act(async () => renderer.unmount())
