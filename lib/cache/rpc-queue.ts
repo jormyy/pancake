@@ -1,13 +1,24 @@
-import { configureMutationReplay, pendingMutations, queueMutation, mutationRowIds } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, hasBlockingMutations, queueMutation, mutationRowIds } from '@/lib/cache/mutation-queue'
 import { guardedRpcNames, requestId } from '@/lib/api-client'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { refreshScreenVersions } from '@/lib/cache/screen-cache'
+import { RequestError } from '@/lib/shared/errors'
+import { releaseQueuedRpcHold, withPwaMutation } from '@/lib/shared/pwa-mutation'
 
 type SavedResponse = { body: string; status: number; headers: [string, string][] }
 
+function rpcLeagueId(body: Record<string, unknown>): string | null {
+    if (typeof body.p_league_id === 'string') return body.p_league_id
+    const settings = body.p_settings
+    if (settings && typeof settings === 'object' && typeof (settings as { leagueId?: unknown }).leagueId === 'string') {
+        return (settings as { leagueId: string }).leagueId
+    }
+    return null
+}
+
 export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey: string): typeof fetch {
     const expectedOrigin = new URL(origin).origin
-    configureMutationReplay(async job => {
+    configureMutationReplay(async job => withPwaMutation(`RPC ${job.path}`, async () => {
         const { supabase } = await import('@/lib/supabase')
         const { data: { session } } = await supabase.auth.getSession()
         if (session?.user.id !== job.accountId) throw new Error('Your account changed. Please retry.')
@@ -15,24 +26,31 @@ export function queuedRpcFetch(fetcher: typeof fetch, origin: string, publicKey:
         const body = await response.text()
         if (!response.ok) {
             let message = 'Could not send this action.'
-            try { message = (JSON.parse(body) as { message?: string }).message ?? message } catch {}
-            throw new Error(message)
+            let code: string | undefined
+            try {
+                const parsed = JSON.parse(body) as { message?: unknown; code?: unknown }
+                if (typeof parsed.message === 'string' && parsed.message.trim()) message = parsed.message.trim()
+                if (typeof parsed.code === 'string') code = parsed.code
+            } catch {}
+            throw new RequestError(message, { code, status: response.status })
         }
         void refreshScreenVersions(job.leagueId ?? undefined).catch(() => undefined)
         return { body, status: response.status, headers: [...response.headers] } satisfies SavedResponse
-    }, 'rpc')
+    }, { requestId: job.id }), 'rpc')
     return async (input, init) => {
         const url = new URL(input instanceof Request ? input.url : input.toString())
         const name = url.pathname.match(/^\/rest\/v1\/rpc\/([^/]+)$/)?.[1]
         const accountId = sessionOwner()
         if (!accountId || !name || !guardedRpcNames.has(name) || typeof init?.body !== 'string' || url.origin !== expectedOrigin) return fetcher(input, init)
         const body = JSON.parse(init.body) as Record<string, unknown>
-        const leagueId = typeof body.p_league_id === 'string' ? body.p_league_id : null
-        if (typeof navigator !== 'undefined' && navigator.onLine === false || pendingMutations(accountId).length > 0) {
+        const leagueId = rpcLeagueId(body)
+        if (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId)) {
             const headers = new Headers(init.headers)
             const id = requestId(typeof body.p_request_id === 'string' ? body.p_request_id : headers.get('x-request-id') ?? undefined)
             const rowIds = mutationRowIds(body)
-            const saved = await queueMutation<SavedResponse>({ accountId, leagueId, rowIds, path: url.pathname + url.search, body: init.body, transport: 'rpc' }, id)
+            const pending = queueMutation<SavedResponse>({ accountId, leagueId, rowIds, path: url.pathname + url.search, body: init.body, transport: 'rpc' }, id)
+            releaseQueuedRpcHold(name)
+            const saved = await pending
             return new Response(saved.status === 204 ? null : saved.body, { status: saved.status, headers: saved.headers })
         }
         const response = await fetcher(input, init)
