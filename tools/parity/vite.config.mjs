@@ -48,6 +48,7 @@ export default defineConfig({
         extensions,
         alias: [
             { find: /^react-native$/, replacement: 'react-native-web' },
+            { find: /^@\/hooks\/use-league-timezone$/, replacement: `${root}/tools/parity/stubs/use-league-timezone.ts` },
             { find: /^@pancake\/core$/, replacement: `${root}/core/src/index.ts` },
             { find: /^@\//, replacement: `${root}/` },
         ],
