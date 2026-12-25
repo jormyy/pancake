@@ -18,6 +18,7 @@ import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { componentTokens, themeVariablesCss, spacing } from '@/constants/tokens'
 import { headerPlayer, playerRow, rosterPlayer } from '../helpers/fixtures'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', async () => ({ ...await vi.importActual('react-native-web'), useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/Motion', () => ({ MotionView: View, MotionPressable: View }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))

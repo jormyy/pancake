@@ -5,14 +5,8 @@ import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    StyleSheet,
-    useWindowDimensions,
-} from 'react-native'
+import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { FlashList } from '@shopify/flash-list'
 import { type OwnedEntry } from '@/lib/roster'
 import { useLeagueContext } from '@/contexts/league-context'

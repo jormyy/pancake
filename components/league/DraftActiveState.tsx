@@ -1,4 +1,5 @@
-import { View, Text, Pressable, StyleSheet, useWindowDimensions } from 'react-native'
+import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import type { Draft } from '@/lib/draft'
 import type { LeagueStatus } from '@/types/database'
 import { controlSize, colors, fontWeight, radii, spacing, typeScale } from '@/constants/tokens'

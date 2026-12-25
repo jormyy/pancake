@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
     userId: 'owner-a', width: 1440, pathname: '/profile', read: vi.fn(), eq: vi.fn(), renders: [] as { owner: string; uri: unknown }[],
     league: { current: null, currentLeague: null, memberships: [], isCommissioner: false } as Record<string, unknown>,
 }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: mocks.width, height: 900 }) }))
 vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', Image: 'Image', ScrollView: 'ScrollView', Pressable: 'Pressable', Platform: { OS: 'web' },
     useWindowDimensions: () => ({ width: mocks.width, height: 900 }), StyleSheet: { create: (styles: unknown) => styles, flatten: (styles: unknown[]) => Object.assign({}, ...styles.filter(Boolean)) },

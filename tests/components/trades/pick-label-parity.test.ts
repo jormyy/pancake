@@ -28,6 +28,7 @@ vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ useScreenStatusScroll: () => ({ contentStyle: () => ({}) }) }))
 vi.mock('@shopify/flash-list', () => ({ FlashList: ({ data, renderItem }: { data: TransactionRow[]; renderItem: (props: { item: TransactionRow }) => React.ReactNode }) => data.map(item => React.createElement(React.Fragment, { key: item.id }, renderItem({ item }))) }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: 'Pressable', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))

@@ -1,15 +1,8 @@
 import { ListHeader } from '@/components/ui/ListHeader'
 import { RookiePickRow, rookiePickRowStyles } from '@/components/league/draft-room/RookiePickRow'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import {
-    View,
-    Text,
-    TextInput,
-    StyleSheet,
-    KeyboardAvoidingView,
-    Platform,
-    useWindowDimensions,
-} from 'react-native'
+import { View, Text, TextInput, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { FlashList } from '@shopify/flash-list'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'

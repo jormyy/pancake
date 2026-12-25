@@ -1,15 +1,7 @@
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useEffect } from 'react'
-import {
-    View,
-    Text,
-    StyleSheet,
-    ScrollView,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    useWindowDimensions,
-} from 'react-native'
+import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, Pressable } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'

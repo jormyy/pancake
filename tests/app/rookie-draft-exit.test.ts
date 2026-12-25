@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     beginSelection: vi.fn(), chooseDestination: vi.fn(), toggleDrop: vi.fn(), cancelSelection: vi.fn(), confirmSelection: vi.fn(),
     picks: [] as unknown[], status: null as string | null, activeTab: 'prospects',
 }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 393, height: 852 }) }))
 vi.mock('react-native', () => ({ Image: 'Image',
     Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput',
     Modal: 'Modal', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',

@@ -19,6 +19,7 @@ import { DaySelector } from '@/components/DaySelector'
 import { PlayerEligibilityContext } from '@/contexts/player-eligibility-context'
 import { themeVariablesCss } from '@/constants/tokens'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', async () => ({ ...await vi.importActual('react-native-web'), useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/Motion', async () => ({ MotionPressable: (await vi.importActual<{ Pressable: typeof import('react-native')['Pressable'] }>('react-native-web')).Pressable }))
 vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: View }))

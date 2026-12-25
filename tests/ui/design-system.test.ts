@@ -10,6 +10,7 @@ import { ListHeader } from '@/components/ui/ListHeader'
 import { StatCell } from '@/components/ui/StatCell'
 import { findByTestId, isOneLine } from '../helpers/host-tree'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({ Image: 'Image',
     View: 'View', Text: 'Text', Pressable: 'Pressable', Modal: 'Modal', ScrollView: 'ScrollView', Platform: { OS: 'web' },
     StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }),

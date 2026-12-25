@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
+import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useReducedMotion } from '@/components/Motion'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'

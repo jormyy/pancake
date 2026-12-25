@@ -6,6 +6,7 @@ import { tradeAcceptanceSummary } from '@/components/trades/acceptance-summary'
 import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('react-native', () => ({ Animated: { View: 'View' }, Modal: 'Modal', Pressable: 'Pressable', Text: 'Text', View: 'View', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => true }))
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }))

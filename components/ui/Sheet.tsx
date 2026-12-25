@@ -1,6 +1,6 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { ReactNode, useEffect, useId, useRef } from 'react'
-import { useWindowDimensions } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'

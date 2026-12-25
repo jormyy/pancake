@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { Sheet } from '@/components/ui/Sheet'
 
 const viewport = vi.hoisted(() => ({ width: 390 }))
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: viewport.width, height: 844 }) }))
 vi.mock('react-native', () => ({ Text: 'span', Platform: { OS: 'web' }, useWindowDimensions: () => ({ width: viewport.width, height: 844 }) }))
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }))
 

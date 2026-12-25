@@ -5,6 +5,7 @@ import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
+vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
 vi.mock('react-native', () => ({
     ActivityIndicator: 'ActivityIndicator',
     Platform: { OS: 'ios' },

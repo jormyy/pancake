@@ -5,13 +5,8 @@ import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import {
-    View,
-    StyleSheet,
-    ScrollView,
-    RefreshControl,
-    useWindowDimensions,
-} from 'react-native'
+import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useRouter } from '@/lib/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { WeekOffNotice } from '@/components/WeekOffNotice'

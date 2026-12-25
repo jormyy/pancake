@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Platform, useWindowDimensions } from 'react-native'
+import { Platform } from 'react-native'
+import { useWindowDimensions } from '@/lib/window-dimensions'
 
 export function useWebViewport() {
     const { width, height } = useWindowDimensions()
