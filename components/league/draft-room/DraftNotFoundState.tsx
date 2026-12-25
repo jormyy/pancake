@@ -1,19 +1,12 @@
-import { View, Text, StyleSheet } from 'react-native'
 import { Button } from '@/components/ui/Button'
-import { colors, fontWeight, spacing, typeScale } from '@/constants/tokens'
+import styles from './DraftNotFoundState.module.css'
 
 export function DraftNotFoundState({ onBack }: { onBack: () => void }) {
     return (
-        <View style={styles.container}>
-            <Text accessibilityRole="header" style={styles.title}>Draft not found</Text>
-            <Text style={styles.description}>This draft is no longer available.</Text>
+        <div className={styles.container}>
+            <span role="heading" aria-level={1} className={styles.title}>Draft not found</span>
+            <span className={styles.description}>This draft is no longer available.</span>
             <Button title="Back to League" onPress={onBack} />
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'], gap: spacing.lg },
-    title: { ...typeScale.headline, fontWeight: fontWeight.extrabold, color: colors.textPrimary, textAlign: 'center' },
-    description: { ...typeScale.body, color: colors.textMuted, textAlign: 'center' },
-})

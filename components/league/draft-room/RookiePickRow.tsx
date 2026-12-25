@@ -1,7 +1,10 @@
-import { StyleSheet, Text, View } from 'react-native'
 import type { SnakePick } from '@/lib/rookieDraft'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { colors, componentTokens, fontWeight, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './RookiePickRow.module.css'
+
+/** The row's column classes, which the room's header row shares. */
+export { styles as rookiePickRowStyles }
 
 export function RookiePickRow({
     item,
@@ -19,41 +22,35 @@ export function RookiePickRow({
     const swap = rookiePickSwapLabel(item)
 
     return (
-        <View
-            style={[
-                styles.pickRow,
-                isMe && styles.pickRowMe,
-                isOnClock && styles.pickRowOnClock,
-            ]}
-        >
-            <Text style={[styles.pickNum, isMe && styles.meText]} numberOfLines={1}>
+        <div className={cx(styles.pickRow, isMe && styles.pickRowMe, isOnClock && styles.pickRowOnClock)}>
+            <span className={cx(styles.pickNum, isMe && styles.meText)}>
                 {item.overallPick}
-            </Text>
-            <View style={styles.pickTeam}>
+            </span>
+            <div className={styles.pickTeam}>
                 {/* Team names run to 40 characters and the cell is about 83px wide on a phone, so they wrap rather than truncate. */}
-                <Text style={[styles.pickTeamName, isMe && styles.meText]}>
+                <span className={cx(styles.pickTeamName, isMe && styles.meText)}>
                     {item.teamName}
-                </Text>
-                {viaTeam ? <Text style={styles.pickVia}>via {viaTeam}</Text> : null}
-                {swap ? <Text style={[styles.pickSwap, swap.status === 'exercised' && styles.pickSwapUsed]} numberOfLines={1}
-                    accessibilityLabel={swap.description}>{swap.label}</Text> : null}
+                </span>
+                {viaTeam ? <span className={styles.pickVia}>via {viaTeam}</span> : null}
+                {swap ? <span className={cx(styles.pickSwap, swap.status === 'exercised' && styles.pickSwapUsed)}
+                    aria-label={swap.description}>{swap.label}</span> : null}
                 {item.round > 1 && item.pickInRound === 1 ? (
-                    <Text style={styles.pickRoundStart} numberOfLines={1}>Round {item.round}</Text>
+                    <span className={styles.pickRoundStart}>Round {item.round}</span>
                 ) : null}
-            </View>
+            </div>
             {item.player ? (
-                <View style={styles.pickPlayerCell}>
+                <div className={styles.pickPlayerCell}>
                     <PlayerRowContent name={item.player.displayName} nbaId={item.player.nbaId} team={item.player.nbaTeam} playerId={item.player.id} yearsExp={item.player.yearsExp} careerGames={item.player.careerGames} injuryStatus={item.player.injuryStatus}
                         positions={item.player.position ? [item.player.position] : []} />
-                </View>
+                </div>
             ) : isSkipped ? (
-                <Text style={styles.pickSkipped} numberOfLines={1}>Skipped</Text>
+                <span className={styles.pickSkipped}>Skipped</span>
             ) : (
-                <Text style={[styles.pickPlayer, isOnClock && styles.onClockText]} numberOfLines={1}>
+                <span className={cx(styles.pickPlayer, isOnClock && styles.onClockText)}>
                     {isOnClock ? '▶ On the clock' : '—'}
-                </Text>
+                </span>
             )}
-        </View>
+        </div>
     )
 }
 
@@ -70,30 +67,3 @@ function rookiePickSwapLabel(item: SnakePick): { status: string; label: string; 
     }
     return { status: swap.status, label: 'Swap pending', description: `${holder} can swap picks with ${other} when the draft starts.` }
 }
-
-export const rookiePickRowStyles = StyleSheet.create({
-    pickRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.xl,
-        paddingVertical: componentTokens.playerRow.compact.paddingVertical,
-        minHeight: table.rowHeight,
-        gap: spacing.md,
-    },
-    pickRowMe: { backgroundColor: colors.primaryLight },
-    pickRowOnClock: { backgroundColor: colors.successSurface },
-    pickNum: { ...typeScale.small, width: 28, flexShrink: 0, fontWeight: fontWeight.bold, color: colors.textMuted },
-    pickTeam: { width: '25%', maxWidth: 140, minWidth: 0, flexShrink: 0, gap: spacing.xxs },
-    pickTeamName: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    pickRoundStart: { ...textStyles.tableHeader },
-    pickVia: { ...typeScale.caption, color: colors.textMuted },
-    pickSwap: { ...typeScale.caption, fontWeight: fontWeight.semibold, color: colors.textMuted },
-    pickSwapUsed: { color: colors.successText },
-    pickPlayer: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textPlaceholder },
-    pickSkipped: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.textMuted, fontWeight: fontWeight.semibold },
-    pickPlayerCell: { flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    onClockText: { color: colors.successText, fontWeight: fontWeight.bold },
-    meText: { color: colors.primaryDark, fontWeight: fontWeight.bold }
-})
-
-const styles = rookiePickRowStyles

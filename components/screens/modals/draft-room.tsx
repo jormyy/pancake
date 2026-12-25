@@ -1,11 +1,13 @@
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useEffect } from 'react'
-import { View, Text, StyleSheet, ScrollView, KeyboardAvoidingView, Platform, Pressable } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { ScreenFrame } from '@/components/ui/ScreenFrame'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
-import { breakpoints, colors, fontWeight, layout, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { breakpoints } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import { cx } from '@/lib/cx'
+import styles from './draft-room.module.css'
 import { LoadingState, usePageMetrics } from '@/components/ui'
 import { MotionPressable } from '@/components/Motion'
 import { DraftAdminBar } from '@/components/league/draft-room/DraftAdminBar'
@@ -64,18 +66,18 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const hasLoadError = loadError != null
         return (
             <>
-                <ScreenFrame style={styles.container}>
+                <ScreenFrame className={styles.container}>
                     <DraftScreenHeader title="Auction Draft" onBack={() => navigateBackToDraftList()} />
-                    {loading && !hasLoadError ? <LoadingState /> : hasLoadError ? <View style={styles.draftEndedContainer}>
-                        <Text style={styles.draftEndedTitle}>Could not load draft</Text>
-                        <Text style={styles.draftEndedSub}>{loadError}</Text>
+                    {loading && !hasLoadError ? <LoadingState /> : hasLoadError ? <div className={styles.draftEndedContainer}>
+                        <span className={styles.draftEndedTitle}>Could not load draft</span>
+                        <span className={styles.draftEndedSub}>{loadError}</span>
                         <MotionPressable
-                            style={styles.nominateButton}
+                            className={styles.nominateButton}
                             onPress={refresh}
                         >
-                            <Text style={styles.nominateButtonText}>Try Again</Text>
+                            <span className={styles.nominateButtonText}>Try Again</span>
                         </MotionPressable>
-                    </View> : <DraftNotFoundState onBack={navigateBackToDraftList} />}
+                    </div> : <DraftNotFoundState onBack={navigateBackToDraftList} />}
                 </ScreenFrame>
             </>
         )
@@ -96,24 +98,24 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
         const stopped = draft.status === 'cancelled'
         return (
             <>
-                <ScreenFrame style={styles.container}>
+                <ScreenFrame className={styles.container}>
                     <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()} />
-                    <View style={styles.draftEndedContainer}>
-                        <Text style={styles.draftEndedTitle}>{stopped ? 'Draft Stopped' : 'Draft Complete'}</Text>
-                        <Text style={styles.draftEndedSub}>
+                    <div className={styles.draftEndedContainer}>
+                        <span className={styles.draftEndedTitle}>{stopped ? 'Draft Stopped' : 'Draft Complete'}</span>
+                        <span className={styles.draftEndedSub}>
                             {stopped
                                 ? draft.isMock
                                     ? 'The commissioner ended the mock draft. Its results remain saved.'
                                     : 'The commissioner ended the draft. Players already drafted are on their rosters; everyone else is a free agent.'
                                 : 'Draft results are saved.'}
-                        </Text>
+                        </span>
                         <MotionPressable
-                            style={styles.nominateButton}
+                            className={styles.nominateButton}
                             onPress={() => navigateBackToDraftList()}
                         >
-                            <Text style={styles.nominateButtonText}>Back to League</Text>
+                            <span className={styles.nominateButtonText}>Back to League</span>
                         </MotionPressable>
-                    </View>
+                    </div>
                 </ScreenFrame>
             </>
         )
@@ -121,7 +123,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
 
     return (
         <>
-            <ScreenFrame style={styles.container}>
+            <ScreenFrame className={styles.container}>
             <DraftScreenHeader title={draftTitle} onBack={() => navigateBackToDraftList()}>
                 {isCommissioner && isDesktop ? (
                     <DraftAdminBar
@@ -137,10 +139,10 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                 ) : null}
                 {myBudget?.remaining != null ? (
 
-                    <View style={styles.budgetStat} accessible accessibilityLabel={`$${myBudget.remaining} budget left`}>
-                        <Text style={styles.budgetValue} numberOfLines={1}>${myBudget.remaining}</Text>
-                        <Text style={styles.budgetLabel}>left</Text>
-                    </View>
+                    <div className={styles.budgetStat} aria-label={`$${myBudget.remaining} budget left`}>
+                        <span className={styles.budgetValue}>${myBudget.remaining}</span>
+                        <span className={styles.budgetLabel}>left</span>
+                    </div>
                 ) : null}
             </DraftScreenHeader>
 
@@ -156,45 +158,37 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
             ) : null}
 
             {loadError ? (
-                <Pressable style={styles.refreshWarning} onPress={refresh}>
-                    <Text style={styles.refreshWarningText}>Live draft refresh failed. Tap to retry.</Text>
-                </Pressable>
+                <button type="button" className={styles.refreshWarning} onClick={refresh}>
+                    <span className={styles.refreshWarningText}>Live draft refresh failed. Tap to retry.</span>
+                </button>
             ) : null}
 
-            <KeyboardAvoidingView
-                style={styles.keyboard}
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            <div className={styles.keyboard}>
+            <ScrollArea
+                className={styles.scroll}
+                contentClassName={cx(styles.scrollContent, compactLandscape && styles.scrollContentCompact, isDesktop && styles.scrollContentDesktop)}
+                contentStyle={{ paddingHorizontal: padX }}
             >
-            <ScrollView
-                style={styles.scroll}
-                contentContainerStyle={[
-                    styles.scrollContent,
-                    { paddingHorizontal: padX },
-                    compactLandscape && styles.scrollContentCompact,
-                    isDesktop && styles.scrollContentDesktop,
-                ]}
-                keyboardShouldPersistTaps="handled"
-            >
-                <View style={[styles.columns, compactLandscape && styles.columnsCompact, isDesktop && styles.columnsDesktop]}>
-                    <View style={[styles.column, compactLandscape && styles.columnCompact, isDesktop && styles.columnMainDesktop]}>
+                <div className={cx(styles.columns, compactLandscape && styles.columnsCompact, isDesktop && styles.columnsDesktop)}>
+                    <div className={cx(styles.column, compactLandscape && styles.columnCompact, isDesktop && styles.columnMainDesktop)}>
                         {state.openNomination
                             ? <AuctionLivePanel controller={controller} memberId={myMemberId} compact={compactLandscape} />
                             : <AuctionIdlePanel controller={controller} memberId={myMemberId} compact={compactLandscape} />}
                         {isDesktop && myPicks.length > 0 ? (
-                            <View style={styles.myPicks}>
-                                <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>Your picks ({myPicks.length})</Text>
-                                <View style={styles.myPicksCard}>
+                            <div className={styles.myPicks}>
+                                <span className={styles.sectionLabel} role="heading" aria-level={2}>Your picks ({myPicks.length})</span>
+                                <div className={styles.myPicksCard}>
                                     {myPicks.map((pick, index) => (
-                                        <View key={pick.id} style={[styles.myPickRow, index > 0 && styles.myPickDivider]}>
+                                        <div key={pick.id} className={cx(styles.myPickRow, index > 0 && styles.myPickDivider)}>
                                             <PlayerRowContent name={pick.player?.displayName ?? 'Unknown'} nbaId={pick.player?.nbaId} team={pick.player?.nbaTeam}
                                                 positions={pick.player?.position ? [pick.player.position] : []} age={pick.player?.age} yearsExp={pick.player?.yearsExp} careerGames={pick.player?.careerGames} injuryStatus={pick.player?.injuryStatus} />
-                                            <Text style={styles.myPickPrice} numberOfLines={1}>${pick.finalPrice}</Text>
-                                        </View>
+                                            <span className={styles.myPickPrice}>${pick.finalPrice}</span>
+                                        </div>
                                     ))}
-                                </View>
-                            </View>
+                                </div>
+                            </div>
                         ) : null}
-                    </View>
+                    </div>
 
                     <AuctionDraftSidePanel
                         tab={controller.tab}
@@ -209,69 +203,10 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                         stacked={isDesktop}
                         historyListHeight={historyListHeight}
                     />
-                </View>
-            </ScrollView>
-            </KeyboardAvoidingView>
+                </div>
+            </ScrollArea>
+            </div>
             </ScreenFrame>
         </>
     )
 }
-
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-    keyboard: { flex: 1 },
-    scroll: { flex: 1 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg, width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
-    scrollContentCompact: {
-        paddingTop: spacing.md,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.sm,
-    },
-
-    scrollContentDesktop: {
-        maxWidth: layout.contentMaxWidth,
-        paddingTop: spacing['2xl'],
-    },
-    myPicks: { gap: spacing.sm },
-    myPicksCard: { backgroundColor: colors.bgCard, borderRadius: radii.lg, borderCurve: 'continuous' as const, borderWidth: 1, borderColor: colors.borderLight, paddingHorizontal: spacing.lg },
-    myPickRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: table.rowHeightCompact },
-    myPickDivider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    myPickPrice: { ...typeScale.row, flexShrink: 0, fontWeight: fontWeight.extrabold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-
-    columns: { gap: spacing.lg },
-    columnsCompact: { gap: spacing.sm },
-    columnsDesktop: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.xl },
-    column: { gap: spacing.lg },
-    columnCompact: { gap: spacing.sm },
-    columnMainDesktop: { flex: 3, minWidth: 0 },
-
-    budgetStat: { flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center', paddingHorizontal: spacing.xs },
-    budgetValue: { ...typeScale.title, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
-    budgetLabel: { ...textStyles.meta },
-    refreshWarning: {
-        paddingHorizontal: spacing.xl,
-        paddingVertical: spacing.sm,
-        backgroundColor: colors.dangerLight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.danger,
-        alignItems: 'center',
-    },
-    refreshWarningText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.dangerDark },
-
-    nominateButton: {
-        marginTop: spacing.xs,
-        height: 48,
-        paddingHorizontal: spacing['2xl'],
-        backgroundColor: colors.primary,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    nominateButtonText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
-
-    draftEndedContainer: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing['3xl'], gap: spacing.lg },
-    draftEndedTitle: { ...typeScale.headline, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    draftEndedSub: { ...typeScale.body, color: colors.textMuted, textAlign: 'center' },
-})

@@ -9,12 +9,6 @@ import { activateRosterPlayerWithOverflow, toggleIR, toggleTaxi } from '@/lib/ro
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 import { confirmAction, showAlert } from '@/lib/alert'
 
-type ListProps = {
-    data: unknown[]
-    renderItem: (info: { item: unknown; index: number }) => React.ReactNode
-    keyExtractor: (item: unknown) => string
-    ListHeaderComponent?: React.ReactNode
-}
 
 const mocks = vi.hoisted(() => ({
     focusData: {
@@ -35,15 +29,6 @@ vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView',
     StyleSheet: { create: (styles: unknown) => styles },
 }))
-vi.mock('@shopify/flash-list', async () => {
-    const { createElement, Fragment, forwardRef } = await import('react')
-    return {
-        FlashList: forwardRef(function FlashList({ data, renderItem, keyExtractor, ListHeaderComponent }: ListProps, _ref) {
-            return createElement('FlashList', null, ListHeaderComponent ?? null,
-                data.map((item, index) => createElement(Fragment, { key: keyExtractor(item) }, renderItem({ item, index }))))
-        }),
-    }
-})
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 'Medium' } }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))

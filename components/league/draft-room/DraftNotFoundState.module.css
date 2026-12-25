@@ -1,0 +1,18 @@
+.container { composes: view from '../../ui/base.module.css'; flex: 1; justify-content: center; align-items: center; padding: var(--pancake-space-3xl); gap: var(--pancake-space-lg); }
+
+.title {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-headline-size);
+    line-height: var(--pancake-type-headline-line);
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-text-primary);
+    text-align: center;
+}
+
+.description {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-muted);
+    text-align: center;
+}

@@ -530,6 +530,17 @@ export const layout = {
     gameLog: { compactMinWidth: unit(90) },
     dynasty: { searchMaxWidth: unit(105), errorMaxWidth: unit(130), footerHeight: halfUnit(27) },
     players: { resultsMinHeight: unit(80), sortDirBasis: unit(35), filterCountSize: unit(5) },
+    draft: { pickNumberWidth: unit(7), pickTeamMaxWidth: unit(35), compactBarHeight: halfUnit(27), adminBarCompactWidth: unit(63) },
+    auction: {
+        bidPanelCompactWidth: halfUnit(159),
+        bidInputWidth: unit(21),
+        bidInputCompactWidth: halfUnit(35),
+        bidButtonMinWidth: unit(28),
+        bidButtonCompactMinWidth: unit(24),
+        historyRowMinHeight: halfUnit(19),
+        orderPillMinWidth: unit(15),
+        orderPillMinHeight: halfUnit(13),
+    },
     commissioner: { scoreInputWidth: unit(18), segmentMinWidth: unit(19), overrideButtonWidth: unit(23), actionBasis: unit(46), stepValueWidth: unit(5) },
     settings: { rowHeight: unit(12), eventRowHeight: halfUnit(23), toggleHeight: halfUnit(13), switchWidth: unit(16) },
 } as const
