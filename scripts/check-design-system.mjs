@@ -165,6 +165,27 @@ export function scanCssModule(source, file = 'components/fixture.module.css') {
     return violations
 }
 
+const definesClass = (source, name) => new RegExp(`\\.${name}(?![\\w-])`).test(source.replace(/\/\*[\s\S]*?\*\//g, ''))
+
+/**
+ * A `composes:` target that does not exist builds to the class name "undefined" without an error, so every composed
+ * class must be defined in its own file or in the file it names.
+ */
+export function composesViolations(source, file, readModule) {
+    const violations = []
+    const lineOf = index => source.slice(0, index).split('\n').length
+    for (const match of source.matchAll(/composes:\s*([\w\s-]+?)(?:\s+from\s+['"]([^'"]+)['"])?\s*;/g)) {
+        const [, names, from] = match
+        const target = from ? readModule(path.posix.join(path.posix.dirname(file), from)) : source
+        for (const name of names.trim().split(/\s+/)) {
+            if (target == null || !definesClass(target, name)) {
+                violations.push({ file, line: lineOf(match.index), kind: 'composes', property: 'composes', value: from ? `${name} from ${from}` : name })
+            }
+        }
+    }
+    return violations
+}
+
 const listSources = (root, folders) => folders.flatMap(folder => readdirSync(path.join(root, folder), { recursive: true })
     .map(file => `${folder}/${String(file).split(path.sep).join('/')}`)).filter(file => /\.tsx?$|\.module\.css$/.test(file)).sort()
 
@@ -178,7 +199,10 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
     const violations = listSources(root, ['app', 'components'])
         .flatMap(file => {
             const source = readFileSync(path.join(root, file), 'utf8')
-            if (file.endsWith('.module.css')) return scanCssModule(source, file)
+            if (file.endsWith('.module.css')) {
+                const readModule = target => { try { return readFileSync(path.join(root, target), 'utf8') } catch { return null } }
+                return [...scanCssModule(source, file), ...composesViolations(source, file, readModule)]
+            }
             return [...scanDesignSystem(source, file), ...gradientViolations(source, file)]
         })
         .filter(item => {
@@ -193,7 +217,7 @@ export function designSystemViolations(root = process.cwd(), exceptions = EXCEPT
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
     const violations = designSystemViolations()
-    for (const item of violations) console.error(item.kind === 'gradient' ? `${item.file}:${item.line} ${item.value} is a gradient; the screen backdrop must be flat` : item.kind === 'type' ? `${item.file}:${item.line} ${item.value} is a raw type scale; use typeScale or textStyles` : `${item.file}:${item.line} ${item.property}: ${item.value} requires a shared token`)
+    for (const item of violations) console.error(item.kind === 'composes' ? `${item.file}:${item.line} composes ${item.value}, which is not defined` : item.kind === 'gradient' ? `${item.file}:${item.line} ${item.value} is a gradient; the screen backdrop must be flat` : item.kind === 'type' ? `${item.file}:${item.line} ${item.value} is a raw type scale; use typeScale or textStyles` : `${item.file}:${item.line} ${item.property}: ${item.value} requires a shared token`)
     if (violations.length) process.exitCode = 1
     else console.log('Design system conformance passes for app/** and components/**')
 }

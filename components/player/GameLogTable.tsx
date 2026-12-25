@@ -1,10 +1,10 @@
 import { formatPoints } from '@/lib/format-points'
 import { ListHeader } from '@/components/ui/ListHeader'
-import { View, Text, ScrollView, Pressable, StyleSheet, Platform } from 'react-native'
 import { memo, useEffect, useRef } from 'react'
-import { colors, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './GameLogTable.module.css'
 import type { GameLogEntry } from '@/lib/players'
-import { useEdgeFade } from '@/components/ui/useEdgeFade'
+import { useScrollEdges } from '@/components/ui/useScrollEdges'
 import { dateFormatter } from '@/lib/date-format'
 
 type Props = {
@@ -65,12 +65,12 @@ export const GameLogTable = memo(function GameLogTable({
     onShowAll,
     embedded = false,
 }: Props) {
-    const endRef = useRef<View>(null)
+    const endRef = useRef<HTMLDivElement>(null)
     const pageKey = games.map(game => game.gameId).join(',')
-    const automatic = loadOnScroll && compact && Platform.OS === 'web' && typeof IntersectionObserver !== 'undefined'
+    const automatic = loadOnScroll && compact && typeof IntersectionObserver !== 'undefined'
     useEffect(() => {
         if (!automatic || !hasMore || loading || loadingMore || error || typeof IntersectionObserver === 'undefined') return
-        const sentinel = endRef.current as unknown as HTMLElement | null
+        const sentinel = endRef.current
         if (!sentinel) return
         let root = sentinel.parentElement
         while (root && !/(auto|scroll)/.test(getComputedStyle(root).overflowY)) root = root.parentElement
@@ -84,34 +84,35 @@ export const GameLogTable = memo(function GameLogTable({
         return () => observer.disconnect()
     }, [automatic, hasMore, loading, loadingMore, error, pageKey, onLoadMore])
     const showFpts = fantasyPointsMap !== null
-    const { fadeStyle, scrollProps } = useEdgeFade()
+    const { trackRef, fade, onScroll } = useScrollEdges()
 
     const ordered = [...games].sort((a, b) => b.gameDate.localeCompare(a.gameDate))
     const previewing = previewCount != null && ordered.length > previewCount
     const rows = previewing ? ordered.slice(0, previewCount) : ordered
 
-    const dateCell = [styles.dateCell, compact && styles.compactDateCell]
-    const oppCell = [styles.oppCell, compact && styles.compactOppCell]
-    const fptsCell = [styles.fptsCell, compact && styles.compactFptsCell]
-    const numCell = [compact ? styles.compactNumCell : styles.numCell]
+    const dateCell = cx(styles.cell, styles.dateCell, compact && styles.compactDateCell)
+    const oppCell = cx(styles.cell, styles.oppCell, compact && styles.compactOppCell)
+    const fptsCell = cx(styles.cell, styles.fptsCell, compact && styles.compactFptsCell)
+    const numCell = cx(styles.cell, compact ? styles.compactNumCell : styles.numCell)
+    const shotCell = cx(styles.cell, styles.shotCell)
     const content = (
-        <View style={[styles.tableInner, compact && styles.compactTableInner]}>
+        <div className={cx(styles.tableInner, compact && styles.compactTableInner)}>
             <ListHeader>
-                <Text style={[...dateCell, styles.colHdr]}>DATE</Text>
-                <Text style={[...oppCell, styles.colHdr]}>OPP</Text>
-                {showFpts && <Text style={[...fptsCell, styles.colHdr]}>FP</Text>}
-                <Text style={[...numCell, styles.colHdr]}>MIN</Text>
-                <Text style={[...numCell, styles.colHdr]}>PTS</Text>
-                <Text style={[...numCell, styles.colHdr]}>REB</Text>
-                <Text style={[...numCell, styles.colHdr]}>AST</Text>
-                <Text style={[...numCell, styles.colHdr]}>STL</Text>
-                <Text style={[...numCell, styles.colHdr]}>BLK</Text>
-                <Text style={[...numCell, styles.colHdr]}>3PM</Text>
-                <Text style={[...numCell, styles.colHdr]}>TO</Text>
+                <span className={cx(dateCell, styles.colHdr)}>DATE</span>
+                <span className={cx(oppCell, styles.colHdr)}>OPP</span>
+                {showFpts && <span className={cx(fptsCell, styles.colHdr)}>FP</span>}
+                <span className={cx(numCell, styles.colHdr)}>MIN</span>
+                <span className={cx(numCell, styles.colHdr)}>PTS</span>
+                <span className={cx(numCell, styles.colHdr)}>REB</span>
+                <span className={cx(numCell, styles.colHdr)}>AST</span>
+                <span className={cx(numCell, styles.colHdr)}>STL</span>
+                <span className={cx(numCell, styles.colHdr)}>BLK</span>
+                <span className={cx(numCell, styles.colHdr)}>3PM</span>
+                <span className={cx(numCell, styles.colHdr)}>TO</span>
                 {!compact && <>
-                    <Text style={[styles.shotCell, styles.colHdr]}>FG</Text>
-                    <Text style={[styles.shotCell, styles.colHdr]}>FT</Text>
-                    <Text style={[...numCell, styles.colHdr]}>+/-</Text>
+                    <span className={cx(shotCell, styles.colHdr)}>FG</span>
+                    <span className={cx(shotCell, styles.colHdr)}>FT</span>
+                    <span className={cx(numCell, styles.colHdr)}>+/-</span>
                 </>}
             </ListHeader>
 
@@ -119,129 +120,76 @@ export const GameLogTable = memo(function GameLogTable({
                 const dnp = g.didNotPlay
                 const fpts = dnp ? undefined : fantasyPointsMap?.get(g.gameId)
                 return (
-                    <View
-                        testID={`game-log-row-${g.gameId}`}
+                    <div
+                        data-testid={`game-log-row-${g.gameId}`}
                         key={'nbaGameId' in g && typeof g.nbaGameId === 'string' ? g.nbaGameId : g.gameId}
-                        style={[styles.row, i < rows.length - 1 && styles.rowDivider]}
+                        className={cx(styles.row, i < rows.length - 1 && styles.rowDivider)}
                     >
-                        <Text style={dateCell}>{fmtDate(g.gameDate)}</Text>
-                        <Text style={oppCell} numberOfLines={1}>
+                        <span className={dateCell}>{fmtDate(g.gameDate)}</span>
+                        <span className={cx(oppCell, styles.oneLine)}>
                             {g.opponent || '—'}
-                        </Text>
+                        </span>
                         {showFpts && (
-                            <Text style={[...fptsCell, fpts != null && styles.fptsValue]} numberOfLines={1}>
+                            <span className={cx(fptsCell, fpts != null && styles.fptsValue, styles.oneLine)}>
                                 {dnp ? 'DNP' : formatPoints(fpts ?? 0)}
-                            </Text>
+                            </span>
                         )}
-                        <Text style={numCell} testID={`game-minutes-${g.gameId}`}>
+                        <span className={numCell} data-testid={`game-minutes-${g.gameId}`}>
                             {dnp ? 'DNP' : g.minutes == null ? '—' : g.minutes.toFixed(1)}
-                        </Text>
-                        <Text style={[...numCell, dnp && styles.dnpText]}>
+                        </span>
+                        <span className={cx(numCell, dnp && styles.dnpText)}>
                             {dnp ? compact && !showFpts ? 'DNP' : '' : g.points}
-                        </Text>
-                        <Text style={numCell}>{fmtStat(g.rebounds, dnp)}</Text>
-                        <Text style={numCell}>{fmtStat(g.assists, dnp)}</Text>
-                        <Text style={numCell}>{fmtStat(g.steals, dnp)}</Text>
-                        <Text style={numCell}>{fmtStat(g.blocks, dnp)}</Text>
-                        <Text style={numCell}>{fmtStat(g.threeMade, dnp)}</Text>
-                        <Text style={numCell}>{fmtStat(g.turnovers, dnp)}</Text>
+                        </span>
+                        <span className={numCell}>{fmtStat(g.rebounds, dnp)}</span>
+                        <span className={numCell}>{fmtStat(g.assists, dnp)}</span>
+                        <span className={numCell}>{fmtStat(g.steals, dnp)}</span>
+                        <span className={numCell}>{fmtStat(g.blocks, dnp)}</span>
+                        <span className={numCell}>{fmtStat(g.threeMade, dnp)}</span>
+                        <span className={numCell}>{fmtStat(g.turnovers, dnp)}</span>
                         {!compact && <>
-                            <Text style={styles.shotCell}>{fmtShot(g.fgMade, g.fgAttempted, dnp)}</Text>
-                            <Text style={styles.shotCell}>{fmtShot(g.ftMade, g.ftAttempted, dnp)}</Text>
-                            <Text style={numCell}>{fmtPM(g.plusMinus, dnp)}</Text>
+                            <span className={shotCell}>{fmtShot(g.fgMade, g.fgAttempted, dnp)}</span>
+                            <span className={shotCell}>{fmtShot(g.ftMade, g.ftAttempted, dnp)}</span>
+                            <span className={numCell}>{fmtPM(g.plusMinus, dnp)}</span>
                         </>}
-                    </View>
+                    </div>
                 )
             })}
-            {rows.length === 0 ? <View style={[styles.row, styles.emptyRow]}><Text style={styles.emptyText}>{loading ? 'Loading recent games…' : error ? 'Recent games unavailable.' : 'No games available.'}</Text></View> : null}
-        </View>
+            {rows.length === 0 ? <div className={cx(styles.row, styles.emptyRow)}><span className={styles.emptyText}>{loading ? 'Loading recent games…' : error ? 'Recent games unavailable.' : 'No games available.'}</span></div> : null}
+        </div>
     )
 
     return (
-        <View style={styles.section} aria-busy={loading}>
-            {showHeading ? <Text style={textStyles.sectionLabel} role="heading" aria-level={2}>Recent games</Text> : null}
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={[styles.tableFrame, embedded && styles.tableFrameEmbedded, fadeStyle]} contentContainerStyle={styles.tableContent} testID="recent-games-table" {...scrollProps}>
-                {content}
-            </ScrollView>
+        <div className={styles.section} aria-busy={loading}>
+            {showHeading ? <span className={styles.heading} role="heading" aria-level={2}>Recent games</span> : null}
+            <div ref={trackRef} onScroll={onScroll} style={fade} className={cx(styles.tableFrame, embedded && styles.tableFrameEmbedded)} data-testid="recent-games-table">
+                <div className={styles.tableContent}>{content}</div>
+            </div>
             {previewing
-                ? onShowAll ? <Pressable style={styles.loadMoreBtn} onPress={onShowAll} accessibilityRole="button" accessibilityLabel="Show all games">
-                    <Text style={styles.loadMoreText}>Show all games</Text>
-                </Pressable> : null
-                : <View ref={endRef} testID="game-log-end" style={styles.pageStatus}>
+                ? onShowAll ? <button type="button" className={styles.loadMoreBtn} onClick={onShowAll} aria-label="Show all games">
+                    <span className={styles.loadMoreText}>Show all games</span>
+                </button> : null
+                : <div ref={endRef} data-testid="game-log-end" className={styles.pageStatus}>
                     {error && !loading ? <>
-                        <Text style={styles.loadMoreText}>Could not load recent games. {error}</Text>
-                        {onRetry ? <Pressable accessibilityRole="button" accessibilityLabel="Retry recent games" onPress={onRetry} style={styles.loadMoreBtn}>
-                            <Text style={styles.loadMoreText}>Retry</Text>
-                        </Pressable> : null}
-                    </> : loading || loadingMore ? rows.length > 0 ? <Text role="status" style={styles.loadMoreText}>Loading recent games…</Text> : null
-                        : !hasMore && rows.length > 0 ? <Text style={styles.loadMoreText}>All games shown.</Text> : null}
-                </View>}
+                        <span className={styles.loadMoreText}>Could not load recent games. {error}</span>
+                        {onRetry ? <button type="button" aria-label="Retry recent games" onClick={onRetry} className={styles.loadMoreBtn}>
+                            <span className={styles.loadMoreText}>Retry</span>
+                        </button> : null}
+                    </> : loading || loadingMore ? rows.length > 0 ? <span role="status" className={styles.loadMoreText}>Loading recent games…</span> : null
+                        : !hasMore && rows.length > 0 ? <span className={styles.loadMoreText}>All games shown.</span> : null}
+                </div>}
             {!previewing && hasMore && !automatic && !error && (
-                <Pressable
-                    style={styles.loadMoreBtn}
-                    onPress={onLoadMore}
+                <button
+                    type="button"
+                    className={styles.loadMoreBtn}
+                    onClick={onLoadMore}
                     disabled={loadingMore || loading}
-                    accessibilityRole="button"
-                    accessibilityLabel="Load more games"
-                    accessibilityState={{ disabled: loadingMore || loading, busy: loadingMore || loading }}
+                    aria-label="Load more games"
+                    aria-disabled={loadingMore || loading}
+                    aria-busy={loadingMore || loading}
                 >
-                    <Text style={styles.loadMoreText}>{loadingMore ? 'Loading…' : 'Load more games'}</Text>
-                </Pressable>
+                    <span className={styles.loadMoreText}>{loadingMore ? 'Loading…' : 'Load more games'}</span>
+                </button>
             )}
-        </View>
+        </div>
     )
-})
-
-const styles = StyleSheet.create({
-    section: { gap: spacing.md },
-    emptyRow: { minHeight: table.rowHeightCompact },
-    emptyText: { ...textStyles.meta },
-
-    tableFrame: {
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-        overflow: 'hidden',
-    },
-    tableFrameEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
-
-    tableContent: { flexGrow: 1 },
-    tableInner: { flexGrow: 1 },
-    compactTableInner: { minWidth: 360 },
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: table.rowHeightCompact,
-        paddingHorizontal: table.cellPadX,
-    },
-    rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
-    dateCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.lg },
-    oppCell: { ...textStyles.tableCell, width: controlSize.minTouch + spacing.xl, flexGrow: 1 },
-    numCell: { ...textStyles.tableCell, width: spacing['3xl'] + spacing.xs, textAlign: 'center' },
-    shotCell: { ...textStyles.tableCell, width: controlSize.button.lg.height, textAlign: 'center' },
-    fptsCell: { ...textStyles.tableCell, width: controlSize.field.md, textAlign: 'center', color: colors.textPlaceholder },
-    fptsValue: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-
-    compactDateCell: { ...typeScale.small, width: controlSize.minTouch },
-    compactOppCell: { ...typeScale.small, width: controlSize.minTouch, flexGrow: 0 },
-    compactFptsCell: { ...typeScale.small, width: table.statColWidth },
-    compactNumCell: { ...textStyles.tableCell, ...typeScale.small, flex: 1, minWidth: 0, textAlign: 'center' },
-    colHdr: { ...textStyles.tableHeader },
-    dnpText: { color: colors.textPlaceholder },
-
-    pageStatus: { minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', gap: spacing.xs },
-    loadMoreBtn: {
-        alignSelf: 'center',
-        minHeight: table.rowHeightCompact,
-        minWidth: controlSize.minTouch * 2 + spacing['3xl'],
-        paddingHorizontal: spacing['2xl'],
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgMuted,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    loadMoreText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.textSecondary },
 })

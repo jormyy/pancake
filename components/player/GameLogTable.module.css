@@ -1,0 +1,91 @@
+.section { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+.heading { composes: sectionLabel from '../ui/text.module.css'; }
+
+/* react-native-web's horizontal ScrollView without a scroll indicator. */
+.tableFrame {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow-x: auto;
+    overflow-y: hidden;
+    transform: translateZ(0);
+    scrollbar-width: none;
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-bg-card);
+}
+
+.tableFrameEmbedded { border-width: 0; border-radius: 0; background-color: transparent; }
+
+.tableContent { composes: view from '../ui/base.module.css'; flex-direction: row; flex-grow: 1; }
+.tableInner { composes: view from '../ui/base.module.css'; flex-grow: 1; }
+.compactTableInner { min-width: var(--pancake-layout-game-log-compact-min-width); }
+
+.row {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-table-row-height-compact);
+    padding: 0 var(--pancake-table-cell-pad-x);
+}
+
+.rowDivider { border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
+.emptyRow { min-height: var(--pancake-table-row-height-compact); }
+.emptyText { composes: meta from '../ui/text.module.css'; }
+
+.cell { composes: tableCell from '../ui/text.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+.dateCell { width: calc(var(--pancake-touch) + var(--pancake-space-lg)); }
+.oppCell { width: calc(var(--pancake-touch) + var(--pancake-space-xl)); flex-grow: 1; }
+.numCell { width: calc(var(--pancake-space-3xl) + var(--pancake-space-xs)); text-align: center; }
+.shotCell { width: var(--pancake-button-lg-height); text-align: center; }
+.fptsCell { width: var(--pancake-field-height); text-align: center; color: var(--pancake-text-placeholder); }
+.fptsValue { color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-bold); }
+
+.compactDateCell { font-size: var(--pancake-type-small-size); line-height: var(--pancake-type-small-line); width: var(--pancake-touch); }
+.compactOppCell { font-size: var(--pancake-type-small-size); line-height: var(--pancake-type-small-line); width: var(--pancake-touch); flex-grow: 0; }
+.compactFptsCell { font-size: var(--pancake-type-small-size); line-height: var(--pancake-type-small-line); width: var(--pancake-table-stat-col-width); }
+.compactNumCell { font-size: var(--pancake-type-small-size); line-height: var(--pancake-type-small-line); flex: 1; min-width: 0; text-align: center; }
+
+/* textStyles.tableHeader, declared here so it overrides the cell classes above. */
+.colHdr {
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    font-weight: var(--pancake-weight-extrabold);
+    letter-spacing: var(--pancake-tracking-table);
+    text-transform: uppercase;
+    color: var(--pancake-text-muted);
+}
+
+.dnpText { color: var(--pancake-text-placeholder); }
+
+.pageStatus {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    gap: var(--pancake-space-xs);
+}
+
+.loadMoreBtn {
+    composes: button from '../ui/base.module.css';
+    align-self: center;
+    min-height: var(--pancake-table-row-height-compact);
+    min-width: calc(2 * var(--pancake-touch) + var(--pancake-space-3xl));
+    padding: 0 var(--pancake-space-2xl);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-bg-muted);
+    align-items: center;
+    justify-content: center;
+}
+
+.loadMoreBtn:active { opacity: var(--pancake-pressed-opacity); }
+
+.loadMoreText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-secondary);
+}

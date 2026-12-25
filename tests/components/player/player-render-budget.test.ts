@@ -3,13 +3,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import type { GameLogEntry } from '@/lib/players'
+import { textHosts } from '../../helpers/host-tree'
 
 vi.mock('react-native', () => ({
     View: 'View', Text: 'Text', ScrollView: 'ScrollView', Pressable: 'Pressable',
     Platform: { OS: 'web' },
     StyleSheet: { create: (value: unknown) => value },
 }))
-vi.mock('@/components/ui/useEdgeFade', () => ({ useEdgeFade: () => ({}) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 
@@ -31,7 +31,7 @@ it('keeps unchanged game lines out of unrelated renders and still accepts new st
     expect(formatDate).toHaveBeenCalledTimes(before)
     await act(async () => screen.update(React.createElement(GameLogTable, { ...props, games: [{ ...game, points: 31 }] })))
     expect(formatDate.mock.calls.length).toBeGreaterThan(before)
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 31)).toBe(true)
+    expect(textHosts(screen.root).some(node => node.props.children === 31)).toBe(true)
 })
 
 it('retains a recent-game row when a new stat record describes the same NBA game', async () => {
@@ -43,7 +43,7 @@ it('retains a recent-game row when a new stat record describes the same NBA game
     }
     const props = { games: [game], fantasyPointsMap: new Map([[game.gameId, 35]]), hasMore: false, loadingMore: false, onLoadMore: vi.fn() }
     await act(async () => { screen = create(React.createElement(GameLogTable, props)) })
-    const row = () => screen.root.findAllByType('Text' as React.ElementType).find(node => node.props.children === 20)!.parent
+    const row = () => textHosts(screen.root).find(node => node.props.children === 20)!.parent
     const before = row()
     await act(async () => screen.update(React.createElement(GameLogTable, {
         ...props, games: [{ ...game, gameId: 'second-stat' }], fantasyPointsMap: new Map([['second-stat', 35]]),
@@ -52,6 +52,6 @@ it('retains a recent-game row when a new stat record describes the same NBA game
     await act(async () => screen.update(React.createElement(GameLogTable, {
         ...props, games: [{ ...game, gameId: 'second-stat', points: 21 }], fantasyPointsMap: new Map([['second-stat', 36]]),
     })))
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === 21)).toBe(true)
-    expect(screen.root.findAllByType('Text' as React.ElementType).some(node => node.props.children === '36')).toBe(true)
+    expect(textHosts(screen.root).some(node => node.props.children === 21)).toBe(true)
+    expect(textHosts(screen.root).some(node => node.props.children === '36')).toBe(true)
 })

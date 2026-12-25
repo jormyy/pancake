@@ -527,6 +527,7 @@ export const layout = {
     sheet: { maxWidth: unit(140), headerHeight: unit(13), grabberWidth: unit(9), grabberHeight: unit(1) },
     filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
     roster: { tagHeight: halfUnit(11), bidInputWidth: unit(16) },
+    gameLog: { compactMinWidth: unit(90) },
     commissioner: { scoreInputWidth: unit(18), segmentMinWidth: unit(19), overrideButtonWidth: unit(23), actionBasis: unit(46), stepValueWidth: unit(5) },
     settings: { rowHeight: unit(12), eventRowHeight: halfUnit(23), toggleHeight: halfUnit(13), switchWidth: unit(16) },
 } as const
