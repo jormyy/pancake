@@ -1,4 +1,4 @@
-import { EXCEPTIONS, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
+import { EXCEPTIONS, composesViolations, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -116,3 +116,16 @@ it('reports an exception that no longer matches a literal', () => {
 
 
 
+
+it('rejects a composed CSS Module class that is not defined', () => {
+    const modules: Record<string, string> = {
+        'components/ui/text.module.css': '.meta { composes: text from "./base.module.css"; }\n.tableCell { composes: meta; }',
+        'components/ui/base.module.css': ':where(.text) { display: inline; }\n.text {}',
+    }
+    const read = (file: string) => modules[file] ?? null
+    expect(composesViolations('.cell { composes: tableCell from "../ui/text.module.css"; }', 'components/player/Cell.module.css', read)).toEqual([])
+    expect(composesViolations('.cell { composes: missing from "../ui/text.module.css"; }', 'components/player/Cell.module.css', read).map(item => item.value))
+        .toEqual(['missing from ../ui/text.module.css'])
+    expect(composesViolations('.a { composes: b; }', 'components/x.module.css', read).map(item => item.value)).toEqual(['b'])
+    expect(composesViolations('.a { composes: tableCell from "./nowhere.module.css"; }', 'components/x.module.css', read)).toHaveLength(1)
+})

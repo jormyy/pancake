@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyHub } from '@/components/dynasty/DynastyHub'
 import type { DynastyNewsItem } from '@/lib/dynasty'
+import { findAllByLabel, labelOf, textHosts } from '../../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     league: { id: 'league', scoring_settings: { points: 1 }, waiver_mode: 'faab', faab_starting_budget: 100 } as Record<string, unknown> | null,
@@ -90,29 +91,26 @@ describe('dynasty all-news team relevance', () => {
         mocks.rosterIds = ['mine']
         mocks.news = [newsItem('a', 'other'), newsItem('b', 'mine'), newsItem('c', null), newsItem('d', 'other')]
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAllByType('Pressable' as React.ElementType)
-            .filter(row => typeof row.props.accessibilityLabel === 'string' && row.props.accessibilityLabel.startsWith('Story'))
-        expect(rows.map(row => row.props.accessibilityLabel)).toEqual(['Story a', 'Story b. Your team.', 'Story c', 'Story d'])
-        expect(rows.filter(row => row.findAllByProps({ accessibilityLabel: 'Your team' }).length > 0)).toHaveLength(1)
-        expect(rows.map(row => row.findAllByType('Text' as React.ElementType).map(node => node.props.children).find(children => typeof children === 'string' && children.startsWith('Story')))).toEqual(['Story a', 'Story b', 'Story c', 'Story d'])
+        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b. Your team.', 'Story c', 'Story d'])
+        expect(rows.filter(row => findAllByLabel(row, 'Your team').length > 0)).toHaveLength(1)
+        expect(rows.map(row => textHosts(row).map(node => node.props.children).find(children => typeof children === 'string' && children.startsWith('Story')))).toEqual(['Story a', 'Story b', 'Story c', 'Story d'])
     })
 
     it('leaves every item unmarked when there is no league', async () => {
         mocks.league = null
         mocks.news = [newsItem('a', 'mine'), newsItem('b', null)]
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAllByType('Pressable' as React.ElementType)
-            .filter(row => typeof row.props.accessibilityLabel === 'string' && row.props.accessibilityLabel.startsWith('Story'))
-        expect(rows.map(row => row.props.accessibilityLabel)).toEqual(['Story a', 'Story b'])
-        expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Your team' })).toHaveLength(0)
+        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b'])
+        expect(findAllByLabel(renderer!.root, 'Your team')).toHaveLength(0)
     })
 
     it('leaves every item unmarked when the roster lookup returns nothing', async () => {
         mocks.news = [newsItem('a', 'mine'), newsItem('b', 'other')]
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'news' })) })
-        const rows = renderer!.root.findAllByType('Pressable' as React.ElementType)
-            .filter(row => typeof row.props.accessibilityLabel === 'string' && row.props.accessibilityLabel.startsWith('Story'))
-        expect(rows.map(row => row.props.accessibilityLabel)).toEqual(['Story a', 'Story b'])
-        expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Your team' })).toHaveLength(0)
+        const rows = renderer!.root.findAll(node => typeof node.type === 'string' && String(labelOf(node) ?? '').startsWith('Story'))
+        expect(rows.map(row => labelOf(row))).toEqual(['Story a', 'Story b'])
+        expect(findAllByLabel(renderer!.root, 'Your team')).toHaveLength(0)
     })
 })

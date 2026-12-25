@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/Badge'
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { colors, spacing, webMasks } from '@/constants/tokens'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent } from 'react'
+import { colors, spacing } from '@/constants/tokens'
+import { useScrollEdges } from '@/components/ui/useScrollEdges'
 import { cx } from '@/lib/cx'
 import { nextRovingIndex } from '@/components/ui/rovingFocus'
 import { scheduleWebFocusRecovery, shouldRecoverFocus } from '@/components/ui/webFocus'
@@ -29,14 +30,6 @@ type Props<T extends string> = {
     variant?: 'pills' | 'tabs'
 }
 
-type Edges = { left: boolean; right: boolean }
-
-const fadeMasks = {
-    both: { maskImage: webMasks.fadeBoth, WebkitMaskImage: webMasks.fadeBoth },
-    right: { maskImage: webMasks.fadeRight, WebkitMaskImage: webMasks.fadeRight },
-    left: { maskImage: webMasks.fadeLeft, WebkitMaskImage: webMasks.fadeLeft },
-}
-
 function focusSegment(idBase: string, value: string, shouldFocus: () => boolean): () => void {
     if (typeof document === 'undefined') return () => {}
     const focus = () => {
@@ -45,29 +38,6 @@ function focusSegment(idBase: string, value: string, shouldFocus: () => boolean)
         if (target instanceof HTMLElement && shouldRecoverFocus(target)) target.focus({ preventScroll: true })
     }
     return scheduleWebFocusRecovery(focus)
-}
-
-/** Which edges of a horizontal scroller hide content, so it can fade them. */
-function useScrollEdges(scrollable: boolean) {
-    const trackRef = useRef<HTMLDivElement>(null)
-    const [edges, setEdges] = useState<Edges>({ left: false, right: false })
-    const update = useCallback(() => {
-        const track = trackRef.current
-        if (!track) return
-        const left = track.scrollLeft > 1
-        const right = track.scrollWidth - track.scrollLeft - track.clientWidth > 1
-        setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }))
-    }, [])
-    useEffect(() => {
-        const track = trackRef.current
-        if (!scrollable || !track || typeof ResizeObserver === 'undefined') return
-        const observer = new ResizeObserver(update)
-        observer.observe(track)
-        if (track.firstElementChild) observer.observe(track.firstElementChild)
-        return () => observer.disconnect()
-    }, [scrollable, update])
-    const fade = edges.left && edges.right ? fadeMasks.both : edges.right ? fadeMasks.right : edges.left ? fadeMasks.left : undefined
-    return { trackRef, fade, onScroll: update }
 }
 
 export function SegmentedControl<T extends string>({

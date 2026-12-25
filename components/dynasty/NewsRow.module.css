@@ -1,0 +1,36 @@
+.newsRow {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-space-md);
+    gap: var(--pancake-space-xs);
+}
+
+.link { cursor: pointer; color: inherit; text-decoration: none; }
+.link:active { opacity: var(--pancake-pressed-opacity); }
+
+.newsTopLine { composes: view from '../ui/base.module.css'; flex-direction: row; justify-content: space-between; gap: var(--pancake-space-lg); }
+
+.newsDate {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    flex-shrink: 0;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-muted);
+}
+
+.newsTitle { composes: rowTitle from '../ui/text.module.css'; }
+.newsSummary { composes: body from '../ui/text.module.css'; }
+.newsPlayerRow { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); }
+.yourTeam { border-left: var(--pancake-border-accent) solid var(--pancake-primary); }
+
+.yourTeamTag {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    border-radius: var(--pancake-radius-full);
+    overflow: hidden;
+    padding: var(--pancake-space-xxs) var(--pancake-space-xs);
+    background-color: var(--pancake-primary-light);
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-bold);
+}

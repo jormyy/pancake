@@ -8,7 +8,7 @@ import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { a11yState, findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, textHosts } from '../../helpers/host-tree'
+import { a11yState, findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, testIdOf, textHosts } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({
     params: { id: 'player', playerHeader: undefined as string | undefined },
@@ -34,7 +34,6 @@ vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/components/ui', () => ({ Page: 'Page', FilterSelect: 'FilterSelect', BackButton: 'BackButton', usePageMetrics: () => ({ padX: 16, usableWidth: 370 }) }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
-vi.mock('@/components/ui/useEdgeFade', () => ({ useEdgeFade: () => ({}) }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))
 vi.mock('@/components/DropPlayerPickerModal', () => ({ DropPlayerPickerModal: () => null }))
@@ -178,7 +177,7 @@ it('pins the header and its action above the scroll and shows the last five game
     expect(scroll.findAllByType(PlayerHeader)).toHaveLength(0)
     expect(findAllByLabel(scroll, 'Claim Player A')).toHaveLength(0)
     expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
-    const rows = scroll.findAll(node => typeof node.props.testID === 'string' && node.props.testID.startsWith('game-log-row-'))
+    const rows = scroll.findAll(node => typeof node.type === 'string' && String(testIdOf(node) ?? '').startsWith('game-log-row-'))
     expect(rows).toHaveLength(5)
     expect(a11yState(findByLabel(screen!.root, 'Game log'))).toEqual({ expanded: false })
     await act(async () => press(findByLabel(screen!.root, 'Show all games')))
