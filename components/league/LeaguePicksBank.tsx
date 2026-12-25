@@ -415,7 +415,6 @@ export function PicksBankList({
         <ScrollView
             style={styles.picksBankScroll}
             contentContainerStyle={[styles.picksBankContent, styles.column, { paddingHorizontal: padX }]}
-            removeClippedSubviews={false}
         >
             <Card padding="none" elevated="none" style={styles.tableCard}>
             {ledgerHeader}

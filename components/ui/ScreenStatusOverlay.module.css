@@ -1,0 +1,11 @@
+/* Sits above the screen's content, inset from its sides; ignores the pointer while it holds no notice. */
+.overlay {
+    composes: view from './base.module.css';
+    position: absolute;
+    left: var(--pancake-space-lg);
+    right: var(--pancake-space-lg);
+    z-index: 900;
+}
+
+.overlayIdle { composes: overlay; pointer-events: none; }
+.notice { composes: view from './base.module.css'; min-height: var(--pancake-touch); background-color: var(--pancake-bg-screen); }
