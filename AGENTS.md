@@ -4,7 +4,7 @@ Follow these project rules for testing, verification, and releases. Where these 
 
 ## Merge Gate
 
-Run `npm run check:gate` before opening or updating a pull request (CI runs `npm run check:gate -- -- --install` in `.github/workflows/ci.yml`). It covers:
+Run `npm run check:gate` before opening or updating a pull request (CI splits these checks across parallel jobs in `.github/workflows/ci.yml`, filtering Edge and formal checks to touched dependencies on pull requests while running full coverage including historical `work-queue` replays on `main`). It covers:
 
 - `npm run check:quality` (ESLint, TypeScript typechecks across app/tests/e2e/live/core, Knip dead-code check, edge shared/inventory checks, DB function source checks, surface matrix, design system)
 - `npm run check:agent-docs` (validates `npm run` scripts and repository paths referenced in Markdown files)

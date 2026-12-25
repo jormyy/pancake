@@ -13,18 +13,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gate:
+  scope:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      edge: ${{ steps.plan.outputs.edge }}
+      formal: ${{ steps.plan.outputs.formal }}
+      formal_suites: ${{ steps.plan.outputs.formal_suites }}
+      formal_needs_java: ${{ steps.plan.outputs.formal_needs_java }}
+      work_queue_replays: ${{ steps.plan.outputs.work_queue_replays }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter: blob:none
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-node@v7
         with:
-          distribution: temurin
-          java-version: '25'
+          node-version: '26'
+      - id: plan
+        run: >-
+          node scripts/ci-scope.mjs
+          --event "${{ github.event_name }}"
+          --base "${{ github.event.pull_request.base.sha }}"
+          --head "${{ github.event.pull_request.head.sha }}"
+          --github-output "$GITHUB_OUTPUT"
+
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.7.14
@@ -32,17 +50,55 @@ jobs:
         with:
           node-version: '26'
           cache: npm
-      - uses: actions/cache@v6
-        with:
-          path: ~/.cache/pancake-formal
-          key: pancake-formal-${{ hashFiles('tools/formal/*/coverage.json') }}
       - run: npm ci
-      - run: npm run check:gate -- -- --install
+      - run: npm run check:quality
+      - run: npm run check:agent-docs
+      - run: npm run check:attestations
+      - run: npm run test:bench:profile
+      - run: npm run test:bench:oracle
+
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.7.14
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm run test
+
+  edge:
+    needs: scope
+    if: needs.scope.outputs.edge == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.7.14
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:edge-functions
+      - run: npm run test:pick-workers
 
   edge-runtime:
     # Runs Edge tests on the Deno that the hosted Supabase Edge Runtime ships (DENO_VERSION in
     # supabase/edge-runtime). The runtime strips types without checking them, so these run with
-    # --no-check; the gate job type-checks on a newer Deno.
+    # --no-check; the edge job type-checks on a newer Deno.
+    needs: scope
+    if: needs.scope.outputs.edge == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -51,3 +107,32 @@ jobs:
         with:
           deno-version: v2.1.4
       - run: npm run test:edge-runtime
+
+  formal:
+    needs: scope
+    if: needs.scope.outputs.formal == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: actions/setup-java@v6
+        if: needs.scope.outputs.formal_needs_java == 'true'
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/cache@v6
+        if: needs.scope.outputs.formal_needs_java == 'true'
+        with:
+          path: ~/.cache/pancake-formal
+          key: pancake-formal-${{ hashFiles('tools/formal/*/coverage.json') }}
+      - run: >-
+          npm run check:formal --
+          --install
+          --suites="${{ needs.scope.outputs.formal_suites }}"
+          ${{ needs.scope.outputs.work_queue_replays == 'true' && '--replays' || '' }}

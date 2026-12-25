@@ -2,7 +2,7 @@
 
 `WorkQueue.tla` models one dispatcher minute at a time: lease expiry, the stalled live-poll release, the running cap, claim order, the forecast-input slot gate, and the loop limit in `public.dispatch_work`. `extract.mjs` reads those rules from the SQL sources, so the model checks the code, not a copy of it.
 
-Run it with `npm run check:formal:work-queue`.
+Run the current-tree checks and unfenced control with `npm run check:formal:work-queue`, or add `-- --replays` to include all historical replays.
 
 ## Properties
 
@@ -16,6 +16,8 @@ Run it with `npm run check:formal:work-queue`.
 ## Replays
 
 Each historical run reads the claim rules at a past revision and must fail the invariant that its fix restored. When the exact pre-fix commit is not on `main`, a replay reads the nearest `main` revision and sets `mutate` to the rules that commit had. `unfenced-finish` removes the lease-token fence and must fail `NoItemRunsTwice`. A run that stops failing means the model no longer sees that mistake.
+
+Default runs skip the historical `rev` replays while still verifying revision reachability from `origin/main` and `syncCommit` freshness. Pass `--replays` (or `--run=<name>`) to execute historical replays; CI runs them on every push to `main` and on pull requests that edit `tools/formal/work-queue/`.
 
 ## Environment
 
