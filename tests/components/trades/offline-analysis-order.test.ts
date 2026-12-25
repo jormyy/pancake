@@ -27,7 +27,7 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/hooks/use-multi-team-trade-composer', () => ({ useMultiTeamTradeComposer: () => composer }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: request }))
+vi.mock('@/lib/shared/api', () => ({ apiReadPost: request }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/league-changes', () => ({ deferLeagueRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), listenForLeagueChanges: () => () => {} }))

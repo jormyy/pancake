@@ -150,7 +150,6 @@ beforeEach(async () => {
     mocks.apiPost.mockImplementation(async (path: string, body: { endpoint?: string }, options?: { beforeSend?: () => Promise<void> }) => {
         await options?.beforeSend?.()
         calls.push(path)
-        if (path === '/profile/web-push/config') return { ok: true, publicKey: PUBLIC_KEY }
         if (path === '/profile/web-push/unsubscribe') {
             server.delete(body.endpoint ?? '')
             serverKeys.delete(body.endpoint ?? '')
@@ -162,7 +161,11 @@ beforeEach(async () => {
         }
         return { ok: true, applied: true, generation: (authorities.get(body.endpoint ?? '')?.generation ?? 0) + 1, revocationCredential: 'B'.repeat(43) }
     })
-    mocks.apiReadPost.mockImplementation(async (_path: string, body: { endpoint?: string; p256dh?: string; auth?: string }) => {
+    mocks.apiReadPost.mockImplementation(async (path: string, body: { endpoint?: string; p256dh?: string; auth?: string }) => {
+        if (path === '/profile/web-push/config') {
+            calls.push(path)
+            return { ok: true, publicKey: PUBLIC_KEY }
+        }
         const stored = serverKeys.get(body.endpoint ?? '')
         return {
             ok: true,
@@ -234,7 +237,7 @@ describe('web push client', () => {
     })
 
     it('reports unavailable when the server has no VAPID key', async () => {
-        mocks.apiPost.mockImplementation(async () => ({ ok: true, publicKey: null }))
+        mocks.apiReadPost.mockImplementation(async () => ({ ok: true, publicKey: null }))
         const { getWebPushStatus } = await load()
         await expect(getWebPushStatus()).resolves.toBe('unavailable')
     })
@@ -486,7 +489,9 @@ describe('web push ownership admission', () => {
 
     it('never reports on when the server still lacks the registration', async () => {
         permission = 'granted'
-        mocks.apiReadPost.mockResolvedValue({ ok: true, registered: false })
+        const normal = mocks.apiReadPost.getMockImplementation()!
+        mocks.apiReadPost.mockImplementation(async (...args: Parameters<typeof mocks.apiReadPost>) =>
+            args[0] === '/profile/web-push/status' ? { ok: true, registered: false } : normal(...args))
         const { enableWebPush } = await load()
         await expect(enableWebPush()).rejects.toThrow('did not keep')
     })

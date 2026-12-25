@@ -10,7 +10,7 @@ import { setSessionOwner } from '@/lib/session-cache-registry'
 const mocks = vi.hoisted(() => ({
     getLineupSlots: vi.fn(), getLeagueMembers: vi.fn(), getLeaguePlayoffCalendar: vi.fn(), fetchUserLeagues: vi.fn(),
     updateLeagueConfiguration: vi.fn(), deleteLeague: vi.fn(),
-    adjustFaabBalance: vi.fn(), overrideWeeklyAddCount: vi.fn(), apiPost: vi.fn(),
+    adjustFaabBalance: vi.fn(), overrideWeeklyAddCount: vi.fn(), apiPost: vi.fn(), apiReadPost: vi.fn(),
     showAlert: vi.fn(), showSuccess: vi.fn(), confirmAction: vi.fn(),
     focused: true, visible: true, online: true,
 }))
@@ -26,7 +26,7 @@ vi.mock('@/lib/league', () => ({
     adjustFaabBalance: mocks.adjustFaabBalance,
     overrideWeeklyAddCount: mocks.overrideWeeklyAddCount,
 }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost }))
+vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/rookieDraft', () => ({ advanceSeason: vi.fn() }))
 vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: vi.fn() }))
 vi.mock('@/lib/shared/week', () => ({ invalidateWeekNumberCache: vi.fn() }))
