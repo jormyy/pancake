@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { LINEUP_SLOT_TYPES } from '@pancake/core'
 import type { LeagueInfo } from '@/types/app'
 import { fetchUserLeagues, getLeagueMembers, getLeaguePlayoffCalendar, getLineupSlots, updateLeagueConfiguration } from '@/lib/league'
-import { apiPost } from '@/lib/shared/api'
+import { apiReadPost } from '@/lib/shared/api'
 import { showAlert } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
 import { COMMISSIONER_SCORING_FIELDS } from '@/lib/commissioner-settings-fields'
@@ -235,7 +235,7 @@ export function useCommissionerSettingsResource({
             if (!await revalidateAuthority() || !ownsMutation()) return
             if (Object.keys(change.updates).some(key => key.startsWith('playoff_'))) {
                 if (playoffFitPreview.status !== 'fit') throw new Error(playoffFitMessage)
-                const fit = await apiPost<ReturnType<typeof playoffFit>>('/league/playoff-fit', {
+                const fit = await apiReadPost<ReturnType<typeof playoffFit>>('/league/playoff-fit', {
                     leagueId: league.id, start: Number(submittedDraft.playoffWeek), rounds: submittedDraft.playoffRoundWeeks.map(Number),
                 })
                 if (fit.status !== 'fit') throw new Error('Playoffs no longer fit the published calendar. Reload settings.')

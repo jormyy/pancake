@@ -8,6 +8,7 @@ import { useCommissionerOverrides } from '@/hooks/use-commissioner-overrides'
 
 const mocks = vi.hoisted(() => ({
     apiPost: vi.fn(),
+    apiReadPost: vi.fn(),
     fetchUserLeagues: vi.fn(),
     getLeagueMembers: vi.fn(),
     getLeaguePlayoffCalendar: vi.fn(),
@@ -30,7 +31,7 @@ vi.mock('@/lib/league', () => ({
     overrideWeeklyAddCount: mocks.overrideWeeklyAddCount,
     updateLeagueConfiguration: mocks.updateLeagueConfiguration,
 }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost }))
+vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/rookieDraft', () => ({ advanceSeason: vi.fn() }))
 vi.mock('@/lib/shared/season', () => ({ invalidateSeasonCache: vi.fn() }))
 vi.mock('@/lib/shared/week', () => ({ invalidateWeekNumberCache: vi.fn() }))
@@ -100,16 +101,19 @@ describe('commissioner settings resource', () => {
         expect(latest.playoffFitStatus).toBe('does-not-fit')
         expect(latest.playoffFitMessage).toContain('Last available: week 24')
         await act(async () => { await latest.save() })
+        expect(mocks.apiReadPost).not.toHaveBeenCalled()
         expect(mocks.apiPost).not.toHaveBeenCalled()
         expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
         await act(async () => { latest.updateField('playoffWeek', '23') })
         expect(latest.playoffFitStatus).toBe('fit')
-        mocks.apiPost.mockResolvedValue({ status: 'does-not-fit', lastAvailableWeek: 23, requiredWeeks: 2, endWeek: 24 })
+        mocks.apiReadPost.mockResolvedValue({ status: 'does-not-fit', lastAvailableWeek: 23, requiredWeeks: 2, endWeek: 24 })
         await act(async () => { await latest.save() })
-        expect(mocks.apiPost).toHaveBeenCalledWith('/league/playoff-fit', { leagueId: 'fit', start: 23, rounds: [1, 1] })
+        expect(mocks.apiReadPost).toHaveBeenCalledWith('/league/playoff-fit', { leagueId: 'fit', start: 23, rounds: [1, 1] })
+        expect(mocks.apiPost).not.toHaveBeenCalled()
         expect(mocks.updateLeagueConfiguration).not.toHaveBeenCalled()
-        mocks.apiPost.mockResolvedValue({ status: 'fit', lastAvailableWeek: 24, requiredWeeks: 2, endWeek: 24 })
+        mocks.apiReadPost.mockResolvedValue({ status: 'fit', lastAvailableWeek: 24, requiredWeeks: 2, endWeek: 24 })
         await act(async () => { await latest.save() })
+        expect(mocks.apiPost).not.toHaveBeenCalled()
         expect(mocks.updateLeagueConfiguration).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })

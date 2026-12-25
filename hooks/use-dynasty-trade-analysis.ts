@@ -1,4 +1,4 @@
-import { apiPost } from '@/lib/shared/api'
+import { apiReadPost } from '@/lib/shared/api'
 import { sessionOwner } from '@/lib/session-cache-registry'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DynastyTradeAnalysis } from '@pancake/core'
@@ -80,8 +80,8 @@ export function useDynastyTradeAnalysis(input: Input): {
         const timer = setTimeout(() => {
             const body = { leagueId: input.leagueId, memberId: input.memberId }
             const requested = (input.tradeId
-                ? apiPost<{ revaluation: TradeRevaluation }>(`/trades/${input.tradeId}/revalue`, body, { expectedUserId: sessionOwner() ?? undefined }).then(response => response.revaluation)
-                : apiPost<{ quote: TradeEstimateQuote }>('/trades/estimate', { ...body, items: itemsRef.current }, { expectedUserId: sessionOwner() ?? undefined }).then(response => response.quote)
+                ? apiReadPost<{ revaluation: TradeRevaluation }>(`/trades/${input.tradeId}/revalue`, body, { expectedUserId: sessionOwner() ?? undefined }).then(response => response.revaluation)
+                : apiReadPost<{ quote: TradeEstimateQuote }>('/trades/estimate', { ...body, items: itemsRef.current }, { expectedUserId: sessionOwner() ?? undefined }).then(response => response.quote)
             ).then(value => {
                 if (!value) throw new Error('Trade estimate unavailable. Try again after the next update.')
                 if (Date.parse(value.expiresAt) <= Date.now()) throw new Error('Trade estimate expired. Try again.')

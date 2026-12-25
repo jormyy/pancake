@@ -63,7 +63,7 @@ function sameKey(subscription: PushSubscription, publicKey: string): boolean {
 }
 
 export function getWebPushPublicKey(): Promise<string | null> {
-    publicKeyRequest ??= apiPost<{ publicKey: string | null }>('/profile/web-push/config', {})
+    publicKeyRequest ??= apiReadPost<{ publicKey: string | null }>('/profile/web-push/config', {})
         .then((result) => result.publicKey)
         .catch((error) => {
             publicKeyRequest = null

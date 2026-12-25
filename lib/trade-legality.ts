@@ -1,4 +1,4 @@
-import { apiPost } from '@/lib/shared/api'
+import { apiReadPost } from '@/lib/shared/api'
 import type { MultiTeamTradeItemPayload, TradeRosterPlan, TradeRosterPreview } from '@/lib/trades'
 
 export type TradeLegalityReason = {
@@ -25,6 +25,6 @@ export async function previewTradeLegality(input: {
     plans?: Record<string, TradeRosterPlan>
     tradeId?: string
 }): Promise<TradeRosterPreview[]> {
-    const result = await apiPost<{ teams: TradeRosterPreview[] }>('/trades/legality', input)
+    const result = await apiReadPost<{ teams: TradeRosterPreview[] }>('/trades/legality', input)
     return result.teams
 }

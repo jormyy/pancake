@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
     requestTradeEstimate: vi.fn(),
 }))
 
-vi.mock('@/lib/shared/api', () => ({ apiPost: (path: string, body: unknown) => mocks.requestTradeEstimate(path, body).then((quote: unknown) => ({ quote })) }))
+vi.mock('@/lib/shared/api', () => ({ apiReadPost: (path: string, body: unknown) => mocks.requestTradeEstimate(path, body).then((quote: unknown) => ({ quote })) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
 vi.mock('@/lib/league-changes', () => ({ deferLeagueRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), listenForLeagueChanges: () => () => {} }))
