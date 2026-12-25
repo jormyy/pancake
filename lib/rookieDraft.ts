@@ -2,7 +2,7 @@ import type { DraftYear } from '@/lib/picks'
 import { validateRookieTimerSeconds } from '@/lib/draft-options'
 import { supabase } from '@/lib/supabase'
 import { RealtimeChannel } from '@supabase/supabase-js'
-import { apiPost as sharedApiPost } from '@/lib/shared/api'
+import { apiPost as sharedApiPost, apiReadPost as sharedApiReadPost } from '@/lib/shared/api'
 import type { RookieTimerExpiryBehavior } from '@/lib/draft'
 import { subscribeToTableChanges, unsubscribeFromTableChanges } from '@/lib/realtime'
 
@@ -151,7 +151,7 @@ export type RookieStartWarning = {
 }
 
 export async function getRookieStartWarning(leagueId: string, options: RookieDraftStartOptions = {}) {
-    const result = await sharedApiPost<{ warning: RookieStartWarning }>('/draft/rookie-start-warning', {
+    const result = await sharedApiReadPost<{ warning: RookieStartWarning }>('/draft/rookie-start-warning', {
         leagueId,
         timerSeconds: validateRookieTimerSeconds(options.timerSeconds ?? 60),
         rounds: options.rounds ?? 3,

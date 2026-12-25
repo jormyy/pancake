@@ -10,7 +10,7 @@ import { draftStartChange } from '../helpers/league-change-fixtures'
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), revalue: vi.fn(), view: vi.fn(), change: null as null | ((value: { topic: string; changes?: { topic: string }[] }) => void),
     delay: false, pendingRefresh: null as null | (() => void) }))
-vi.mock('@/lib/shared/api', () => ({ apiPost: (path: string, body: unknown) => { mocks.view(path, body); return path.endsWith('/revalue') ? mocks.revalue(body).then((revaluation: TradeEstimateQuote) => ({ revaluation })) : mocks.request(body).then((quote: TradeEstimateQuote) => ({ quote })) } }))
+vi.mock('@/lib/shared/api', () => ({ apiReadPost: (path: string, body: unknown) => { mocks.view(path, body); return path.endsWith('/revalue') ? mocks.revalue(body).then((revaluation: TradeEstimateQuote) => ({ revaluation })) : mocks.request(body).then((quote: TradeEstimateQuote) => ({ quote })) } }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/contexts/panel-activity', () => ({ usePanelActivity: () => true }))
