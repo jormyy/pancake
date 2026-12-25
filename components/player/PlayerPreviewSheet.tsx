@@ -1,18 +1,17 @@
 import { LockedActionExplanation } from '@/components/roster/LockedAssetNotice'
-import { rosterActionDisabledStyle } from '@/components/roster/RosterItems'
 import type { AssetLock } from '@/lib/locked-assets'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import type { ComponentProps } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { Sheet } from '@/components/ui/Sheet'
-import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './PlayerPreviewSheet.module.css'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import type { RosterAverage } from '@/lib/roster-stats'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
-type PressableState = { hovered?: boolean; pressed?: boolean }
 
 export type RosterSheetAction = {
     key: string
@@ -74,96 +73,46 @@ export function PlayerPreviewSheet({
     return (
         <Sheet visible={player != null} onClose={onClose} title={player?.name ?? 'Player'}>
             {player ? (
-                <View style={styles.body}>
-                    <View style={styles.identity}>
+                <div className={styles.body}>
+                    <div className={styles.identity}>
                         <PlayerRowContent locks={locks} name={player.name} nbaId={player.nbaId} team={player.team} positions={player.positions}
                             birthdate={player.birthdate} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} onTaxi={player.onTaxi}
                             stats={`${formatAvgPoints(avgFpts ?? 0)} FP · ${formatStat(stats?.avg_minutes_played ?? 0)} mins${status ? ` · ${status}` : ''}`} />
-                    </View>
-                    <View style={styles.statGrid}>
+                    </div>
+                    <div className={styles.statGrid}>
                         {statCells(avgFpts, stats).map(([label, value]) => (
-                            <View key={label} style={styles.statCell}>
-                                <Text style={[styles.statValue, label === 'FP' && styles.statValueStrong]}>{value}</Text>
-                                <Text style={styles.statLabel}>{label}</Text>
-                            </View>
+                            <div key={label} className={styles.statCell}>
+                                <span className={cx(styles.statValue, label === 'FP' && styles.statValueStrong)}>{value}</span>
+                                <span className={styles.statLabel}>{label}</span>
+                            </div>
                         ))}
-                    </View>
+                    </div>
 
-                    <View style={styles.actions}>
-                        {actions.map((action, index) => (
-                            <LockedActionExplanation key={action.key} locks={action.key === 'page' ? [] : locks} label={action.label}>
-                            <Pressable
-                                onPress={action.onPress}
-                                disabled={action.disabled || locks.length > 0 && action.key !== 'page'}
-                                accessibilityState={{ disabled: action.disabled || locks.length > 0 && action.key !== 'page' }}
-                                accessibilityRole="button"
-                                accessibilityLabel={action.accessibilityLabel ?? action.label}
-                                style={({ hovered, pressed }: PressableState) => [
-                                    styles.action,
-                                    (action.disabled || locks.length > 0 && action.key !== 'page') && rosterActionDisabledStyle,
-                                    index < actions.length - 1 && styles.actionDivider,
-                                    hovered && styles.actionHover,
-                                    pressed && styles.actionPressed,
-                                ]}
+                    <div className={styles.actions}>
+                        {actions.map((action, index) => {
+                            const disabled = action.disabled || locks.length > 0 && action.key !== 'page'
+                            return <LockedActionExplanation key={action.key} locks={action.key === 'page' ? [] : locks} label={action.label}>
+                            <button
+                                type="button"
+                                onClick={action.onPress}
+                                disabled={disabled}
+                                aria-label={action.accessibilityLabel ?? action.label}
+                                className={cx(styles.action, disabled && styles.actionDisabled, index < actions.length - 1 && styles.actionDivider)}
                             >
                                 <MaterialIcons
                                     name={action.icon}
                                     size={controlSize.icon.md}
                                     color={action.tone === 'danger' ? colors.dangerDark : colors.textSecondary}
                                 />
-                                <Text style={[styles.actionLabel, action.tone === 'danger' && styles.actionLabelDanger]}>
+                                <span className={cx(styles.actionLabel, action.tone === 'danger' && styles.actionLabelDanger)}>
                                     {action.label}
-                                </Text>
+                                </span>
                                 <MaterialIcons name="chevron-right" size={controlSize.icon.md} color={colors.textPlaceholder} />
-                            </Pressable></LockedActionExplanation>
-                        ))}
-                    </View>
-                </View>
+                            </button></LockedActionExplanation>
+                        })}
+                    </div>
+                </div>
             ) : null}
         </Sheet>
     )
 }
-
-const styles = StyleSheet.create({
-    body: { gap: spacing.lg },
-    identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-    statGrid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        overflow: 'hidden',
-    },
-    statCell: {
-        width: '20%',
-        paddingVertical: spacing.sm,
-        alignItems: 'center',
-        gap: spacing.xxs,
-        borderColor: colors.separator,
-        borderRightWidth: 1,
-        borderBottomWidth: 1,
-    },
-    statValue: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary, fontVariant: ['tabular-nums'] as const },
-    statValueStrong: { color: colors.primaryDark },
-    statLabel: { ...textStyles.tableHeader },
-    actions: {
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        overflow: 'hidden',
-    },
-    action: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        minHeight: controlSize.button.md.height,
-        paddingHorizontal: spacing.lg,
-        backgroundColor: colors.bgCard,
-    },
-    actionDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
-    actionHover: { backgroundColor: colors.bgSubtle },
-    actionPressed: { backgroundColor: colors.bgMuted },
-    actionLabel: { ...typeScale.row, flex: 1, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    actionLabelDanger: { color: colors.dangerDark },
-})

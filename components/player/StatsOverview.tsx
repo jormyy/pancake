@@ -1,8 +1,8 @@
 import { formatAvgPoints } from '@/lib/format-points'
 import { StatCell } from '@/components/ui/StatCell'
 import type { ReactNode } from 'react'
-import { View, Text, StyleSheet } from 'react-native'
-import { colors, controlSize, radii, spacing, textStyles } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './StatsOverview.module.css'
 import type { PlayerSeasonAverages } from '@/lib/players'
 
 type Props = {
@@ -34,49 +34,24 @@ export function StatsOverview({ averages, seasonYear, avgFantasyPoints = null, c
     ].filter((cell): cell is { label: string; value: string; lead?: boolean } => cell != null)
     const basis = `${100 / columns}%` as `${number}%`
     return (
-        <View style={styles.section} aria-busy={loading}>
+        <div className={styles.section} aria-busy={loading}>
             {embedded ? null : (
-                <View style={styles.heading}>
-                    <View style={styles.headingCopy}>
-                    <Text style={textStyles.sectionLabel} role="heading" aria-level={2} numberOfLines={1}>{seasonControl ? 'Season averages' : `${seasonYear - 1}–${String(seasonYear).slice(2)} averages`}{includesLive ? ' · Live' : ''}</Text>
-                    </View>
+                <div className={styles.heading}>
+                    <div className={styles.headingCopy}>
+                    <span className={styles.title} role="heading" aria-level={2}>{seasonControl ? 'Season averages' : `${seasonYear - 1}–${String(seasonYear).slice(2)} averages`}{includesLive ? ' · Live' : ''}</span>
+                    </div>
                     {actions}
                     {seasonControl}
-                </View>
+                </div>
             )}
-            <View style={[styles.grid, embedded && styles.gridEmbedded]}>
+            <div className={cx(styles.grid, embedded && styles.gridEmbedded)}>
                 {cells.map(({ label, value, lead }) => (
-                    <View key={label} style={[styles.cell, { flexBasis: basis, maxWidth: basis }]} accessible accessibilityLabel={`${value} ${label === 'FP/G' ? 'fantasy points per game' : label}`}>
+                    <div key={label} className={styles.cell} style={{ flexBasis: basis, maxWidth: basis }} aria-label={`${value} ${label === 'FP/G' ? 'fantasy points per game' : label}`}>
                         <StatCell variant="summary" value={value} highlight={lead} />
-                        <Text style={[styles.cellLabel, lead && styles.cellLabelLead]}>{label}</Text>
-                    </View>
+                        <span className={cx(styles.cellLabel, lead && styles.cellLabelLead)}>{label}</span>
+                    </div>
                 ))}
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    section: { gap: spacing.sm },
-    headingCopy: { flex: 1, minWidth: 0 },
-    heading: { minHeight: controlSize.minTouch, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: spacing.sm },
-    grid: {
-        flexDirection: 'row',
-        flexWrap: 'wrap',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgCard,
-        overflow: 'hidden',
-        paddingVertical: spacing.xs,
-    },
-    gridEmbedded: { borderWidth: 0, borderRadius: radii.none, backgroundColor: colors.transparent },
-    cell: {
-        alignItems: 'center',
-        paddingVertical: spacing.sm,
-        gap: spacing.xxs,
-    },
-    cellLabel: { ...textStyles.tableHeader },
-    cellLabelLead: { color: colors.primaryDark },
-})

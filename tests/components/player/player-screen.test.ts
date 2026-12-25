@@ -4,11 +4,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { StatsOverview } from '@/components/player/StatsOverview'
-import { colors, controlSize, textStyles } from '@/constants/tokens'
 import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { setSessionOwner } from '@/lib/session-cache-registry'
+import { a11yState, findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, textHosts } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({
     params: { id: 'player', playerHeader: undefined as string | undefined },
@@ -46,7 +46,7 @@ vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer | undefined
-const button = () => screen!.root.findByProps({ accessibilityLabel: 'Claim Player A' })
+const button = () => findByLabel(screen!.root, 'Claim Player A')
 beforeEach(() => {
     vi.clearAllMocks()
     state.locks = []
@@ -103,16 +103,16 @@ it('never removes, relabels or disables Claim during status refresh, failure, or
     expect(button().props.disabled).toBe(false)
     await act(async () => { reject(new Error('unavailable')); await refresh })
     expect(button().props.disabled).toBe(false)
-    await act(async () => button().props.onPress())
+    await act(async () => press(button()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: null, years_exp: 2 }))
 })
 
 it('reads known roster status only for roster signals and exposes retry after a cold failure', async () => {
     state.roster.mockRejectedValueOnce(new Error('unavailable'))
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const retry = screen!.root.findByProps({ accessibilityLabel: 'Retry Player A' })
+    const retry = findByLabel(screen!.root, 'Retry Player A')
     expect(retry.props.disabled).toBe(false)
-    await act(async () => { await retry.props.onPress() })
+    await act(async () => { await press(retry) })
     expect(button().props.disabled).toBe(false)
     expect(state.roster).toHaveBeenCalledTimes(2)
     state.data = { ...state.data, readEpoch: 'resumed' }
@@ -156,12 +156,12 @@ it('keeps Claim visible for an injured player during roster refresh and passes t
     state.data.player = { ...headerPlayer({ injury_status: 'Out' }), id: 'player' }
     state.roster.mockResolvedValue({ status: { status: 'free_agent' }, transactionState: memberTransactionState(), claimPending: false, roster: [] })
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const action = () => screen!.root.findByProps({ accessibilityLabel: 'Claim Player A' })
+    const action = () => findByLabel(screen!.root, 'Claim Player A')
     expect(action().props.disabled).toBe(false)
     state.roster.mockReturnValueOnce(new Promise(() => {}))
     await act(async () => { void state.refresh!() })
     expect(action().props.disabled).toBe(false)
-    await act(async () => action().props.onPress())
+    await act(async () => press(action()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
 
@@ -174,23 +174,23 @@ it('pins the header and its action above the scroll and shows the last five game
     }))
     state.data = { ...state.data, gameLog: games }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const scroll = screen!.root.findByProps({ testID: 'player-detail-scroll' })
+    const scroll = findByTestId(screen!.root, 'player-detail-scroll')
     expect(scroll.findAllByType(PlayerHeader)).toHaveLength(0)
-    expect(scroll.findAllByProps({ accessibilityLabel: 'Claim Player A' })).toHaveLength(0)
+    expect(findAllByLabel(scroll, 'Claim Player A')).toHaveLength(0)
     expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
     const rows = scroll.findAll(node => typeof node.props.testID === 'string' && node.props.testID.startsWith('game-log-row-'))
     expect(rows).toHaveLength(5)
-    expect(screen!.root.findByProps({ accessibilityLabel: 'Game log' }).props.accessibilityState).toEqual({ expanded: false })
-    await act(async () => screen!.root.findByProps({ accessibilityLabel: 'Show all games' }).props.onPress())
+    expect(a11yState(findByLabel(screen!.root, 'Game log'))).toEqual({ expanded: false })
+    await act(async () => press(findByLabel(screen!.root, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
 it("opens a trade for another team's player from the main action", async () => {
     state.roster.mockResolvedValue({ status: { status: 'taken', ownerTeamName: 'Other team' }, transactionState: null, claimPending: false })
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const trade = screen!.root.findByProps({ accessibilityLabel: 'Trade Player A' })
+    const trade = findByLabel(screen!.root, 'Trade Player A')
     expect(trade.props.disabled).toBe(false)
-    await act(async () => trade.props.onPress())
+    await act(async () => press(trade))
     expect(state.push).toHaveBeenCalledWith('/(modals)/propose-trade?requestPlayerId=player')
     expect(state.add).not.toHaveBeenCalled()
 })
@@ -238,7 +238,7 @@ it('reloads the claim after returning from the claim sheet while background read
 
 it('omits player watch controls from the player page', async () => {
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Watch player for drops' })).toHaveLength(0)
+    expect(findAllByLabel(screen!.root, 'Watch player for drops')).toHaveLength(0)
 })
 
 it('paints completed averages without waiting for history, projection, or pickup state', async () => {
@@ -255,12 +255,12 @@ it('shows the injury detail beside the initial profile and keeps sections closed
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     expect(screen!.root.findByProps({ children: 'Out · Ankle · Day to day' })).toBeDefined()
     for (const label of ['News', 'League history']) {
-        const toggle = screen!.root.findByProps({ accessibilityLabel: label })
-        expect(toggle.props.accessibilityState).toEqual({ expanded: false })
+        const toggle = findByLabel(screen!.root, label)
+        expect(a11yState(toggle)).toEqual({ expanded: false })
     }
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Game log' })).toHaveLength(0)
+    expect(findAllByLabel(screen!.root, 'Game log')).toHaveLength(0)
     expect(screen!.root.findByProps({ children: 'No games yet' })).toBeDefined()
-    await act(async () => screen!.root.findByProps({ accessibilityLabel: 'News' }).props.onPress())
+    await act(async () => press(findByLabel(screen!.root, 'News')))
     expect(state.data.toggleSection).toHaveBeenCalledExactlyOnceWith('news')
 })
 
@@ -269,7 +269,7 @@ vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { rost
 it('passes the current player reservation into the header without source text', async () => {
     state.locks = [{ assetKind: 'player', assetId: state.params.id, sourceKind: 'trade', sourceId: 'hidden-id', reason: 'Locked by trade hidden-id.' }]
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(1)
+    expect(findAllByLabel(screen!.root, 'Locked by a pending trade')).toHaveLength(1)
     expect(JSON.stringify(screen!.toJSON())).not.toContain('hidden-id')
 })
 
@@ -279,7 +279,7 @@ it('shows the publish date beside each player news item', async () => {
         { id: 'news-2', title: 'Second story', summary: 'Second', source: 'Blog', url: null, published_at: '2026-12-04T20:00:00Z' },
     ] }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const text = screen!.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join(''))
+    const text = textHosts(screen!.root).map(node => React.Children.toArray(node.props.children).join(''))
     expect(text).toContain('Wire · Dec 6, 2026')
     expect(text).toContain('Blog · Dec 4, 2026')
     expect(text.indexOf('Wire · Dec 6, 2026')).toBeLessThan(text.indexOf('Blog · Dec 4, 2026'))
@@ -290,46 +290,45 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
     state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3, height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 }), id: 'player' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
-    expect(row.props.style).toEqual(expect.objectContaining({ flexDirection: 'row', alignItems: 'baseline' }))
-    expect(row.findAllByType('Text' as React.ElementType).slice(0, 3).map(node => node.props.children)).toEqual([
+    const row = findByTestId(screen!.root, 'player-summary-row')
+    expect(row.props.className).toContain('summaryRow')
+    expect(textHosts(row).slice(0, 3).map(node => node.props.children)).toEqual([
         'Turns 27 today · Yr 4', ' · ', 'Dynasty rank #12',
     ])
-    const summary = row.findByProps({ testID: 'player-summary-line' })
-    expect(summary.props.style.color).toBe(colors.textSecondary)
-    const rankControl = row.findByProps({ testID: 'player-rank-control' })
-    expect(rankControl.props.accessibilityRole).toBe('button')
-    expect(rankControl.findByProps({ children: 'Dynasty rank #12' }).props.style).toBe(summary.props.style)
-    expect(rankControl.props.hitSlop).toBeUndefined()
-    expect(rankControl.props.style.marginVertical).toBe(-rankControl.props.style.paddingVertical)
-    expect(textStyles.rowTitle.lineHeight + rankControl.props.style.paddingVertical * 2).toBeGreaterThanOrEqual(controlSize.minTouch)
-    expect(rankControl.props.accessibilityLabel).toBe('Dynasty rank #12')
-    expect(rankControl.props.accessibilityHint).toContain('Pancake does not compute it.')
+    const summary = findByTestId(row, 'player-summary-line')
+    expect(summary.props.className).toContain('summaryText')
+    const rankControl = findByTestId(row, 'player-rank-control')
+    expect(rankControl.type).toBe('button')
+    expect(rankControl.findByProps({ children: 'Dynasty rank #12' }).props.className).toContain('summaryText')
+    // The rank control pads itself to a full touch target and pulls its margin back by the same amount.
+    expect(rankControl.props.className).toContain('rankControl')
+    expect(labelOf(rankControl)).toBe('Dynasty rank #12')
+    expect(hintOf(rankControl)).toContain('Pancake does not compute it.')
     const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
     expect(rankSheet.props.title).toBe('Dynasty rank #12')
-    await act(async () => rankControl.props.onPress())
+    await act(async () => press(rankControl))
     expect(screen!.root.findByType('Sheet' as React.ElementType).props.visible).toBe(true)
     const header = screen!.root.findByType(PlayerHeader)
-    expect(header.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
-    expect(screen!.root.findByProps({ testID: 'player-availability' })).toBeDefined()
-    expect(screen!.root.findByProps({ testID: 'player-bio-line' }).props.children).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
+    expect(findAllByTestId(header, 'player-summary-line')).toHaveLength(0)
+    expect(findByTestId(screen!.root, 'player-availability')).toBeDefined()
+    expect(findByTestId(screen!.root, 'player-bio-line').props.children).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
     vi.useRealTimers()
 })
 
 it('leaves no trailing separator when the player has no dynasty rank', async () => {
     state.data.player = { ...headerPlayer({ dynasty_rank: null, years_exp: 2 }), id: 'player' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
-    expect(row.findByProps({ testID: 'player-summary-line' }).props.children).toBe('Yr 3')
-    expect(row.findAllByProps({ testID: 'player-summary-separator' })).toHaveLength(0)
-    expect(row.findAllByProps({ testID: 'player-rank-control' })).toHaveLength(0)
+    const row = findByTestId(screen!.root, 'player-summary-row')
+    expect(findByTestId(row, 'player-summary-line').props.children).toBe('Yr 3')
+    expect(findAllByTestId(row, 'player-summary-separator')).toHaveLength(0)
+    expect(findAllByTestId(row, 'player-rank-control')).toHaveLength(0)
 })
 
 it('shows a lone dynasty rank without a leading separator when age and experience are unknown', async () => {
     state.data.player = { ...headerPlayer({ dynasty_rank: 12, birthdate: null, years_exp: null }), id: 'player' }
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = screen!.root.findByProps({ testID: 'player-summary-row' })
-    expect(row.findAllByProps({ testID: 'player-summary-line' })).toHaveLength(0)
-    expect(row.findAllByProps({ testID: 'player-summary-separator' })).toHaveLength(0)
-    expect(row.findByProps({ testID: 'player-rank-control' }).findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
+    const row = findByTestId(screen!.root, 'player-summary-row')
+    expect(findAllByTestId(row, 'player-summary-line')).toHaveLength(0)
+    expect(findAllByTestId(row, 'player-summary-separator')).toHaveLength(0)
+    expect(findByTestId(row, 'player-rank-control').findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
 })

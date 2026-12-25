@@ -6,7 +6,7 @@ import { RosterPlayerSheet } from '@/components/roster/RosterPlayerSheet'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '../helpers/fixtures'
-import { labelOf, press, pressables } from '../helpers/host-tree'
+import { findAllByLabel, findByLabel, labelOf, press, pressables, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
 let screen: ReactTestRenderer
@@ -19,10 +19,10 @@ it('activates taxi through the drop workflow and keeps IR and taxi copy distinct
     const drop = vi.fn()
     const props = { visible: true, ineligibleIR: [taxi], activeRoster: [active], rosterSize: 1, pendingPlayerName: 'New player', onActivate: vi.fn(), onDropAndActivate: drop, onCancel: vi.fn() }
     await act(async () => { screen = create(React.createElement(IRResolutionModal, props)) })
-    await act(async () => screen.root.findByProps({ accessibilityLabel: `Activate ${taxi.players.display_name}` }).props.onPress())
+    await act(async () => press(findByLabel(screen.root, `Activate ${taxi.players.display_name}`)))
     expect(JSON.stringify(screen.toJSON())).toContain('taxi')
     expect(JSON.stringify(screen.toJSON())).not.toContain('from IR')
-    await act(async () => screen.root.findByProps({ accessibilityLabel: `Drop ${active.players.display_name}` }).props.onPress())
+    await act(async () => press(findByLabel(screen.root, `Drop ${active.players.display_name}`)))
     expect(drop).toHaveBeenCalledWith(active, taxi)
 })
 
@@ -35,16 +35,16 @@ it('offers direct Drop and Move to IR fixes for taxi and active overflow togethe
         onActivate: vi.fn(), onDropAndActivate: vi.fn(), onDrop: drop, onMoveToIR: move, onCancel: vi.fn(),
     })) })
     expect(JSON.stringify(screen.toJSON())).toContain('over the limit')
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: `Move ${taxi.players.display_name} to IR` })[0].props.onPress())
+    await act(async () => press(findAllByLabel(screen.root, `Move ${taxi.players.display_name} to IR`)[0]))
     expect(move).toHaveBeenCalledWith(taxi)
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: `Drop ${active.players.display_name}` })[0].props.onPress())
+    await act(async () => press(findAllByLabel(screen.root, `Drop ${active.players.display_name}`)[0]))
     expect(drop).toHaveBeenCalledWith(active)
 })
 
 it('puts taxi before drop choices and includes Add only with active room', async () => {
     const props = { visible: true, title: 'Add', roster: [rosterPlayer()], dropping: null, onDrop: vi.fn(), onAddToTaxi: vi.fn(), onAdd: vi.fn(), onCancel: vi.fn() }
     await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
-    const actions = () => pressables(screen.root).map(node => labelOf(node) ?? node.findAllByType('Text' as React.ElementType).map(text => text.props.children).join(''))
+    const actions = () => pressables(screen.root).map(node => labelOf(node) ?? textHosts(node).map(text => text.props.children).join(''))
     expect(actions()).toEqual(['Add', 'Add to taxi', 'Drop Player A'])
     await act(async () => screen.update(React.createElement(DropPlayerPickerModal, { ...props, onAdd: undefined })))
     expect(actions()).toEqual(['Add to taxi', 'Drop Player A'])
@@ -56,7 +56,7 @@ it.each([true, false])('describes the add destination accurately with active roo
         visible: true, title: 'Add Player B', roster: [rosterPlayer()], dropping: null,
         onDrop: vi.fn(), onAdd: canAddActive ? add : undefined, onAddToTaxi: taxi, onCancel: vi.fn(),
     })) })
-    const text = screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const text = textHosts(screen.root).map(node => node.props.children)
     expect(text).toContain(canAddActive ? 'Choose where to add this player.' : 'Roster full')
     if (canAddActive) expect(text).not.toContain('Roster full')
     await act(async () => press(pressables(screen.root).find(node => labelOf(node) === 'Add to taxi')!))
@@ -79,8 +79,8 @@ it.each(['trade', 'claim'] as const)('keeps the drop action disabled with its pe
     await act(async () => { screen = create(React.createElement(RosterPlayerSheet, {
         player, actions: [{ key: 'drop', label: 'Drop player', icon: 'delete', onPress: vi.fn() }], onClose: vi.fn(),
     })) })
-    expect(screen.root.findByProps({ accessibilityLabel: 'Drop player' }).props.disabled).toBe(true)
-    expect(screen.root.findAllByProps({ accessibilityLabel: `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}` })).toHaveLength(1)
+    expect(findByLabel(screen.root, 'Drop player').props.disabled).toBe(true)
+    expect(findAllByLabel(screen.root, `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}`)).toHaveLength(1)
     expect(JSON.stringify(screen.toJSON())).not.toContain('Cancel it to drop this player.')
 })
 

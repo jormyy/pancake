@@ -16,7 +16,7 @@ import { showAlert } from '@/lib/alert'
 import { rosterPlayer, headerPlayer } from '../helpers/fixtures'
 import type { AssetLock } from '@/lib/locked-assets'
 import { storedDraftYear } from '@/lib/picks'
-import { findByTestId, textHosts } from '../helpers/host-tree'
+import { a11yState, findAllByLabel, findByLabel, findByTestId, press, pressables, textHosts } from '../helpers/host-tree'
 
 const data = vi.hoisted(() => ({ locks: [] as AssetLock[] }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
@@ -36,7 +36,7 @@ const noop = vi.fn()
 let screen: ReactTestRenderer
 const render = async (node: React.ReactElement) => { await act(async () => { screen = create(node) }) }
 const check = (count = 1) => {
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })).toHaveLength(count)
+    expect(findAllByLabel(screen.root, 'Locked by a pending trade')).toHaveLength(count)
     expect(JSON.stringify(screen.toJSON())).not.toContain('private-id')
     expect(textHosts(screen.root).some(node => node.props.children === 'Locked')).toBe(false)
 }
@@ -70,9 +70,9 @@ it('preserves trade player and pick disabled states with independently pressable
     data.locks = [trade, pickLock]
     await render(React.createElement(TradeAssetColumn, { memberId: 'me', roster: [locked], picks: [pick], avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: noop, onTogglePick: noop, emptyText: '' }))
     check(2)
-    for (const row of screen.root.findAllByType('Pressable' as React.ElementType).filter(row => /(?:for|to) trade$/.test(row.props.accessibilityLabel))) expect(row.props.disabled).toBe(true)
-    const icon = screen.root.findAllByProps({ accessibilityLabel: 'Locked by a pending trade' })[0]
-    expect(icon.props.accessibilityState.disabled).toBe(false)
+    for (const row of pressables(screen.root).filter(row => /(?:for|to) trade$/.test(row.props.accessibilityLabel))) expect(row.props.disabled).toBe(true)
+    const icon = findAllByLabel(screen.root, 'Locked by a pending trade')[0]
+    expect(a11yState(icon)?.disabled).toBe(false)
     for (let parent = icon.parent; parent; parent = parent.parent) {
         if (parent.type === 'Pressable' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
     }
@@ -90,8 +90,8 @@ it('shows the league pick lock after its label', async () => {
 
 it('explains a disabled drop without invoking the destructive action', async () => {
     await render(React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onPress: noop }], onClose: noop }))
-    expect(screen.root.findByProps({ accessibilityLabel: 'Drop' }).props.disabled).toBe(true)
-    await act(async () => await screen.root.findByProps({ accessibilityLabel: 'Explain unavailable Drop' }).props.onPress())
+    expect(findByLabel(screen.root, 'Drop').props.disabled).toBe(true)
+    await act(async () => await press(findByLabel(screen.root, 'Explain unavailable Drop')))
     expect(noop).not.toHaveBeenCalled()
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
 })

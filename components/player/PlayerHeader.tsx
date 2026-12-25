@@ -3,12 +3,13 @@ import type { AssetLock } from '@/lib/locked-assets'
 import { Button } from '@/components/ui/Button'
 import { PlayerDetailsLine } from './PlayerDetailsLine'
 import { InjuryTag } from '@/components/InjuryTag'
-import { View, Text, StyleSheet, Pressable } from 'react-native'
 import { useState, type ReactNode } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import type { PlayerRosterStatus } from '@/lib/roster'
 import { blockedActionProps } from '@/lib/a11y'
-import { borderWidth, colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './PlayerHeader.module.css'
 import { playerAgeDecimal, playerBirthdayAge } from '@/lib/player-context'
 import { formatLeagueDate, resolveLeagueTimezone } from '@/lib/timezone'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
@@ -17,8 +18,6 @@ import { PlayerAvatar } from './PlayerAvatar'
 import { getEligiblePositions } from '@/lib/players'
 import { nbaDraftTeam } from '@/lib/nba-draft-teams'
 import { isTaxiEligible } from '@pancake/core'
-
-const rankTouchPadding = (controlSize.minTouch - textStyles.rowTitle.lineHeight) / 2
 
 type PlayerHeaderPlayer = {
     display_name: string
@@ -129,18 +128,18 @@ export function DynastyRankControl({ player }: { player: PlayerHeaderPlayer }) {
     const rankExplanation = dynastyRankExplanation(player.dynasty_rank_source, player.dynasty_rank_fetched_at, timezone)
     return (
         <>
-            <Pressable
-                onPress={() => setRankOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel={`Dynasty rank #${rank}`}
-                accessibilityHint={rankExplanation?.text}
-                testID="player-rank-control"
-                style={styles.rankControl}
+            <button
+                type="button"
+                onClick={() => setRankOpen(true)}
+                aria-label={`Dynasty rank #${rank}`}
+                aria-description={rankExplanation?.text}
+                data-testid="player-rank-control"
+                className={styles.rankControl}
             >
-                <Text style={styles.summaryText} numberOfLines={1}>{`Dynasty rank #${rank}`}</Text>
-            </Pressable>
+                <span className={cx(styles.summaryText, styles.oneLine)}>{`Dynasty rank #${rank}`}</span>
+            </button>
             <Sheet visible={rankOpen} onClose={() => setRankOpen(false)} title={`Dynasty rank #${rank}`}>
-                <Text style={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</Text>
+                <span className={styles.rankExplanation}>{rankExplanation?.text ?? 'This rank is stored from an unlabeled source.'}</span>
             </Sheet>
         </>
     )
@@ -151,11 +150,11 @@ export function PlayerSummaryRow({ player }: { player: PlayerHeaderPlayer }) {
     const ranked = player.dynasty_rank != null
     if (!summary && !ranked) return null
     return (
-        <View style={styles.summaryRow} testID="player-summary-row">
-            {summary ? <Text style={styles.summaryText} numberOfLines={1} testID="player-summary-line">{summary}</Text> : null}
-            {summary && ranked ? <Text style={styles.summaryText} testID="player-summary-separator"> · </Text> : null}
+        <div className={styles.summaryRow} data-testid="player-summary-row">
+            {summary ? <span className={cx(styles.summaryText, styles.oneLine)} data-testid="player-summary-line">{summary}</span> : null}
+            {summary && ranked ? <span className={styles.summaryText} data-testid="player-summary-separator"> · </span> : null}
             <DynastyRankControl player={player} />
-        </View>
+        </div>
     )
 }
 
@@ -180,39 +179,39 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
     const showDrop = rosterStatus?.status === 'mine' && onDrop != null
     const busy = action?.busy || (!rosterStatus && leagueActive) || !actionsReady
     return (
-        <View style={[styles.header, { paddingHorizontal: padX }]}>
-            <View style={styles.identity}>
+        <div className={styles.header} style={{ paddingLeft: padX, paddingRight: padX }}>
+            <div className={styles.identity}>
                 {backControl}
-                <View style={styles.avatarWrap}>
+                <div className={styles.avatarWrap}>
                     <PlayerAvatar name={player.display_name} nbaId={player.nba_id} birthdate={player.birthdate} size={headshotSize} />
                     <InjuryTag status={player.injury_status} avatarSize={headshotSize} />
-                </View>
-                <View style={styles.identityCopy}>
-                    <Text style={[styles.name, compact && styles.nameCompact]} accessibilityLabel={player.display_name}>{player.display_name}</Text>
-                    <View style={styles.metaRow} testID="player-position-line">
+                </div>
+                <div className={styles.identityCopy}>
+                    <span className={cx(styles.name, compact && styles.nameCompact)} aria-label={player.display_name}>{player.display_name}</span>
+                    <div className={styles.metaRow} data-testid="player-position-line">
                         <PlayerDetailsLine team={player.nba_team} positions={eligiblePositions} jersey={player.jersey_number} />
                         <LockedAssetNotice locks={locks} />
-                    </View>
-                </View>
+                    </div>
+                </div>
                 {leagueActive ? (
-                    <View style={styles.actionWrap} aria-busy={busy} accessibilityState={{ busy }} testID="player-action-slot">
+                    <div className={styles.actionWrap} aria-busy={busy} data-testid="player-action-slot">
                         {onToggleSave ? (
-                            <Pressable
-                                onPress={onToggleSave}
+                            <button
+                                type="button"
+                                onClick={onToggleSave}
                                 disabled={saveDisabled}
-                                accessibilityRole="button"
-                                accessibilityLabel={saved ? `Remove ${player.display_name} from saved list` : `Save ${player.display_name} to saved list`}
-                                accessibilityState={{ selected: saved, disabled: saveDisabled }}
-                                style={styles.saveTarget}
+                                aria-label={saved ? `Remove ${player.display_name} from saved list` : `Save ${player.display_name} to saved list`}
+                                aria-pressed={saved}
+                                className={styles.saveTarget}
                             >
-                                <View style={[styles.saveBtn, saved && styles.saveBtnActive]}>
+                                <div className={cx(styles.saveBtn, saved && styles.saveBtnActive)}>
                                     <MaterialIcons
                                         name={saved ? 'bookmark' : 'bookmark-border'}
                                         size={18}
                                         color={saved ? colors.primaryDark : colors.textSecondary}
                                     />
-                                </View>
-                            </Pressable>
+                                </div>
+                            </button>
                         ) : null}
                         {action ? (
                             <Button size="sm" title={action.label}
@@ -221,54 +220,18 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                                 onPress={action.onPress} disabled={action.disabled || action.busy}
                                 accessibilityLabel={action.accessibilityLabel ?? `${action.label} ${player.display_name}`}
                                 {...blockedActionProps(action.blockedReason ?? null, action.disabled || action.busy)} />
-                        ) : <View style={styles.placeholder} accessibilityLabel={busy ? 'Loading player action' : 'No player action'} />}
+                        ) : <div className={styles.placeholder} aria-label={busy ? 'Loading player action' : 'No player action'} />}
                         {showDrop ? (
                             <LockedActionExplanation locks={locks} label={`Drop ${player.display_name}`} busy={Boolean(action?.busy || dropDisabled || !actionsReady)}>
                             <Button size="sm" title="Drop" variant="outline" onPress={onDrop}
                                 disabled={action?.busy || dropDisabled || !actionsReady || locks.length > 0}
                                 accessibilityLabel={`Drop ${player.display_name}`} /></LockedActionExplanation>
                         ) : null}
-                    </View>
+                    </div>
                 ) : null}
-            </View>
-            {onToggleSave && saveError ? <Text accessibilityRole="alert" style={styles.saveError}>{saveError}</Text> : null}
+            </div>
+            {onToggleSave && saveError ? <span role="alert" className={styles.saveError}>{saveError}</span> : null}
             {detail}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    header: {
-        gap: spacing.xs,
-        paddingVertical: spacing.sm,
-        backgroundColor: colors.bgCard,
-        borderBottomWidth: borderWidth.thin,
-        borderBottomColor: colors.borderLight,
-    },
-    identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: controlSize.field.md },
-    avatarWrap: { flexShrink: 0 },
-    identityCopy: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    name: { ...textStyles.pageTitle, flexShrink: 1 },
-    nameCompact: { ...textStyles.rowTitle, ...typeScale.title },
-    metaRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: spacing.xs, minHeight: textStyles.body.lineHeight },
-    summaryRow: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'baseline' },
-    summaryText: { ...textStyles.rowTitle, color: colors.textSecondary, flexShrink: 1 },
-    rankControl: { flexShrink: 1, paddingVertical: rankTouchPadding, marginVertical: -rankTouchPadding },
-    rankExplanation: { ...textStyles.body, color: colors.textSecondary },
-    actionWrap: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minWidth: controlSize.minTouch * 2, minHeight: controlSize.minTouch, flexShrink: 0, justifyContent: 'flex-end' },
-    placeholder: { height: controlSize.button.sm.height, width: controlSize.minTouch * 2, backgroundColor: colors.bgMuted, borderRadius: radii.md },
-    saveTarget: { width: controlSize.minTouch, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
-    saveBtn: {
-        width: spacing['3xl'] + spacing.md,
-        height: spacing['3xl'] + spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.transparent,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    saveBtnActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-    saveError: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
-})

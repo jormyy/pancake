@@ -5,6 +5,7 @@ import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { playerDetailRoute, readPlayerHeader } from '@/components/player/navigation'
 import { playerRow } from '@/tests/helpers/fixtures'
 import { playerHeadshotUrl } from '@/lib/format'
+import { findAllByLabel, findByLabel } from '../../helpers/host-tree'
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: vi.fn((id: string) => `/players/headshot/${id}`) }))
@@ -35,9 +36,9 @@ it('adds a birthday badge only on the Los Angeles birthday while keeping the pic
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
     await act(async () => { screen = create(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-07', size: 44 })) })
     expect(screen!.root.findByType('Avatar' as React.ElementType).props.uri).toBe('/players/headshot/1629029')
-    expect(screen!.root.findByProps({ accessibilityLabel: "Player A's birthday today" })).toBeTruthy()
+    expect(findByLabel(screen!.root, "Player A's birthday today")).toBeTruthy()
     await act(async () => screen!.update(React.createElement(PlayerAvatar, { name: 'Player A', nbaId: '1629029', birthdate: '1999-12-08', size: 44 })))
-    expect(screen!.root.findAllByProps({ accessibilityLabel: "Player A's birthday today" })).toHaveLength(0)
+    expect(findAllByLabel(screen!.root, "Player A's birthday today")).toHaveLength(0)
     vi.useRealTimers()
 })
 

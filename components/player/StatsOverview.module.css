@@ -1,0 +1,36 @@
+.section { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.headingCopy { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; }
+
+.heading {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+}
+
+.title { composes: sectionLabel from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; }
+
+.grid {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    flex-wrap: wrap;
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-bg-card);
+    overflow: hidden;
+    padding: var(--pancake-space-xs) 0;
+}
+
+.gridEmbedded { border-width: 0; border-radius: 0; background-color: transparent; }
+
+.cell {
+    composes: view from '../ui/base.module.css';
+    align-items: center;
+    padding: var(--pancake-space-sm) 0;
+    gap: var(--pancake-space-xxs);
+}
+
+.cellLabel { composes: tableHeader from '../ui/text.module.css'; }
+.cellLabelLead { color: var(--pancake-primary-dark); }

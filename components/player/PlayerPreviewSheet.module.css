@@ -1,0 +1,71 @@
+.body { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-lg); }
+.identity { composes: view from '../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-md); }
+
+.statGrid {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    flex-wrap: wrap;
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    overflow: hidden;
+}
+
+.statCell {
+    composes: view from '../ui/base.module.css';
+    width: 20%;
+    padding: var(--pancake-space-sm) 0;
+    align-items: center;
+    gap: var(--pancake-space-xxs);
+    border-color: var(--pancake-separator);
+    border-right-width: var(--pancake-border-thin);
+    border-bottom-width: var(--pancake-border-thin);
+}
+
+.statValue {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-text-primary);
+    font-variant: tabular-nums;
+}
+
+.statValueStrong { color: var(--pancake-primary-dark); }
+.statLabel { composes: tableHeader from '../ui/text.module.css'; }
+
+.actions {
+    composes: view from '../ui/base.module.css';
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    overflow: hidden;
+}
+
+.action {
+    composes: button from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    min-height: var(--pancake-button-md-height);
+    padding: 0 var(--pancake-space-lg);
+    background-color: var(--pancake-bg-card);
+}
+
+.actionDisabled { opacity: 0.5; }
+.actionDivider { border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
+
+@media (hover: hover) {
+    .action:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.action:active { background-color: var(--pancake-bg-muted); }
+
+.actionLabel {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex: 1;
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.actionLabelDanger { color: var(--pancake-danger-dark); }

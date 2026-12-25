@@ -26,6 +26,7 @@ The app builds with Vite and React Router (phase 1). Components still render thr
 
 - Convert leaf components first, then feature areas. A converted component that still has React Native callers passing `style` accepts it through `domStyle` (`lib/dom-style.ts`), which flattens the style and expands `paddingHorizontal`-style shorthands; it throws on shadows and transforms. Drop that prop once every caller is DOM; phase 4 deletes `domStyle`.
 - A label nested inside a React Native `Text` should be a bare `span` that sets only what differs (color, weight), so it inherits the label's font the way a nested `Text` did.
+- For a `textStyles` token, compose its class from `components/ui/text.module.css` (`composes: meta from '../ui/text.module.css';`). Those rules have specificity (0,0,1), so they override the base Text defaults and lose to the composing class whatever order production chunks load in. The parity gallery runs in development, where CSS order differs, so check pages that compose shared classes with screen parity on a release build.
 - Token groups that CSS needs become `--pancake-*` variables in `scaleVariables()`, for example `--pancake-badge-count-min-width`.
 - react-test-renderer tests that walk a mixed tree use `tests/helpers/host-tree.ts`: `findByTestId` matches `testID` and `data-testid`, `labelOf` reads `accessibilityLabel` or `aria-label`, and `textHosts` returns `Text` and `span` hosts. Class names in tests include composed base classes (`separator view`), so match them with `toContain`.
 
