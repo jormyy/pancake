@@ -1,17 +1,9 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { createElement, useEffect, useState, type CSSProperties, type ChangeEvent } from 'react'
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useEffect, useState } from 'react'
 import { Sheet } from '@/components/ui/Sheet'
-import {
-    borderWidth,
-    colors,
-    controlSize,
-    fontWeight,
-    radii,
-    spacing,
-    textStyles,
-    typeScale,
-} from '@/constants/tokens'
+import { colors, controlSize } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './PlayerPeriodControl.module.css'
 import {
     addDays,
     isIsoDate,
@@ -30,21 +22,6 @@ type Props = {
 
 type PeriodOption = { key: string; label: string; period: ComparePeriod }
 
-const webDateStyle: CSSProperties = {
-    height: controlSize.minTouch,
-    minHeight: controlSize.minTouch,
-    width: '100%',
-    paddingLeft: spacing.sm,
-    paddingRight: spacing.sm,
-    borderRadius: radii.md,
-    borderWidth: borderWidth.thin,
-    borderStyle: 'solid',
-    borderColor: colors.borderLight,
-    backgroundColor: colors.bgCard,
-    color: colors.textPrimary,
-    fontSize: typeScale.row.fontSize,
-}
-
 function DateField({
     label,
     value,
@@ -54,27 +31,7 @@ function DateField({
     value: string
     onChange: (value: string) => void
 }) {
-    if (Platform.OS === 'web') {
-        return createElement('input', {
-            type: 'date',
-            value,
-            'aria-label': label,
-            onChange: (event: ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
-            style: webDateStyle,
-        })
-    }
-    return (
-        <TextInput
-            style={styles.dateInput}
-            value={value}
-            onChangeText={onChange}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor={colors.inputPlaceholder}
-            autoCapitalize="none"
-            autoCorrect={false}
-            accessibilityLabel={label}
-        />
-    )
+    return <input type="date" value={value} aria-label={label} onChange={event => onChange(event.target.value)} className={styles.dateInput} />
 }
 
 export function PlayerPeriodControl({ period, seasons, today, label, onChange }: Props) {
@@ -126,137 +83,82 @@ export function PlayerPeriodControl({ period, seasons, today, label, onChange }:
                 : null
 
     return (
-        <View style={styles.root}>
-            <Pressable
-                style={({ pressed }) => [styles.trigger, pressed && styles.triggerPressed]}
-                onPress={() => setOpen(true)}
-                accessibilityRole="button"
-                accessibilityLabel={`${label}: ${periodChoiceLabel(period)}`}
+        <div className={styles.root}>
+            <button
+                type="button"
+                className={styles.trigger}
+                onClick={() => setOpen(true)}
+                aria-label={`${label}: ${periodChoiceLabel(period)}`}
             >
-                <Text style={styles.triggerText} numberOfLines={1}>
+                <span className={styles.triggerText}>
                     {periodChoiceLabel(period)}
-                </Text>
+                </span>
                 <MaterialIcons name="expand-more" size={controlSize.icon.md} color={colors.textMuted} aria-hidden />
-            </Pressable>
+            </button>
             {period.kind === 'custom' ? (
-                <View style={styles.customBlock}>
-                    <View style={styles.dateRow}>
-                        <View style={styles.dateField}>
-                            <Text style={textStyles.sectionLabel}>From</Text>
+                <div className={styles.customBlock}>
+                    <div className={styles.dateRow}>
+                        <div className={styles.dateField}>
+                            <span className={styles.fieldLabel}>From</span>
                             <DateField
                                 label={`${label} start date`}
                                 value={from}
                                 onChange={(value) => updateCustom(value, to)}
                             />
-                        </View>
-                        <Text style={styles.toText}>to</Text>
-                        <View style={styles.dateField}>
-                            <Text style={textStyles.sectionLabel}>To</Text>
+                        </div>
+                        <span className={styles.toText}>to</span>
+                        <div className={styles.dateField}>
+                            <span className={styles.fieldLabel}>To</span>
                             <DateField
                                 label={`${label} end date`}
                                 value={to}
                                 onChange={(value) => updateCustom(from, value)}
                             />
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                     {customError ? (
-                        <Text style={styles.errorText} accessibilityRole="alert">
+                        <span className={styles.errorText} role="alert">
                             {customError}
-                        </Text>
+                        </span>
                     ) : null}
-                </View>
+                </div>
             ) : null}
             <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
-                <View style={styles.optionList}>
+                <div className={styles.optionList}>
                     {options.map((option) => {
                         const selected = periodChoiceLabel(option.period) === periodChoiceLabel(period)
                         return (
-                            <Pressable
+                            <button
+                                type="button"
                                 key={option.key}
-                                style={[styles.option, selected && styles.optionSelected]}
-                                onPress={() => choose(option.period)}
-                                accessibilityRole="button"
+                                className={cx(styles.option, selected && styles.optionSelected)}
+                                onClick={() => choose(option.period)}
                                 aria-pressed={selected}
-                                accessibilityState={{ selected }}
                             >
-                                <Text style={[styles.optionText, selected && styles.optionTextSelected]}>
+                                <span className={cx(styles.optionText, selected && styles.optionTextSelected)}>
                                     {option.label}
-                                </Text>
-                            </Pressable>
+                                </span>
+                            </button>
                         )
                     })}
-                    <Pressable
-                        style={[styles.option, period.kind === 'custom' && styles.optionSelected]}
-                        onPress={() =>
+                    <button
+                        type="button"
+                        className={cx(styles.option, period.kind === 'custom' && styles.optionSelected)}
+                        onClick={() =>
                             choose({
                                 kind: 'custom',
                                 from: period.kind === 'custom' ? period.from : addDays(today, -29),
                                 to: period.kind === 'custom' ? period.to : today,
                             })
                         }
-                        accessibilityRole="button"
                         aria-pressed={period.kind === 'custom'}
-                        accessibilityState={{ selected: period.kind === 'custom' }}
                     >
-                        <Text
-                            style={[
-                                styles.optionText,
-                                period.kind === 'custom' && styles.optionTextSelected,
-                            ]}
-                        >
+                        <span className={cx(styles.optionText, period.kind === 'custom' && styles.optionTextSelected)}>
                             Custom dates
-                        </Text>
-                    </Pressable>
-                </View>
+                        </span>
+                    </button>
+                </div>
             </Sheet>
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    root: { flex: 1, minWidth: 0, gap: spacing.xs },
-    trigger: {
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    triggerPressed: { backgroundColor: colors.primaryLight },
-    triggerText: {
-        flex: 1,
-        minWidth: 0,
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textPrimary,
-    },
-    customBlock: { gap: spacing.xs },
-    dateRow: { flexDirection: 'row', alignItems: 'flex-end', gap: spacing.xs },
-    dateField: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    dateInput: {
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-        ...typeScale.caption,
-        color: colors.textPrimary,
-    },
-    toText: { ...typeScale.caption, color: colors.textMuted, paddingBottom: spacing.sm },
-    errorText: { ...typeScale.caption, color: colors.warningDark },
-    optionList: { gap: spacing.xxs },
-    option: {
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.md,
-        borderRadius: radii.md,
-    },
-    optionSelected: { backgroundColor: colors.primaryLight },
-    optionText: { ...typeScale.row, color: colors.textPrimary },
-    optionTextSelected: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-})
