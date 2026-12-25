@@ -1,5 +1,6 @@
 import { createNotifyMembers } from './notificationDelivery.ts'
-import { notificationEvents, normalizeNotificationPreferences } from './notificationsPreferences.ts'
+import { notificationEvents, normalizeNotificationPreferences, type NotificationPreferenceRow } from './notificationsPreferences.ts'
+import { createWebPushFanout } from './webPushDelivery.ts'
 import { strict as assert } from 'node:assert'
 import { deliverNotificationOutbox } from '../process-trades/outbox.ts'
 
@@ -310,3 +311,72 @@ for (const outcome of [
     }
   })
 }
+
+Deno.test('trade_needs_attention delivers with league deep link by default and suppresses when opted out', async () => {
+  const normalized = normalizeNotificationPreferences({
+    trade_enabled: true, waiver_enabled: true, draft_enabled: true, activity_enabled: true,
+    master_enabled: true, category_settings: {}, event_settings: { trade_needs_attention: true },
+  })
+  assert.equal(normalized.event_settings?.trade_needs_attention, true)
+
+  const sentUrls: string[] = []
+  const completed: string[] = []
+  const suppressed: string[] = []
+  let preferenceRow: (NotificationPreferenceRow & { user_id: string })[] = []
+  const notify = createNotifyMembers({
+    ...productionDependencies,
+    members: async () => ({ data: [{ id: 'member-1', user_id: 'user-1' }], error: null }),
+    preferences: async () => ({ data: preferenceRow, error: null }),
+    webPush: createWebPushFanout({
+      vapid: () => ({ publicKey: 'pub', privateKey: 'priv', subject: 'mailto:test@example.test' }),
+      subscriptions: async () => ({
+        data: [{ user_id: 'user-1', endpoint: 'https://push.example/sub-1', p256dh: 'p', auth: 'a', updated_at: '2026-01-01T00:00:00Z' }],
+        error: null,
+      }),
+      prune: async () => ({ error: null }),
+      send: async (_subscription, payload) => {
+        sentUrls.push((payload as { url: string }).url)
+        return { outcome: 'sent' }
+      },
+    }),
+  })
+
+  const row = {
+    id: 'outbox-attention-1',
+    claim_token: 'lease-1',
+    member_id: 'member-1',
+    title: 'Trade needs attention',
+    body: 'Fix roster capacity.',
+    data: { tradeId: 'trade-123', leagueId: 'league-999', reasons: [], notificationEvent: 'trade_needs_attention' },
+    category: 'trade',
+  }
+  const delivered = await deliverNotificationOutbox(
+    [row],
+    notify,
+    async entry => { completed.push(entry.id) },
+    async (_, error) => { throw new Error(error) },
+    async (_, error) => { throw new Error(error) },
+    async entry => { suppressed.push(entry.id) },
+  )
+  assert.deepEqual(delivered, { delivered: 1, failed: 0, discarded: 0, deadLettered: 0 })
+  assert.deepEqual(completed, ['outbox-attention-1'])
+  assert.equal(suppressed.length, 0)
+  assert.deepEqual(sentUrls, ['/trades?tab=offers&tradeId=trade-123&league=league-999'])
+
+  preferenceRow = [{
+    user_id: 'user-1',
+    trade_enabled: true, waiver_enabled: true, draft_enabled: true, activity_enabled: true,
+    master_enabled: true, category_settings: {}, event_settings: { trade_needs_attention: false },
+  }]
+  const optedOut = await deliverNotificationOutbox(
+    [{ ...row, id: 'outbox-attention-2' }],
+    notify,
+    async () => { throw new Error('Opted-out row must not complete as delivered') },
+    async (_, error) => { throw new Error(error) },
+    async (_, error) => { throw new Error(error) },
+    async entry => { suppressed.push(entry.id) },
+  )
+  assert.deepEqual(optedOut, { delivered: 0, failed: 0, discarded: 1, deadLettered: 0 })
+  assert.deepEqual(suppressed, ['outbox-attention-2'])
+  assert.equal(sentUrls.length, 1)
+})

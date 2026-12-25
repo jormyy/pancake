@@ -117,13 +117,18 @@ BEGIN
         THEN format('Your accepted trade could not be completed: %s', lower(left(v_reason,1)) || substr(v_reason,2))
       ELSE 'Your accepted trade could not be completed.'
     END,
-    jsonb_build_object('tradeId', v_trade.id, 'reason', v_reason),
+    jsonb_build_object('tradeId', v_trade.id, 'leagueId', v_trade.league_id, 'reason', v_reason),
     'trade'
   FROM (
     SELECT participant.member_id
       FROM trade_participants AS participant
      WHERE participant.trade_id = v_trade.id
   ) AS recipient
+  WHERE EXISTS (
+    SELECT 1 FROM league_members AS member
+     WHERE member.id = recipient.member_id
+       AND member.league_id = v_trade.league_id
+  )
   ON CONFLICT (dedupe_key) DO NOTHING;
 END;
 $$;
