@@ -80,7 +80,7 @@ export function AuctionLivePanel({
                         <View style={styles.bidStepGroup}>
                             <MotionPressable style={styles.bidStep}
                                 onPress={() => controller.setBidText((value) => String(Math.max(minimumBid, (parseInt(value, 10) || minimumBid) - 1)))}
-                                disabled={!bidReady} accessibilityRole="button" accessibilityLabel="Decrease bid" hitSlop={8}>
+                                disabled={!bidReady} accessibilityRole="button" accessibilityLabel="Decrease bid">
                                 <Text style={styles.bidStepText}>−</Text>
                             </MotionPressable>
                             <TextInput style={[styles.bidAmountInput, compact && styles.bidAmountInputCompact]}
@@ -89,7 +89,7 @@ export function AuctionLivePanel({
                             <MotionPressable style={styles.bidStep}
                                 onPress={() => controller.setBidText((value) => String(Math.min(
                                     remainingBudget, (parseInt(value, 10) || minimumBid - 1) + 1,
-                                )))} disabled={!bidReady} accessibilityRole="button" accessibilityLabel="Increase bid" hitSlop={8}>
+                                )))} disabled={!bidReady} accessibilityRole="button" accessibilityLabel="Increase bid">
                                 <Text style={styles.bidStepText}>+</Text>
                             </MotionPressable>
                         </View>

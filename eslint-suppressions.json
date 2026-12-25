@@ -64,11 +64,6 @@
       "count": 1
     }
   },
-  "components/Motion.tsx": {
-    "pancake/scoped-resource": {
-      "count": 1
-    }
-  },
   "components/WebPushSettings.tsx": {
     "pancake/scoped-resource": {
       "count": 8
