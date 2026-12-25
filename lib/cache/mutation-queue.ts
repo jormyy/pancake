@@ -2,8 +2,9 @@ import { requestId } from '@/lib/api-client'
 import { sessionOwner, onSessionCachesCleared, sessionGeneration } from '@/lib/session-cache-registry'
 import { onLifecycle } from '@/lib/lifecycle'
 
-export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; createdAt: number; order?: number }
+export type QueuedMutation = { transport?: 'api' | 'rpc'; id: string; accountId: string; leagueId: string | null; rowIds: string[]; path: string; body: string; status: 'pending' | 'failed'; error: string | null; permanent?: boolean; createdAt: number; order?: number }
 export type MutationInput = Pick<QueuedMutation, 'accountId' | 'leagueId' | 'rowIds' | 'path' | 'body' | 'transport'>
+type FailureFact = { error: string; permanent?: boolean }
 type LegacySnapshot = { kind: 'available'; jobs: QueuedMutation[] } | { kind: 'unavailable' }
 type DiskSnapshot = { kind: 'available' | 'unavailable'; legacy: LegacySnapshot; entries: Map<string, QueuedMutation>; missing: Set<string> }
 type Sender = (mutation: QueuedMutation) => Promise<unknown>
@@ -21,7 +22,7 @@ function forEachMutationKey(storage: Storage, visit: (name: string) => void): vo
         if (name && name.startsWith(mutationKeyPrefix)) visit(name)
     }
 }
-const failures = new Map<string, Map<string, string>>()
+const failures = new Map<string, Map<string, FailureFact>>()
 const acknowledged = new Map<string, Set<string>>()
 let fallbackFactSequence = 0
 let highestOrder = 0
@@ -81,7 +82,49 @@ function rejectCompleted(job: QueuedMutation): void {
 function isQueuedMutation(job: unknown): job is QueuedMutation {
     if (!job || typeof job !== 'object') return false
     const value = job as QueuedMutation
-    return typeof value.id === 'string' && typeof value.accountId === 'string' && typeof value.path === 'string' && typeof value.body === 'string' && Array.isArray(value.rowIds) && ['pending', 'failed'].includes(value.status) && (value.order === undefined || Number.isSafeInteger(value.order) && value.order >= 0)
+    return typeof value.id === 'string' && typeof value.accountId === 'string' && typeof value.path === 'string' && typeof value.body === 'string' && Array.isArray(value.rowIds) && ['pending', 'failed'].includes(value.status) && (value.permanent === undefined || typeof value.permanent === 'boolean') && (value.order === undefined || Number.isSafeInteger(value.order) && value.order >= 0)
+}
+
+function rejectionStatus(cause: unknown): number | undefined {
+    if (!cause || typeof cause !== 'object') return undefined
+    const status = (cause as { status?: unknown }).status
+    return typeof status === 'number' && Number.isInteger(status) ? status : undefined
+}
+
+function isPermanentRejection(cause: unknown): boolean {
+    const status = rejectionStatus(cause)
+    return status !== undefined && status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
+}
+
+function partitionKey(leagueId: string | null | undefined): string {
+    return leagueId ?? ''
+}
+
+function isBlockingMutation(job: Pick<QueuedMutation, 'status' | 'permanent'>): boolean {
+    return job.status === 'pending' || (job.status === 'failed' && !job.permanent)
+}
+
+function nextRunnableMutation(
+    allJobs: readonly QueuedMutation[],
+    owner = sessionOwner(),
+    availableSenders?: ReadonlyMap<string, Sender>,
+): QueuedMutation | undefined {
+    const blockedPartitions = new Set<string>()
+    for (const job of allJobs) {
+        if (job.accountId !== owner) continue
+        const partition = partitionKey(job.leagueId)
+        if (blockedPartitions.has(partition)) continue
+        if (job.status === 'failed') {
+            if (!job.permanent) blockedPartitions.add(partition)
+            continue
+        }
+        if (availableSenders && !availableSenders.has(job.transport ?? 'api')) {
+            blockedPartitions.add(partition)
+            continue
+        }
+        return job
+    }
+    return undefined
 }
 
 function withOrder(job: QueuedMutation, fallback: number): QueuedMutation {
@@ -95,9 +138,9 @@ function factId(): string {
     catch { return `${Date.now()}:${++fallbackFactSequence}:${Math.random()}` }
 }
 
-function observeFailure(id: string, failureId: string, error: string): void {
+function observeFailure(id: string, failureId: string, error: string, permanent = false): void {
     if (!failures.has(id)) failures.set(id, new Map())
-    failures.get(id)!.set(failureId, error)
+    failures.get(id)!.set(failureId, permanent ? { error, permanent: true } : { error })
 }
 
 function acknowledge(id: string, ids: string[]): void {
@@ -129,7 +172,7 @@ function diskSnapshot(): DiskSnapshot {
     let storage: typeof window.localStorage
     try { storage = window.localStorage } catch { snapshot.kind = 'unavailable'; return snapshot }
     const corruptEntries = new Set<string>()
-    const diskFailures = new Map<string, Map<string, string>>()
+    const diskFailures = new Map<string, Map<string, FailureFact>>()
     const diskAcknowledged = new Map<string, Set<string>>()
     const loadEntry = (name: string) => {
         const raw = storage.getItem(name)
@@ -150,7 +193,7 @@ function diskSnapshot(): DiskSnapshot {
         const imported = legacyJob && (unsaved.get(id) ?? legacyJob)
         if (imported && completionState(id) === 'unproven') {
             for (const [pendingId, pending] of unsaved) if (pending?.status === 'failed' && savedInputs.has(pendingId) && completionState(pendingId) === 'unproven') saveInput(storage, pendingId, pending, false)
-            if (imported.status === 'failed' && !failures.has(id)) observeFailure(id, 'legacy', imported.error ?? 'Could not send this action.')
+            if (imported.status === 'failed' && !failures.has(id)) observeFailure(id, 'legacy', imported.error ?? 'Could not send this action.', imported.permanent === true)
             saveInput(storage, id, imported, false)
             snapshot.entries.set(id, imported)
             snapshot.missing.delete(id)
@@ -169,10 +212,11 @@ function diskSnapshot(): DiskSnapshot {
                 if (raw === null) return
                 try {
                     const value = JSON.parse(raw ?? 'null')
-                    if (isFailure && value && typeof value.id === 'string' && typeof value.failureId === 'string' && typeof value.error === 'string' && name === failurePrefix + value.id + ':' + value.failureId) {
+                    if (isFailure && value && typeof value.id === 'string' && typeof value.failureId === 'string' && typeof value.error === 'string' && (value.permanent === undefined || typeof value.permanent === 'boolean') && name === failurePrefix + value.id + ':' + value.failureId) {
                         if (!diskFailures.has(value.id)) diskFailures.set(value.id, new Map())
-                        diskFailures.get(value.id)!.set(value.failureId, value.error)
-                        observeFailure(value.id, value.failureId, value.error)
+                        const fact: FailureFact = value.permanent ? { error: value.error, permanent: true } : { error: value.error }
+                        diskFailures.get(value.id)!.set(value.failureId, fact)
+                        observeFailure(value.id, value.failureId, fact.error, fact.permanent === true)
                     }
                     else if (isRetry && value && typeof value.id === 'string' && Array.isArray(value.failures) && value.failures.every((id: unknown) => typeof id === 'string') && name.startsWith(retryPrefix + value.id + ':')) {
                         if (!diskAcknowledged.has(value.id)) diskAcknowledged.set(value.id, new Set())
@@ -197,7 +241,7 @@ function diskSnapshot(): DiskSnapshot {
     for (const id of knownIds) if (completionState(id) === 'unavailable') snapshot.kind = 'unavailable'
     if (snapshot.kind === 'available') {
         for (const id of failures.keys()) if (!unsaved.get(id)) failures.delete(id)
-        for (const [id, observed] of diskFailures) for (const [failureId, error] of observed) observeFailure(id, failureId, error)
+        for (const [id, observed] of diskFailures) for (const [failureId, fact] of observed) observeFailure(id, failureId, fact.error, fact.permanent === true)
         acknowledged.clear()
         for (const [id, ids] of diskAcknowledged) acknowledge(id, [...ids])
     }
@@ -235,10 +279,12 @@ function beforeSend(job: QueuedMutation): QueuedMutation | 'completed' | 'unavai
             const before = revision()
             const snapshot = diskSnapshot()
             if (before !== revision()) continue
-            const selected = read(snapshot).find(item => item.accountId === sessionOwner())
+            const currentJobs = read(snapshot)
             if (completedJobs.has(id) || unsaved.get(id) === null) return 'completed'
-            if (selected?.id === job.id && selected.status === 'failed') return selected
+            const currentJob = currentJobs.find(item => jobKey(item) === id)
+            if (currentJob?.status === 'failed') return currentJob
             if (snapshot.kind === 'unavailable') return 'unavailable'
+            const selected = nextRunnableMutation(currentJobs, sessionOwner(), senders)
             if (selected?.id !== job.id) return 'restart'
             if (selected.status === 'pending' && storage && !snapshot.entries.has(id)) return 'unavailable'
             return selected
@@ -379,17 +425,20 @@ function read(snapshot = diskSnapshot()): QueuedMutation[] {
     const { legacy, entries, missing } = snapshot
     const stored = legacy.kind === 'available' ? legacy.jobs : []
     for (const job of [...stored.filter(job => missing.has(jobKey(job)) && !entries.has(jobKey(job)) || !failures.has(jobKey(job))), ...entries.values()]) {
-        if (job.status === 'failed') observeFailure(jobKey(job), 'legacy', job.error ?? 'Could not send this action.')
+        if (job.status === 'failed') observeFailure(jobKey(job), 'legacy', job.error ?? 'Could not send this action.', job.permanent === true)
     }
     for (const job of stored) if (missing.has(jobKey(job)) && !entries.has(jobKey(job)) && !unsaved.has(jobKey(job)) && !completedJobs.has(jobKey(job))) unsaved.set(jobKey(job), jobs?.find(item => jobKey(item) === jobKey(job)) ?? job)
     const candidate = [...new Map([...(jobs ?? []).map(job => [jobKey(job), job] as const), ...stored.filter(job => !completedJobs.has(jobKey(job))).map(job => [jobKey(job), job] as const), ...[...entries].filter(([id]) => !completedJobs.has(id)), ...(jobs ?? []).map(job => [jobKey(job), job] as const), ...unsaved]).values()].filter((job): job is QueuedMutation => job !== null).sort((left, right) => (left.order ?? left.createdAt) - (right.order ?? right.createdAt) || (jobKey(left) < jobKey(right) ? -1 : jobKey(left) > jobKey(right) ? 1 : 0))
     const updated = candidate.map(job => {
         if (sending.has(job.id) || snapshot.kind === 'unavailable' && !failures.has(jobKey(job))) return job
         const open = [...failures.get(jobKey(job)) ?? []].filter(([id]) => !acknowledged.get(jobKey(job))?.has(id))
-        const error = open.at(-1)?.[1] ?? null
+        const latest = open.at(-1)?.[1]
+        const error = latest?.error ?? null
+        const permanent = latest?.permanent === true
         const status = open.length ? 'failed' : 'pending'
-        if (job.status === status && job.error === error) return job
-        const changed: QueuedMutation = { ...job, status, error }
+        if (job.status === status && job.error === error && (job.permanent === true) === permanent) return job
+        const { permanent: _previousPermanent, ...base } = job
+        const changed: QueuedMutation = permanent ? { ...base, status, error, permanent: true } : { ...base, status, error }
         if (unsaved.get(jobKey(job))) unsaved.set(jobKey(job), changed)
         return changed
     })
@@ -426,13 +475,14 @@ function complete(job: QueuedMutation): void {
 }
 
 function saveInput(storage: Storage, id: string, job: QueuedMutation, recoverQuota = true): void {
-    for (const [failureId, error] of failures.get(id) ?? []) if (!acknowledged.get(id)?.has(failureId)) {
+    for (const [failureId, fact] of failures.get(id) ?? []) if (!acknowledged.get(id)?.has(failureId)) {
         const name = failurePrefix + id + ':' + failureId
-        const value = JSON.stringify({ id, failureId, error, createdAt: Date.now() })
+        const value = JSON.stringify({ id, failureId, error: fact.error, ...(fact.permanent ? { permanent: true } : {}), createdAt: Date.now() })
         if (recoverQuota) { saveFact(id, name, value); compactFacts(id, { kind: 'failure', failureId }) }
         else storage.setItem(name, value)
     }
-    storage.setItem(entryPrefix + id, JSON.stringify({ ...job, status: 'pending', error: null }))
+    const { permanent: _permanent, ...pendingJob } = job
+    storage.setItem(entryPrefix + id, JSON.stringify({ ...pendingJob, status: 'pending', error: null }))
     savedInputs.add(id)
 }
 
@@ -469,14 +519,15 @@ function notify(): void {
     }
 }
 
-function failMutation(job: QueuedMutation, error: string, generation: number): void {
-    observeFailure(jobKey(job), factId(), error)
-    const failed: QueuedMutation = { ...job, status: 'failed', error }
+function failMutation(job: QueuedMutation, error: string, generation: number, permanent = false, cause?: unknown): void {
+    observeFailure(jobKey(job), factId(), error, permanent)
+    const { permanent: _previousPermanent, ...base } = job
+    const failed: QueuedMutation = permanent ? { ...base, status: 'failed', error, permanent: true } : { ...base, status: 'failed', error }
     unsaved.set(jobKey(job), failed)
     jobs = read().map(item => jobKey(item) === jobKey(job) ? failed : item)
     publish()
     if (generation === sessionGeneration() && job.accountId === sessionOwner()) {
-        waiters.get(job.id)?.reject(new Error(error))
+        waiters.get(job.id)?.reject(cause instanceof Error ? cause : new Error(error))
         waiters.delete(job.id)
     }
 }
@@ -485,6 +536,13 @@ export const mutationSnapshot: () => readonly QueuedMutation[] = read
 
 export function pendingMutations(accountId = sessionOwner()): QueuedMutation[] {
     return read().filter(job => job.accountId === accountId)
+}
+
+export function hasBlockingMutations(accountId = sessionOwner(), leagueId?: string | null): boolean {
+    const partition = leagueId === undefined ? undefined : partitionKey(leagueId)
+    return pendingMutations(accountId).some(job =>
+        isBlockingMutation(job) && (partition === undefined || partitionKey(job.leagueId) === partition),
+    )
 }
 
 export function subscribeMutations(listener: () => void): () => void {
@@ -533,7 +591,7 @@ export function queueMutation<T>(input: MutationInput, id?: string): Promise<T> 
 export function retryMutation(id: string): void {
     cleanStorage()
     const job = read().find(item => item.id === id && item.accountId === sessionOwner())
-    if (!job || job.status !== 'failed') return
+    if (!job || job.status !== 'failed' || job.permanent) return
     if (unsavedCompletions.size || [...unsaved.values()].some(value => value !== null)) publish(true)
     const ids = [...new Set(['legacy', ...failures.get(jobKey(job))?.keys() ?? []])]
     const name = retryPrefix + jobKey(job) + ':' + factId()
@@ -544,6 +602,34 @@ export function retryMutation(id: string): void {
     acknowledge(jobKey(job), ids)
     read()
     publish()
+    void replayMutations()
+}
+
+export function discardMutation(id: string): void {
+    cleanStorage()
+    const job = read().find(item => item.id === id && item.accountId === sessionOwner())
+    if (!job || sending.has(job.id)) return
+    const keyId = jobKey(job)
+    if (typeof window !== 'undefined') {
+        if (!saveCompletions()) throw new Error('Could not discard this action. Keep this screen open and retry.')
+        // Persist the completion-proof tombstone before removing the entry so stale tabs cannot resurrect or resend it.
+        try { saveFact(keyId, completionPrefix + keyId, String(Date.now())) }
+        catch { throw new Error('Could not discard this action. Keep this screen open and retry.') }
+    }
+    rememberCompleted(keyId)
+    unsavedCompletions.delete(keyId)
+    unsaved.set(keyId, null)
+    waiters.get(job.id)?.reject(new Error('This action was discarded.'))
+    waiters.delete(job.id)
+    jobs = read().filter(item => jobKey(item) !== keyId)
+    publish()
+    try {
+        if (typeof window !== 'undefined') {
+            window.localStorage.removeItem(entryPrefix + keyId)
+            removeFacts(window.localStorage, keyId)
+        }
+    } catch {}
+    cleanStorage()
     void replayMutations()
 }
 
@@ -559,7 +645,7 @@ export function replayMutations(): Promise<void> {
         while (typeof navigator === 'undefined' || navigator.onLine !== false) {
             if (!valid()) return
             if (!saveCompletions()) return
-            const candidate = pendingMutations()[0]
+            const candidate = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
             if (!candidate) { if ([...unsaved.values()].includes(null)) publish(); return }
             const active = sending.get(candidate.id)
             if (active) { await active; continue }
@@ -579,10 +665,11 @@ export function replayMutations(): Promise<void> {
                 unsaved.set(jobKey(candidate), null)
                 jobs = jobs?.filter(item => jobKey(item) !== jobKey(candidate))
                 rejectCompleted(candidate)
+                notify()
                 continue
             }
             const job = state
-            if (job.status === 'failed') return
+            if (job.status === 'failed') { notify(); continue }
             if (typeof window !== 'undefined' && [...unsaved.values()].some(value => value !== null)) {
                 try { publish(true) } catch (cause) {
                     failMutation(job, cause instanceof Error ? cause.message : 'Could not save your pending actions. Refresh and retry.', generation)
@@ -603,10 +690,15 @@ export function replayMutations(): Promise<void> {
                 if (current()) { waiters.get(job.id)?.resolve(value); waiters.delete(job.id) }
             } catch (cause) {
                 if (version !== discardVersion) return
-                if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
+                if (isCompleted(jobKey(job))) {
+                    if (current()) rejectCompleted(job)
+                    jobs = read()
+                    notify()
+                    return
+                }
                 if (typeof navigator !== 'undefined' && navigator.onLine === false) return
                 const error = cause instanceof Error ? cause.message : 'Could not send this action.'
-                failMutation(job, error, generation)
+                failMutation(job, error, generation, isPermanentRejection(cause), cause)
             } finally {
                 sending.delete(job.id)
                 if (current() && isCompleted(jobKey(job))) rejectCompleted(job)
@@ -620,10 +712,10 @@ export function replayMutations(): Promise<void> {
         if (replay?.promise !== task) return
         replay = undefined
         if (!valid()) return
-        const next = pendingMutations()[0]
+        const next = nextRunnableMutation(pendingMutations(), sessionOwner(), senders)
         notify()
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-        if (next?.status === 'pending' && !sending.has(next.id) && senders.has(next.transport ?? 'api')) void replayMutations()
+        if (next && !sending.has(next.id)) void replayMutations()
     })
     return task
 }

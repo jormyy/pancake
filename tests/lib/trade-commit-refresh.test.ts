@@ -10,6 +10,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => (
 vi.mock('@/lib/cache/screen-cache', () => ({ refreshScreenVersions: mocks.refresh, invalidateScreenViews: mocks.invalidate }))
 vi.mock('@/lib/cache/mutation-queue', () => ({
     configureMutationReplay: (replay: typeof mocks.replay) => { mocks.replay = replay },
+    hasBlockingMutations: () => false,
     pendingMutations: () => [],
     mutationRowIds: () => [],
 }))

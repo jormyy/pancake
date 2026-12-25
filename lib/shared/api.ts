@@ -1,4 +1,4 @@
-import { configureMutationReplay, pendingMutations, mutationRowIds } from '@/lib/cache/mutation-queue'
+import { configureMutationReplay, hasBlockingMutations, mutationRowIds } from '@/lib/cache/mutation-queue'
 import { invalidateScreenViews, refreshScreenVersions } from '@/lib/cache/screen-cache'
 import { sessionOwner , sessionGeneration } from '@/lib/session-cache-registry'
 import { supabase } from '@/lib/supabase'
@@ -97,7 +97,7 @@ export async function apiPost<T = unknown>(
     const accountId = options.expectedUserId ?? sessionOwner()
     const leagueId = typeof body.leagueId === 'string' ? body.leagueId : null
     const rowIds = [...mutationRowIds(body), ...(path.match(/[0-9a-f]{8}-[0-9a-f-]{27}/gi) ?? [])]
-    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || pendingMutations(accountId).length > 0)) return withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, queued: { accountId, leagueId, rowIds, path, body: payload } })
+    if (accountId && (typeof navigator !== 'undefined' && navigator.onLine === false || hasBlockingMutations(accountId, leagueId))) return withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, queued: { accountId, leagueId, rowIds, path, body: payload } })
     const result = await withPwaMutation(`API ${path}`, () => sendApiPost<T>(path, payload, { ...options, requestId: id }), { requestId: id, waitForOnline: true })
     refreshAfterMutation(path, leagueId)
     return result
@@ -137,7 +137,13 @@ async function sendApiPost<T>(path: string, body: string, options: ApiRequestOpt
             wrapAbortAsTimeout(err, timeoutMs)
         }
 
-        const json = await res!.json()
+        let json: { ok?: unknown; error?: unknown; message?: unknown; code?: unknown } | null = null
+        try {
+            json = await res!.json()
+        } catch (err) {
+            if (!res!.ok) throw new RequestError(`API error: ${res!.status}`, { status: res!.status })
+            throw err
+        }
         if (!res!.ok || json?.ok === false) {
             throw new RequestError(apiErrorMessage(json, res!.status), {
                 code: typeof json?.code === 'string' ? json.code : undefined,

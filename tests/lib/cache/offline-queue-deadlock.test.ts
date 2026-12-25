@@ -1,0 +1,348 @@
+import { enumerableStorage } from '../../helpers/enumerable-storage'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const supabaseState = vi.hoisted(() => ({
+    session: { user: { id: 'user-1' }, access_token: 'token-1' } as { user: { id: string }; access_token: string } | null,
+    refreshScreenVersions: vi.fn(async () => {}),
+    invalidateScreenViews: vi.fn(),
+}))
+
+vi.mock('@/lib/supabase', () => ({
+    supabase: {
+        auth: {
+            getSession: vi.fn(async () => ({ data: { session: supabaseState.session }, error: null })),
+        },
+    },
+}))
+
+vi.mock('@/lib/cache/screen-cache', () => ({
+    refreshScreenVersions: supabaseState.refreshScreenVersions,
+    invalidateScreenViews: supabaseState.invalidateScreenViews,
+}))
+
+const values = new Map<string, string>()
+let online = false
+const storage = enumerableStorage({
+    get length() { return values.size },
+    key: (index: number) => [...values.keys()][index] ?? null,
+    getItem: (name: string) => values.get(name) ?? null,
+    setItem: (name: string, value: string) => { values.set(name, value) },
+    removeItem: (name: string) => { values.delete(name) },
+}, () => [...values.keys()])
+
+beforeEach(() => {
+    vi.resetModules()
+    values.clear()
+    online = false
+    supabaseState.session = { user: { id: 'user-1' }, access_token: 'token-1' }
+    supabaseState.refreshScreenVersions.mockReset().mockResolvedValue(undefined)
+    supabaseState.invalidateScreenViews.mockReset()
+    vi.stubGlobal('navigator', { get onLine() { return online } })
+    vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { search: '' }, localStorage: storage }))
+})
+
+afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+})
+
+describe('offline queue permanent 4xx classification and cross-league isolation', () => {
+    it('preserves HTTP 409 from RPC replay so permanent 4xx does not block later same-league or other-league writes', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
+        const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
+        const { withPwaMutation } = await import('@/lib/shared/pwa-mutation')
+        const { apiPost } = await import('@/lib/shared/api')
+
+        const rpcCalls: { path: string; body: Record<string, unknown> }[] = []
+        const rpcFetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+            const url = new URL(input instanceof Request ? input.url : input.toString())
+            const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>
+            rpcCalls.push({ path: url.pathname, body })
+            if (url.pathname.endsWith('/add_free_agent_atomic')) {
+                return new Response(JSON.stringify({ code: '23505', message: 'This player is already on a roster.' }), {
+                    status: 409,
+                    headers: { 'content-type': 'application/json' },
+                })
+            }
+            return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'content-type': 'application/json' } })
+        })
+
+        const apiCalls: string[] = []
+        vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+            apiCalls.push(input instanceof Request ? input.url : input.toString())
+            return Response.json({ ok: true, tradeId: 'trade-b' })
+        }))
+
+        const rpcFetch = queuedRpcFetch(rpcFetcher as unknown as typeof fetch, 'https://example.supabase.co', 'anon-key')
+
+        const offlineAdd = withPwaMutation('addFreeAgent', () =>
+            rpcFetch('https://example.supabase.co/rest/v1/rpc/add_free_agent_atomic', {
+                method: 'POST',
+                body: JSON.stringify({ p_league_id: 'league-A', p_player_id: 'player-1' }),
+            }),
+        )
+        const offlineRejection = expect(offlineAdd).rejects.toMatchObject({
+            message: 'This player is already on a roster.',
+            status: 409,
+            code: '23505',
+        })
+        await Promise.resolve()
+        expect(queue.pendingMutations('user-1')).toHaveLength(1)
+        expect(isPwaUpdateHeld()).toBe(false)
+
+        online = true
+        await queue.replayMutations()
+        await offlineRejection
+        expect(isPwaUpdateHeld()).toBe(false)
+        expect(queue.pendingMutations('user-1')).toEqual([
+            expect.objectContaining({
+                leagueId: 'league-A',
+                status: 'failed',
+                permanent: true,
+                error: 'This player is already on a roster.',
+            }),
+        ])
+
+        const leagueBLineup = await withPwaMutation('setPlayerSlotMoves', () =>
+            rpcFetch('https://example.supabase.co/rest/v1/rpc/set_player_slot_moves_atomic', {
+                method: 'POST',
+                body: JSON.stringify({ p_league_id: 'league-B', p_moves: [] }),
+            }),
+        )
+        expect(leagueBLineup.ok).toBe(true)
+
+        const leagueBTrade = await apiPost('/trades/propose', { leagueId: 'league-B' })
+        expect(leagueBTrade).toEqual({ ok: true, tradeId: 'trade-b' })
+
+        const leagueALineup = await withPwaMutation('setPlayerSlotMoves', () =>
+            rpcFetch('https://example.supabase.co/rest/v1/rpc/set_player_slot_moves_atomic', {
+                method: 'POST',
+                body: JSON.stringify({ p_league_id: 'league-A', p_moves: [] }),
+            }),
+        )
+        expect(leagueALineup.ok).toBe(true)
+        expect(rpcCalls.map(call => `${call.path}:${String(call.body.p_league_id)}`)).toEqual([
+            '/rest/v1/rpc/add_free_agent_atomic:league-A',
+            '/rest/v1/rpc/set_player_slot_moves_atomic:league-B',
+            '/rest/v1/rpc/set_player_slot_moves_atomic:league-A',
+        ])
+        expect(apiCalls).toHaveLength(1)
+        expect(isPwaUpdateHeld()).toBe(false)
+    })
+
+    it('unblocks queued offline same-league writes behind a permanent 4xx rejection on reconnect', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { RequestError } = await import('@/lib/shared/errors')
+
+        const sent: string[] = []
+        queue.configureMutationReplay(async job => {
+            sent.push(job.path)
+            if (job.path === '/first-409') throw new RequestError('Conflict', { status: 409 })
+            return 'saved'
+        })
+
+        const first = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: ['r1'], path: '/first-409', body: '{}' })
+        const second = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: ['r2'], path: '/second-ok', body: '{}' })
+        const firstRejection = expect(first).rejects.toMatchObject({ message: 'Conflict', status: 409 })
+
+        online = true
+        await queue.replayMutations()
+        await firstRejection
+        await expect(second).resolves.toBe('saved')
+        expect(sent).toEqual(['/first-409', '/second-ok'])
+        expect(queue.pendingMutations('user-1')).toEqual([
+            expect.objectContaining({ path: '/first-409', status: 'failed', permanent: true }),
+        ])
+    })
+
+    it.each([400, 403, 404, 409, 422])('classifies HTTP %i as permanent while keeping 401/408/429/503 retryable', async status => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { RequestError } = await import('@/lib/shared/errors')
+
+        queue.configureMutationReplay(async () => { throw new RequestError(`HTTP ${status}`, { status }) })
+        const req = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [], path: `/status-${status}`, body: '{}' })
+        const rejection = expect(req).rejects.toThrow(`HTTP ${status}`)
+        online = true
+        await queue.replayMutations()
+        await rejection
+        expect(queue.pendingMutations('user-1')[0]).toMatchObject({ status: 'failed', permanent: true })
+        expect(queue.hasBlockingMutations('user-1', 'league-A')).toBe(false)
+    })
+
+    it.each([401, 408, 429, 500, 503])('keeps HTTP %i retryable and same-league blocking without blocking other leagues', async status => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { RequestError } = await import('@/lib/shared/errors')
+
+        const sent: string[] = []
+        queue.configureMutationReplay(async job => {
+            sent.push(job.path)
+            if (job.path === '/league-a-1') throw new RequestError(`HTTP ${status}`, { status })
+            return `ok:${job.path}`
+        })
+
+        const a1 = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [], path: '/league-a-1', body: '{}' })
+        const a2 = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-A', rowIds: [], path: '/league-a-2', body: '{}' })
+        const b1 = queue.queueMutation({ accountId: 'user-1', leagueId: 'league-B', rowIds: [], path: '/league-b-1', body: '{}' })
+        const a1Rejection = expect(a1).rejects.toThrow(`HTTP ${status}`)
+
+        online = true
+        await queue.replayMutations()
+        await a1Rejection
+        await expect(b1).resolves.toBe('ok:/league-b-1')
+
+        expect(sent).toEqual(['/league-a-1', '/league-b-1'])
+        expect(queue.hasBlockingMutations('user-1', 'league-A')).toBe(true)
+        expect(queue.hasBlockingMutations('user-1', 'league-B')).toBe(false)
+        expect(queue.pendingMutations('user-1').map(job => `${job.path}:${job.status}`)).toEqual([
+            '/league-a-1:failed',
+            '/league-a-2:pending',
+        ])
+        expect(queue.pendingMutations('user-1')[0].permanent).toBeUndefined()
+
+        queue.discardMutation(queue.pendingMutations('user-1')[0].id)
+        await expect(a2).resolves.toBe('ok:/league-a-2')
+        expect(sent).toEqual(['/league-a-1', '/league-b-1', '/league-a-2'])
+        expect(queue.pendingMutations('user-1')).toEqual([])
+    })
+
+    it('prevents cross-transport deadlock when an offline apiPost with leagueId=null gets HTTP 409', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const queue = await import('@/lib/cache/mutation-queue')
+        const { apiPost } = await import('@/lib/shared/api')
+        const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
+        const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
+
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'Claim already processed.' }), {
+            status: 409,
+            headers: { 'content-type': 'application/json' },
+        })))
+
+        const rpcFetcher = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }))
+        const rpcFetch = queuedRpcFetch(rpcFetcher as unknown as typeof fetch, 'https://example.supabase.co', 'anon-key')
+
+        const cancel = apiPost('/waivers/claims/claim-1/cancel', { memberId: 'mem-1' })
+        const cancelRejection = expect(cancel).rejects.toMatchObject({ message: 'Claim already processed.', status: 409 })
+        expect(isPwaUpdateHeld()).toBe(false)
+
+        online = true
+        await queue.replayMutations()
+        await cancelRejection
+        expect(isPwaUpdateHeld()).toBe(false)
+
+        const lineup = await rpcFetch('https://example.supabase.co/rest/v1/rpc/set_player_slot_moves_atomic', {
+            method: 'POST',
+            body: JSON.stringify({ p_league_id: 'league-B', p_moves: [] }),
+        })
+        expect(lineup.ok).toBe(true)
+        expect(rpcFetcher).toHaveBeenCalledOnce()
+    })
+
+    it('releases queued RPC PWA hold without releasing an overlapping online PWA write hold', async () => {
+        const session = await import('@/lib/session-cache-registry')
+        session.setSessionOwner('user-1')
+        const { queuedRpcFetch } = await import('@/lib/cache/rpc-queue')
+        const { withPwaMutation } = await import('@/lib/shared/pwa-mutation')
+        const { isPwaUpdateHeld } = await import('@/lib/pwa-update-guard')
+
+        const rpcFetch = queuedRpcFetch(vi.fn() as unknown as typeof fetch, 'https://example.supabase.co', 'anon-key')
+        let finishUpload!: () => void
+        const upload = withPwaMutation('uploadAvatar', () => new Promise<void>(resolve => { finishUpload = resolve }))
+        expect(isPwaUpdateHeld()).toBe(true)
+
+        const queuedMove = withPwaMutation('setPlayerSlotMoves', () =>
+            rpcFetch('https://example.supabase.co/rest/v1/rpc/set_player_slot_moves_atomic', {
+                method: 'POST',
+                body: JSON.stringify({ p_league_id: 'league-A', p_moves: [] }),
+            }),
+        )
+        queuedMove.catch(() => {})
+        await Promise.resolve()
+
+        expect(isPwaUpdateHeld()).toBe(true)
+        const holds = [...((window as Window & { __pancakePwaHolds?: Map<symbol, { reason: string }> }).__pancakePwaHolds?.values() ?? [])]
+        expect(holds.map(h => h.reason)).toEqual(['uploadAvatar'])
+
+        finishUpload()
+        await upload
+        expect(isPwaUpdateHeld()).toBe(false)
+    })
+})
+
+describe('cross-tab-safe discardMutation', () => {
+    it('writes a completion-proof tombstone so stale tabs and reloads cannot resurrect or resend discarded jobs', async () => {
+        const { storageRace, records, completionPrefix, enqueue, start } = await import('../../helpers/mutation-storage-race')
+        const race = storageRace()
+        const tab1 = race.tab('A')
+        const stale = race.tab('A')
+
+        race.run(tab1, enqueue)
+        race.run(stale, 'queue.pendingMutations()')
+        race.run(tab1, 'queue.configureMutationReplay(async()=>{record();throw Object.assign(new Error("Already rostered"),{status:409})});' + start)
+        expect(race.run(tab1, 'queue.pendingMutations()[0]')).toMatchObject({ status: 'failed', permanent: true, error: 'Already rostered' })
+
+        race.run(tab1, 'queue.discardMutation(input.id)')
+        const marker = completionPrefix + 'A:' + records[0].id
+        expect(race.values.has(marker)).toBe(true)
+        expect(race.values.has('pancake:offline-mutation:v1:A:' + records[0].id)).toBe(false)
+        expect([...race.values.keys()].filter(name => name.includes('-failure:') || name.includes('-retry:'))).toEqual([])
+        expect(race.run(tab1, 'queue.pendingMutations().length')).toBe(0)
+
+        race.run(stale, start)
+        expect(race.sends).toEqual(['A'])
+        expect(race.run(stale, 'queue.pendingMutations().length')).toBe(0)
+
+        const reloaded = race.tab('A')
+        race.run(reloaded, start)
+        expect(race.sends).toEqual(['A'])
+        expect(race.run(reloaded, 'queue.pendingMutations().length')).toBe(0)
+    })
+
+    it('fails closed without dropping the job from memory when tombstone storage write fails', async () => {
+        const { storageRace, records, completionPrefix, enqueue, start } = await import('../../helpers/mutation-storage-race')
+        const race = storageRace()
+        const tab = race.tab('A')
+        tab.console = { ...console, error() {} }
+
+        race.run(tab, enqueue + ';queue.configureMutationReplay(async()=>{record();throw Object.assign(new Error("Conflict"),{status:409})});' + start)
+        race.onBeforeSet = name => {
+            if (name.startsWith(completionPrefix)) throw new Error('Storage down')
+        }
+        race.run(tab, 'discardErr=null;try{queue.discardMutation(input.id)}catch(e){discardErr=e.message}')
+        expect(tab.discardErr).toContain('Could not discard')
+        expect(race.run(tab, 'queue.pendingMutations().length')).toBe(1)
+        expect(race.values.has(completionPrefix + 'A:' + records[0].id)).toBe(false)
+    })
+
+    it('preserves permanent 4xx non-blocking classification across tabs and reloads, and rejects local pending waiters on discard', async () => {
+        const { storageRace, records, enqueue, start } = await import('../../helpers/mutation-storage-race')
+        const race = storageRace()
+        const tab1 = race.tab('A')
+        tab1.input = { ...records[0], leagueId: 'league-A', path: '/first-409' }
+        race.run(tab1, enqueue + ';queue.configureMutationReplay(async()=>{record();throw Object.assign(new Error("Roster full"),{status:409})});' + start)
+
+        const reloaded = race.tab('A')
+        expect(race.run(reloaded, 'queue.pendingMutations()[0]')).toMatchObject({ status: 'failed', permanent: true, error: 'Roster full' })
+        expect(race.run(reloaded, 'queue.hasBlockingMutations("A","league-A")')).toBe(false)
+        reloaded.input = { ...records[1], accountId: 'A', leagueId: 'league-A', path: '/second-ok' }
+        race.run(reloaded, enqueue + ';' + start)
+        expect(reloaded.result).toBe('saved')
+        expect(race.run(reloaded, 'queue.pendingMutations().map(j=>j.path)')).toEqual(['/first-409'])
+
+        const offlineTab = race.tab('A')
+        offlineTab.input = { ...records[1], accountId: 'A', id: '10000000-0000-4000-8000-000000000009', leagueId: 'league-B', path: '/pending-discard' }
+        race.run(offlineTab, enqueue)
+        race.run(offlineTab, 'queue.discardMutation(input.id)')
+        expect(offlineTab.result).toBe('This action was discarded.')
+        expect(race.run(offlineTab, 'queue.pendingMutations().map(j=>j.path)')).toEqual(['/first-409'])
+    })
+})
