@@ -7,7 +7,7 @@ import { StandingsTable } from '@/components/league/LeagueStandings'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import type { TradeBlockItem } from '@/lib/trades'
 import { playerRow } from '../helpers/fixtures'
-import { findByLabel, findByTestId, isOneLine } from '../helpers/host-tree'
+import { findByLabel, findByTestId, hostParent, isOneLine } from '../helpers/host-tree'
 
 vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRosterPlan: () => null }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -80,5 +80,6 @@ it('keeps a player search name on one line beside a fixed Add button', async () 
     expect(name.props.children).toBe(PLAYER)
     expect(isOneLine(name)).toBe(true)
     const add = root.findAllByProps({ accessibilityLabel: `Claim ${PLAYER}` })[0]
-    expect(flat(add.parent!.props.style).flexShrink).toBe(0)
+    // PlayerSearchItem.module.css keeps the action column from shrinking.
+    expect(String(hostParent(add)!.props.className).split(' ')).toContain('actionCol')
 })

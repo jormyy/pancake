@@ -1,30 +1,17 @@
 import type { PropsWithChildren } from 'react'
 import { PanelActivityContext, usePanelActivity } from '@/contexts/panel-activity'
-import { Platform, StyleSheet, View } from 'react-native'
 import { spacing } from '@/constants/tokens'
 
+/** Keeps a panel mounted while hidden: inert, hidden from assistive technology, and inactive for its children. */
 export function RetainedPanel({ active, children }: PropsWithChildren<{ active: boolean }>) {
     const parentActive = usePanelActivity()
-    const content = <PanelActivityContext.Provider value={parentActive && active}>{children}</PanelActivityContext.Provider>
-    if (Platform.OS === 'web') {
-        return (
-            <div
-                inert={!active}
-                aria-hidden={!active}
-                style={{ position: 'absolute', inset: spacing.none, display: 'flex', flexDirection: 'column', visibility: active ? 'inherit' : 'hidden' }}
-            >
-                {content}
-            </div>
-        )
-    }
     return (
-        <View
-            style={[StyleSheet.absoluteFill, !active && { opacity: 0 }]}
-            pointerEvents={active ? 'auto' : 'none'}
-            accessibilityElementsHidden={!active}
-            importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+        <div
+            inert={!active}
+            aria-hidden={!active}
+            style={{ position: 'absolute', inset: spacing.none, display: 'flex', flexDirection: 'column', visibility: active ? 'inherit' : 'hidden' }}
         >
-            {content}
-        </View>
+            <PanelActivityContext.Provider value={parentActive && active}>{children}</PanelActivityContext.Provider>
+        </div>
     )
 }

@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
-import { colors } from '@/constants/tokens'
 import { headerPlayer, playerRow, rosterStatus } from './helpers/fixtures'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
@@ -51,8 +50,8 @@ describe('pickup entry points when the weekly add limit is reached', () => {
         const claim = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
         expect(claim.props.disabled).toBe(false)
         expect(tree.root.findAll((node) => ['Text', 'span'].includes(String(node.type))).map((node) => node.props.children)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
-        const button = claim.find((node) => String(node.type) === 'View')
-        expect(button.props.style).toContainEqual({ backgroundColor: colors.infoLight, borderColor: colors.info, borderWidth: 1 })
+        const button = claim.find((node) => node.type === 'div' && String(node.props.className).split(' ').includes('addBtn'))
+        expect(String(button.props.className).split(' ')).toContain('addBtnWaiver')
     })
 
     it('opens the claim list for an already pending claim', async () => {

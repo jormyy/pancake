@@ -3,14 +3,15 @@ import { PendingMutationBadge } from '@/components/PendingMutationBadge'
 import { Badge } from '@/components/ui/Badge'
 import { StatCell } from '@/components/ui/StatCell'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
-import { View, Text, StyleSheet, Pressable, type StyleProp, type TextStyle, type ViewStyle } from 'react-native'
 import { memo } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { claimProcessWeekdayLabel } from '@/lib/waivers'
 import { PlayerRow, getEligiblePositions } from '@/lib/players'
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { OwnedEntry } from '@/lib/roster'
-import { colors, componentTokens, controlSize, fontWeight, radii, spacing, table, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, spacing, table } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './PlayerSearchItem.module.css'
 
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { blockedActionProps } from '@/lib/a11y'
@@ -28,7 +29,6 @@ function PlayerSearchItemImpl({
     isAdding,
     addDisabled = false,
     showStats = false,
-    showCompactStats = true,
     statMode = 'season',
     animate = true,
     addBlockedReason = null,
@@ -48,7 +48,6 @@ function PlayerSearchItemImpl({
     isAdding: boolean
     addDisabled?: boolean
     showStats?: boolean
-    showCompactStats?: boolean
     statMode?: 'season' | 'projection' | 'window'
     animate?: boolean
 
@@ -74,109 +73,98 @@ function PlayerSearchItemImpl({
         next_game_opponent: item.projection_opponent ?? null,
     })
     const stats = playerStats(item, statMode)
-    const compactStats = stats.filter(stat => stat.label !== 'FP' && stat.label !== 'MIN').slice(0, 7)
     const denseProjectionRow = statMode === 'projection' && !showStats
 
     const statusBadge = currentMemberId && (!isFA || showStats) ? (
         <Badge size="ownership" variant="solid"
             color={showStats ? colors.transparent : isMe ? colors.successLight : isWaiver ? colors.infoLight : colors.bgMuted}
             textColor={isMe ? colors.successDark : isWaiver ? colors.infoDark : colors.textMuted}
-            style={variantStyle(badgeStyles, showStats ? 'wide' : 'narrow', () => showStats ? styles.statusBadge : [styles.statusBadge, styles.statusBadgeNarrow])}
+            style={showStats ? BADGE_WIDE : BADGE_NARROW}
             label={isMe ? 'Mine' : isOther ? owned!.teamName : isWaiver ? `W · ${claimProcessWeekdayLabel(waiverClearsAt, new Date(), timezone)}` : 'FA'}
         />
     ) : null
 
-    const summary = showStats ? <View style={styles.statsGrid}>
+    const summary = showStats ? <div className={styles.statsGrid} style={STATS_GRID}>
         {stats.map(stat => <StatCell key={stat.label} testID={`player-stat-${stat.label}`}
             value={statMode !== 'window' && (stat.label === 'FP' || stat.label === 'MIN') ? stat.value ?? 0 : stat.value}
             highlight={stat.highlight} integer={stat.integer} />)}
-    </View> : <View style={styles.playerMetaRow}>
-        <Text style={styles.playerMeta}>
-            <Text style={[styles.playerMetaScore, item.playing_now && styles.liveLabel]}>
+    </div> : <div className={styles.playerMetaRow}>
+        <span className={styles.playerMeta}>
+            <span className={cx(styles.playerMetaScore, item.playing_now && styles.liveLabel)}>
                 {formatAvgPoints(statMode === 'window' ? stats[0]?.value : stats[0]?.value ?? 0)} {item.playing_now ? 'LIVE' : 'FP'}
-            </Text>
+            </span>
             {` · ${formatStat(stats.find(stat => stat.label === 'MIN')?.value ?? (statMode === 'window' ? null : 0))} mins`}
             {statMode === 'window' && item.games_played === 0 ? ' · No games' : null}
             {denseProjectionRow && projectionGame ? ` · ${projectionGame}` : null}
-            {showCompactStats ? compactStats.map(stat => ` · ${stat.label} ${stat.integer ? fmtInt(stat.value) : formatStat(stat.value)}`).join('') : null}
-        </Text>
+        </span>
         {statusBadge}
-    </View>
+    </div>
 
     const content = (
         <>
-            <Pressable
-                style={variantStyle(cardStyles, `${showStats ? 1 : 0}${denseProjectionRow ? 1 : 0}`, () => [styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense])}
-                onPress={() => onPress(item)}
+            <button
+                type="button"
+                className={cx(styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense)}
+                onClick={() => onPress(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${item.display_name}`}
+                aria-label={`Open ${item.display_name}`}
             >
                 <PendingMutationBadge rowId={item.id} />
                 <PlayerRowContent showTags variant={showStats ? 'table' : 'compact'} name={item.display_name} nbaId={item.nba_id} team={item.nba_team} positions={getEligiblePositions(item)}
                     age={item.age} birthdate={item.birthdate} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status} onTaxi={owned?.isOnTaxi} metadata={showStats ? statusBadge : undefined} stats={summary} />
 
-            </Pressable>
+            </button>
             {onToggleSave ? (
-                <View style={styles.saveCol}>
+                <div className={styles.actionCol}>
                     <MotionPressable
-                        style={styles.saveTarget}
+                        className={styles.actionTarget}
                         onPress={() => onToggleSave(item)}
                         disabled={saveDisabled}
-                        accessibilityRole="button"
                         accessibilityLabel={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
                         accessibilityState={{ selected: saved, disabled: saveDisabled }}
                     >
-                        <View style={variantStyle(saveButtonStyles, `${saved ? 1 : 0}`, () => [styles.saveBtn, saved && styles.saveBtnActive])}>
+                        <div className={cx(styles.saveBtn, saved && styles.saveBtnActive)}>
                             <MaterialIcons
                                 name={saved ? 'bookmark' : 'bookmark-border'}
                                 size={18}
                                 color={saved ? colors.primaryDark : colors.textSecondary}
                             />
-                        </View>
+                        </div>
                     </MotionPressable>
-                </View>
+                </div>
             ) : null}
-            <View style={styles.addCol}>
+            <div className={styles.actionCol}>
                 {canAdd ? (
                     <MotionPressable
-                        style={styles.addTarget}
+                        className={styles.actionTarget}
                         onPress={() => onAdd(item)}
                         disabled={isAdding || addDisabled}
-                        accessibilityRole="button"
                         accessibilityLabel={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
                         {...blockedActionProps(blockedReason, isAdding || addDisabled)}
                     >
-                        <View style={variantStyle(addButtonStyles, `${isWaiver ? 1 : 0}${blockedReason ? 1 : 0}`, () => [styles.addBtn, isWaiver && styles.addBtnWaiver, blockedReason ? styles.addBtnBlocked : null])}>
-                            <Text
-                                numberOfLines={1}
-                                style={variantStyle(addLabelStyles, `${isWaiver ? 1 : 0}${blockedReason ? 1 : 0}`, () => [styles.addBtnText, isWaiver && styles.addBtnTextWaiver, blockedReason ? styles.addBtnTextBlocked : null])}
-                            >
+                        <div className={cx(styles.addBtn, isWaiver && styles.addBtnWaiver, blockedReason ? styles.addBtnBlocked : null)}>
+                            <span className={cx(styles.addBtnText, isWaiver && styles.addBtnTextWaiver, blockedReason ? styles.addBtnTextBlocked : null)}>
                                 {claimPending ? 'View' : isWaiver ? 'Claim' : 'Add'}
-                            </Text>
-                        </View>
+                            </span>
+                        </div>
                     </MotionPressable>
                 ) : null}
-            </View>
+            </div>
         </>
     )
 
     return animate ? (
-        <MotionView style={styles.playerRow} preset="rise">
+        <MotionView className={styles.playerRow} preset="rise">
             {content}
         </MotionView>
     ) : (
-        <View style={styles.playerRow}>
+        <div className={styles.playerRow}>
             {content}
-        </View>
+        </div>
     )
 }
 
 export const PlayerSearchItem = memo(PlayerSearchItemImpl)
-
-function fmtInt(value: number | null | undefined): string {
-    return value == null ? '—' : String(Math.round(value))
-}
 
 function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'window') {
     if (statMode === 'projection') {
@@ -209,88 +197,7 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
     ]
 }
 
-const ADD_COL_W = componentTokens.playerRow.actionWidth
-
-const cardStyles = new Map<string, StyleProp<ViewStyle>>()
-const saveButtonStyles = new Map<string, StyleProp<ViewStyle>>()
-const addButtonStyles = new Map<string, StyleProp<ViewStyle>>()
-const addLabelStyles = new Map<string, StyleProp<TextStyle>>()
-const badgeStyles = new Map<string, StyleProp<ViewStyle>>()
-
-function variantStyle<T>(cache: Map<string, StyleProp<T>>, key: string, build: () => StyleProp<T>): StyleProp<T> {
-    let style = cache.get(key)
-    if (!style) {
-        style = build()
-        cache.set(key, style)
-    }
-    return style
-}
-
-const styles = StyleSheet.create({
-    playerRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: spacing.sm,
-        minHeight: componentTokens.playerRow.standard.minHeight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.separator,
-    },
-    saveCol: { width: ADD_COL_W, alignItems: 'center', flexShrink: 0 },
-    saveTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
-    saveBtn: {
-        width: spacing['3xl'] + spacing.md,
-        height: spacing['3xl'] + spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.transparent,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    saveBtnActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-    addCol: { width: ADD_COL_W, alignItems: 'center', flexShrink: 0 },
-    addTarget: { width: ADD_COL_W, height: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
-    addBtn: {
-        width: ADD_COL_W,
-        minHeight: spacing['3xl'] + spacing.md,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.primaryLight,
-        borderWidth: 1,
-        borderColor: colors.primaryBorder,
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: spacing.xxs,
-    },
-    addBtnWaiver: { backgroundColor: colors.infoLight, borderColor: colors.info, borderWidth: 1 },
-    addBtnBlocked: { backgroundColor: colors.bgMuted, borderColor: colors.borderLight },
-    addBtnText: { ...typeScale.caption, fontWeight: fontWeight.extrabold, color: colors.primaryDark },
-    addBtnTextWaiver: { color: colors.infoDark },
-    addBtnTextBlocked: { color: colors.textPlaceholder },
-    playerCard: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingRight: spacing.lg,
-        paddingVertical: componentTokens.playerRow.standard.paddingVertical,
-        paddingLeft: spacing.sm,
-        gap: spacing.md,
-    },
-    playerCardNarrow: { paddingRight: spacing.xs, paddingVertical: componentTokens.playerRow.compact.paddingVertical, minHeight: controlSize.minTouch },
-    playerCardDense: { paddingVertical: spacing.xs, paddingRight: spacing.xs, gap: spacing.md },
-    playerMetaScore: { fontWeight: fontWeight.bold, color: colors.primaryDark },
-    playerMetaRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, minWidth: 0 },
-    playerMeta: { ...textStyles.meta, flex: 1, minWidth: 0, fontVariant: ['tabular-nums'] },
-    liveLabel: { color: colors.success, fontWeight: fontWeight.bold },
-    statsGrid: {
-        width: componentTokens.playerRow.statCount * table.statColWidth,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'flex-end',
-        flexShrink: 0,
-    },
-    statusBadge: { width: componentTokens.badge.ownership.width },
-    statusBadgeNarrow: { width: 'auto', paddingHorizontal: spacing.xs, maxWidth: componentTokens.badge.ownership.maxCompactWidth },
-})
+/** The ownership badge's width: fixed in the stats table, fitted to its label in the compact row. */
+const BADGE_WIDE = { width: componentTokens.badge.ownership.width }
+const BADGE_NARROW = { width: 'auto', paddingHorizontal: spacing.xs, maxWidth: componentTokens.badge.ownership.maxCompactWidth } as const
+const STATS_GRID = { width: componentTokens.playerRow.statCount * table.statColWidth }

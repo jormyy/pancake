@@ -2,6 +2,7 @@ import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/components/screens/tabs/players'
+import { findAllByLabel, textHosts } from '../helpers/host-tree'
 
 const state = vi.hoisted(() => ({ support: {} as Record<string, unknown>, search: {} as Record<string, unknown>, retry: vi.fn(), refresh: vi.fn() }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
@@ -96,7 +97,7 @@ it('retains visible players through support refresh and exposes a failed refresh
     state.support = { ...state.support, refreshing: false, error: new Error('support failed') }
     await render()
     expect(screen!.root.findAllByType('PlayerSearchItem' as React.ElementType)).toHaveLength(1)
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Refresh player data' })).toHaveLength(1)
+    expect(findAllByLabel(screen!.root, 'Refresh player data')).toHaveLength(1)
     expect(messages()).not.toContain('No free agents right now.')
 })
 
@@ -111,6 +112,6 @@ it('shows one plain status line with saved rows during background refresh', asyn
     state.support.data = { ...(state.support.data as object), transactionState: { waiverMode: 'faab', faabBalance: 100, weeklyAddCount: 0, weeklyAddLimit: 7 } }
     state.search = { ...state.search, players: Array.from({ length: 20 }, (_, id) => ({ id: String(id), stats_season_year: 2027 })), refreshing: true }
     await render()
-    const labels = screen!.root.findAllByType('Text' as React.ElementType).map(node => String(node.props.children))
+    const labels = textHosts(screen!.root).map(node => String(node.props.children))
     expect(labels).toContain('20 players · 0/7 adds · $100 FAAB')
 })

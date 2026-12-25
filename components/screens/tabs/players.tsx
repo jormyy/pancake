@@ -5,12 +5,14 @@ import { ListHeader } from '@/components/ui/ListHeader'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { ScreenStatusOverlay, ScreenStatusProvider, useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { View, Text, TextInput, Pressable, StyleSheet } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
-import { FlashList } from '@shopify/flash-list'
+import { VirtualList } from '@/components/ui/VirtualList'
+import { TextField } from '@/components/ui/TextField'
 import { type OwnedEntry } from '@/lib/roster'
 import { useLeagueContext } from '@/contexts/league-context'
-import { colors, controlSize, fontWeight, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { colors, componentTokens, spacing, table } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import styles from './players.module.css'
 import { EmptyState } from '@/components/EmptyState'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
@@ -21,7 +23,6 @@ import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { Sheet } from '@/components/ui/Sheet'
 import { RetainedPanel } from '@/components/ui/RetainedPanel'
-import { playerListStyles as styles } from '@/components/ui/playerListStyles'
 import { NBA_TEAM_OPTIONS } from '@/constants/nba'
 
 import { usePlayerSearch, useVisiblePlayerRows, SORT_OPTIONS } from '@/hooks/use-player-search'
@@ -59,6 +60,11 @@ const STAT_LABELS: Record<string, string> = {
     BLK: 'Blocks', '3PM': 'Three-pointers made', TO: 'Turnovers', GP: 'Games played', MIN: 'Minutes',
 }
 
+/** React Native styles for the converted ListHeader, Card and VirtualList, which still take them. */
+const TABLE_HEADER = { paddingLeft: spacing.sm, paddingRight: spacing.sm, borderTopWidth: 1, borderColor: colors.borderLight }
+const STATS_GROUP = { width: componentTokens.playerRow.statCount * table.statColWidth }
+const LIST_CARD = { flex: 1, minHeight: 0, overflow: 'hidden' } as const
+const EMPTY_CONTENT = { flexGrow: 1 }
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const renderTeamLogo = (team: string) => <TeamLogo team={team} size={20} fallback={false} />
@@ -73,37 +79,37 @@ function PlayerTableHeader({
     onColumnSort?: (mode: PlayerSearchSortMode) => void
 }) {
     return (
-        <ListHeader interactive style={[styles.tableHeader, { paddingRight: spacing.sm }]}>
-            <View style={styles.tableHeaderCardRow}>
-                <View style={styles.tableHeaderHeadshotSpacer} />
-                <Text style={styles.tableHeaderPlayer}>Player</Text>
-                <View style={styles.tableHeaderStatsGroup}>
+        <ListHeader interactive style={TABLE_HEADER}>
+            <div className={styles.tableHeaderCardRow}>
+                <div className={styles.tableHeaderHeadshotSpacer} />
+                <span className={styles.tableHeaderPlayer}>Player</span>
+                <div className={styles.tableHeaderStatsGroup} style={STATS_GROUP}>
                     {TABLE_COLUMNS.map((column) => {
                         const mode = STAT_COLUMN_SORT[column]
                         const active = mode != null && activeSort === mode
                         const disabled = mode == null || !onColumnSort
                         return (
-                            <Pressable
+                            <button
+                                type="button"
                                 key={column}
-                                style={styles.tableHeaderStatBtn}
-                                onPress={() => mode && onColumnSort?.(mode)}
+                                className={styles.tableHeaderStatBtn}
+                                onClick={() => mode && onColumnSort?.(mode)}
                                 disabled={disabled}
-                                accessibilityRole="button"
-                                accessibilityState={{ selected: active, disabled }}
-                                accessibilityLabel={mode
+                                aria-selected={active}
+                                aria-label={mode
                                     ? `Sort by ${STAT_LABELS[column] ?? column}${active && sortDir ? (sortDir === 'asc' ? ', ascending' : ', descending') : ''}`
                                     : STAT_LABELS[column] ?? column}
                             >
-                                <Text style={[styles.tableHeaderStat, active && styles.tableHeaderStatActive]} numberOfLines={1}>
+                                <span className={cx(styles.tableHeaderStat, active && styles.tableHeaderStatActive)}>
                                     {column}{active && sortDir ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
-                                </Text>
-                            </Pressable>
+                                </span>
+                            </button>
                         )
                     })}
-                </View>
-            </View>
-            <View style={styles.tableHeaderSaveSpacer} />
-            <View style={styles.tableHeaderAddSpacer} />
+                </div>
+            </div>
+            <div className={styles.tableHeaderActionSpacer} />
+            <div className={styles.tableHeaderActionSpacer} />
         </ListHeader>
     )
 }
@@ -229,7 +235,6 @@ function PlayerSearchSection({
             onToggleSave={handleToggleSave}
             statMode={search.statsWindow.days === null ? 'season' : 'window'}
             showStats={showStatTable}
-            showCompactStats={false}
             animate={false}
             addBlockedReason={addBlockedReason}
             onAdd={handleAddPlayer}
@@ -237,19 +242,6 @@ function PlayerSearchSection({
             onPrepare={handlePreparePlayer}
         />
     ), [search.statsWindow.days, current?.id, online, availabilityUpdating, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
-    const playerListExtraData = [
-        draftAgeBefore ?? '',
-        search.sort.mode,
-        search.sort.dir,
-        search.availabilityFilter.value,
-        search.playing.value,
-        search.health.value,
-        search.teamPicker.selectedTeams.join(','),
-        search.season.value ?? '',
-        search.statsWindow.days ?? '',
-        savedPlayers.savedIdList.join(','),
-        Array.from(savedPlayers.pendingIds).join(','),
-    ].join('|')
     const showInitialShell = authLoading || (leagueLoading && memberships.length === 0)
     const hasNoSavedPlayers = isSavedMode && savedPlayers.savedIdList.length === 0
     const resultCount = hasNoSavedPlayers ? 0 : visibleRows.length
@@ -330,7 +322,7 @@ function PlayerSearchSection({
                 onChange={value => setDraftAgeBefore(value === 'all' ? null : Number(value))}
             /> : null}
             {draftAgeBefore != null ? (
-                <Text style={[styles.sortDirText, localStyles.draftOrder]}>Youngest at draft first</Text>
+                <span className={cx(styles.sortDirText, styles.draftOrder)}>Youngest at draft first</span>
             ) : <FilterSelect
                 variant={variant}
                 label="Sort"
@@ -362,96 +354,92 @@ function PlayerSearchSection({
         || search.results.loading || search.results.refreshing || search.results.isSnapshot)
 
     if (showInitialShell) {
-        return <View style={styles.container} />
+        return <div className={styles.container} />
     }
     if (!user) return <NoLeagueState />
     if (memberships.length === 0 || !current || !leagueId) return <NoLeagueState />
 
     return (
-        <View style={styles.container}>
-          <View style={styles.contentWrap}>
-            <View style={[localStyles.toolbar, { paddingHorizontal: padX }]}>
-                <View style={localStyles.summaryRow} aria-busy={summaryLoading} accessibilityState={{ busy: summaryLoading }}>
-                    <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={localStyles.summaryText}>{summaryLine}</Text>
+        <div className={styles.container}>
+          <div className={styles.contentWrap}>
+            <div className={styles.toolbar} style={{ paddingInline: padX }}>
+                <div className={styles.summaryRow} aria-busy={summaryLoading}>
+                    <span className={styles.summaryText}>{summaryLine}</span>
                     {addBlockedReason ? (
-                        <View testID="add-limit-notice" role="status" accessibilityLiveRegion="polite">
+                        <div className={styles.addLimit} data-testid="add-limit-notice" role="status" aria-live="polite">
                             <Badge size="status" variant="soft" color={colors.dangerLight} textColor={colors.dangerDark} label="Add limit reached" accessibilityLabel={addBlockedReason} />
-                        </View>
+                        </div>
                     ) : null}
-                </View>
-                <View style={localStyles.toolbarRow} aria-hidden={filtersOpen}>
-                    <TextInput
-                        style={styles.searchInput}
+                </div>
+                <div className={styles.toolbarRow} aria-hidden={filtersOpen}>
+                    <TextField
+                        className={styles.searchInput}
                         placeholder={isSavedMode ? 'Search saved players...' : 'Search players...'}
                         placeholderTextColor={colors.inputPlaceholder}
                         value={search.search.query}
                         onChangeText={search.search.setQuery}
                         autoCorrect={false}
-                        clearButtonMode="while-editing"
                         accessibilityLabel={isSavedMode ? 'Search saved players' : 'Search players'}
                     />
-                    <Pressable
-                        style={[localStyles.filterButton, search.activeFilterCount > 0 && localStyles.filterButtonActive]}
-                        onPress={() => setFiltersOpen(true)}
-                        accessibilityRole="button"
-                        accessibilityLabel="Show filters"
+                    <button
+                        type="button"
+                        className={cx(styles.filterButton, search.activeFilterCount > 0 && styles.filterButtonActive)}
+                        onClick={() => setFiltersOpen(true)}
+                        aria-label="Show filters"
                     >
-                        <Text style={[localStyles.filterButtonText, search.activeFilterCount > 0 && localStyles.filterButtonTextActive]}>Filters</Text>
+                        <span className={cx(styles.filterButtonText, search.activeFilterCount > 0 && styles.filterButtonTextActive)}>Filters</span>
                         {search.activeFilterCount > 0 ? (
-                            <View style={styles.filterCountDot}>
-                                <Text style={styles.filterCountDotText}>{search.activeFilterCount}</Text>
-                            </View>
+                            <div className={styles.filterCountDot}>
+                                <span className={styles.filterCountDotText}>{search.activeFilterCount}</span>
+                            </div>
                         ) : null}
-                    </Pressable>
+                    </button>
                     {search.activeFilterCount > 0 ? (
-                        <Pressable onPress={search.clearAllFilters} style={localStyles.clearButton} accessibilityRole="button" accessibilityLabel="Clear all filters">
-                            <Text style={localStyles.clearButtonText}>Clear</Text>
-                        </Pressable>
+                        <button type="button" onClick={search.clearAllFilters} className={styles.clearButton} aria-label="Clear all filters">
+                            <span className={styles.clearButtonText}>Clear</span>
+                        </button>
                     ) : null}
-                </View>
+                </div>
                 {savedPlayers.error && (!hasNoSavedPlayers || !isSavedMode) ? (
-                    <Text accessibilityRole="alert" style={localStyles.saveError}>{savedPlayers.error}</Text>
+                    <span role="alert" className={styles.saveError}>{savedPlayers.error}</span>
                 ) : null}
-            </View>
+            </div>
 
             <Sheet visible={filtersOpen} title="Filters" onClose={() => setFiltersOpen(false)}>
-                <View style={localStyles.sheetFields}>
+                <div className={styles.sheetFields}>
                     {filterControls('field')}
-                    {draftAgeBefore == null ? <Pressable
-                        style={[styles.sortDirButton, localStyles.sortDirInSheet]}
+                    {draftAgeBefore == null ? <button
+                        type="button"
+                        className={cx(styles.sortDirButton, styles.sortDirInSheet)}
                         disabled={search.sort.mode === 'dynasty'}
-                        onPress={() => search.sort.setDir((dir) => dir === 'asc' ? 'desc' : 'asc')}
-                        accessibilityRole="button"
+                        onClick={() => search.sort.setDir((dir) => dir === 'asc' ? 'desc' : 'asc')}
                     >
-                        <Text style={styles.sortDirText}>{playerSortDirLabel(search.sort.mode, search.sort.dir)}</Text>
-                    </Pressable> : null}
-                </View>
-                <View style={localStyles.sheetActions}>
+                        <span className={styles.sortDirText}>{playerSortDirLabel(search.sort.mode, search.sort.dir)}</span>
+                    </button> : null}
+                </div>
+                <div className={styles.sheetActions}>
                     {search.activeFilterCount > 0 ? (
-                        <Pressable onPress={search.clearAllFilters} style={localStyles.sheetClear} accessibilityRole="button" accessibilityLabel="Clear all filters">
-                            <Text style={localStyles.clearButtonText}>Clear all</Text>
-                        </Pressable>
+                        <button type="button" onClick={search.clearAllFilters} className={styles.sheetClear} aria-label="Clear all filters">
+                            <span className={styles.clearButtonText}>Clear all</span>
+                        </button>
                     ) : null}
-                    <Pressable onPress={() => setFiltersOpen(false)} style={localStyles.sheetDone} accessibilityRole="button">
-                        <Text style={localStyles.sheetDoneText} numberOfLines={1}>{`Show ${resultCountLabel}`}</Text>
-                    </Pressable>
-                </View>
+                    <button type="button" onClick={() => setFiltersOpen(false)} className={styles.sheetDone}>
+                        <span className={styles.sheetDoneText}>{`Show ${resultCountLabel}`}</span>
+                    </button>
+                </div>
             </Sheet>
 
-            <View style={[localStyles.results, { paddingHorizontal: padX }]} aria-busy={listIsInitialLoading || search.results.loadingMore} accessibilityState={{ busy: listIsInitialLoading || search.results.loadingMore }}>
-                <Card padding="none" elevated="none" style={localStyles.listCard}>
-                    <SectionBand label={listLabel} detail={<Text style={localStyles.bandDetail} numberOfLines={1}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</Text>} />
-                    <FlashList
+            <div className={styles.results} style={{ paddingInline: padX }} aria-busy={listIsInitialLoading || search.results.loadingMore}>
+                <Card padding="none" elevated="none" style={LIST_CARD}>
+                    <SectionBand label={listLabel} detail={<span className={styles.bandDetail}>{draftAgeBefore == null ? averageLabel : `Drafted before ${draftAgeBefore}`}</span>} />
+                    <VirtualList
                         {...scrollRestoration}
-                        style={localStyles.list}
-                        onScroll={event => { statusScroll.onScroll?.(event); scrollRestoration.onScroll(event) }}
-                        scrollEventThrottle={16}
+                        className={styles.list}
+                        onScroll={event => { statusScroll.onScroll(event); scrollRestoration.onScroll(event) }}
                         ref={search.results.listRef}
                         data={hasNoSavedPlayers ? [] : visibleRows}
-                        onViewableItemsChanged={liveRows.onViewableItemsChanged}
-                        extraData={playerListExtraData}
                         keyExtractor={(p: PlayerRow) => p.id}
-                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading ? styles.emptyContainer : undefined)}
+                        contentContainerStyle={statusScroll.contentStyle((hasNoSavedPlayers || visibleRows.length === 0) && !listIsInitialLoading ? EMPTY_CONTENT : undefined)}
                         ListHeaderComponent={showStatTable ? (
                             draftAgeBefore == null
                                 ? <PlayerTableHeader activeSort={search.sort.mode} sortDir={search.sort.dir} onColumnSort={handleColumnSort} />
@@ -482,31 +470,31 @@ function PlayerSearchSection({
                         onEndReached={hasNoSavedPlayers ? undefined : search.results.loadMore}
                         onEndReachedThreshold={0.3}
                         ListFooterComponent={
-                            <View style={localStyles.pageProgress}>
-                                <Text style={localStyles.freshnessText} accessibilityLiveRegion="polite">{!hasNoSavedPlayers && search.results.loadingMore ? 'Loading more players…' : ''}</Text>
-                            </View>
+                            <div className={styles.pageProgress}>
+                                <span className={styles.freshnessText} aria-live="polite">{!hasNoSavedPlayers && search.results.loadingMore ? 'Loading more players…' : ''}</span>
+                            </div>
                         }
                     />
                 </Card>
-            </View>
-          </View>
+            </div>
+          </div>
             <ScreenStatusOverlay>
-                {search.results.players.length > 0 && (!online || search.results.error || playerSupportError) && <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Refresh player data"
+                {search.results.players.length > 0 && (!online || search.results.error || playerSupportError) && <button
+                    type="button"
+                    aria-label="Refresh player data"
                     disabled={!online || search.results.refreshing}
-                    onPress={() => { void refreshPlayers() }}
-                    style={localStyles.freshness}
+                    onClick={() => { void refreshPlayers() }}
+                    className={styles.freshness}
                 >
-                    <Text style={localStyles.freshnessText} accessibilityLiveRegion="polite">
+                    <span className={styles.freshnessText} aria-live="polite">
                         {!online ? 'Offline. Saved player results may be out of date.'
                             : 'Player refresh failed. Saved results may be out of date. Tap to retry.'}
-                    </Text>
-                </Pressable>}
+                    </span>
+                </button>}
             </ScreenStatusOverlay>
 
             <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} allowIR={currentLeague?.status !== 'offseason'} />
-        </View>
+        </div>
     )
 }
 
@@ -551,7 +539,7 @@ function PlayersScreen() {
         setParams({ section: next })
     }, [user?.id, current?.id, setParams])
 
-    if (authLoading || (leagueLoading && memberships.length === 0)) return <View style={styles.container} />
+    if (authLoading || (leagueLoading && memberships.length === 0)) return <div className={styles.container} />
     if (!user || memberships.length === 0) return <NoLeagueState />
 
     return (
@@ -582,7 +570,7 @@ function PlayersScreen() {
                     />
                 )}
             />
-            <View style={localStyles.panel} nativeID="players-section-panel" role="tabpanel">
+            <div className={styles.panel} id="players-section-panel" role="tabpanel">
                 {opened.has('players') ? (
                     <RetainedPanel active={focused && section === 'players'}>
                         <PlayerSearchSection mode="browse" savedPlayers={savedPlayers} />
@@ -605,72 +593,10 @@ function PlayersScreen() {
                         <DynastyHub section={section === 'news' || (section !== 'rankings' && lastDynasty === 'news') ? 'news' : 'rankings'} />
                     </RetainedPanel>
                 ) : null}
-            </View>
+            </div>
         </Page>
     )
 }
-
-const localStyles = StyleSheet.create({
-    freshness: { minHeight: controlSize.minTouch, justifyContent: 'center', paddingVertical: spacing.sm },
-    freshnessText: { ...typeScale.small, color: colors.textSecondary },
-    panel: { flex: 1, minHeight: 0 },
-    results: { flex: 1, minHeight: 320, paddingTop: spacing.md },
-    listCard: { flex: 1, minHeight: 0, overflow: 'hidden' },
-    list: { flex: 1, minHeight: 0 },
-    bandDetail: { ...typeScale.caption, color: colors.textMuted },
-    pageProgress: { minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center' },
-    toolbar: { gap: spacing.xs, paddingTop: spacing.none },
-    summaryRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm, minHeight: textStyles.meta.lineHeight },
-    summaryText: { ...textStyles.meta, color: colors.textSecondary, fontWeight: fontWeight.semibold, fontVariant: ['tabular-nums'] as const, flexShrink: 1 },
-    toolbarRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: spacing.sm,
-    },
-    filterButton: {
-        flexShrink: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    filterButtonActive: { backgroundColor: colors.primaryLight, borderColor: colors.primaryBorder },
-    filterButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.textSecondary },
-    filterButtonTextActive: { color: colors.primaryDark },
-    clearButton: { flexShrink: 0, minHeight: controlSize.minTouch, justifyContent: 'center', paddingHorizontal: spacing.md },
-    clearButtonText: { ...typeScale.small, fontWeight: fontWeight.bold, color: colors.dangerDark },
-    sheetFields: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.lg },
-    sheetActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.xl },
-    sortDirInSheet: { flexGrow: 1, flexBasis: 140, minHeight: controlSize.minTouch },
-    draftOrder: { flexGrow: 1, flexBasis: 142, alignSelf: 'center', paddingTop: spacing.lg },
-    sheetClear: {
-        flexShrink: 0,
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.xl,
-        borderRadius: radii.md,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-    },
-    sheetDone: {
-        flex: 1,
-        minHeight: controlSize.minTouch,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.md,
-        backgroundColor: colors.primary,
-    },
-    sheetDoneText: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textWhite },
-    saveError: { ...typeScale.small, color: colors.dangerDark },
-})
-
 
 export default function PlayersScreenWithStatus() {
     return <ScreenStatusProvider><PlayersScreen /></ScreenStatusProvider>
