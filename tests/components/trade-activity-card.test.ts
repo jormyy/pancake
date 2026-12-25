@@ -8,7 +8,7 @@ import { tradePlayerDetailRoute } from '@/components/player/navigation'
 import { playerHeadshotUrl } from '@/lib/format'
 import type { TransactionRow } from '@/lib/transactions'
 import { storedDraftYear } from '@/lib/picks'
-import { findAllByTestId, labelOf, testIdOf, textHosts } from '../helpers/host-tree'
+import { findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from '../helpers/host-tree'
 
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
@@ -24,7 +24,7 @@ vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn(), API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@shopify/flash-list', () => ({ FlashList: 'FlashList' }))
+vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'UTC' }))
 vi.mock('@/hooks/use-jersey-number', () => ({ useJerseyNumber: () => null }))
@@ -58,7 +58,7 @@ async function renderRow(event = item, myMemberId?: string) {
     let row!: ReactTestRenderer
     await act(async () => { feed = create(React.createElement(ActivityFeed, { transactions: [event], myMemberId })) })
     trees.push(feed)
-    const renderItem = feed.root.findByType('FlashList' as React.ElementType).props.renderItem
+    const renderItem = feed.root.findByType('VirtualList' as React.ElementType).props.renderItem
     await act(async () => { row = create(renderItem({ item: event })) })
     trees.push(row)
     return row
@@ -79,8 +79,8 @@ it('shows a two-team trade with players first and picks ordered by year then rou
     expect(texts).not.toContain(item.body)
     const avatars = row.root.findAllByType('Avatar' as React.ElementType)
     expect(avatars.map(node => node.props.uri)).toEqual([playerHeadshotUrl('456'), playerHeadshotUrl('123')])
-    const links = row.root.findAllByType('Pressable' as React.ElementType)
-    expect(links.map(node => node.props.accessibilityLabel)).toEqual(['View High stats', 'View Low stats'])
+    const links = pressables(row.root)
+    expect(links.map(node => labelOf(node))).toEqual(['View High stats', 'View Low stats'])
     const assetText = JSON.stringify(row.toJSON())
     expect(assetText).not.toContain(' — from ')
     expect(assetText).toContain('2028 Round 1 (orig. Foxes)')
@@ -89,7 +89,7 @@ it('shows a two-team trade with players first and picks ordered by year then rou
         '2028 Round 1 (orig. Foxes)', '2029 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
     ])
     expect(textHosts(row.root).map(node => React.Children.toArray(node.props.children).join(''))).toContain('R1')
-    await act(async () => links[0].props.onPress())
+    await act(async () => press(links[0]))
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'high', name: 'High', nbaId: '456', team: 'DEN', positions: ['C'] }))
 })
 
@@ -101,7 +101,7 @@ it('shows a three-team trade with players first and picks ordered by year then r
         ...item.tradePicks!,
         { kind: 'pick', pickId: 'bears-pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Bears', fromMemberId: 'c', toMemberId: 'a', fromTeamName: 'Bears', toTeamName: 'Owls' },
     ] }, 'a')
-    const labels = textHosts(row.root).map(node => node.props.accessibilityLabel).filter(Boolean)
+    const labels = textHosts(row.root).map(node => labelOf(node)).filter((label): label is string => typeof label === 'string')
     expect(labels).toContain('2028 Round 1 (orig. Bears)')
     expect(labels.every(label => !label.includes(' — from '))).toBe(true)
     expect(renderedAssets(row)).toEqual([
@@ -112,7 +112,7 @@ it('shows a three-team trade with players first and picks ordered by year then r
     const text = JSON.stringify(row.toJSON())
     for (const team of ['Owls', 'Foxes', 'Bears']) expect(text).toContain(team)
     expect(textHosts(row.root).filter(node => typeof node.props.children === 'string' && node.props.children.endsWith(' gets'))).toHaveLength(3)
-    expect(row.root.findAllByType('Pressable' as React.ElementType)).toHaveLength(3)
+    expect(pressables(row.root)).toHaveLength(3)
 })
 
 

@@ -1,11 +1,10 @@
-import { View, Text, StyleSheet } from 'react-native'
 import { AssetList, tradeFlowItem } from '@/components/trades/TradeCard'
 import { MultiTeamTradeOverview, type TradeFlowItem } from '@/components/trades/MultiTeamTradeOverview'
 import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { formatLeagueDateTime } from '@/lib/timezone'
 import type { TransactionRow } from '@/lib/transactions'
 import type { TradeItem } from '@/lib/trades'
-import { colors, radii, spacing, textStyles } from '@/constants/tokens'
+import styles from './CompletedTradeActivityCard.module.css'
 
 export function CompletedTradeActivityCard({ item, myMemberId, padX }: { item: TransactionRow; myMemberId?: string; padX: number }) {
     const timezone = useLeagueTimezone()
@@ -26,17 +25,17 @@ export function CompletedTradeActivityCard({ item, myMemberId, padX }: { item: T
     const participants = [...names].map(([memberId, label]) => ({ memberId, label }))
     const pickContext = { viewerMemberId: myMemberId ?? '', memberNames: Object.fromEntries(names) }
     return (
-        <View style={{ paddingHorizontal: padX, paddingVertical: spacing.sm }}>
-            <View testID={`trade-activity-${item.id}`} style={styles.card}>
-                <View style={styles.header}>
-                    <Text style={styles.title} numberOfLines={1}>Trade completed</Text>
-                    <Text style={styles.time} numberOfLines={1}>{formatLeagueDateTime(item.occurredAt, timezone)}</Text>
-                </View>
+        <div className={styles.frame} style={{ paddingInline: padX }}>
+            <div data-testid={`trade-activity-${item.id}`} className={styles.card}>
+                <div className={styles.header}>
+                    <span className={styles.title}>Trade completed</span>
+                    <span className={styles.time}>{formatLeagueDateTime(item.occurredAt, timezone)}</span>
+                </div>
                 {assets.length === 0 ? (
-                    <View style={{ gap: spacing.xs }}>
-                        <Text style={styles.title} numberOfLines={1}>{participants.map(team => team.label).join(' · ')}</Text>
-                        <Text style={styles.fallback}>{item.body ?? 'Trade asset details are unavailable.'}</Text>
-                    </View>
+                    <div className={styles.fallbackBox}>
+                        <span className={styles.title}>{participants.map(team => team.label).join(' · ')}</span>
+                        <span className={styles.fallback}>{item.body ?? 'Trade asset details are unavailable.'}</span>
+                    </div>
                 ) : participants.length > 2 ? (
                     <MultiTeamTradeOverview compact participants={participants} pickContext={pickContext} showPickDirection={false}
                         items={assets.map(tradeFlowItem).filter((asset): asset is TradeFlowItem => asset !== null)} />
@@ -44,15 +43,7 @@ export function CompletedTradeActivityCard({ item, myMemberId, padX }: { item: T
                     <AssetList key={team.memberId} label={`${team.label} receives`} stacked showContext={false}
                         items={assets.filter(asset => asset.toMemberId === team.memberId)} pickContext={pickContext} />
                 ))}
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    card: { borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.md, padding: spacing.md, gap: spacing.sm, minWidth: 0 },
-    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, flexWrap: 'wrap' },
-    title: { ...textStyles.rowTitle, flexShrink: 1, minWidth: 0 },
-    time: { ...textStyles.meta, color: colors.textMuted, flexShrink: 0 },
-    fallback: { ...textStyles.meta },
-})

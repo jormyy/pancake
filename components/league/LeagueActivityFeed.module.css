@@ -1,0 +1,65 @@
+.column {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    width: 100%;
+    max-width: calc(var(--pancake-layout-form-max-width) + 2 * var(--pancake-layout-page-pad-x-regular));
+    align-self: center;
+    padding-top: var(--pancake-space-md);
+    padding-bottom: var(--pancake-space-md);
+}
+
+.card {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    min-height: 0;
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.list { flex: 1; min-height: 0; }
+
+.txRow {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-table-row-height);
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+    gap: var(--pancake-space-md);
+}
+
+.txRowMe { background-color: var(--pancake-primary-light); }
+.txInfo { composes: view from '../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.txPlayer { composes: rowTitle from '../ui/text.module.css'; flex-shrink: 1; }
+.txTeam { composes: meta from '../ui/text.module.css'; }
+.oneLine { composes: oneLine from '../ui/base.module.css'; }
+.twoLines { composes: multiLine from '../ui/base.module.css'; -webkit-line-clamp: 2; }
+.txRight { composes: view from '../ui/base.module.css'; align-items: flex-end; gap: var(--pancake-space-xxs); flex-shrink: 0; }
+
+.txTime {
+    composes: text oneLine from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-muted);
+}
+
+.meTag { color: var(--pancake-text-muted); font-weight: var(--pancake-weight-regular); }
+
+.footerAction {
+    composes: button from '../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    padding: var(--pancake-space-2xl);
+    align-items: center;
+    justify-content: center;
+}
+
+.footerText {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-primary-dark);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.footerTextDanger { color: var(--pancake-danger-dark); }

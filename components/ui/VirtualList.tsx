@@ -1,4 +1,4 @@
-import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type UIEvent } from 'react'
+import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useRef, type ComponentType, type ReactElement, type ReactNode, type TouchEventHandler, type UIEvent } from 'react'
 import { cx } from '@/lib/cx'
 import { domStyle } from '@/lib/dom-style'
 import styles from './VirtualList.module.css'
@@ -30,6 +30,10 @@ type Props<T> = {
     onScroll?: (event: ListScrollEvent) => void
     onLayout?: (event: ListLayoutEvent) => void
     onContentSizeChange?: (width: number, height: number) => void
+    onTouchStart?: TouchEventHandler<HTMLDivElement>
+    onTouchMove?: TouchEventHandler<HTMLDivElement>
+    onTouchEnd?: TouchEventHandler<HTMLDivElement>
+    onTouchCancel?: TouchEventHandler<HTMLDivElement>
     /** FlashList tuning props with no DOM meaning. */
     scrollEventThrottle?: number
     extraData?: unknown
@@ -57,6 +61,7 @@ function renderSlot(slot: Slot) {
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent,
     onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
+    onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
     className, contentClassName, style, contentContainerStyle, testID,
 }: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
     const scroller = useRef<HTMLDivElement>(null)
@@ -108,7 +113,8 @@ function VirtualListInner<T>({
 
     const Separator = ItemSeparatorComponent
     return (
-        <div ref={scroller} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={handleScroll} data-testid={testID}>
+        <div ref={scroller} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={handleScroll} data-testid={testID}
+            onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
             <div ref={content} className={cx(styles.content, contentClassName)} style={domStyle(contentContainerStyle)}>
                 {renderSlot(ListHeaderComponent)}
                 {data.length === 0 ? renderSlot(ListEmptyComponent) : data.map((item, index) => (

@@ -1,5 +1,5 @@
 import { createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Platform, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
+import { Platform, ScrollView, StyleSheet, View, type ScrollViewProps, type StyleProp, type ViewStyle } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, colors, layout, spacing, controlSize } from '@/constants/tokens'
 
@@ -30,6 +30,9 @@ export function ScreenStatusOverlay({ children }: { children?: ReactNode }) {
     )
 }
 
+/** A React Native or VirtualList scroll event. */
+type StatusScrollEvent = { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }
+
 export function useScreenStatusScroll() {
     const { inset } = useContext(StatusContext)
     const [paddingBottom, setPaddingBottom] = useState(inset)
@@ -41,7 +44,7 @@ export function useScreenStatusScroll() {
     useLayoutEffect(() => {
         setPaddingBottom(previous => inset >= previous || canReduce(previous, inset) ? inset : previous)
     }, [inset, canReduce])
-    const onScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const onScroll = useCallback((event: StatusScrollEvent) => {
         const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
         metrics.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }
         setPaddingBottom(previous => inset < previous && canReduce(previous, inset) ? inset : previous)
