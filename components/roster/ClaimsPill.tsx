@@ -1,5 +1,4 @@
 import { useRouter } from '@/lib/navigation'
-import { StyleSheet } from 'react-native'
 import { Button } from '@/components/ui/Button'
 import { controlSize, radii } from '@/constants/tokens'
 
@@ -10,6 +9,7 @@ export function ClaimsPill({ count }: { count: number }) {
         onPress={() => push(count > 0 ? '/players?section=waivers' : '/players?section=players')} />
 }
 
-const styles = StyleSheet.create({
+// Button still takes a React Native style.
+const styles = {
     pill: { minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, borderRadius: radii.full },
-})
+}

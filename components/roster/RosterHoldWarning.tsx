@@ -1,6 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui/Button'
-import { colors, radii, spacing, textStyles } from '@/constants/tokens'
+import styles from './RosterHoldWarning.module.css'
 import type { RosterHoldConflict } from '@/lib/waivers'
 
 export function RosterHoldWarning({
@@ -20,18 +19,18 @@ export function RosterHoldWarning({
 }) {
     if (conflicts.length === 0 && !notice) return null
     return (
-        <View style={styles.stack}>
+        <div className={styles.stack}>
             {notice ? (
-                <View style={styles.noticeCard} accessibilityLiveRegion="polite" role="status" testID={`${testID}-notice`}>
-                    <Text style={styles.noticeText}>{notice}</Text>
-                </View>
+                <div className={styles.noticeCard} aria-live="polite" role="status" data-testid={`${testID}-notice`}>
+                    <span className={styles.noticeText}>{notice}</span>
+                </div>
             ) : null}
             {conflicts.length > 0 ? (
-                <View style={styles.card} accessibilityLiveRegion="polite" role="status" testID={testID}>
+                <div className={styles.card} aria-live="polite" role="status" data-testid={testID}>
                     {conflicts.map((conflict) => (
-                        <View key={conflict.tradeId} style={styles.conflict}>
-                            <Text style={styles.message}>{conflict.message}</Text>
-                            <View style={styles.actions}>
+                        <div key={conflict.tradeId} className={styles.conflict}>
+                            <span className={styles.message}>{conflict.message}</span>
+                            <div className={styles.actions}>
                                 {onPickDrop ? (
                                     <Button title="Pick a drop" size="sm" variant="secondary" onPress={onPickDrop}
                                         accessibilityLabel="Pick a drop for this pickup" />
@@ -43,36 +42,11 @@ export function RosterHoldWarning({
                                         disabled={undoingTradeId !== null}
                                         accessibilityLabel={`Undo acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
                                 ) : null}
-                            </View>
-                        </View>
+                            </div>
+                        </div>
                     ))}
-                </View>
+                </div>
             ) : null}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    stack: { gap: spacing.md },
-    noticeCard: {
-        padding: spacing.lg,
-        backgroundColor: colors.successSurface,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.successBorder,
-    },
-    noticeText: { ...textStyles.body, color: colors.successText },
-    card: {
-        padding: spacing.lg,
-        backgroundColor: colors.warningLight,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.warningBorder,
-        gap: spacing.md,
-    },
-    conflict: { gap: spacing.sm },
-    message: { ...textStyles.body, color: colors.warningDark },
-    actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-})

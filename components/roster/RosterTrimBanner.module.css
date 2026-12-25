@@ -1,0 +1,40 @@
+.banner {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-space-md) var(--pancake-space-lg);
+    background-color: var(--pancake-tint-danger-action);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-danger);
+    gap: var(--pancake-space-xs);
+}
+
+.title { composes: rowTitle from '../ui/text.module.css'; color: var(--pancake-danger-dark); }
+.detail { composes: meta from '../ui/text.module.css'; color: var(--pancake-danger-dark); }
+
+/* react-native-web's nested vertical ScrollView. */
+.list {
+    composes: view from '../ui/base.module.css';
+    flex-grow: 1;
+    flex-shrink: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    transform: translateZ(0);
+    max-height: calc(3 * var(--pancake-table-row-height));
+    margin-top: var(--pancake-space-xs);
+}
+
+.row {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-table-row-height);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-sm);
+    border-top: var(--pancake-border-thin) solid var(--pancake-danger-border);
+    padding: var(--pancake-space-xs) 0;
+}
+
+.actions {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--pancake-space-xs);
+}

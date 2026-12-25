@@ -1,0 +1,24 @@
+.stack { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
+
+.noticeCard {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-space-lg);
+    background-color: var(--pancake-success-surface);
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-success-border);
+}
+
+.noticeText { composes: body from '../ui/text.module.css'; color: var(--pancake-success-text); }
+
+.card {
+    composes: view from '../ui/base.module.css';
+    padding: var(--pancake-space-lg);
+    background-color: var(--pancake-warning-light);
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-warning-border);
+    gap: var(--pancake-space-md);
+}
+
+.conflict { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-sm); }
+.message { composes: body from '../ui/text.module.css'; color: var(--pancake-warning-dark); }
+.actions { composes: view from '../ui/base.module.css'; flex-direction: row; flex-wrap: wrap; gap: var(--pancake-space-sm); }

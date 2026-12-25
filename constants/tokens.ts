@@ -800,6 +800,7 @@ export function scaleVariables(): Record<string, string> {
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
     vars.scrim = scrim
     add('brand', brand)
+    add('tint', tints)
     // White in both themes, like colors.textWhite.
     vars['text-white'] = colors.textWhite
     vars['injury-tag-out'] = colors.injuryTagOut
