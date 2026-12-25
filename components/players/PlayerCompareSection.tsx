@@ -1,36 +1,17 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { currentSeasonYear as resolveCurrentSeasonYear } from '@pancake/core'
 import { useIsFocused , useLocalSearchParams, useRouter } from '@/lib/navigation'
-import { useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import {
-    Platform,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
-    useWindowDimensions,
-} from 'react-native'
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent, ViewStyle } from 'react-native'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useWindowDimensions } from 'react-native'
 import { EmptyState } from '@/components/EmptyState'
 import { PlayerAvatar } from '@/components/player/PlayerAvatar'
 import { matchupName } from '@/components/player/matchup-name'
 import { playerDetailRoute } from '@/components/player/navigation'
 import { Card, usePageMetrics } from '@/components/ui'
-import {
-    breakpoints,
-    borderWidth,
-    colors,
-    controlSize,
-    fontFamily,
-    fontWeight,
-    layout,
-    radii,
-    spacing,
-    textStyles,
-    typeScale,
-} from '@/constants/tokens'
+import { breakpoints, colors, controlSize, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { TextField } from '@/components/ui/TextField'
+import styles from './PlayerCompareSection.module.css'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import { useLeagueDay } from '@/hooks/use-league-day'
@@ -64,6 +45,9 @@ import { useComparePlayerData } from './useComparePlayerData'
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_LOAD_MORE_DISTANCE = 320
+// MaterialIcons still takes a React Native style.
+const SLOT_ICON = { alignSelf: 'center' as const, marginLeft: spacing.sm }
+const TABLE_CARD = { overflow: 'hidden' as const }
 
 type SlotKey = 'a' | 'b'
 
@@ -102,7 +86,7 @@ function CompareSlot({
     active: boolean
     compact: boolean
     query: string
-    inputRef: RefObject<TextInput | null>
+    inputRef: RefObject<HTMLInputElement | null>
     onQuery: (query: string) => void
     onChoose: () => void
     onChange: () => void
@@ -111,11 +95,10 @@ function CompareSlot({
 }) {
     const name = player ? slotName(player, compact) : ''
     return (
-        <View
-            style={[styles.slot, active && styles.slotActive]}
+        <div
+            className={cx(styles.slot, active && styles.slotActive)}
             role="group"
             aria-label={`Player ${index}`}
-            accessibilityLabel={`Player ${index}`}
         >
             {active ? (
                 <>
@@ -123,41 +106,40 @@ function CompareSlot({
                         name="search"
                         size={controlSize.icon.md}
                         color={colors.primary}
-                        style={styles.slotIcon}
+                        style={SLOT_ICON}
                         aria-hidden
                     />
-                    <TextInput
+                    <TextField
                         ref={inputRef}
-                        style={styles.slotInput}
+                        className={styles.slotInput}
                         placeholder={`Search player ${index}`}
                         placeholderTextColor={colors.inputPlaceholder}
                         value={query}
                         onChangeText={onQuery}
                         autoCorrect={false}
-                        clearButtonMode="while-editing"
                         autoFocus
                         accessibilityLabel={`Search players to compare as player ${index}`}
                     />
                     {player ? (
-                        <Pressable
-                            style={styles.slotAction}
-                            onPress={onCancel}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Cancel replacing ${player.display_name}`}
+                        <button
+                            type="button"
+                            className={styles.slotAction}
+                            onClick={onCancel}
+                            aria-label={`Cancel replacing ${player.display_name}`}
                         >
-                            <Text style={styles.slotActionText} numberOfLines={1}>
+                            <span className={styles.slotActionText}>
                                 Cancel
-                            </Text>
-                        </Pressable>
+                            </span>
+                        </button>
                     ) : null}
                 </>
             ) : player ? (
                 <>
-                    <Pressable
-                        style={styles.slotProfile}
-                        onPress={() => onOpen(player)}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Open ${player.display_name}`}
+                    <button
+                        type="button"
+                        className={styles.slotProfile}
+                        onClick={() => onOpen(player)}
+                        aria-label={`Open ${player.display_name}`}
                     >
                         {compact ? null : (
                             <PlayerAvatar
@@ -166,34 +148,34 @@ function CompareSlot({
                                 size={controlSize.avatar.sm}
                             />
                         )}
-                        <View style={styles.slotCopy}>
-                            <Text style={styles.slotName} numberOfLines={1}>
+                        <div className={styles.slotCopy}>
+                            <span className={styles.slotName}>
                                 {name}
-                            </Text>
-                            <Text style={styles.slotMeta} numberOfLines={1}>
+                            </span>
+                            <span className={styles.slotMeta}>
                                 {playerLine(player)}
-                            </Text>
-                        </View>
-                    </Pressable>
-                    <Pressable
-                        style={styles.slotAction}
-                        onPress={onChange}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Change ${player.display_name}`}
+                            </span>
+                        </div>
+                    </button>
+                    <button
+                        type="button"
+                        className={styles.slotAction}
+                        onClick={onChange}
+                        aria-label={`Change ${player.display_name}`}
                     >
-                        <Text style={styles.slotActionText} numberOfLines={1}>
+                        <span className={styles.slotActionText}>
                             Change
-                        </Text>
-                    </Pressable>
+                        </span>
+                    </button>
                 </>
             ) : loading ? (
-                <Text style={styles.slotEmptyText}>Loading…</Text>
+                <span className={styles.slotEmptyText}>Loading…</span>
             ) : (
-                <Pressable
-                    style={styles.slotChoose}
-                    onPress={onChoose}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Choose player ${index}`}
+                <button
+                    type="button"
+                    className={styles.slotChoose}
+                    onClick={onChoose}
+                    aria-label={`Choose player ${index}`}
                 >
                     <MaterialIcons
                         name="add"
@@ -201,12 +183,12 @@ function CompareSlot({
                         color={colors.primary}
                         aria-hidden
                     />
-                    <Text style={styles.slotEmptyText} numberOfLines={1}>
+                    <span className={cx(styles.slotEmptyText, styles.oneLine)}>
                         {`Player ${index}`}
-                    </Text>
-                </Pressable>
+                    </span>
+                </button>
             )}
-        </View>
+        </div>
     )
 }
 
@@ -218,17 +200,17 @@ function cellAccessible(cell: CompareRow['a']): string {
 
 function ValuePill({ cell, leader }: { cell: CompareRow['a']; leader: boolean }) {
     return (
-        <View style={[styles.valuePill, leader && styles.valuePillLeader]}>
-            <Text style={[styles.valueText, leader && styles.valueTextLeader]} numberOfLines={2}>
+        <div className={cx(styles.valuePill, leader && styles.valuePillLeader)}>
+            <span className={cx(styles.valueText, leader && styles.valueTextLeader)}>
                 {cell.display}
                 {cell.partial ? '*' : ''}
-            </Text>
+            </span>
             {cell.detail ? (
-                <Text style={styles.valueDetail} numberOfLines={1}>
+                <span className={styles.valueDetail}>
                     {cell.detail}
-                </Text>
+                </span>
             ) : null}
-        </View>
+        </div>
     )
 }
 
@@ -251,23 +233,22 @@ function CompareRowView({
                 ? 'Even'
                 : 'No comparison'
     return (
-        <View
-            style={styles.row}
-            accessible
-            accessibilityLabel={`${row.title}: ${nameA} ${cellAccessible(row.a)}, ${nameB} ${cellAccessible(row.b)}, ${result}`}
+        <div
+            className={styles.row}
+            aria-label={`${row.title}: ${nameA} ${cellAccessible(row.a)}, ${nameB} ${cellAccessible(row.b)}, ${result}`}
         >
-            <View style={styles.valueColumn}>
+            <div className={styles.valueColumn}>
                 <ValuePill cell={row.a} leader={leader === 'a'} />
-            </View>
-            <View style={styles.metricColumn} pointerEvents="none">
-                <Text style={styles.metricLabel} numberOfLines={2}>
+            </div>
+            <div className={styles.metricColumn}>
+                <span className={styles.metricLabel}>
                     {row.label}
-                </Text>
-            </View>
-            <View style={styles.valueColumn}>
+                </span>
+            </div>
+            <div className={styles.valueColumn}>
                 <ValuePill cell={row.b} leader={leader === 'b'} />
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
 
@@ -287,30 +268,30 @@ function GroupSection({
     divided: boolean
 }) {
     return (
-        <View style={divided && styles.groupDivided}>
-            <Pressable
-                style={styles.groupHeader}
-                onPress={onToggle}
-                accessibilityRole="button"
+        <div className={cx(styles.group, divided && styles.groupDivided)}>
+            <button
+                type="button"
+                className={styles.groupHeader}
+                onClick={onToggle}
                 aria-expanded={open}
-                accessibilityLabel={`${open ? 'Hide' : 'Show'} ${group.label}`}
+                aria-label={`${open ? 'Hide' : 'Show'} ${group.label}`}
             >
-                <Text style={styles.groupLabel}>{group.label}</Text>
-                {group.detail ? <Text style={styles.groupDetail}>{group.detail}</Text> : null}
-                <View style={styles.groupSpacer} />
+                <span className={styles.groupLabel}>{group.label}</span>
+                {group.detail ? <span className={styles.groupDetail}>{group.detail}</span> : null}
+                <div className={styles.groupSpacer} />
                 <MaterialIcons
                     name={open ? 'expand-less' : 'expand-more'}
                     size={controlSize.icon.md}
                     color={colors.textMuted}
                     aria-hidden
                 />
-            </Pressable>
+            </button>
             {open
                 ? group.rows.map((row) => (
                       <CompareRowView key={row.key} row={row} nameA={nameA} nameB={nameB} />
                   ))
                 : null}
-        </View>
+        </div>
     )
 }
 
@@ -381,7 +362,7 @@ export function PlayerCompareSection() {
     useEffect(() => {
         if (aId && bId) setPicking(null)
     }, [aId, bId])
-    const pickerInput = useRef<TextInput>(null)
+    const pickerInput = useRef<HTMLInputElement>(null)
     const canSearch =
         membershipValidated && Boolean(user) && Boolean(current?.id) && Boolean(leagueId)
 
@@ -424,8 +405,9 @@ export function PlayerCompareSection() {
         () => picker.results.players.filter((player) => player.id !== otherId),
         [picker.results.players, otherId],
     )
-    const pickerScroll = useRef({ offset: 0, height: 0 })
-    const pickerLayout = useRef({ contentY: 0, cardY: 0, listY: 0, listHeight: 0 })
+    const scrollerRef = useRef<HTMLDivElement>(null)
+    const pickerListRef = useRef<HTMLDivElement>(null)
+    const loadMorePickerRef = useRef<() => void>(() => {})
     const loadMorePicker = () => {
         if (
             !picking ||
@@ -436,22 +418,25 @@ export function PlayerCompareSection() {
             picker.results.loadingMore
         )
             return
-        const { contentY, cardY, listY, listHeight } = pickerLayout.current
-        const { offset, height } = pickerScroll.current
-        if (listHeight <= 0 || height <= 0) return
-        const bottom = contentY + cardY + listY + listHeight
-        if (bottom - offset - height > PICKER_LOAD_MORE_DISTANCE) return
+        const list = pickerListRef.current
+        const scroller = scrollerRef.current
+        if (!list || !scroller || list.offsetHeight <= 0 || scroller.clientHeight <= 0) return
+        // The list's bottom edge, measured from the top of the visible scroll area.
+        const bottom = list.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top
+        if (bottom - scroller.clientHeight > PICKER_LOAD_MORE_DISTANCE) return
         void picker.results.loadMore()
     }
-    const trackPickerEdge = (key: 'contentY' | 'cardY' | 'listY') => (event: LayoutChangeEvent) => {
-        pickerLayout.current[key] = event.nativeEvent.layout.y
-        loadMorePicker()
-    }
-    const trackPickerList = (event: LayoutChangeEvent) => {
-        pickerLayout.current.listY = event.nativeEvent.layout.y
-        pickerLayout.current.listHeight = event.nativeEvent.layout.height
-        loadMorePicker()
-    }
+    loadMorePickerRef.current = loadMorePicker
+    const checkPicker = useCallback(() => loadMorePickerRef.current(), [])
+    // Check again whenever the scroller or the list changes size, as the layout callbacks did.
+    useEffect(() => {
+        if (!picking || typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(checkPicker)
+        if (scrollerRef.current) observer.observe(scrollerRef.current)
+        if (pickerListRef.current) observer.observe(pickerListRef.current)
+        return () => observer.disconnect()
+    }, [picking, checkPicker])
+    useLayoutEffect(checkPicker, [checkPicker, picker.results.players.length, picker.results.loading, picker.results.loadingMore])
 
     const sharedPeriod = useMemo<ComparePeriod>(
         () => decodePeriod(paramId(params.p)) ?? { kind: 'current' },
@@ -661,30 +646,10 @@ export function PlayerCompareSection() {
     }
 
     return (
-        <ScrollView
-            style={styles.screen}
-            contentContainerStyle={[styles.root, { paddingHorizontal: padX }]}
-            keyboardShouldPersistTaps="handled"
-            stickyHeaderIndices={[0]}
-            scrollEventThrottle={16}
-            onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => {
-                const { contentOffset, layoutMeasurement } = event.nativeEvent
-                pickerScroll.current = {
-                    offset: contentOffset.y,
-                    height: layoutMeasurement.height,
-                }
-                loadMorePicker()
-            }}
-            onLayout={(event: LayoutChangeEvent) => {
-                pickerScroll.current = {
-                    ...pickerScroll.current,
-                    height: event.nativeEvent.layout.height,
-                }
-                loadMorePicker()
-            }}
-        >
-            <View style={styles.stickySlots}>
-                <View style={styles.slotsRow}>
+        <div ref={scrollerRef} className={styles.screen} onScroll={checkPicker}>
+            <div className={styles.root} style={{ paddingLeft: padX, paddingRight: padX }}>
+            <div className={styles.stickySlots}>
+                <div className={styles.slotsRow}>
                     {(['a', 'b'] as const).map((slot) => (
                         <CompareSlot
                             key={slot}
@@ -702,20 +667,19 @@ export function PlayerCompareSection() {
                             onOpen={(player) => push(playerDetailRoute(player))}
                         />
                     ))}
-                </View>
-            </View>
-            <View
-                testID="compare-picker-content"
-                style={styles.content}
-                onLayout={trackPickerEdge('contentY')}
+                </div>
+            </div>
+            <div
+                data-testid="compare-picker-content"
+                className={styles.content}
             >
                 {picking ? (
-                    <View testID="compare-picker-card" onLayout={trackPickerEdge('cardY')}>
+                    <div className={styles.pickerCard} data-testid="compare-picker-card">
                         <Card padding="xs" elevated="none">
-                            <View
-                                testID="compare-picker-list"
-                                style={styles.pickerList}
-                                onLayout={trackPickerList}
+                            <div
+                                ref={pickerListRef}
+                                data-testid="compare-picker-list"
+                                className={styles.pickerList}
                             >
                                 {picker.results.error ? (
                                     <EmptyState
@@ -739,40 +703,40 @@ export function PlayerCompareSection() {
                                     <EmptyState message="No players found." fullScreen={false} />
                                 ) : (
                                     pickerRows.map((player) => (
-                                        <Pressable
+                                        <button
+                                            type="button"
                                             key={player.id}
-                                            style={styles.resultRow}
-                                            onPress={() => choosePlayer(picking, player)}
-                                            accessibilityRole="button"
-                                            accessibilityLabel={`Compare ${player.display_name}`}
+                                            className={styles.resultRow}
+                                            onClick={() => choosePlayer(picking, player)}
+                                            aria-label={`Compare ${player.display_name}`}
                                         >
                                             <PlayerAvatar
                                                 name={player.display_name}
                                                 nbaId={player.nba_id}
                                                 size={controlSize.avatar.sm}
                                             />
-                                            <View style={styles.resultCopy}>
-                                                <Text style={styles.resultName} numberOfLines={1}>
+                                            <div className={styles.resultCopy}>
+                                                <span className={styles.resultName}>
                                                     {player.display_name}
-                                                </Text>
-                                                <Text style={styles.resultMeta} numberOfLines={1}>
+                                                </span>
+                                                <span className={styles.resultMeta}>
                                                     {`${playerLine(player)} · ${formatStat(player.avg_fantasy_points)} FP`}
-                                                </Text>
-                                            </View>
-                                        </Pressable>
+                                                </span>
+                                            </div>
+                                        </button>
                                     ))
                                 )}
                                 {picker.results.loadingMore ? (
-                                    <Text
-                                        style={styles.pickerLoadingText}
-                                        accessibilityLiveRegion="polite"
+                                    <span
+                                        className={styles.pickerLoadingText}
+                                        aria-live="polite"
                                     >
                                         Loading more players…
-                                    </Text>
+                                    </span>
                                 ) : null}
-                            </View>
+                            </div>
                         </Card>
-                    </View>
+                    </div>
                 ) : null}
 
                 {!showComparison && pairError ? (
@@ -819,7 +783,7 @@ export function PlayerCompareSection() {
                 ) : null}
 
                 {showComparison && !online ? (
-                    <Text style={styles.offlineNote}>Offline. Stats may be out of date.</Text>
+                    <span className={styles.offlineNote}>Offline. Stats may be out of date.</span>
                 ) : null}
                 {showComparison && pairError ? (
                     <EmptyState
@@ -835,10 +799,10 @@ export function PlayerCompareSection() {
 
                 {showComparison && !picking ? (
                     <>
-                        <View style={styles.periodBar}>
+                        <div className={styles.periodBar}>
                             {separate ? (
                                 <>
-                                    <View style={styles.periodRow}>
+                                    <div className={styles.periodRow}>
                                         <PlayerPeriodControl
                                             period={periodA}
                                             seasons={seasonChoices}
@@ -853,24 +817,16 @@ export function PlayerCompareSection() {
                                             label="Player 2 period"
                                             onChange={(next) => setSlotPeriod('b', next)}
                                         />
-                                    </View>
-                                    <Pressable
-                                        style={[
-                                            styles.separateToggle,
-                                            separate && styles.separateToggleOn,
-                                        ]}
-                                        onPress={toggleSeparate}
-                                        accessibilityRole="switch"
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className={cx(styles.separateToggle, separate && styles.separateToggleOn)}
+                                        onClick={toggleSeparate}
+                                        role="switch"
                                         aria-checked={separate}
-                                        accessibilityState={{ checked: separate }}
-                                        accessibilityLabel="Separate periods"
+                                        aria-label="Separate periods"
                                     >
-                                        <View
-                                            style={[
-                                                styles.toggleIndicator,
-                                                separate && styles.toggleIndicatorOn,
-                                            ]}
-                                        >
+                                        <div className={cx(styles.toggleIndicator, separate && styles.toggleIndicatorOn)}>
                                             {separate ? (
                                                 <MaterialIcons
                                                     name="check"
@@ -879,19 +835,14 @@ export function PlayerCompareSection() {
                                                     aria-hidden
                                                 />
                                             ) : null}
-                                        </View>
-                                        <Text
-                                            style={[
-                                                styles.separateText,
-                                                separate && styles.separateTextOn,
-                                            ]}
-                                        >
+                                        </div>
+                                        <span className={cx(styles.separateText, separate && styles.separateTextOn)}>
                                             Separate periods
-                                        </Text>
-                                    </Pressable>
+                                        </span>
+                                    </button>
                                 </>
                             ) : (
-                                <View style={styles.periodRow}>
+                                <div className={styles.periodRow}>
                                     <PlayerPeriodControl
                                         period={sharedPeriod}
                                         seasons={seasonChoices}
@@ -899,23 +850,15 @@ export function PlayerCompareSection() {
                                         label="Period"
                                         onChange={setSharedPeriod}
                                     />
-                                    <Pressable
-                                        style={[
-                                            styles.separateToggle,
-                                            separate && styles.separateToggleOn,
-                                        ]}
-                                        onPress={toggleSeparate}
-                                        accessibilityRole="switch"
+                                    <button
+                                        type="button"
+                                        className={cx(styles.separateToggle, separate && styles.separateToggleOn)}
+                                        onClick={toggleSeparate}
+                                        role="switch"
                                         aria-checked={separate}
-                                        accessibilityState={{ checked: separate }}
-                                        accessibilityLabel="Separate periods"
+                                        aria-label="Separate periods"
                                     >
-                                        <View
-                                            style={[
-                                                styles.toggleIndicator,
-                                                separate && styles.toggleIndicatorOn,
-                                            ]}
-                                        >
+                                        <div className={cx(styles.toggleIndicator, separate && styles.toggleIndicatorOn)}>
                                             {separate ? (
                                                 <MaterialIcons
                                                     name="check"
@@ -924,41 +867,35 @@ export function PlayerCompareSection() {
                                                     aria-hidden
                                                 />
                                             ) : null}
-                                        </View>
-                                        <Text
-                                            style={[
-                                                styles.separateText,
-                                                separate && styles.separateTextOn,
-                                            ]}
-                                        >
+                                        </div>
+                                        <span className={cx(styles.separateText, separate && styles.separateTextOn)}>
                                             Separate periods
-                                        </Text>
-                                    </Pressable>
-                                </View>
+                                        </span>
+                                    </button>
+                                </div>
                             )}
-                        </View>
+                        </div>
 
                         {spans ? (
-                            <View style={styles.coverage}>
+                            <div className={styles.coverage}>
                                 {spans.shared.span || spans.shared.detail || spans.shared.note ? (
-                                    <Text style={styles.coverageShared}>
+                                    <span className={styles.coverageShared}>
                                         {[spans.shared.span, spans.shared.detail]
                                             .filter(Boolean)
                                             .join(' · ')}
                                         {spans.shared.note ? (
-                                            <Text style={styles.spanNote}>
+                                            <span className={styles.spanNoteInline}>
                                                 {`${spans.shared.span || spans.shared.detail ? ' · ' : ''}${spans.shared.note}`}
-                                            </Text>
+                                            </span>
                                         ) : null}
-                                    </Text>
+                                    </span>
                                 ) : null}
-                                <View style={styles.spanRow}>
+                                <div className={styles.spanRow}>
                                     {[spans.a, spans.b].map((column, index) => (
-                                        <View
+                                        <div
                                             key={index}
-                                            style={styles.spanColumn}
-                                            accessible
-                                            accessibilityLabel={[
+                                            className={styles.spanColumn}
+                                            aria-label={[
                                                 `Player ${index + 1}`,
                                                 column.span,
                                                 column.detail,
@@ -967,17 +904,17 @@ export function PlayerCompareSection() {
                                                 .filter(Boolean)
                                                 .join(', ')}
                                         >
-                                            <Text style={styles.spanText}>{column.span}</Text>
+                                            <span className={styles.spanText}>{column.span}</span>
                                             {column.detail ? (
-                                                <Text style={styles.spanDetail}>{column.detail}</Text>
+                                                <span className={styles.spanDetail}>{column.detail}</span>
                                             ) : null}
                                             {column.note ? (
-                                                <Text style={styles.spanNote}>{column.note}</Text>
+                                                <span className={styles.spanNote}>{column.note}</span>
                                             ) : null}
-                                        </View>
+                                        </div>
                                     ))}
-                                </View>
-                            </View>
+                                </div>
+                            </div>
                         ) : null}
 
                         {historyError ? (
@@ -993,17 +930,16 @@ export function PlayerCompareSection() {
                         ) : null}
 
                         {groups && !historyError ? (
-                            <Card padding="none" elevated="none" style={styles.tableCard}>
+                            <Card padding="none" elevated="none" style={TABLE_CARD}>
                                 {summary ? (
-                                    <View style={styles.summaryRow}>
-                                        <Text
-                                            style={styles.summaryText}
-                                            numberOfLines={2}
-                                            accessibilityLabel={summaryLabel}
+                                    <div className={styles.summaryRow}>
+                                        <span
+                                            className={styles.summaryText}
+                                            aria-label={summaryLabel}
                                         >
                                             {summary}
-                                        </Text>
-                                    </View>
+                                        </span>
+                                    </div>
                                 ) : null}
                                 {groups.map((group, index) => (
                                     <GroupSection
@@ -1022,236 +958,16 @@ export function PlayerCompareSection() {
                                     />
                                 ))}
                                 {hasPartial ? (
-                                    <Text style={styles.legend}>
+                                    <span className={styles.legend}>
                                         * Stat recorded in fewer games than GP
-                                    </Text>
+                                    </span>
                                 ) : null}
                             </Card>
                         ) : null}
                     </>
                 ) : null}
-            </View>
-        </ScrollView>
+            </div>
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    screen: { flex: 1, backgroundColor: colors.bgScreen },
-    root: {
-        width: '100%',
-        maxWidth: layout.formMaxWidth,
-        alignSelf: 'center',
-        paddingVertical: spacing.md,
-    },
-    content: { width: '100%', gap: spacing.sm },
-    stickySlots: { width: '100%', paddingBottom: spacing.sm, backgroundColor: colors.bgScreen },
-    slotsRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
-    slot: {
-        flex: 1,
-        minWidth: 0,
-        minHeight: controlSize.minTouch + borderWidth.thin * 2,
-        flexDirection: 'row',
-        alignItems: 'stretch',
-        overflow: 'hidden',
-        borderRadius: radii.lg,
-        borderCurve: 'continuous',
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    slotActive: {
-        borderColor: colors.primary,
-        ...(Platform.OS === 'web' ? ({ boxShadow: `0 0 0 2px ${colors.primaryLight}` } as ViewStyle) : {}),
-    },
-    slotProfile: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        paddingLeft: spacing.sm,
-        paddingRight: spacing.xs,
-    },
-    slotCopy: { flex: 1, minWidth: 0 },
-    slotName: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    slotMeta: { ...typeScale.caption, color: colors.textMuted },
-    slotAction: {
-        minWidth: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderLeftWidth: borderWidth.thin,
-        borderLeftColor: colors.primaryBorder,
-        backgroundColor: colors.primaryLight,
-    },
-    slotActionText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.bold,
-        color: colors.primaryDark,
-    },
-    slotIcon: { alignSelf: 'center', marginLeft: spacing.sm },
-    slotInput: {
-        flex: 1,
-        minWidth: 0,
-        paddingHorizontal: spacing.xs,
-        fontSize: controlSize.field.fontSize,
-        fontFamily: fontFamily.control,
-        color: colors.textPrimary,
-        ...(Platform.OS === 'web' ? { outlineWidth: 0 } : {}),
-    },
-    slotChoose: {
-        flex: 1,
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: spacing.xxs,
-        paddingHorizontal: spacing.sm,
-        backgroundColor: colors.primaryLight,
-    },
-    slotEmptyText: {
-        ...typeScale.row,
-        alignSelf: 'center',
-        fontWeight: fontWeight.semibold,
-        color: colors.primaryDark,
-    },
-    periodBar: { width: '100%', gap: spacing.xs },
-    periodRow: { flexDirection: 'row', alignItems: 'stretch', gap: spacing.sm },
-    separateToggle: {
-        alignSelf: 'flex-start',
-        minHeight: controlSize.minTouch,
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.xs,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.borderLight,
-        backgroundColor: colors.bgCard,
-    },
-    separateToggleOn: {
-        borderColor: colors.primaryBorder,
-        backgroundColor: colors.primaryLight,
-    },
-    toggleIndicator: {
-        width: controlSize.badge.height,
-        height: controlSize.badge.height,
-        alignItems: 'center',
-        justifyContent: 'center',
-        borderRadius: radii.sm,
-        borderWidth: borderWidth.thin,
-        borderColor: colors.border,
-        backgroundColor: colors.bgCard,
-    },
-    toggleIndicatorOn: {
-        borderColor: colors.primary,
-        backgroundColor: colors.primary,
-    },
-    separateText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-    },
-    separateTextOn: { color: colors.primaryDark },
-    coverage: { width: '100%', gap: spacing.xxs },
-    coverageShared: { ...typeScale.micro, color: colors.textMuted },
-    spanRow: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.sm },
-    spanColumn: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    spanText: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-    },
-    spanDetail: { ...typeScale.micro, color: colors.textMuted },
-    spanNote: { ...typeScale.micro, color: colors.warningDark },
-    pickerList: { gap: spacing.xxs },
-    resultRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.sm,
-        borderRadius: radii.md,
-    },
-    resultCopy: { flex: 1, minWidth: 0 },
-    resultName: { ...typeScale.row, fontWeight: fontWeight.semibold, color: colors.textPrimary },
-    resultMeta: { ...typeScale.caption, color: colors.textMuted },
-    pickerLoadingText: {
-        ...textStyles.meta,
-        color: colors.textMuted,
-        paddingVertical: spacing.xs,
-        textAlign: 'center',
-    },
-    offlineNote: { ...textStyles.meta, color: colors.warningDark, paddingVertical: spacing.xs },
-    tableCard: { overflow: 'hidden' },
-    summaryRow: { paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
-    summaryText: {
-        ...textStyles.meta,
-        fontWeight: fontWeight.semibold,
-        color: colors.textSecondary,
-        fontVariant: ['tabular-nums'],
-    },
-    groupDivided: { borderTopWidth: borderWidth.thin, borderTopColor: colors.separator },
-    groupHeader: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.sm,
-        minHeight: controlSize.minTouch,
-        paddingHorizontal: spacing.md,
-    },
-    groupLabel: {
-        ...typeScale.row,
-        fontWeight: fontWeight.bold,
-        color: colors.textPrimary,
-    },
-    groupDetail: { ...typeScale.micro, color: colors.textMuted },
-    groupSpacer: { flex: 1 },
-    row: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        minHeight: controlSize.avatar.md,
-        borderTopWidth: borderWidth.thin,
-        borderTopColor: colors.separator,
-    },
-    valueColumn: {
-        flex: 1,
-        minWidth: 0,
-        alignItems: 'center',
-        paddingHorizontal: spacing.xxs,
-    },
-    metricColumn: {
-        width: controlSize.avatar.lg * 2,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    metricLabel: {
-        ...typeScale.caption,
-        fontWeight: fontWeight.semibold,
-        color: colors.textMuted,
-        textAlign: 'center',
-    },
-    valuePill: {
-        minWidth: controlSize.avatar.md,
-        maxWidth: '100%',
-        paddingHorizontal: spacing.xs,
-        paddingVertical: spacing.xxs,
-        borderRadius: radii.sm,
-        alignItems: 'center',
-    },
-    valuePillLeader: { backgroundColor: colors.primaryLight },
-    valueText: { ...textStyles.tableCell, color: colors.textSecondary, textAlign: 'center' },
-    valueTextLeader: { color: colors.primaryDark, fontWeight: fontWeight.bold },
-    valueDetail: {
-        ...typeScale.micro,
-        color: colors.textMuted,
-        textAlign: 'center',
-    },
-    legend: {
-        ...typeScale.micro,
-        color: colors.textMuted,
-        paddingHorizontal: spacing.md,
-        paddingVertical: spacing.sm,
-        borderTopWidth: borderWidth.thin,
-        borderTopColor: colors.separator,
-    },
-})

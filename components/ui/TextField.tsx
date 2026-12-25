@@ -17,6 +17,7 @@ type Props = {
     selectTextOnFocus?: boolean
     maxLength?: number
     accessibilityLabel?: string
+    autoFocus?: boolean
     className?: string
     /** A React Native style from a caller that has not converted yet. */
     style?: Parameters<typeof domStyle>[0]
@@ -37,7 +38,7 @@ function inputKind(keyboardType: KeyboardType | undefined) {
 /** react-native-web's bare TextInput: an unstyled input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
     value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, className, style,
+    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, className, style,
 }, ref) {
     const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
     return (
@@ -52,6 +53,7 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
             onFocus={selectTextOnFocus ? event => event.currentTarget.select() : undefined}
             placeholder={placeholder}
             aria-label={accessibilityLabel}
+            autoFocus={autoFocus}
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCorrect ? 'on' : 'off'}
             spellCheck={autoCorrect}
