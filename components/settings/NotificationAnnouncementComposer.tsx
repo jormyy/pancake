@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -7,7 +6,10 @@ import { sessionGeneration } from '@/lib/session-cache-registry'
 import { useAuth } from '@/hooks/use-auth'
 import { publishLeagueAnnouncement } from '@/lib/notification-preferences'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
-import { spacing, textStyles } from '@/constants/tokens'
+import styles from './NotificationAnnouncementComposer.module.css'
+
+// Input still takes a React Native container style.
+const FIELD = { flex: 1, minWidth: 0 }
 
 export function NotificationAnnouncementComposer() {
     const { current, currentLeague, membershipValidated, isCommissioner } = useLeagueContext()
@@ -36,20 +38,14 @@ export function NotificationAnnouncementComposer() {
             if (latest.current === key) setState(value => ({ ...value, busy: false, status: 'Publish failed. Retry.' }))
         }
     }
-    return <View style={styles.group}>
-        <View style={styles.row}>
+    return <div className={styles.group}>
+        <div className={styles.row}>
             <Input aria-label="League announcement" accessibilityLabel="League announcement" placeholder="League announcement"
-                value={body} onChangeText={change} editable={!busy} maxLength={500} containerStyle={styles.field} />
+                value={body} onChangeText={change} editable={!busy} maxLength={500} containerStyle={FIELD} />
             <Button title={busy ? 'Sending…' : 'Publish'} accessibilityLabel="Publish announcement" loading={busy}
                 disabled={busy || !body.trim()} onPress={() => void publish()} />
-        </View>
-        {owned && state.status ? <Text role="status" style={textStyles.meta}>{state.status}</Text> : null}
-        {owned && state.status === 'Published' ? <Text style={textStyles.meta}>Members see this in the app. Only members who turned on Commissioner messages also get a push.</Text> : null}
-    </View>
+        </div>
+        {owned && state.status ? <span role="status" className={styles.meta}>{state.status}</span> : null}
+        {owned && state.status === 'Published' ? <span className={styles.meta}>Members see this in the app. Only members who turned on Commissioner messages also get a push.</span> : null}
+    </div>
 }
-
-const styles = StyleSheet.create({
-    group: { gap: spacing.xs, marginBottom: spacing.md },
-    row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    field: { flex: 1, minWidth: 0 },
-})

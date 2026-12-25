@@ -526,6 +526,7 @@ export const layout = {
     gameCard: { width: unit(24), compactWidth: unit(22), scoreWidth: unit(6) },
     sheet: { maxWidth: unit(140), headerHeight: unit(13), grabberWidth: unit(9), grabberHeight: unit(1) },
     filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
+    settings: { rowHeight: unit(12), eventRowHeight: halfUnit(23), toggleHeight: halfUnit(13), switchWidth: unit(16) },
 } as const
 
 export const componentTokens = {

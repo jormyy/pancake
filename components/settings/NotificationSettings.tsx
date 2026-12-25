@@ -1,7 +1,7 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { colors, controlSize, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import {
     eventEnabled,
     setNotificationCategory,
@@ -11,7 +11,7 @@ import {
     type NotificationPreferences,
 } from '@/lib/notification-preferences'
 import { SettingsGroup, SettingsRow, SettingsToggle } from './SettingsGroup'
-import { notificationSwitchKeyboardProps } from './NotificationSwitchKeyboard'
+import styles from './NotificationSettings.module.css'
 
 const legacyKeys = { trade: 'tradeEnabled', waiver: 'waiverEnabled', draft: 'draftEnabled' } as const
 
@@ -30,8 +30,9 @@ export function NotificationSettings({ preferences, disabled, onChange }: {
         onChange(current => setNotificationCategory(current, category, !categoryEnabled(category, current)))
     }
     const anyExpanded = Object.values(expanded).some(Boolean)
+    // Native buttons toggle once on Space or Enter, so the switches need no key handling of their own.
     return (
-        <View style={styles.content}>
+        <div className={styles.content}>
             <SettingsGroup>
                 <SettingsRow label="All notifications" role="switch" checked={master} disabled={disabled}
                     onPress={() => onChange(current => ({ ...current, masterEnabled: current.masterEnabled === false }))}
@@ -40,47 +41,32 @@ export function NotificationSettings({ preferences, disabled, onChange }: {
                     onPress={() => setExpanded(Object.fromEntries(Object.keys(notificationCategories).map(key => [key, !anyExpanded])))} />
             </SettingsGroup>
             {(Object.keys(notificationCategories) as NotificationCategory[]).map(category => (
-                <View key={category} style={styles.card}>
-                    <View style={styles.header}>
-                        <Pressable style={styles.heading} role="button" aria-expanded={!!expanded[category]}
-                            accessibilityLabel={`${notificationCategories[category]} events`}
-                            onPress={() => setExpanded(current => ({ ...current, [category]: !current[category] }))}>
-                            <Text style={textStyles.rowTitle} numberOfLines={1}>{notificationCategories[category]}</Text>
+                <div key={category} className={styles.card}>
+                    <div className={styles.header}>
+                        <button type="button" className={styles.heading} aria-expanded={!!expanded[category]}
+                            aria-label={`${notificationCategories[category]} events`}
+                            onClick={() => setExpanded(current => ({ ...current, [category]: !current[category] }))}>
+                            <span className={styles.title}>{notificationCategories[category]}</span>
                             <MaterialIcons name={expanded[category] ? 'expand-less' : 'expand-more'} size={22} color={colors.textMuted} />
-                        </Pressable>
-                        <Pressable style={styles.categorySwitch} role="switch" aria-checked={categoryEnabled(category)}
-                            accessibilityLabel={`All ${notificationCategories[category].toLowerCase()} notifications`}
-                            accessibilityState={{ disabled: disabled || !master, checked: categoryEnabled(category) }}
-                            disabled={disabled || !master} onPress={() => toggleCategory(category)}
-                            {...notificationSwitchKeyboardProps(() => toggleCategory(category), disabled || !master)}>
+                        </button>
+                        <button type="button" className={styles.categorySwitch} role="switch" aria-checked={categoryEnabled(category)}
+                            aria-label={`All ${notificationCategories[category].toLowerCase()} notifications`}
+                            disabled={disabled || !master} onClick={() => toggleCategory(category)}>
                             <SettingsToggle on={categoryEnabled(category)} />
-                        </Pressable>
-                    </View>
+                        </button>
+                    </div>
                     {expanded[category] ? notificationEvents.filter(event => event.category === category && event.key !== 'watched_player_dropped').map(event => (
-                        <Pressable key={event.key} style={[styles.event, (!master || !categoryEnabled(category)) && styles.dimmed]}
+                        <button type="button" key={event.key} className={cx(styles.event, (!master || !categoryEnabled(category)) && styles.dimmed)}
                             role="switch" aria-checked={eventEnabled(preferences, event.key)}
-                            accessibilityLabel={`${notificationCategories[category]}: ${event.label}`}
-                            accessibilityState={{ disabled: disabled || !master || !categoryEnabled(category), checked: eventEnabled(preferences, event.key) }}
+                            aria-label={`${notificationCategories[category]}: ${event.label}`}
                             disabled={disabled || !master || !categoryEnabled(category)}
-                            {...notificationSwitchKeyboardProps(() => onChange(current => ({ ...current, events: { ...current.events, [event.key]: !eventEnabled(current, event.key) } })), disabled || !master || !categoryEnabled(category))}
-                            onPress={() => onChange(current => ({ ...current, events: { ...current.events, [event.key]: !eventEnabled(current, event.key) } }))}>
-                            <Text style={[textStyles.body, styles.label]} numberOfLines={1}>{event.label}</Text>
+                            onClick={() => onChange(current => ({ ...current, events: { ...current.events, [event.key]: !eventEnabled(current, event.key) } }))}>
+                            <span className={styles.label}>{event.label}</span>
                             <SettingsToggle on={eventEnabled(preferences, event.key)} />
-                        </Pressable>
+                        </button>
                     )) : null}
-                </View>
+                </div>
             ))}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    content: { gap: spacing.md },
-    card: { backgroundColor: colors.bgCard, borderColor: colors.borderLight, borderWidth: 1, borderRadius: radii.lg, overflow: 'hidden' },
-    header: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
-    heading: { minHeight: controlSize.minTouch, flex: 1, minWidth: 0, paddingLeft: spacing.lg, paddingVertical: spacing.md, flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    categorySwitch: { minWidth: 64, minHeight: 48, alignItems: 'center', justifyContent: 'center' },
-    event: { minHeight: 46, flexDirection: 'row', alignItems: 'center', gap: spacing.md, paddingHorizontal: spacing.lg, borderTopWidth: 1, borderTopColor: colors.separator },
-    label: { flex: 1, minWidth: 0 },
-    dimmed: { opacity: 0.5 },
-})

@@ -3,6 +3,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
+import { labelOf, press, pressables } from '../helpers/host-tree'
 
 const mocks = vi.hoisted(() => ({
     userId: 'user', memberId: 'member', teamName: 'Team', serverTeam: 'Team', platform: 'web',
@@ -260,8 +261,8 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
     'reconciles queued preferences when saves succeed as %s then %s', async (firstSucceeds, secondSucceeds) => {
         mocks.platform = 'ios'
         await act(async () => { screen.update(React.createElement(NotificationSettingsScreen)) })
-        const setting = (category: string) => screen.root.findAllByType('Pressable' as React.ElementType)
-            .find(node => node.props.accessibilityLabel === `All ${category.toLowerCase()} notifications`)!
+        const setting = (category: string) => pressables(screen.root)
+            .find(node => labelOf(node) === `All ${category.toLowerCase()} notifications`)!
         const persisted = { ...mocks.preferences }
         mocks.getPreferences.mockImplementation(async () => ({ ...persisted }))
         let finishFirst!: () => void
@@ -277,7 +278,7 @@ it.each([[false, false], [true, false], [false, true], [true, true]])(
                 else reject(new Error('Second save failed'))
             }
         }))
-        await act(async () => { setting('Trades').props.onPress(); setting('Waivers').props.onPress() })
+        await act(async () => { press(setting('Trades')); press(setting('Waivers')) })
         expect(mocks.updatePreferences).toHaveBeenCalledTimes(1)
         expect(setting('Trades').props['aria-checked']).toBe(false)
         expect(setting('Waivers').props['aria-checked']).toBe(false)

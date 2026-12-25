@@ -1,0 +1,121 @@
+.group {
+    composes: view from '../ui/base.module.css';
+    gap: var(--pancake-space-sm);
+}
+
+.groupTitle {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-extrabold);
+    letter-spacing: var(--pancake-tracking-caps);
+    text-transform: uppercase;
+    color: var(--pancake-text-muted);
+    padding: 0 var(--pancake-space-xs);
+}
+
+.groupFooter {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-muted);
+    padding: 0 var(--pancake-space-xs);
+}
+
+.card {
+    composes: view from '../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-xl);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    overflow: hidden;
+}
+
+.divider {
+    composes: view from '../ui/base.module.css';
+    height: var(--pancake-border-thin);
+    background-color: var(--pancake-separator);
+    margin-left: var(--pancake-space-lg);
+}
+
+.row {
+    composes: view from '../ui/base.module.css';
+    min-height: var(--pancake-layout-settings-row-height);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    padding: var(--pancake-space-sm) var(--pancake-space-lg);
+}
+
+.pressable {
+    composes: button from '../ui/base.module.css';
+}
+
+@media (hover: hover) {
+    .pressable:hover { background-color: var(--pancake-bg-subtle); }
+}
+
+.pressable:active { opacity: var(--pancake-pressed-opacity); }
+.pressable:disabled { opacity: 0.5; }
+
+.labelBlock {
+    composes: view from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    gap: var(--pancake-space-xxs);
+}
+
+.label {
+    composes: text multiLine from '../ui/base.module.css';
+    -webkit-line-clamp: 2;
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.danger { color: var(--pancake-danger-dark); }
+
+.detail {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-muted);
+}
+
+.value {
+    composes: text from '../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    flex-shrink: 1;
+    max-width: 60%;
+    text-align: right;
+    color: var(--pancake-text-secondary);
+}
+
+.reservedValue { width: 60%; }
+
+.toggle {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-touch);
+    height: var(--pancake-layout-settings-toggle-height);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-bg-muted);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    justify-content: center;
+    padding: 0 var(--pancake-space-xxs);
+}
+
+.toggleOn {
+    background-color: var(--pancake-primary);
+    border-color: var(--pancake-primary);
+}
+
+.toggleKnob {
+    composes: view from '../ui/base.module.css';
+    width: var(--pancake-space-2xl);
+    height: var(--pancake-space-2xl);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-bg-card);
+}
+
+.toggleKnobOn { align-self: flex-end; }
