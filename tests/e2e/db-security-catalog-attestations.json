@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115000000",
+  "candidateVersion": "20270115000100",
   "common": {
     "functions": [
       {
@@ -3024,6 +3024,10 @@
     {
       "filename": "20270115000000_restrict_trade_value_review_auth.sql",
       "sha256": "2717cd6a4896f9e168dd19f993b507e05f8bb2b5b14c41244b2b9e3110b647b7"
+    },
+    {
+      "filename": "20270115000100_postponed_game_lock_availability.sql",
+      "sha256": "9b449fe63630978a7231ba15fcaeeaf11d7e3869fc5bd4808ed65780f6632d8a"
     }
   ],
   "preMigration": {

@@ -82,24 +82,34 @@ for (const mode of ['manual', 'scheduled', 'future-empty', 'playing-replacement'
   })
 }
 
-// Intent: past-tipoff postponed, cancelled, and suspended NBA games must not skip scheduled
-// Auto Lineup dates or lock starters in scheduled/rest_of_season optimization, while playable
-// past-tipoff games must keep skipping scheduled dates and locking started starters.
+// Intent: unplayed past-tipoff postponed, cancelled, and suspended NBA games must not skip
+// scheduled Auto Lineup dates or lock starters in scheduled/rest_of_season optimization, while
+// playable past-tipoff games and games suspended after play began must stay locked.
 const PAST_TIPOFF_CASES: {
   label: string
   mode: 'scheduled' | 'rest_of_season'
   status: string
   gameStatusText: string | null
+  homeScore?: number
+  awayScore?: number
+  liveScoreboardElapsedSeconds?: number | null
+  liveStatsElapsedSeconds?: number | null
   expectSkippedDate: boolean
   expectStarter: 'starter' | 'replacement'
 }[] = [
   { label: 'scheduled past-tipoff postponed', mode: 'scheduled', status: 'Scheduled', gameStatusText: 'PPD - postponed', expectSkippedDate: false, expectStarter: 'replacement' },
   { label: 'scheduled past-tipoff cancelled', mode: 'scheduled', status: 'Scheduled', gameStatusText: 'Cancelled: absent from complete schedule', expectSkippedDate: false, expectStarter: 'replacement' },
-  { label: 'scheduled past-tipoff suspended', mode: 'scheduled', status: 'InProgress', gameStatusText: 'Suspended', expectSkippedDate: false, expectStarter: 'replacement' },
+  { label: 'scheduled past-tipoff unplayed suspended', mode: 'scheduled', status: 'InProgress', gameStatusText: 'Suspended', expectSkippedDate: false, expectStarter: 'replacement' },
+  { label: 'scheduled suspended after score', mode: 'scheduled', status: 'InProgress', gameStatusText: 'Suspended', homeScore: 28, awayScore: 24, expectSkippedDate: true, expectStarter: 'starter' },
+  { label: 'scheduled suspended after scoreboard elapsed', mode: 'scheduled', status: 'InProgress', gameStatusText: 'Suspended', liveScoreboardElapsedSeconds: 600, expectSkippedDate: true, expectStarter: 'starter' },
+  { label: 'scheduled suspended after stats elapsed', mode: 'scheduled', status: 'InProgress', gameStatusText: 'Suspended', liveStatsElapsedSeconds: 300, expectSkippedDate: true, expectStarter: 'starter' },
   { label: 'scheduled past-tipoff playable control', mode: 'scheduled', status: 'Scheduled', gameStatusText: null, expectSkippedDate: true, expectStarter: 'starter' },
   { label: 'rest_of_season past-tipoff postponed', mode: 'rest_of_season', status: 'Scheduled', gameStatusText: 'PPD - postponed', expectSkippedDate: false, expectStarter: 'replacement' },
   { label: 'rest_of_season past-tipoff cancelled', mode: 'rest_of_season', status: 'Scheduled', gameStatusText: 'Cancelled: absent from complete schedule', expectSkippedDate: false, expectStarter: 'replacement' },
-  { label: 'rest_of_season past-tipoff suspended', mode: 'rest_of_season', status: 'InProgress', gameStatusText: 'Suspended', expectSkippedDate: false, expectStarter: 'replacement' },
+  { label: 'rest_of_season past-tipoff unplayed suspended', mode: 'rest_of_season', status: 'InProgress', gameStatusText: 'Suspended', expectSkippedDate: false, expectStarter: 'replacement' },
+  { label: 'rest_of_season suspended after score', mode: 'rest_of_season', status: 'InProgress', gameStatusText: 'Suspended', homeScore: 28, awayScore: 24, expectSkippedDate: false, expectStarter: 'starter' },
+  { label: 'rest_of_season suspended after scoreboard elapsed', mode: 'rest_of_season', status: 'InProgress', gameStatusText: 'Suspended', liveScoreboardElapsedSeconds: 600, expectSkippedDate: false, expectStarter: 'starter' },
+  { label: 'rest_of_season suspended after stats elapsed', mode: 'rest_of_season', status: 'InProgress', gameStatusText: 'Suspended', liveStatsElapsedSeconds: 300, expectSkippedDate: false, expectStarter: 'starter' },
   { label: 'rest_of_season past-tipoff playable control', mode: 'rest_of_season', status: 'Scheduled', gameStatusText: null, expectSkippedDate: false, expectStarter: 'starter' },
 ]
 
@@ -110,14 +120,34 @@ for (const testCase of PAST_TIPOFF_CASES) {
     const writes: { player_id: string; slot_type: string; is_auto_set: boolean }[][] = []
     globalThis.fetch = async (input, init) => {
       const request = new Request(input, init)
-      const name = new URL(request.url).pathname.split('/').at(-1)
+      const url = new URL(request.url)
+      const name = url.pathname.split('/').at(-1)
       if (name === 'leagues') return Response.json({ status: 'active' })
       if (name === 'league_seasons') return Response.json({ season_year: 2099, is_current: true })
       if (name === 'season_weeks') return Response.json([{ season_year: 2099, week_number: 1, week_start: '2098-12-29', week_end: '2099-01-04' }])
-      if (name === 'nba_games') return Response.json([
-        { season_year: 2099, game_date: date, home_team: 'EARLY', away_team: 'OPP1', status: testCase.status, game_status_text: testCase.gameStatusText, game_time: '2020-01-02T22:00:00Z', started_at: '2020-01-02T22:00:00Z' },
-        { season_year: 2099, game_date: date, home_team: 'LATE', away_team: 'OPP2', status: 'Scheduled', game_status_text: null, game_time: '2099-01-03T01:00:00Z', started_at: null },
-      ])
+      if (name === 'nba_games') {
+        const select = url.searchParams.get('select') ?? ''
+        for (const col of ['home_score', 'away_score', 'live_scoreboard_elapsed_seconds', 'live_stats_elapsed_seconds']) {
+          if (!select.includes(col)) throw new Error(`nba_games select must include ${col}: ${select}`)
+        }
+        return Response.json([
+          {
+            season_year: 2099, game_date: date, home_team: 'EARLY', away_team: 'OPP1',
+            status: testCase.status, game_status_text: testCase.gameStatusText,
+            game_time: '2020-01-02T22:00:00Z', started_at: '2020-01-02T22:00:00Z',
+            home_score: testCase.homeScore ?? 0, away_score: testCase.awayScore ?? 0,
+            live_scoreboard_elapsed_seconds: testCase.liveScoreboardElapsedSeconds ?? null,
+            live_stats_elapsed_seconds: testCase.liveStatsElapsedSeconds ?? null,
+          },
+          {
+            season_year: 2099, game_date: date, home_team: 'LATE', away_team: 'OPP2',
+            status: 'Scheduled', game_status_text: null,
+            game_time: '2099-01-03T01:00:00Z', started_at: null,
+            home_score: 0, away_score: 0,
+            live_scoreboard_elapsed_seconds: null, live_stats_elapsed_seconds: null,
+          },
+        ])
+      }
       if (name === 'roster_players') return Response.json([
         { player_id: 'starter', players: { position: 'PF', eligible_positions: ['PF'], nba_team: 'EARLY', injury_status: null } },
         { player_id: 'replacement', players: { position: 'PF', eligible_positions: ['PF'], nba_team: 'LATE', injury_status: null } },

@@ -1,6 +1,11 @@
--- Guard game-started predicates and screen views with private.lineup_game_available
--- so postponed, cancelled, and suspended games past original tipoff do not lock players.
--- Functions only; no table or data change.
+-- Guard started-game locks against unplayed postponed, cancelled, and suspended NBA games
+-- while keeping games suspended after play began locked so recorded fantasy points stay protected.
+-- Canonical sources:
+--   supabase/sql/functions/by-name/private/player_game_started.sql
+--   supabase/sql/functions/by-name/private/roster_status_game_started.sql
+--   supabase/sql/functions/by-name/public/view_game_day.sql
+--   supabase/sql/functions/by-name/public/view_home.sql
+
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '30s';
@@ -13,12 +18,23 @@ SET search_path = public
 AS $$
   SELECT EXISTS (
     SELECT 1 FROM private.player_slate_games(p_player_id, p_game_date) game
-    WHERE private.lineup_game_available(game.status, game.game_status_text)
-      AND (
+    WHERE CASE
+      WHEN private.lineup_game_available(game.status, game.game_status_text) THEN
         game.status IN ('InProgress', 'Final')
         OR game.game_time <= p_clock
         OR game.started_at <= p_clock
-      )
+      ELSE
+        -- Keep games suspended after play began locked so recorded fantasy points stay protected.
+        game.status = 'Final'
+        OR COALESCE(game.home_score, 0) > 0
+        OR COALESCE(game.away_score, 0) > 0
+        OR COALESCE(game.live_scoreboard_elapsed_seconds, 0) > 0
+        OR COALESCE(game.live_stats_elapsed_seconds, 0) > 0
+        OR EXISTS (
+          SELECT 1 FROM public.player_game_stats stat
+          WHERE stat.game_id = game.id AND NOT stat.did_not_play
+        )
+    END
   )
 $$;
 
@@ -55,11 +71,29 @@ BEGIN
     started_teams := '[]'::jsonb;
     opponents := '{}'::jsonb;
   ELSE
-    WITH slate AS MATERIALIZED (SELECT * FROM public.nba_games WHERE game_date = selected), teams AS (
-      SELECT id, home_team AS team, away_team AS opponent, true AS home,
-        private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
-      UNION ALL SELECT id, away_team, home_team, false,
-        private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
+    WITH slate AS MATERIALIZED (SELECT * FROM public.nba_games WHERE game_date = selected),
+    slate_started AS MATERIALIZED (
+      SELECT id, home_team, away_team,
+        CASE
+          WHEN private.lineup_game_available(status, game_status_text) THEN
+            status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()
+          ELSE
+            -- Keep games suspended after play began locked so recorded fantasy points stay protected.
+            status = 'Final'
+            OR COALESCE(home_score, 0) > 0
+            OR COALESCE(away_score, 0) > 0
+            OR COALESCE(live_scoreboard_elapsed_seconds, 0) > 0
+            OR COALESCE(live_stats_elapsed_seconds, 0) > 0
+            OR EXISTS (
+              SELECT 1 FROM public.player_game_stats stat
+              WHERE stat.game_id = slate.id AND NOT stat.did_not_play
+            )
+        END AS started
+      FROM slate
+    ),
+    teams AS (
+      SELECT id, home_team AS team, away_team AS opponent, true AS home, started FROM slate_started
+      UNION ALL SELECT id, away_team, home_team, false, started FROM slate_started
     )
     SELECT COALESCE((SELECT jsonb_agg(jsonb_build_object('id', id, 'nba_game_id', nba_game_id, 'home_team', home_team,
         'away_team', away_team, 'home_score', home_score, 'away_score', away_score, 'status', status,
@@ -248,13 +282,30 @@ BEGIN
     FROM public.nba_games g
     WHERE g.season_year = v_season_year AND g.game_date IN (SELECT day FROM dates)
   ), slate AS MATERIALIZED (
-    SELECT id, nba_game_id, home_team, away_team, home_score, away_score, status, game_status_text, game_date, game_time, started_at
+    SELECT id, nba_game_id, home_team, away_team, home_score, away_score, status, game_status_text, game_date, game_time, started_at,
+      live_scoreboard_elapsed_seconds, live_stats_elapsed_seconds
     FROM public.nba_games WHERE game_date = selected
+  ), slate_started AS MATERIALIZED (
+    SELECT id, home_team, away_team,
+      CASE
+        WHEN private.lineup_game_available(status, game_status_text) THEN
+          status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()
+        ELSE
+          -- Keep games suspended after play began locked so recorded fantasy points stay protected.
+          status = 'Final'
+          OR COALESCE(home_score, 0) > 0
+          OR COALESCE(away_score, 0) > 0
+          OR COALESCE(live_scoreboard_elapsed_seconds, 0) > 0
+          OR COALESCE(live_stats_elapsed_seconds, 0) > 0
+          OR EXISTS (
+            SELECT 1 FROM public.player_game_stats stat
+            WHERE stat.game_id = slate.id AND NOT stat.did_not_play
+          )
+      END AS started
+    FROM slate
   ), teams AS (
-    SELECT id, home_team AS team, away_team AS opp_team, true AS home,
-      private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
-    UNION ALL SELECT id, away_team, home_team, false,
-      private.lineup_game_available(status, game_status_text) AND (status IN ('InProgress','Final') OR game_time <= now() OR started_at <= now()) AS started FROM slate
+    SELECT id, home_team AS team, away_team AS opp_team, true AS home, started FROM slate_started
+    UNION ALL SELECT id, away_team, home_team, false, started FROM slate_started
   )
   SELECT
     COALESCE((SELECT jsonb_agg(jsonb_build_object('date', day, 'dayLabel', substring('SMTWTFS', extract(dow FROM day)::integer + 1, 1),
