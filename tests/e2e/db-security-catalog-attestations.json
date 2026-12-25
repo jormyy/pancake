@@ -3023,7 +3023,7 @@
     },
     {
       "filename": "20270115000000_restrict_trade_value_review_auth.sql",
-      "sha256": "555974d261f9d3b19daa76fd8fce25da373c967787e1470664c244d7034b4714"
+      "sha256": "2717cd6a4896f9e168dd19f993b507e05f8bb2b5b14c41244b2b9e3110b647b7"
     }
   ],
   "preMigration": {

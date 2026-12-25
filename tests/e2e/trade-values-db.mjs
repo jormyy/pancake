@@ -7,11 +7,7 @@ assert.ok(['127.0.0.1', 'localhost'].includes(database.hostname) && database.por
 const sql = source => execFileSync('psql', [database.href, '-X', '-qAt', '-v', 'ON_ERROR_STOP=1'], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim()
 const fixture = readFileSync('tests/fixtures/trade-values/onenumberhoops.json', 'utf8')
 let checks = 0
-const check = (actual, expected, message) => {
-  if (message === undefined) assert.equal(actual, expected)
-  else assert.equal(actual, expected, message)
-  checks++
-}
+const check = (actual, expected, ...message) => { assert.equal(actual, expected, ...message); checks++ }
 const checkTrue = value => { assert.ok(value); checks++ }
 const request = async body => {
   const response = await fetch('http://127.0.0.1:57821/functions/v1/sync-trade-values', {
@@ -83,7 +79,7 @@ try {
   ]
   const inputs = JSON.parse(sql(`SELECT public.get_trade_estimate_inputs('${leader}','${identities.member_ids[0]}','${JSON.stringify(terms)}'::jsonb);`))
   check(inputs.players[0].trade_value, 999.9)
-  // Season 2028 maps to draft year 2028 via private.draft_year_for_season (20261223130000).
+  // draft_picks.season_year holds the calendar draft year and build_trade_estimate_inputs takes the nearest draft year's bands.
   check(inputs.picks[0].valueBands.early, 687.8)
   checkTrue(Number.isFinite(Date.parse(inputs.picks[0].valueFetchedAt)))
   const reviewCandidate = sql("SELECT candidate_ids[1] FROM public.trade_value_reviews WHERE source_id='alexcaruso';")

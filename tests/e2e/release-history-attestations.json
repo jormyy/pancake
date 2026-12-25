@@ -4115,8 +4115,8 @@
       "name": "restrict_trade_value_review_auth",
       "version": "20270115000000",
       "statementCount": 5,
-      "statementsSha256": "755837fd9308071e4bd323126f24d3ba1a890950b174baf40421fcf2d9217673",
-      "sha256": "555974d261f9d3b19daa76fd8fce25da373c967787e1470664c244d7034b4714"
+      "statementsSha256": "62a6ff6b9fd42671530d49f1de66c544de29b35176e949eb2030a1f9ee08ccd8",
+      "sha256": "2717cd6a4896f9e168dd19f993b507e05f8bb2b5b14c41244b2b9e3110b647b7"
     }
   ]
 }

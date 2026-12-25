@@ -9,7 +9,6 @@ RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   -- Global trade values apply across every league, so league commissioners must not authorize changes.
   IF auth.role() IS DISTINCT FROM 'service_role'
-    AND current_setting('role', true) IS DISTINCT FROM 'service_role'
     AND (auth.jwt()->'app_metadata'->>'role') IS DISTINCT FROM 'admin' THEN
     RAISE EXCEPTION 'Only platform admins can resolve value matches.' USING ERRCODE='42501';
   END IF;

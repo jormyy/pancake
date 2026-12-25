@@ -37,7 +37,7 @@ DELETE FROM private.work_kinds WHERE kind='sync-rankings';
 DO $$
 DECLARE fixture record; players record; forecast record; profile jsonb; inputs jsonb; trade_id uuid;
   retarget_id uuid := gen_random_uuid(); visible_count int; hints_before bigint; hints_after bigint;
-  err_state text; err_msg text; throwaway jsonb;
+  throwaway jsonb;
 BEGIN
   SELECT * INTO fixture FROM hashtag_fixture;
   SELECT * INTO players FROM hashtag_players;
@@ -101,16 +101,13 @@ BEGIN
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fixture.user_ids[1],'role','authenticated','app_metadata','{}'::jsonb)::text,true);
   SET LOCAL ROLE authenticated;
   SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review';
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-review',players.ranked_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%Only platform admins%',
+    'league commissioner cannot resolve global trade value reviews'
+  );
   RESET ROLE;
   PERFORM pg_temp.check_rules(visible_count=0, 'league commissioner cannot read global trade value reviews');
-  PERFORM pg_temp.check_rules(err_state='42501' AND err_msg LIKE '%Only platform admins%',
-    'league commissioner cannot resolve global trade value reviews');
 
   PERFORM set_config('request.jwt.claim.sub',fixture.user_ids[2]::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fixture.user_ids[2],'role','authenticated','app_metadata','{}'::jsonb)::text,true);
@@ -120,20 +117,17 @@ BEGIN
   SELECT COALESCE(sum(revision),0) INTO hints_before FROM public.league_change_hints WHERE topic='resources';
   SET LOCAL ROLE authenticated;
   SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review';
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-review',players.ranked_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%Only platform admins%',
+    'self-minted commissioner cannot resolve global trade value reviews'
+  );
   RESET ROLE;
   SELECT COALESCE(sum(revision),0) INTO hints_after FROM public.league_change_hints WHERE topic='resources';
   PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.league_members
     WHERE league_id=(throwaway->>'id')::uuid AND user_id=fixture.user_ids[2] AND role='commissioner'),
     'self-minted user became commissioner of a throwaway league');
   PERFORM pg_temp.check_rules(visible_count=0, 'self-minted commissioner cannot read global trade value reviews');
-  PERFORM pg_temp.check_rules(err_state='42501' AND err_msg LIKE '%Only platform admins%',
-    'self-minted commissioner cannot resolve global trade value reviews');
   PERFORM pg_temp.check_rules(hints_after=hints_before
     AND (SELECT resolved_player_id IS NULL FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review'),
     'denied self-minted commissioner leaves reviews and resource hints unchanged');
@@ -153,61 +147,42 @@ BEGIN
 
   SELECT COALESCE(sum(revision),0) INTO hints_before FROM public.league_change_hints WHERE topic='resources';
   SET LOCAL ROLE authenticated;
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-review',retarget_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',retarget_id),
+    '%already resolved%',
+    're-resolving an already-resolved review to another player fails'
+  );
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%already resolved%',
+    'repeated re-resolution with the same player fails'
+  );
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-missing',retarget_id),
+    '%Review not found%',
+    'unknown review id still reports not found'
+  );
   RESET ROLE;
   SELECT COALESCE(sum(revision),0) INTO hints_after FROM public.league_change_hints WHERE topic='resources';
-  PERFORM pg_temp.check_rules(err_state='22023' AND err_msg LIKE '%already resolved%',
-    're-resolving an already-resolved review to another player fails');
   PERFORM pg_temp.check_rules(hints_after=hints_before
     AND (SELECT resolved_player_id=players.ranked_id FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review')
     AND (SELECT player_id=players.ranked_id FROM public.dynasty_rankings WHERE source='onenumberhoops.com' AND source_player_id='hashtag-restoration-review'),
     'rejected re-resolution preserves existing mapping and resource hints');
-
-  SET LOCAL ROLE authenticated;
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-review',players.ranked_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
-  RESET ROLE;
-  SELECT COALESCE(sum(revision),0) INTO hints_after FROM public.league_change_hints WHERE topic='resources';
-  PERFORM pg_temp.check_rules(err_state='22023' AND err_msg LIKE '%already resolved%' AND hints_after=hints_before,
-    'repeated re-resolution with the same player fails without bumping resource hints');
-
-  SET LOCAL ROLE authenticated;
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-missing',retarget_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
-  RESET ROLE;
-  PERFORM pg_temp.check_rules(err_state='22023' AND err_msg LIKE '%Review not found%',
-    'unknown review id still reports not found');
 
   PERFORM set_config('request.jwt.claim.sub','',true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('role','service_role')::text,true);
   SET LOCAL ROLE service_role;
   SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-service';
   PERFORM public.resolve_trade_value_review('hashtag-restoration-service',retarget_id);
-  err_state := NULL; err_msg := NULL;
-  BEGIN
-    PERFORM public.resolve_trade_value_review('hashtag-restoration-service',retarget_id);
-  EXCEPTION WHEN OTHERS THEN
-    err_state := SQLSTATE; err_msg := SQLERRM;
-  END;
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-service',retarget_id),
+    '%already resolved%',
+    'service_role cannot re-resolve an already-resolved trade value review'
+  );
   RESET ROLE;
   PERFORM pg_temp.check_rules(visible_count=1
     AND (SELECT resolved_player_id=retarget_id AND resolved_by IS NULL FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-service'),
     'service_role can read and resolve unresolved global trade value reviews');
-  PERFORM pg_temp.check_rules(err_state='22023' AND err_msg LIKE '%already resolved%',
-    'service_role cannot re-resolve an already-resolved trade value review');
 END;
 $$;
 SELECT count(*) AS passed_checks FROM rules_checks;
