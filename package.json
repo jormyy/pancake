@@ -78,7 +78,7 @@
     "check:formal:mutation-queue": "node tools/formal/mutation-queue/check.mjs",
     "check:quality": "node scripts/run-checks.mjs lint:all typecheck typecheck:tests typecheck:e2e typecheck:harness-boundaries typecheck:live typecheck:core check:core-cjs check:dead-code check:edge-shared check:edge-function-inventory check:db-function-sources check:surface-matrix check:design-system",
     "check:comprehensive": "npm run check:quality && npm run check:edge-functions && npm run check:database-types && npm run check:db-function-catalog",
-    "check:gate": "node scripts/run-checks.mjs check:quality check:agent-docs test test:pick-workers test:bench:profile test:bench:oracle check:edge-functions check:attestations check:formal",
+    "check:gate": "node scripts/run-checks.mjs --jobs=1 check:quality check:agent-docs test test:pick-workers test:bench:profile test:bench:oracle check:edge-functions check:attestations check:formal",
     "test:pick-workers": "deno test --no-lock --node-modules-dir=none --allow-env --allow-net=127.0.0.1,localhost --allow-read supabase/functions/_shared/pickWorkBatch.test.ts supabase/functions/api/pickPredictionWork.test.ts supabase/functions/api/pickSlotProjectionWork.test.ts",
     "test:edge-runtime": "deno test --no-check --no-lock --node-modules-dir=none -A supabase/functions/",
     "test": "node scripts/run-checks.mjs test:vitest test:python test:node --",
