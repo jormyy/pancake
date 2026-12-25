@@ -4131,6 +4131,13 @@
       "statementCount": 5,
       "statementsSha256": "98f19d26c07669c1cb8684fab084749f4ff9c73b154667d90041d24c1b3fc5d1",
       "sha256": "54ffb534dc030d54bfedee6d514a1f7cfa532fefc451e5fcd4f5d24ecd5e900f"
+    },
+    {
+      "name": "trade_attention_notifs_and_league_id",
+      "version": "20270115070000",
+      "statementCount": 14,
+      "statementsSha256": "9b3fc086f7dcaef8ee806f2f8c1299b1bc39ed8a71d2f7c9d79ac2cd1e17cdec",
+      "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
     }
   ]
 }

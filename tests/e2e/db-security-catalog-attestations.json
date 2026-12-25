@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270115060000",
+  "candidateVersion": "20270115070000",
   "common": {
     "functions": [
       {
@@ -738,7 +738,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "c91c65719fe77a786163e539bac7b8240a7b324b3397d79c9e6e4ae1a02d6ab4",
+          "bodySha256": "43138ecde23a3ffefaf90645406616b4230acb68118003d2e8dc8f1f1bfb1a71",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -3032,6 +3032,10 @@
     {
       "filename": "20270115060000_players_window_speed.sql",
       "sha256": "54ffb534dc030d54bfedee6d514a1f7cfa532fefc451e5fcd4f5d24ecd5e900f"
+    },
+    {
+      "filename": "20270115070000_trade_attention_notifs_and_league_id.sql",
+      "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
     }
   ],
   "preMigration": {
