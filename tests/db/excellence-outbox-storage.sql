@@ -50,8 +50,10 @@ BEGIN
   IF EXISTS(SELECT FROM public.notification_outbox WHERE dedupe_key=key||'-old')
     OR NOT EXISTS(SELECT FROM public.notification_outbox WHERE dedupe_key=key||'-pending') THEN RAISE EXCEPTION 'Outbox retention removes pending work or keeps expired messages'; END IF;
   PERFORM public.enqueue_rookie_pick_notification(gen_random_uuid(),member,gen_random_uuid(),identity);
-  IF NOT EXISTS(SELECT FROM public.notification_outbox WHERE dedupe_key='rookie-pick:'||identity::text||':'||member::text
-    AND title='Rookie pick made' AND body='You drafted a player.' AND category='draft') THEN RAISE EXCEPTION 'Rookie enqueue changes notification content'; END IF;
+  IF NOT EXISTS(SELECT FROM public.notification_outbox o JOIN public.league_members lm ON lm.id=o.member_id
+    WHERE o.dedupe_key='rookie-pick:'||identity::text||':'||member::text
+    AND o.title='Rookie pick made' AND o.body='You drafted a player.' AND o.category='draft'
+    AND o.data->>'leagueId'=lm.league_id::text) THEN RAISE EXCEPTION 'Rookie enqueue changes notification content or omits leagueId'; END IF;
 END;
 $$;
 ROLLBACK;

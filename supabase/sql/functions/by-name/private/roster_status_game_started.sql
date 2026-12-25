@@ -15,7 +15,8 @@ AS $$
   -- moves Out players to IR before trades and claims. A game still in progress stays locked.
   SELECT private.player_game_started(p_player_id, slate.today, p_clock) OR EXISTS (
     SELECT 1 FROM private.player_slate_games(p_player_id, slate.today - 1) game
-    WHERE game.status = 'InProgress'
+    WHERE private.lineup_game_available(game.status, game.game_status_text)
+      AND game.status = 'InProgress'
   ) OR (
     p_clock < (slate.today::timestamp AT TIME ZONE 'America/Los_Angeles')
     AND private.player_game_started(p_player_id, slate.today - 1, p_clock)

@@ -87,9 +87,11 @@ BEGIN
   PERFORM pg_temp.check_rules((SELECT member_id=f.member_ids[2] FROM roster_players WHERE player_id=p[3]),'acceptance moves no player');
   UPDATE trades SET veto_window_expires_at=now()-interval '1 minute' WHERE id=t;
   UPDATE players SET years_exp=3,career_regular_season_games=65 WHERE id=p[3];
+  DELETE FROM notification_outbox;
   PERFORM public.complete_accepted_trade_atomic(t);
   PERFORM pg_temp.check_rules((SELECT status='accepted' AND legality_issues @> '[{"rule":"taxi_eligibility"}]' FROM trades WHERE id=t),'changed eligibility holds the trade');
-  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=t::text AND event_type='trade_needs_attention'),'both managers receive attention notices');
+  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM notification_outbox WHERE data->>'tradeId'=t::text AND data->>'leagueId'=f.league_id::text AND event_type='trade_needs_attention'),'both managers receive attention notices with leagueId');
+  PERFORM pg_temp.check_rules((SELECT count(*)=2 FROM public.claim_notification_outbox_atomic(200,60) claimed WHERE claimed.data->>'tradeId'=t::text AND claimed.data->>'leagueId'=f.league_id::text AND claimed.data->>'notificationEvent'='trade_needs_attention' AND public.notif_admit_delivery_atomic(claimed.id,claimed.claim_token)),'both attention notices claim and admit with leagueId');
   PERFORM pg_temp.check_rules((SELECT member_id=f.member_ids[2] FROM roster_players WHERE player_id=p[3]),'held trade moves no player');
   UPDATE players SET years_exp=0,career_regular_season_games=0 WHERE id=p[3];
   PERFORM public.complete_accepted_trade_atomic(t);

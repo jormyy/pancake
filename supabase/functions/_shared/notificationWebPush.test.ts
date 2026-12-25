@@ -89,11 +89,15 @@ Deno.test('web push payload clips long copy under the encrypted size limit', () 
 Deno.test('notification links open the screen for each kind of notification', () => {
   const cases: [Parameters<typeof notificationUrl>, string][] = [
     [['trade', { tradeId: 't1', leagueId: 'l1' }], '/trades?tab=offers&tradeId=t1&league=l1'],
+    [['trade', { tradeId: 't1', leagueId: 'l1', reasons: [], notificationEvent: 'trade_needs_attention' }], '/trades?tab=offers&tradeId=t1&league=l1'],
+    [['trade', { tradeId: 't1', leagueId: 'l1', reason: 'failed', notificationEvent: 'trade_completion_failed' }], '/trades?tab=offers&tradeId=t1&league=l1'],
     [['activity', { tradeId: 't1', leagueId: 'l1' }], '/trades?tab=offers&tradeId=t1&league=l1'],
     [['trade', { leagueId: 'l1' }], '/trades?league=l1'],
     [['matchup', { matchupId: 'm1', leagueId: 'l1' }], '/matchup?matchupId=m1&league=l1'],
     [['draft', { draftId: 'd1', leagueId: 'l1' }], '/draft?league=l1'],
+    [['draft', { draftId: 'd1', playerId: 'p1', pickId: 'pk1', leagueId: 'l1', notificationEvent: 'rookie_draft_pick' }], '/draft?league=l1'],
     [['waiver', { leagueId: 'l1' }], '/players?section=waivers&league=l1'],
+    [['trade', { claimId: 'c1', leagueId: 'l1', notificationEvent: 'trade_claim_cancelled' }], '/players?section=waivers&league=l1'],
     [['trade', { claimId: 'c1' }], '/players?section=waivers'],
     [['playoff', { leagueSeasonId: 's1', leagueId: 'l1' }], '/league?tab=bracket&league=l1'],
     [['playoff', { matchupId: 'm1', leagueId: 'l1' }], '/league?tab=bracket&league=l1'],

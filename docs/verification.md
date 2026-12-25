@@ -19,7 +19,8 @@ Start it with `npm run verify:launch`.
 ## Edge runtime Deno
 
 The hosted Supabase Edge Runtime runs Deno 2.1.4 (`DENO_VERSION` in supabase/edge-runtime) and strips types without checking them.
-CI's `edge-runtime` job runs `npm run test:edge-runtime` on that Deno with `--no-check`; the gate job type-checks on a newer Deno.
+CI's `edge-runtime` job runs `npm run test:edge-runtime` on that Deno with `--no-check`; the `edge` job type-checks on a newer Deno.
+On pull requests, both Edge jobs run only when Edge functions or their discovered dependencies change; pushes to `main` always run them.
 When Supabase moves the runtime to a new Deno, update the job's `deno-version` to match.
 
 ## Local stack
@@ -46,8 +47,8 @@ Stop the stack and remove supabase/.temp/start-secrets before you run the qualit
 
 ## Merge gate
 
-`npm run check:gate` is the one list of merge checks.
-CI runs it on every pull request head and on main; the release preflight requires its green log.
+`npm run check:gate` is the one local list of merge checks.
+CI splits the gate across parallel jobs (`quality`, `tests`, `edge`, `edge-runtime`, and `formal`), using `scripts/ci-scope.mjs` on pull requests to run only the Edge and formal checks whose dependencies changed while every push to `main` runs full coverage including historical `work-queue` replays; the release preflight requires a green `npm run check:gate` log.
 A red gate blocks the merge, even when main fails the same way.
 Fix the failure or delete the test in the same pull request.
 
@@ -100,8 +101,9 @@ This keeps local builds from contacting the live release.
 
 ## Formal checks
 
-`npm run check:formal` runs every `tools/formal/*/check.mjs`; `npm run check:gate` includes it.
-It needs Java 11 or later; add `-- --install` once to fetch the pinned TLC jar into `~/.cache/pancake-formal`.
+`npm run check:formal` runs `tools/formal/*/check.mjs` in parallel; `npm run check:gate` includes it.
+Pass `-- --suites=<names>` to run a subset, `-- --replays` to include historical `work-queue` replays, and `-- --install` once to fetch the pinned TLC jar into `~/.cache/pancake-formal`.
+It needs Java 11 or later.
 The trade-roster-holds check fails when a covered file or the migration set differs from `tools/formal/trade-roster-holds/coverage.json`.
 `npm run test:db:trade-hold-model-replay` replays the model's failure paths on a disposable database.
 See the [formal-trade-roster-holds](../tools/formal/trade-roster-holds/README.md) guide.

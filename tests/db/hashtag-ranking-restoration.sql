@@ -32,9 +32,12 @@ DELETE FROM private.work_items WHERE kind='sync-rankings';
 DELETE FROM private.work_kinds WHERE kind='sync-rankings';
 \ir ../../supabase/migrations/20261129000100_restore_hashtag_rankings.sql
 \ir ../../supabase/migrations/20261130000100_player_page_speed.sql
+\ir ../../supabase/migrations/20270115000000_restrict_trade_value_review_auth.sql
 
 DO $$
 DECLARE fixture record; players record; forecast record; profile jsonb; inputs jsonb; trade_id uuid;
+  retarget_id uuid := gen_random_uuid(); visible_count int; hints_before bigint; hints_after bigint;
+  throwaway jsonb;
 BEGIN
   SELECT * INTO fixture FROM hashtag_fixture;
   SELECT * INTO players FROM hashtag_players;
@@ -84,11 +87,102 @@ BEGIN
     'historical re-analysis keeps OneNumberHoops player values');
   UPDATE public.dynasty_rankings SET player_id=NULL,source_player_id='hashtag-restoration-review'
     WHERE source='onenumberhoops.com' AND source_rank=9004;
+  INSERT INTO public.players(id, sportsdata_id, first_name, last_name, nba_team, position)
+    VALUES(retarget_id, 'hashtag-restoration-retarget', 'Retarget', 'Player', 'DAL', 'PG'::public.nba_position);
   INSERT INTO public.trade_value_reviews(source_id,source_name,source_team,source_positions,trade_value,reason,candidate_ids,fetched_at)
-    VALUES('hashtag-restoration-review','Hashtag Ranked','DAL',ARRAY['PG'],999.9,'fixture',ARRAY[players.ranked_id],now());
+    VALUES('hashtag-restoration-review','Hashtag Ranked','DAL',ARRAY['PG'],999.9,'fixture',ARRAY[players.ranked_id],now()),
+          ('hashtag-restoration-service','Service Review','DAL',ARRAY['PG'],500.0,'fixture',ARRAY[retarget_id],now());
+
+  PERFORM pg_temp.check_rules(NOT has_table_privilege('anon','public.trade_value_reviews','SELECT')
+    AND NOT has_function_privilege('anon','public.resolve_trade_value_review(text,uuid)','EXECUTE'),
+    'anon cannot read or resolve global trade value reviews');
+
+  PERFORM set_config('request.jwt.claim.sub',fixture.user_ids[1]::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fixture.user_ids[1],'role','authenticated','app_metadata','{}'::jsonb)::text,true);
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review';
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%Only platform admins%',
+    'league commissioner cannot resolve global trade value reviews'
+  );
+  RESET ROLE;
+  PERFORM pg_temp.check_rules(visible_count=0, 'league commissioner cannot read global trade value reviews');
+
+  PERFORM set_config('request.jwt.claim.sub',fixture.user_ids[2]::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fixture.user_ids[2],'role','authenticated','app_metadata','{}'::jsonb)::text,true);
+  SET LOCAL ROLE authenticated;
+  throwaway := public.create_league('Hashtag Auth Throwaway','Throwaway Team',200);
+  RESET ROLE;
+  SELECT COALESCE(sum(revision),0) INTO hints_before FROM public.league_change_hints WHERE topic='resources';
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review';
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%Only platform admins%',
+    'self-minted commissioner cannot resolve global trade value reviews'
+  );
+  RESET ROLE;
+  SELECT COALESCE(sum(revision),0) INTO hints_after FROM public.league_change_hints WHERE topic='resources';
+  PERFORM pg_temp.check_rules(EXISTS(SELECT 1 FROM public.league_members
+    WHERE league_id=(throwaway->>'id')::uuid AND user_id=fixture.user_ids[2] AND role='commissioner'),
+    'self-minted user became commissioner of a throwaway league');
+  PERFORM pg_temp.check_rules(visible_count=0, 'self-minted commissioner cannot read global trade value reviews');
+  PERFORM pg_temp.check_rules(hints_after=hints_before
+    AND (SELECT resolved_player_id IS NULL FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review'),
+    'denied self-minted commissioner leaves reviews and resource hints unchanged');
+
+  PERFORM set_config('request.jwt.claim.sub',fixture.user_ids[2]::text,true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',fixture.user_ids[2],'role','authenticated','app_metadata',jsonb_build_object('role','admin'))::text,true);
+  SET LOCAL ROLE authenticated;
+  SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review';
   PERFORM public.resolve_trade_value_review('hashtag-restoration-review',players.ranked_id);
+  RESET ROLE;
+  PERFORM pg_temp.check_rules(visible_count=1, 'platform admin can read global trade value reviews');
+  PERFORM pg_temp.check_rules((SELECT resolved_player_id=players.ranked_id AND resolved_by=fixture.user_ids[2]
+    FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review'),
+    'platform admin records resolved player and actor');
   PERFORM pg_temp.check_rules((SELECT dynasty_rank=9001 AND dynasty_rank_source='hashtagbasketball.com'
     FROM public.players WHERE id=players.ranked_id), 'trade match review preserves the Hashtag screen rank');
+
+  SELECT COALESCE(sum(revision),0) INTO hints_before FROM public.league_change_hints WHERE topic='resources';
+  SET LOCAL ROLE authenticated;
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',retarget_id),
+    '%already resolved%',
+    're-resolving an already-resolved review to another player fails'
+  );
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-review',players.ranked_id),
+    '%already resolved%',
+    'repeated re-resolution with the same player fails'
+  );
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-missing',retarget_id),
+    '%Review not found%',
+    'unknown review id still reports not found'
+  );
+  RESET ROLE;
+  SELECT COALESCE(sum(revision),0) INTO hints_after FROM public.league_change_hints WHERE topic='resources';
+  PERFORM pg_temp.check_rules(hints_after=hints_before
+    AND (SELECT resolved_player_id=players.ranked_id FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-review')
+    AND (SELECT player_id=players.ranked_id FROM public.dynasty_rankings WHERE source='onenumberhoops.com' AND source_player_id='hashtag-restoration-review'),
+    'rejected re-resolution preserves existing mapping and resource hints');
+
+  PERFORM set_config('request.jwt.claim.sub','',true);
+  PERFORM set_config('request.jwt.claims',jsonb_build_object('role','service_role')::text,true);
+  SET LOCAL ROLE service_role;
+  SELECT count(*) INTO visible_count FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-service';
+  PERFORM public.resolve_trade_value_review('hashtag-restoration-service',retarget_id);
+  PERFORM pg_temp.reject_rules(
+    format('SELECT public.resolve_trade_value_review(%L,%L::uuid)','hashtag-restoration-service',retarget_id),
+    '%already resolved%',
+    'service_role cannot re-resolve an already-resolved trade value review'
+  );
+  RESET ROLE;
+  PERFORM pg_temp.check_rules(visible_count=1
+    AND (SELECT resolved_player_id=retarget_id AND resolved_by IS NULL FROM public.trade_value_reviews WHERE source_id='hashtag-restoration-service'),
+    'service_role can read and resolve unresolved global trade value reviews');
 END;
 $$;
 SELECT count(*) AS passed_checks FROM rules_checks;

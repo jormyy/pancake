@@ -60,6 +60,10 @@ type GameRow = {
   game_status_text: string | null
   game_time: string | null
   started_at: string | null
+  home_score?: number | null
+  away_score?: number | null
+  live_scoreboard_elapsed_seconds?: number | null
+  live_stats_elapsed_seconds?: number | null
 }
 type WeeklyLineupRow = {
   players?: { nba_team: string | null } | null
@@ -199,7 +203,7 @@ async function loadDateContexts(requestedDate: string | null): Promise<DateConte
   const end = addDays(today, 7)
   let query = supabase
     .from('nba_games')
-    .select('season_year, game_date, home_team, away_team, status, game_status_text, game_time, started_at')
+    .select('season_year, game_date, home_team, away_team, status, game_status_text, game_time, started_at, home_score, away_score, live_scoreboard_elapsed_seconds, live_stats_elapsed_seconds')
     .order('game_date', { ascending: true })
     .order('game_time', { ascending: true })
 
@@ -225,11 +229,7 @@ async function loadDateContexts(requestedDate: string | null): Promise<DateConte
 
   const contexts: DateContext[] = []
   for (const [date, games] of byDate) {
-    const anyStarted = games.some((game) =>
-      ['InProgress', 'Final'].includes(game.status ?? '') ||
-      (game.game_time != null && game.game_time <= now) ||
-      (game.started_at != null && game.started_at <= now)
-    )
+    const anyStarted = games.some((game) => gameHasStarted(game, now))
     if (anyStarted) continue
 
     const seasonYear = games[0]?.season_year
@@ -247,7 +247,7 @@ async function loadRemainingSeasonDateContexts(seasonYear: number, requestedDate
   const games = await fetchAllPages((from, to) => {
     const query = supabase
       .from('nba_games')
-      .select('season_year, game_date, home_team, away_team, status, game_status_text, game_time, started_at')
+      .select('season_year, game_date, home_team, away_team, status, game_status_text, game_time, started_at, home_score, away_score, live_scoreboard_elapsed_seconds, live_stats_elapsed_seconds')
       .eq('season_year', seasonYear)
       .gte('game_date', today)
       .order('game_date', { ascending: true })
@@ -408,11 +408,7 @@ async function autoSetMemberDate(
       if (game.home_team) playingTeams.add(game.home_team)
       if (game.away_team) playingTeams.add(game.away_team)
     }
-    const hasStarted =
-      ['InProgress', 'Final'].includes(game.status ?? '') ||
-      (game.game_time != null && game.game_time <= now) ||
-      (game.started_at != null && game.started_at <= now)
-    if (hasStarted) {
+    if (gameHasStarted(game, now)) {
       if (game.home_team) startedTeams.add(game.home_team)
       if (game.away_team) startedTeams.add(game.away_team)
     }
@@ -534,6 +530,24 @@ async function touchOptimizerSetting(setting: OptimizerSetting): Promise<void> {
 function eligiblePositions(player: RosterPlayerRow['players']): string[] {
   if (player?.eligible_positions?.length) return player.eligible_positions
   return player?.position ? [player.position] : []
+}
+
+function gameHasStarted(game: GameRow, now: string): boolean {
+  if (gameAvailable(game)) {
+    return (
+      ['InProgress', 'Final'].includes(game.status ?? '') ||
+      (game.game_time != null && game.game_time <= now) ||
+      (game.started_at != null && game.started_at <= now)
+    )
+  }
+  // Keep games suspended after play began locked so recorded fantasy points stay protected.
+  return (
+    game.status === 'Final' ||
+    (game.home_score ?? 0) > 0 ||
+    (game.away_score ?? 0) > 0 ||
+    (game.live_scoreboard_elapsed_seconds ?? 0) > 0 ||
+    (game.live_stats_elapsed_seconds ?? 0) > 0
+  )
 }
 
 function isAvoidedInjury(injuryStatus: string | null): boolean {

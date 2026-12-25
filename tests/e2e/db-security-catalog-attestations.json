@@ -1,7 +1,7 @@
 {
   "version": 2,
   "baselineVersion": "20261005000003",
-  "candidateVersion": "20270114000000",
+  "candidateVersion": "20270115070000",
   "common": {
     "functions": [
       {
@@ -738,7 +738,7 @@
           "strict": false,
           "language": "plpgsql",
           "arguments": "",
-          "bodySha256": "c91c65719fe77a786163e539bac7b8240a7b324b3397d79c9e6e4ae1a02d6ab4",
+          "bodySha256": "43138ecde23a3ffefaf90645406616b4230acb68118003d2e8dc8f1f1bfb1a71",
           "volatility": "v",
           "anonExecute": false,
           "publicExecute": false,
@@ -3020,6 +3020,22 @@
     {
       "filename": "20270114000000_edge_invocation_wait_and_sleeper_offset.sql",
       "sha256": "0cd8b13330b64d7d0fd44b0d77b9a81003d4e9d54fc08fd6681cbaffc967140e"
+    },
+    {
+      "filename": "20270115000000_restrict_trade_value_review_auth.sql",
+      "sha256": "2717cd6a4896f9e168dd19f993b507e05f8bb2b5b14c41244b2b9e3110b647b7"
+    },
+    {
+      "filename": "20270115000100_postponed_game_lock_availability.sql",
+      "sha256": "9b449fe63630978a7231ba15fcaeeaf11d7e3869fc5bd4808ed65780f6632d8a"
+    },
+    {
+      "filename": "20270115060000_players_window_speed.sql",
+      "sha256": "54ffb534dc030d54bfedee6d514a1f7cfa532fefc451e5fcd4f5d24ecd5e900f"
+    },
+    {
+      "filename": "20270115070000_trade_attention_notifs_and_league_id.sql",
+      "sha256": "f4b3895c6c5ab165c59981ad1856b46a0ab8ba1e7ac82ab3c9ada7f8dc80199c"
     }
   ],
   "preMigration": {

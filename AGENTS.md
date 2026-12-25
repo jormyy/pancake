@@ -4,7 +4,7 @@ Follow these project rules for testing, verification, and releases. Where these 
 
 ## Merge Gate
 
-Run `npm run check:gate` before opening or updating a pull request (CI runs `npm run check:gate -- -- --install` in `.github/workflows/ci.yml`). It covers:
+Run `npm run check:gate` before opening or updating a pull request (CI splits these checks across parallel jobs in `.github/workflows/ci.yml`, filtering Edge and formal checks to touched dependencies on pull requests while running full coverage including historical `work-queue` replays on `main`). It covers:
 
 - `npm run check:quality` (ESLint, TypeScript typechecks across app/tests/e2e/live/core, Knip dead-code check, edge shared/inventory checks, DB function source checks, surface matrix, design system)
 - `npm run check:agent-docs` (validates `npm run` scripts and repository paths referenced in Markdown files)
@@ -12,7 +12,9 @@ Run `npm run check:gate` before opening or updating a pull request (CI runs `npm
 - `npm run test:pick-workers`, `npm run test:bench:profile`, `npm run test:bench:oracle`
 - `npm run check:edge-functions`, `npm run check:attestations`, `npm run check:formal`
 
-See [docs/verification.md](docs/verification.md) for local stack rules, database recipes, and linked-project checks.
+Docs-only changes and doc-only review follow-ups (such as `AGENTS.md` or `supabase/RELEASE-DB.md`) need only focused doc and release-contract checks locally (`npm run check:agent-docs` and relevant documentation checks) before PR CI, instead of repeating the full local `npm run check:gate`.
+
+See [docs/verification.md](docs/verification.md) for local stack rules, documentation checks, database recipes, and linked-project checks.
 
 ## Test Repetition Policy
 
@@ -32,4 +34,5 @@ Offload Linux-compatible Node, Deno, Python, typecheck, lint, and full-gate suit
 
 - Use an isolated checkout, Supabase project ID, and port block for database or browser verification; never reset a shared stack or point verification at hosted production data.
 - Stop the local Supabase stack and remove supabase/.temp/start-secrets before running `npm run check:gate`.
-- Release order is database first, then Edge Functions, then frontend merge to `main`. Follow [scripts/release/README.md](scripts/release/README.md) and [supabase/RELEASE-DB.md](supabase/RELEASE-DB.md).
+- **Unique migration timestamps:** When a plan starts multiple database-migration tasks, assign distinct migration timestamps and merge order up front (or sequence them with dependencies). Check open branches before choosing a new migration timestamp under `supabase/migrations/`.
+- **Release order:** Default live rollout order is database first, then Edge Functions, then frontend merge to `main`; follow [scripts/release/README.md](scripts/release/README.md) and [supabase/RELEASE-DB.md](supabase/RELEASE-DB.md). State the true release order on cards: backward-compatible migrations merge first and apply via `afterMerge`, while changes that break without the live migration first ask for live DB/Edge consent on a decision card before merging.

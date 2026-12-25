@@ -56,6 +56,22 @@ describe('notification preference writer', () => {
 })
 
 describe('event preference resolution', () => {
+    it('registers trade_needs_attention as an enabled-by-default trade event', () => {
+        expect(notificationEvents).toContainEqual({
+            key: 'trade_needs_attention',
+            category: 'trade',
+            label: 'Needs attention',
+            defaultEnabled: true,
+            legacy: 'trade_enabled',
+        })
+        const base = preferences(true, true)
+        expect(eventEnabled(base, 'trade_needs_attention')).toBe(true)
+        expect(eventEnabled({ ...base, events: { trade_needs_attention: false } }, 'trade_needs_attention')).toBe(false)
+        expect(eventEnabled({ ...base, categories: { trade: false } }, 'trade_needs_attention')).toBe(false)
+        expect(eventEnabled({ ...base, tradeEnabled: false }, 'trade_needs_attention')).toBe(false)
+        expect(eventEnabled({ ...base, masterEnabled: false }, 'trade_needs_attention')).toBe(false)
+    })
+
     it.each(notificationEvents)('$key respects master, category, event and its default', event => {
         const base = preferences(true, true)
         expect(eventEnabled(base, event.key)).toBe(event.defaultEnabled)

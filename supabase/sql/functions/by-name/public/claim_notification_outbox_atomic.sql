@@ -25,7 +25,7 @@ DECLARE
 BEGIN
   RETURN QUERY
   WITH pending AS MATERIALIZED (
-    SELECT queued.id, queued.member_id, queued.event_type, queued.data, queued.category,
+    SELECT queued.id, queued.member_id, member.league_id, queued.event_type, queued.data, queued.category,
       queued.available_at, queued.created_at, member.user_id, league.deleted_at
     FROM public.notification_outbox queued
     JOIN public.league_members member ON member.id=queued.member_id
@@ -50,13 +50,16 @@ BEGIN
       clock_timestamp(),context.league_key::uuid,context.member_key::uuid) candidate
   ), stale AS MATERIALIZED (
     SELECT pending.*, CASE WHEN pending.deleted_at IS NOT NULL THEN 'league_deleted'
-      WHEN pending.event_type IN ('lineup_inactive','lineup_empty') THEN
-        CASE WHEN NOT EXISTS(SELECT 1 FROM lineup_current candidate
+      WHEN pending.event_type IN ('lineup_inactive','lineup_empty')
+        AND NOT EXISTS(SELECT 1 FROM lineup_current candidate
           WHERE candidate.league_key=pending.data->>'leagueId' AND candidate.member_key=pending.data->>'memberId'
             AND candidate.event_type=pending.event_type AND candidate.league_id::text=pending.data->>'leagueId'
             AND candidate.member_id::text=pending.data->>'memberId' AND candidate.game_date::text=pending.data->>'gameDate'
-            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale' END
-      WHEN private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
+            AND (pending.event_type='lineup_empty' OR candidate.player_id::text=pending.data->>'playerId')) THEN 'stale'
+      WHEN NULLIF(BTRIM(pending.data->>'leagueId'),'') IS NOT NULL
+        AND pending.data->>'leagueId' IS DISTINCT FROM pending.league_id::text THEN 'league_mismatch'
+      WHEN pending.event_type NOT IN ('lineup_inactive','lineup_empty')
+        AND private.notif_is_stale(pending.event_type,pending.data) THEN 'stale' END AS reason
     FROM pending
   ), deferred AS MATERIALIZED (
     SELECT stale.*, CASE WHEN stale.reason IS NULL THEN private.notif_draft_deferred_until(stale.event_type,stale.data) END AS resume_at
@@ -67,7 +70,7 @@ BEGIN
         THEN 'preferences_disabled' END AS suppression
     FROM deferred
   ), delivery AS MATERIALIZED (
-    SELECT classified.id FROM classified WHERE classified.suppression IS NULL AND classified.resume_at IS NULL
+    SELECT classified.id, classified.league_id FROM classified WHERE classified.suppression IS NULL AND classified.resume_at IS NULL
     ORDER BY classified.available_at,classified.created_at,classified.id LIMIT v_limit
   ), changed AS (
     UPDATE public.notification_outbox queued SET
@@ -82,7 +85,10 @@ BEGIN
     RETURNING queued.*
   )
   SELECT changed.id,changed.claim_token,changed.member_id,changed.title,changed.body,
-    changed.data||jsonb_build_object('notificationEvent',changed.event_type,'outboxId',changed.id),changed.category
+    changed.data
+      || CASE WHEN NULLIF(BTRIM(changed.data->>'leagueId'),'') IS NULL
+        THEN jsonb_build_object('leagueId',delivery.league_id) ELSE '{}'::jsonb END
+      || jsonb_build_object('notificationEvent',changed.event_type,'outboxId',changed.id),changed.category
   FROM changed JOIN delivery ON delivery.id=changed.id
   ORDER BY changed.available_at,changed.created_at,changed.id;
 END;

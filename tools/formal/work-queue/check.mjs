@@ -1,63 +1,61 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { availableParallelism, homedir, tmpdir } from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { config, rulesAt } from './extract.mjs'
 import { unreachableRuns } from './reachability.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repo = path.resolve(here, '../../..')
-const coverage = JSON.parse(readFileSync(path.join(here, 'coverage.json'), 'utf8'))
-const tlc = coverage.tlc
-const jar =
-    process.env.TLA2TOOLS ??
-    path.join(homedir(), '.cache/pancake-formal', `tla2tools-${tlc.version}`, 'tla2tools.jar')
 const fail = (message) => {
     console.error(message)
     process.exit(1)
 }
 
-const only = process.argv.find((arg) => arg.startsWith('--run='))?.slice(6)
-const originMainPresent = spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { cwd: repo }).status === 0
-const blocked = new Map(
-    unreachableRuns(
-        coverage.runs.filter((run) => !only || run.name === only),
-        {
-            originMainPresent,
-            commitExists: (rev) => spawnSync('git', ['cat-file', '-e', `${rev}^{commit}`], { cwd: repo }).status === 0,
-            isAncestor: (rev) => spawnSync('git', ['merge-base', '--is-ancestor', rev, 'origin/main'], { cwd: repo }).status === 0,
-        },
-    ).map((problem) => [problem.name, problem.reason]),
-)
-if (blocked.size) {
-    for (const [name, reason] of blocked) console.log(`FAIL ${name}: ${reason}`)
-    process.exit(1)
+const parsePositiveInt = (raw) => {
+    if (raw === undefined || raw === null || !/^[1-9]\d*$/.test(String(raw))) return null
+    return Number(raw)
 }
 
-if (process.argv.includes('--install') && !existsSync(jar)) {
-    mkdirSync(path.dirname(jar), { recursive: true })
-    const response = await fetch(tlc.url)
-    if (!response.ok) fail(`TLC download failed: ${response.status}`)
-    writeFileSync(jar, Buffer.from(await response.arrayBuffer()))
+export function parseWorkQueueArgs(argv, env = process.env, cpus = availableParallelism()) {
+    const only = argv.find((arg) => arg.startsWith('--run='))?.slice(6) ?? null
+    const install = argv.includes('--install')
+    const includeReplays = argv.includes('--replays') || argv.includes('--all')
+    let explicitJobs = null
+    for (let index = 0; index < argv.length; index += 1) {
+        const token = argv[index]
+        if (token.startsWith('--jobs=')) {
+            explicitJobs = parsePositiveInt(token.slice(7))
+            if (explicitJobs === null) throw new Error(`Invalid --jobs value: ${token}`)
+        } else if (token === '--jobs' || token === '-j') {
+            explicitJobs = parsePositiveInt(argv[index + 1])
+            if (explicitJobs === null) throw new Error(`Invalid ${token} value: ${argv[index + 1] ?? ''}`)
+            index += 1
+        }
+    }
+    const envJobs = parsePositiveInt(env.PANCAKE_WORK_QUEUE_JOBS)
+    const defaultJobs = Math.max(1, Math.min(2, Math.floor(cpus / 2) || 1))
+    return {
+        only,
+        install,
+        includeReplays,
+        jobs: explicitJobs ?? envJobs ?? defaultJobs,
+    }
 }
-if (!existsSync(jar))
-    fail(`TLC ${tlc.version} is missing at ${jar}. Rerun with --install, or set TLA2TOOLS.`)
-const digest = createHash('sha256').update(readFileSync(jar)).digest('hex')
-if (digest !== tlc.sha256)
-    fail(`${jar} has sha256 ${digest}; expected TLC ${tlc.version} ${tlc.sha256}.`)
 
-const java = [
-    process.env.JAVA,
-    'java',
-    '/opt/homebrew/opt/openjdk@21/bin/java',
-    '/opt/homebrew/opt/openjdk/bin/java',
-]
-    .filter(Boolean)
-    .find((candidate) => spawnSync(candidate, ['-version']).status === 0)
-if (!java) fail('Java 11 or later is required. Set JAVA to a java binary.')
+export function selectWorkQueueRuns(runs, { only = null, includeReplays = false } = {}) {
+    if (only) {
+        const matched = runs.filter((run) => run.name === only)
+        if (!matched.length) throw new Error(`Unknown work-queue run "${only}".`)
+        return { selected: matched, skippedReplays: 0 }
+    }
+    if (includeReplays) return { selected: runs, skippedReplays: 0 }
+    const selected = runs.filter((run) => !run.rev)
+    return { selected, skippedReplays: runs.length - selected.length }
+}
 
 const fixes = {
     LivePollFirst:
@@ -98,90 +96,199 @@ const story = (output) =>
         })
         .join('\n')
 
-const scratch = mkdtempSync(path.join(tmpdir(), 'pancake-work-queue-'))
-let failed = false
-try {
-    for (const run of coverage.runs.filter((run) => !only || run.name === only)) {
-        let rules
-        try {
-            rules = rulesAt(run.rev ?? null)
-        } catch (error) {
-            failed = true
-            console.log(`FAIL ${run.name}: ${error.message}`)
-            continue
-        }
-        const scenario = coverage.scenarios[run.scenario]
-        const cfg = path.join(scratch, `${run.name}.cfg`)
-        writeFileSync(cfg, config({ ...rules, ...run.mutate }, scenario, run.invariants))
-        const result = spawnSync(
-            java,
-            [
-                `-Djava.io.tmpdir=${scratch}`,
-                '-XX:+UseParallelGC',
-                '-cp',
-                jar,
-                'tlc2.TLC',
-                '-workers',
-                run.expect === 'pass' ? 'auto' : '1',
-                '-nowarning',
-                '-metadir',
-                path.join(scratch, run.name),
-                '-config',
-                cfg,
-                'WorkQueue.tla',
-            ],
-            {
-                cwd: here,
-                encoding: 'utf8',
-            },
-        )
-        const output = `${result.stdout}${result.stderr}`
-        const violated = output.match(/Invariant (\w+) is violated/)?.[1] ?? null
-        const passed = result.status === 0 && output.includes('No error has been found')
-        const states = output.match(/(\d+) distinct states found, 0 states left on queue/)?.[1]
-        const last = output.split(/\n(?=State \d+:)/).at(-1)
-        const starved = run.starved
-            ? new RegExp(`"${run.starved}" :> ${scenario.FairBound + 1}\\b`).test(
-                  value(last ?? '', 'wait'),
-              )
-            : true
-        const ok = run.expect === 'pass' ? passed : violated === run.expect && starved
-        failed ||= !ok
-        const source = `${run.rev ? `rules at ${run.rev}` : 'rules in this tree'}${run.mutate ? ` with ${JSON.stringify(run.mutate)}` : ''}`
-        const expected =
-            run.expect === 'pass'
-                ? 'no violation'
-                : `${run.expect} violated${run.starved ? ` by ${run.starved}` : ''}`
-        console.log(
-            `${ok ? 'ok' : 'FAIL'} ${run.name} (${source}): ${passed ? `no violation in ${states} states` : violated ? `${violated} violated` : 'TLC error'} (expected ${expected})`,
-        )
-        if (violated) {
-            console.log(story(output))
-            console.log(
-                `  ${violated}: ${fixes[violated]}${run.fixedBy ? ` History: ${run.fixedBy} fixed this.` : ''}`,
-            )
-        }
-        if (!passed && !violated) console.log(output)
+const runTlc = (java, args) =>
+    new Promise((resolve) => {
+        const chunks = []
+        const child = spawn(java, args, { cwd: here, stdio: ['ignore', 'pipe', 'pipe'] })
+        child.stdout.on('data', (chunk) => chunks.push(chunk))
+        child.stderr.on('data', (chunk) => chunks.push(chunk))
+        child.on('error', (error) => {
+            chunks.push(Buffer.from(`${error.message}\n`))
+            resolve({ status: 1, output: Buffer.concat(chunks).toString('utf8') })
+        })
+        child.on('close', (code) => {
+            resolve({ status: code ?? 1, output: Buffer.concat(chunks).toString('utf8') })
+        })
+    })
+
+async function ensureJar(jar, tlc, install) {
+    if (install && !existsSync(jar)) {
+        mkdirSync(path.dirname(jar), { recursive: true })
+        const response = await fetch(tlc.url)
+        if (!response.ok) fail(`TLC download failed: ${response.status}`)
+        const buffer = Buffer.from(await response.arrayBuffer())
+        const digest = createHash('sha256').update(buffer).digest('hex')
+        if (digest !== tlc.sha256)
+            fail(`Downloaded TLC has sha256 ${digest}; expected TLC ${tlc.version} ${tlc.sha256}.`)
+        const temp = `${jar}.${process.pid}.${Date.now()}.tmp`
+        writeFileSync(temp, buffer)
+        renameSync(temp, jar)
     }
-} finally {
-    rmSync(scratch, { recursive: true, force: true })
+    if (!existsSync(jar))
+        fail(`TLC ${tlc.version} is missing at ${jar}. Rerun with --install, or set TLA2TOOLS.`)
+    const digest = createHash('sha256').update(readFileSync(jar)).digest('hex')
+    if (digest !== tlc.sha256)
+        fail(`${jar} has sha256 ${digest}; expected TLC ${tlc.version} ${tlc.sha256}.`)
 }
 
-if (
-    spawnSync('git', ['cat-file', '-e', `${coverage.syncCommit}^{commit}`], { cwd: repo })
-        .status !== 0
-) {
-    fail(`This clone lacks syncCommit ${coverage.syncCommit}. Fetch it with git fetch --unshallow.`)
-}
-const changed = execFileSync(
-    'git',
-    ['diff', '--name-only', coverage.syncCommit, '--', ...coverage.files],
-    { cwd: repo, encoding: 'utf8' },
-).trim()
-if (changed) {
-    failed = true
-    console.log(
-        `FAIL covered claim code changed since ${coverage.syncCommit}:\n${changed}\nThe current run above reads the new rules. Check that WorkQueue.tla and extract.mjs still describe them, then set syncCommit in tools/formal/work-queue/coverage.json to the new commit.`,
+async function main() {
+    const coverage = JSON.parse(readFileSync(path.join(here, 'coverage.json'), 'utf8'))
+    const tlc = coverage.tlc
+    const jar =
+        process.env.TLA2TOOLS ??
+        path.join(homedir(), '.cache/pancake-formal', `tla2tools-${tlc.version}`, 'tla2tools.jar')
+
+    let parsed
+    try {
+        parsed = parseWorkQueueArgs(process.argv.slice(2))
+    } catch (error) {
+        fail(error instanceof Error ? error.message : String(error))
+    }
+
+    let selection
+    try {
+        selection = selectWorkQueueRuns(coverage.runs, parsed)
+    } catch (error) {
+        fail(error instanceof Error ? error.message : String(error))
+    }
+
+    const originMainPresent =
+        spawnSync('git', ['rev-parse', '--verify', 'origin/main'], { cwd: repo }).status === 0
+    // Always verify revision reachability across all configured runs even when historical replays
+    // are skipped, so a PR cannot break main's full replay run with an unreachable rev.
+    const reachabilityRuns = parsed.only ? selection.selected : coverage.runs
+    const blocked = new Map(
+        unreachableRuns(reachabilityRuns, {
+            originMainPresent,
+            commitExists: (rev) =>
+                spawnSync('git', ['cat-file', '-e', `${rev}^{commit}`], { cwd: repo }).status === 0,
+            isAncestor: (rev) =>
+                spawnSync('git', ['merge-base', '--is-ancestor', rev, 'origin/main'], { cwd: repo })
+                    .status === 0,
+        }).map((problem) => [problem.name, problem.reason]),
     )
+    if (blocked.size) {
+        for (const [name, reason] of blocked) console.log(`FAIL ${name}: ${reason}`)
+        process.exit(1)
+    }
+
+    await ensureJar(jar, tlc, parsed.install)
+
+    const java = [
+        process.env.JAVA,
+        'java',
+        '/opt/homebrew/opt/openjdk@21/bin/java',
+        '/opt/homebrew/opt/openjdk/bin/java',
+    ]
+        .filter(Boolean)
+        .find((candidate) => spawnSync(candidate, ['-version']).status === 0)
+    if (!java) fail('Java 11 or later is required. Set JAVA to a java binary.')
+
+    const scratch = mkdtempSync(path.join(tmpdir(), 'pancake-work-queue-'))
+    let failed = false
+    const cpus = Math.max(1, availableParallelism())
+    const concurrency = Math.min(parsed.jobs, Math.max(1, selection.selected.length))
+    const tlcWorkers = String(Math.max(1, Math.floor(cpus / concurrency)))
+
+    try {
+        let cursor = 0
+        const results = new Array(selection.selected.length)
+        const workers = Array.from({ length: concurrency }, async () => {
+            while (cursor < selection.selected.length) {
+                const index = cursor
+                cursor += 1
+                const run = selection.selected[index]
+                let rules
+                try {
+                    rules = rulesAt(run.rev ?? null)
+                } catch (error) {
+                    results[index] = {
+                        ok: false,
+                        lines: [`FAIL ${run.name}: ${error.message}`],
+                    }
+                    continue
+                }
+                const scenario = coverage.scenarios[run.scenario]
+                const cfg = path.join(scratch, `${run.name}.cfg`)
+                writeFileSync(cfg, config({ ...rules, ...run.mutate }, scenario, run.invariants))
+                const result = await runTlc(java, [
+                    `-Djava.io.tmpdir=${scratch}`,
+                    '-XX:+UseParallelGC',
+                    '-cp',
+                    jar,
+                    'tlc2.TLC',
+                    '-workers',
+                    tlcWorkers,
+                    '-nowarning',
+                    '-metadir',
+                    path.join(scratch, run.name),
+                    '-config',
+                    cfg,
+                    'WorkQueue.tla',
+                ])
+                const output = result.output
+                const violated = output.match(/Invariant (\w+) is violated/)?.[1] ?? null
+                const passed = result.status === 0 && output.includes('No error has been found')
+                const states = output.match(/(\d+) distinct states found, 0 states left on queue/)?.[1]
+                const last = output.split(/\n(?=State \d+:)/).at(-1)
+                const starved = run.starved
+                    ? new RegExp(`"${run.starved}" :> ${scenario.FairBound + 1}\\b`).test(
+                          value(last ?? '', 'wait'),
+                      )
+                    : true
+                const ok = run.expect === 'pass' ? passed : violated === run.expect && starved
+                const source = `${run.rev ? `rules at ${run.rev}` : 'rules in this tree'}${run.mutate ? ` with ${JSON.stringify(run.mutate)}` : ''}`
+                const expected =
+                    run.expect === 'pass'
+                        ? 'no violation'
+                        : `${run.expect} violated${run.starved ? ` by ${run.starved}` : ''}`
+                const lines = [
+                    `${ok ? 'ok' : 'FAIL'} ${run.name} (${source}): ${passed ? `no violation in ${states} states` : violated ? `${violated} violated` : 'TLC error'} (expected ${expected})`,
+                ]
+                if (violated) {
+                    lines.push(story(output))
+                    lines.push(
+                        `  ${violated}: ${fixes[violated]}${run.fixedBy ? ` History: ${run.fixedBy} fixed this.` : ''}`,
+                    )
+                }
+                if (!passed && !violated) lines.push(output)
+                results[index] = { ok, lines }
+            }
+        })
+        await Promise.all(workers)
+        for (const entry of results) {
+            if (!entry.ok) failed = true
+            for (const line of entry.lines) console.log(line)
+        }
+        if (selection.skippedReplays > 0) {
+            console.log(
+                `skipped ${selection.skippedReplays} historical replay(s) (pass --replays to run them)`,
+            )
+        }
+    } finally {
+        rmSync(scratch, { recursive: true, force: true })
+    }
+
+    if (
+        spawnSync('git', ['cat-file', '-e', `${coverage.syncCommit}^{commit}`], { cwd: repo })
+            .status !== 0
+    ) {
+        fail(`This clone lacks syncCommit ${coverage.syncCommit}. Fetch it with git fetch --unshallow.`)
+    }
+    const changed = execFileSync(
+        'git',
+        ['diff', '--name-only', coverage.syncCommit, '--', ...coverage.files],
+        { cwd: repo, encoding: 'utf8' },
+    ).trim()
+    if (changed) {
+        failed = true
+        console.log(
+            `FAIL covered claim code changed since ${coverage.syncCommit}:\n${changed}\nThe current run above reads the new rules. Check that WorkQueue.tla and extract.mjs still describe them, then set syncCommit in tools/formal/work-queue/coverage.json to the new commit.`,
+        )
+    }
+    process.exit(failed ? 1 : 0)
 }
-process.exit(failed ? 1 : 0)
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+    await main()
+}

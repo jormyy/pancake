@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -26,10 +26,30 @@ const migrationSet = (through) => {
   return hash.digest('hex')
 }
 
-if (process.argv.includes('--record-migrations')) {
-  const through = migrationNames.at(-1)
-  writeFileSync(path.join(here, 'coverage.json'), `${JSON.stringify({ ...coverage, migrations: { ...coverage.migrations, through, sha256: migrationSet(through) } }, null, 2)}\n`)
-  console.log(`Recorded ${migrationNames.length} migrations through ${through}.`)
+const fileSet = (files) => {
+  const hash = createHash('sha256')
+  for (const file of [...files].sort()) {
+    const full = path.join(repo, file)
+    if (!existsSync(full)) fail(`Covered file ${file} is missing. Recheck the model and update coverage.json.`)
+    hash.update(`${file}\0${createHash('sha256').update(readFileSync(full)).digest('hex')}\n`)
+  }
+  return hash.digest('hex')
+}
+
+const recordAll = process.argv.includes('--record')
+const recordMigrations = recordAll || process.argv.includes('--record-migrations')
+const recordFiles = recordAll || process.argv.includes('--record-files')
+if (recordMigrations || recordFiles) {
+  const next = { ...coverage }
+  delete next.syncCommit
+  if (recordMigrations) {
+    const through = migrationNames.at(-1)
+    next.migrations = { ...coverage.migrations, through, sha256: migrationSet(through) }
+  }
+  if (recordFiles) next.filesSha256 = fileSet(coverage.files)
+  writeFileSync(path.join(here, 'coverage.json'), `${JSON.stringify(next, null, 2)}\n`)
+  if (recordMigrations) console.log(`Recorded ${migrationNames.length} migrations through ${next.migrations.through}.`)
+  if (recordFiles) console.log(`Recorded ${coverage.files.length} covered files (${next.filesSha256}).`)
   process.exit(0)
 }
 
@@ -40,15 +60,20 @@ if (newer.length || reviewedChanged) {
     [
       `Migration SQL in ${coverage.migrations.dir} differs from the set reviewed for this model, which ends at ${coverage.migrations.through}.`,
       ...newer.map((name) => `  new: ${name}`),
-      ...(reviewedChanged ? [`  a migration at or before ${coverage.migrations.through} was edited, removed or added out of order; see git status and git diff ${coverage.syncCommit} -- ${coverage.migrations.dir}`] : []),
+      ...(reviewedChanged ? [`  a migration at or before ${coverage.migrations.through} was edited, removed or added out of order; see git status and git diff -- ${coverage.migrations.dir}`] : []),
       'A migration can change trade holds, waiver claims or roster capacity without touching the by-name sources. Review each listed file against the Model table in tools/formal/trade-roster-holds/README.md.',
       'If it changes what the model describes, update the model and the replay in the same change. Either way, rerun with --record-migrations, then run this check again.',
     ].join('\n'),
   )
 }
 
-if (spawnSync('git', ['cat-file', '-e', `${coverage.syncCommit}^{commit}`], { cwd: repo }).status !== 0) {
-  fail(`This clone lacks syncCommit ${coverage.syncCommit}, so covered files cannot be compared. Fetch it with git fetch origin ${coverage.syncCommit} or git fetch --unshallow.`)
+if (fileSet(coverage.files) !== coverage.filesSha256) {
+  fail(
+    [
+      'Covered files in tools/formal/trade-roster-holds/coverage.json differ from filesSha256.',
+      'Recheck the model against the files listed in coverage.json, then rerun with --record-files (or --record) and run this check again.',
+    ].join('\n'),
+  )
 }
 
 if (process.argv.includes('--install') && !existsSync(jar)) {
@@ -65,9 +90,6 @@ const java = [process.env.JAVA, 'java', '/opt/homebrew/opt/openjdk@21/bin/java',
   .filter(Boolean)
   .find((candidate) => spawnSync(candidate, ['-version']).status === 0)
 if (!java) fail('Java 11 or later is required. Set JAVA to a java binary.')
-
-const changed = execFileSync('git', ['diff', '--name-only', coverage.syncCommit, '--', ...coverage.files], { cwd: repo, encoding: 'utf8' }).trim()
-if (changed) fail(`Covered code changed since ${coverage.syncCommit}. Recheck the model against:\n${changed}\nThen move syncCommit in coverage.json.`)
 
 const steps = {
   TeamProposes: 'the team sends an offer, which counts as its yes',

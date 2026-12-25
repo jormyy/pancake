@@ -56,10 +56,15 @@ BEGIN
          RETURNING id, member_id, failure_reason
       )
       INSERT INTO notification_outbox(dedupe_key,member_id,event_type,title,body,data,category)
-      SELECT 'trade_claim_cancelled:'||id,member_id,'trade_claim_cancelled','Waiver claim cancelled',
-        'Your waiver claim was cancelled: '||rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(failure_reason),''),'the player is no longer available')),'.')||'.',
-        jsonb_build_object('claimId',id),'trade'
+      SELECT 'trade_claim_cancelled:'||changed_claims.id,changed_claims.member_id,'trade_claim_cancelled','Waiver claim cancelled',
+        'Your waiver claim was cancelled: '||rtrim(private.notif_reason(COALESCE(NULLIF(BTRIM(changed_claims.failure_reason),''),'the player is no longer available')),'.')||'.',
+        jsonb_build_object('claimId',changed_claims.id,'leagueId',OLD.league_id),'trade'
       FROM changed_claims
+      WHERE EXISTS (
+        SELECT 1 FROM league_members AS member
+         WHERE member.id = changed_claims.member_id
+           AND member.league_id = OLD.league_id
+      )
       ON CONFLICT (dedupe_key) DO NOTHING;
     ELSE
       UPDATE waiver_claims
