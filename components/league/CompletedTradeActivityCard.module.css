@@ -1,0 +1,24 @@
+.frame { composes: view from '../ui/base.module.css'; padding-top: var(--pancake-space-sm); padding-bottom: var(--pancake-space-sm); }
+
+.card {
+    composes: view from '../ui/base.module.css';
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-md);
+    padding: var(--pancake-space-md);
+    gap: var(--pancake-space-sm);
+    min-width: 0;
+}
+
+.header {
+    composes: view from '../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--pancake-space-sm);
+    flex-wrap: wrap;
+}
+
+.title { composes: rowTitle from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; flex-shrink: 1; min-width: 0; }
+.time { composes: meta from '../ui/text.module.css'; composes: oneLine from '../ui/base.module.css'; color: var(--pancake-text-muted); flex-shrink: 0; }
+.fallbackBox { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xs); }
+.fallback { composes: meta from '../ui/text.module.css'; }

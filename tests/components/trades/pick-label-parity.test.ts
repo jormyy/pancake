@@ -10,6 +10,7 @@ import { TradePickLabel } from '@/components/trades/TradePickLabel'
 import { ActivityFeed } from '@/components/league/LeagueActivityFeed'
 import { tradePickLabel, tradePickContext } from '@/lib/trade-pick-label'
 import type { TransactionRow } from '@/lib/transactions'
+import { findAllByLabel } from '../../helpers/host-tree'
 import { trade } from '../../helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
 
@@ -27,7 +28,7 @@ vi.mock('@/components/trades/ParticipantTradePanel', () => ({ ParticipantTradePa
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ useScreenStatusScroll: () => ({ contentStyle: () => ({}) }) }))
-vi.mock('@shopify/flash-list', () => ({ FlashList: ({ data, renderItem }: { data: TransactionRow[]; renderItem: (props: { item: TransactionRow }) => React.ReactNode }) => data.map(item => React.createElement(React.Fragment, { key: item.id }, renderItem({ item }))) }))
+vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: ({ data, renderItem }: { data: TransactionRow[]; renderItem: (props: { item: TransactionRow }) => React.ReactNode }) => data.map(item => React.createElement(React.Fragment, { key: item.id }, renderItem({ item }))) }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', ScrollView: 'ScrollView', Pressable: 'Pressable', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
@@ -112,7 +113,7 @@ it.each(['trade_in', 'trade_out', 'waiver_add', 'fa_add', 'waiver_drop', 'fa_dro
     const item: TransactionRow = { id: 'activity', memberId: 'member', teamName: 'Team', playerId: 'player', playerName: 'Player',
         position: 'PG', eligiblePositions: ['PG'], nbaId: null, nbaTeam: 'BOS', transactionType, occurredAt: '2026-11-10T12:00:00Z' }
     await act(async () => { screen = create(React.createElement(ActivityFeed, { transactions: [item] })) })
-    const links = screen.root.findAllByProps({ accessibilityLabel: 'View Player stats' }, { deep: false })
+    const links = findAllByLabel(screen.root, 'View Player stats')
     expect(links).toHaveLength(1)
 })
 
@@ -120,5 +121,5 @@ it.each(['ir_designate', 'draft_won'])('keeps %s activity rows non-tappable', as
     const item: TransactionRow = { id: 'activity', memberId: 'member', teamName: 'Team', playerId: 'player', playerName: 'Player',
         position: 'PG', eligiblePositions: ['PG'], nbaId: null, nbaTeam: 'BOS', transactionType, occurredAt: '2026-11-10T12:00:00Z' }
     await act(async () => { screen = create(React.createElement(ActivityFeed, { transactions: [item] })) })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'View Player stats' }, { deep: false })).toHaveLength(0)
+    expect(findAllByLabel(screen.root, 'View Player stats')).toHaveLength(0)
 })

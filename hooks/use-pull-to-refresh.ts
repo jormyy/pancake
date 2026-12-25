@@ -1,15 +1,16 @@
 import { useCallback, useRef } from 'react'
-import { Platform, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native'
+import { Platform } from 'react-native'
 
-type Touch = { nativeEvent: { touches: readonly { pageX: number; pageY: number }[] } }
-type Scroll = NativeSyntheticEvent<NativeScrollEvent>
+type Touch = { nativeEvent: { touches: ArrayLike<{ pageX: number; pageY: number }> } }
+/** A React Native or VirtualList scroll event. */
+type Scroll = { nativeEvent: { contentOffset: { y: number } } }
 type Pull = { x: number; y: number; distance: number }
 
-export function usePullToRefresh(onRefresh: (() => void | Promise<void>) | undefined, refreshing = false, onScroll?: (event: Scroll) => void) {
+export function usePullToRefresh<E extends Scroll = Scroll>(onRefresh: (() => void | Promise<void>) | undefined, refreshing = false, onScroll?: (event: E) => void) {
     const latest = useRef({ onRefresh, refreshing, onScroll })
     latest.current = { onRefresh, refreshing, onScroll }
     const state = useRef({ offset: 0, pull: null as Pull | null, pending: false })
-    const handleScroll = useCallback((event: Scroll) => {
+    const handleScroll = useCallback((event: E) => {
         state.current.offset = event.nativeEvent.contentOffset.y
         if (state.current.offset > 0) state.current.pull = null
         latest.current.onScroll?.(event)

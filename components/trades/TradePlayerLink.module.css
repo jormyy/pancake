@@ -1,0 +1,10 @@
+.link {
+    composes: button from '../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    min-height: var(--pancake-touch);
+    justify-content: center;
+    border-radius: var(--pancake-radius-sm);
+}
+
+.link:focus { outline: var(--pancake-border-strong) solid var(--pancake-primary-dark); }

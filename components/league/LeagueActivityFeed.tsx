@@ -8,55 +8,60 @@ import { orderTradeAssets } from '@/lib/trade-assets'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { View, Text, Pressable, StyleSheet } from 'react-native'
+import { VirtualList, type ListScrollEvent } from '@/components/ui/VirtualList'
 import { useCallback, useMemo } from 'react'
-import { FlashList, type ListRenderItem } from '@shopify/flash-list'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
-import { alpha, colors, controlSize, fontWeight, layout, radii, spacing, table, textStyles, TX_COLORS, typeScale } from '@/constants/tokens'
+import { alpha, colors, controlSize, spacing, TX_COLORS } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
 import { ItemSeparator } from '@/components/ItemSeparator'
 import { StatusEmptyState } from '@/components/EmptyState'
 import { Avatar } from '@/components/Avatar'
 import { Badge } from '@/components/Badge'
+import styles from './LeagueActivityFeed.module.css'
 
 import { usePageMetrics } from '@/components/ui'
 
 const PLAYER_LINK_TYPES = new Set(['trade_in', 'trade_out', 'waiver_add', 'fa_add', 'waiver_drop', 'fa_drop'])
 
-function ActivityRow({ item, isMe, myMemberId, padX = spacing.lg }: { item: TransactionRow; isMe: boolean; myMemberId?: string; padX?: number }) {
+function ActivityRow({ item, isMe, myMemberId }: { item: TransactionRow; isMe: boolean; myMemberId?: string }) {
     const timezone = useLeagueTimezone()
     const color = TX_COLORS[item.transactionType] ?? colors.textMuted
     const baseLabel = item.transactionType === 'commissioner_announcement' ? 'Commissioner' : TRANSACTION_LABELS[item.transactionType] ?? activityEventCategory(item.transactionType)
     const label = item.bidAmount != null ? `${baseLabel} $${item.bidAmount}` : baseLabel
     const avatarSize = controlSize.avatar.md
     if (item.transactionType === 'trade_completed') {
-        return <CompletedTradeActivityCard item={item} myMemberId={myMemberId} padX={padX} />
+        return <CompletedTradeActivityCard item={item} myMemberId={myMemberId} padX={spacing.lg} />
     }
+    const right = (
+        <div className={styles.txRight}>
+            <Badge label={label} color={color} variant="soft" />
+            <span className={styles.txTime}>{formatLeagueDateTime(item.occurredAt, timezone)}</span>
+        </div>
+    )
     if (item.isSystem) {
+        const announcement = item.transactionType === 'commissioner_announcement'
         return (
-            <View style={[styles.txRow, { paddingHorizontal: padX }, isMe && styles.txRowMe]}>
+            <div className={cx(styles.txRow, isMe && styles.txRowMe)}>
                 <Avatar
                     name={item.title ?? item.playerName}
                     color={alpha(color, 0.22)}
                     textColor={colors.textPrimary}
                     size={avatarSize}
                 />
-                <View style={styles.txInfo}>
-                    <Text style={styles.txPlayer}>{item.title ?? item.playerName}</Text>
-                    <Text style={styles.txTeam} numberOfLines={item.transactionType === 'commissioner_announcement' ? undefined : 2}>
+                <div className={styles.txInfo}>
+                    <span className={styles.txPlayer}>{item.title ?? item.playerName}</span>
+                    <span className={cx(styles.txTeam, !announcement && styles.twoLines)}>
                         {item.body ?? item.teamName}
-                        {isMe ? <Text style={styles.meTag}> (you)</Text> : null}
-                    </Text>
-                    {orderTradeAssets(item.tradePlayers ?? []).map(player => <Text key={player.playerId} style={styles.txTeam} numberOfLines={1}>{player.playerName} · {player.fromTeamName} → {player.toTeamName}</Text>)}
+                        {isMe ? <span className={styles.meTag}> (you)</span> : null}
+                    </span>
+                    {orderTradeAssets(item.tradePlayers ?? []).map(player => <span key={player.playerId} className={cx(styles.txTeam, styles.oneLine)}>{player.playerName} · {player.fromTeamName} → {player.toTeamName}</span>)}
                     {orderTradeAssets(item.tradePicks ?? []).map(pick => <TradePickLabel key={pick.pickId} pick={pick} context={{
                         viewerMemberId: myMemberId ?? '',
                         memberNames: { [pick.fromMemberId ?? '']: pick.fromTeamName, [pick.toMemberId ?? '']: pick.toTeamName },
                     }} />)}
-                </View>
-                <View style={styles.txRight}>
-                    <Badge label={label} color={color} variant="soft" />
-                    <Text style={styles.txTime} numberOfLines={1}>{formatLeagueDateTime(item.occurredAt, timezone)}</Text>
-                </View>
-            </View>
+                </div>
+                {right}
+            </div>
         )
     }
 
@@ -64,15 +69,12 @@ function ActivityRow({ item, isMe, myMemberId, padX = spacing.lg }: { item: Tran
         yearsExp: item.yearsExp, careerGames: item.careerGames, injuryStatus: item.injuryStatus,
         stats: `${item.teamName}${isMe ? ' (you)' : ''}` }
     return (
-        <View style={[styles.txRow, { paddingHorizontal: padX }, isMe && styles.txRowMe]}>
+        <div className={cx(styles.txRow, isMe && styles.txRowMe)}>
             {PLAYER_LINK_TYPES.has(item.transactionType) && item.playerId
                 ? <TradePlayerLink {...playerProps} playerId={item.playerId} />
                 : <PlayerRowContent {...playerProps} playerId={item.playerId} />}
-            <View style={styles.txRight}>
-                <Badge label={label} color={color} variant="soft" />
-                <Text style={styles.txTime} numberOfLines={1}>{formatLeagueDateTime(item.occurredAt, timezone)}</Text>
-            </View>
-        </View>
+            {right}
+        </div>
     )
 }
 
@@ -98,46 +100,33 @@ export function ActivityFeed({
     loadMoreError?: string | null
 }) {
     const statusScroll = useScreenStatusScroll()
-    const pullRefresh = usePullToRefresh(onRefresh, Boolean(refreshing), statusScroll.onScroll)
+    const pullRefresh = usePullToRefresh<ListScrollEvent>(onRefresh, Boolean(refreshing), statusScroll.onScroll)
     const { padX } = usePageMetrics()
     const organized = useMemo(() => organizeActivity(transactions), [transactions])
 
-    const renderItem = useCallback<ListRenderItem<TransactionRow>>(({ item }) => (
-        <ActivityRow item={item} isMe={item.memberId === myMemberId} myMemberId={myMemberId} padX={spacing.lg} />
+    const renderItem = useCallback(({ item }: { item: TransactionRow }) => (
+        <ActivityRow item={item} isMe={item.memberId === myMemberId} myMemberId={myMemberId} />
     ), [myMemberId])
     const footerRetryMessage = 'League activity could not load more. Select to retry.'
 
     const ListFooter = loadMoreError ? (
-        <Pressable
-            onPress={onLoadMore}
-            role="button"
-            aria-label={footerRetryMessage}
-            aria-live="polite"
-            accessibilityRole="button"
-            accessibilityLabel={footerRetryMessage}
-            accessibilityLiveRegion="polite"
-            style={styles.activityFooterAction}
-        >
-            <Text style={[styles.footerText, styles.footerTextDanger]}>
+        <button type="button" onClick={onLoadMore} aria-label={footerRetryMessage} aria-live="polite" className={styles.footerAction}>
+            <span className={cx(styles.footerText, styles.footerTextDanger)}>
                 {footerRetryMessage}
-            </Text>
-        </Pressable>
+            </span>
+        </button>
     ) : hasMore || loadingMore ? (
-        <Pressable
-            onPress={onLoadMore}
+        <button
+            type="button"
+            onClick={onLoadMore}
             disabled={loadingMore}
-            role="button"
             aria-label={loadingMore ? 'Loading more league activity' : 'Load more league activity'}
-            aria-disabled={loadingMore}
-            accessibilityRole="button"
-            accessibilityLabel={loadingMore ? 'Loading more league activity' : 'Load more league activity'}
-            accessibilityState={{ disabled: loadingMore }}
-            style={styles.activityFooterAction}
+            className={styles.footerAction}
         >
-            <Text style={styles.footerText}>
+            <span className={styles.footerText}>
                 Load More
-            </Text>
-        </Pressable>
+            </span>
+        </button>
     ) : null
     const emptyState = loading
         ? {
@@ -153,53 +142,21 @@ export function ActivityFeed({
     const ListEmpty = <StatusEmptyState loading={loading} {...emptyState} />
 
     return (
-        <View style={[styles.column, { paddingHorizontal: padX }]}>
-            <View style={styles.card}>
+        <div className={styles.column} style={{ paddingInline: padX }}>
+            <div className={styles.card}>
                 <SectionBand label="Activity" />
-                <FlashList
+                <VirtualList
                     {...pullRefresh}
-                    style={styles.list}
-                    scrollEventThrottle={16}
+                    className={styles.list}
                     contentContainerStyle={statusScroll.contentStyle()}
                     data={organized}
-                    onRefresh={onRefresh}
-                    refreshing={Boolean(refreshing)}
                     keyExtractor={(t) => t.id}
                     ItemSeparatorComponent={ItemSeparator}
                     renderItem={renderItem}
                     ListFooterComponent={ListFooter}
                     ListEmptyComponent={ListEmpty}
-                    extraData={padX}
                 />
-            </View>
-        </View>
+            </div>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    column: { flex: 1, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', paddingTop: spacing.md, paddingBottom: spacing.md },
-    card: { flex: 1, minHeight: 0, backgroundColor: colors.bgCard, borderWidth: 1, borderColor: colors.borderLight, borderRadius: radii.xl, overflow: 'hidden' },
-    list: { flex: 1, minHeight: 0 },
-    txRow: {
-        minHeight: table.rowHeight,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: spacing.sm,
-        gap: spacing.md,
-    },
-    txRowMe: { backgroundColor: colors.primaryLight },
-    txInfo: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    txPlayer: { ...textStyles.rowTitle, flexShrink: 1 },
-    txTeam: { ...textStyles.meta },
-    txRight: { alignItems: 'flex-end', gap: spacing.xxs, flexShrink: 0 },
-    txTime: { ...typeScale.caption, color: colors.textMuted },
-    meTag: { color: colors.textMuted, fontWeight: fontWeight.regular },
-    activityFooterAction: {
-        minHeight: controlSize.minTouch,
-        padding: spacing['2xl'],
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    footerText: { ...typeScale.small, color: colors.primaryDark, fontWeight: fontWeight.semibold },
-    footerTextDanger: { color: colors.dangerDark },
-})

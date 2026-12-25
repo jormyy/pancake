@@ -58,3 +58,16 @@ it('asks for more once per page when the end comes within the threshold', () => 
     fireEvent.scroll(list)
     expect(onEndReached).toHaveBeenCalledTimes(2)
 })
+
+it('passes touches through for pull to refresh', () => {
+    const touches: number[] = []
+    const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.nativeEvent.touches[0].pageY) })
+    const onTouchEnd = vi.fn()
+    render(<VirtualList testID="list" data={rows(1)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
+        onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} />)
+    const list = screen.getByTestId('list')
+    fireEvent.touchStart(list, { touches: [{ pageX: 10, pageY: 20 }] })
+    fireEvent.touchEnd(list)
+    expect(touches).toEqual([20])
+    expect(onTouchEnd).toHaveBeenCalledOnce()
+})

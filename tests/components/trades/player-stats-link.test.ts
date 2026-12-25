@@ -8,7 +8,7 @@ import { TradeCard } from '@/components/trades/TradeCard'
 import { readPlayerHeader, tradePlayerDetailRoute } from '@/components/player/navigation'
 import { rosterPlayer, trade } from '../../helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
-import { findAllByTestId } from '../../helpers/host-tree'
+import { a11yState, findAllByTestId, labelOf, press, pressables, testIdOf } from '../../helpers/host-tree'
 
 const state = vi.hoisted(() => ({ locks: [] as unknown[], loaded: true }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
@@ -39,11 +39,11 @@ it('passes the identity as an existing player page header without a pickup actio
 
 it('opens a player with no stats from the name, photo, and row press target', async () => {
     await act(async () => { tree = create(React.createElement(TradePlayerLink, { playerId: 'p', name: 'No stats' })) })
-    const targets = tree.root.findAllByType('Pressable' as React.ElementType)
+    const targets = pressables(tree.root)
     expect(targets).toHaveLength(1)
-    expect(targets[0].props.accessibilityLabel).toBe('View No stats stats')
+    expect(labelOf(targets[0])).toBe('View No stats stats')
     expect(findAllByTestId(targets[0], 'player-row-avatar')).toHaveLength(1)
-    await act(async () => targets[0].props.onPress())
+    await act(async () => press(targets[0]))
     expect(push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'p', name: 'No stats' }))
 })
 
@@ -56,22 +56,22 @@ async function column(selected = false, blocked = false) {
         selectedPickIds: new Set<string>(), blockedPlayerIds: new Set(blocked ? [player.players.id] : []),
         onTogglePlayer: toggle, onTogglePick: vi.fn(), emptyText: '', testIdPrefix: 'trade-mine',
     })) })
-    return { toggle, player, buttons: tree.root.findAllByType('Pressable' as React.ElementType) }
+    return { toggle, player, buttons: pressables(tree.root) }
 }
 
 it.each([false, true])('keeps stats and selection separate when selected is %s', async selected => {
     const { toggle, player, buttons } = await column(selected)
     expect(buttons).toHaveLength(2)
     const [stats, select] = buttons
-    expect(stats.props.accessibilityLabel).toBe(`View ${player.players.display_name} stats`)
-    expect(select.props.accessibilityLabel).toBe(`${selected ? 'Remove' : 'Add'} ${player.players.display_name} ${selected ? 'from' : 'to'} trade`)
-    expect(select.props.accessibilityState).toEqual({ selected, disabled: false })
-    expect(select.props.testID).toBe(`trade-mine-player-${player.players.id}`)
-    expect(stats.findAllByType('Pressable' as React.ElementType)).toHaveLength(1)
-    await act(async () => stats.props.onPress())
+    expect(labelOf(stats)).toBe(`View ${player.players.display_name} stats`)
+    expect(labelOf(select)).toBe(`${selected ? 'Remove' : 'Add'} ${player.players.display_name} ${selected ? 'from' : 'to'} trade`)
+    expect(a11yState(select)).toEqual({ selected, disabled: false })
+    expect(testIdOf(select)).toBe(`trade-mine-player-${player.players.id}`)
+    expect(pressables(stats)).toHaveLength(1)
+    await act(async () => press(stats))
     expect(toggle).not.toHaveBeenCalled()
     push.mockClear()
-    await act(async () => select.props.onPress())
+    await act(async () => press(select))
     expect(toggle).toHaveBeenCalledExactlyOnceWith(player.players.id)
     expect(push).not.toHaveBeenCalled()
 })
@@ -80,11 +80,11 @@ it.each(['checking', 'locked', 'routed'])('keeps stats available while selection
     if (reason === 'checking') state.loaded = false
     if (reason === 'locked') state.locks = [{ assetKind: 'player', assetId: rosterPlayer().players.id, reason: 'Game locked', sourceKind: 'trade', sourceId: 'offer' }]
     const { buttons } = await column(false, reason === 'routed')
-    const stats = buttons.find(button => button.props.accessibilityLabel?.startsWith('View '))!
-    const select = buttons.find(button => button.props.testID?.startsWith('trade-mine-player-'))!
+    const stats = buttons.find(button => (labelOf(button) as string | undefined)?.startsWith('View '))!
+    const select = buttons.find(button => (testIdOf(button) as string | undefined)?.startsWith('trade-mine-player-'))!
     expect(select.props.disabled).toBe(true)
     expect(stats.props.disabled).not.toBe(true)
-    await act(async () => stats.props.onPress())
+    await act(async () => press(stats))
     expect(push).toHaveBeenCalledTimes(1)
 })
 
@@ -95,10 +95,10 @@ it('retains the details control without enclosing any player controls', async ()
         trade: offer, myMemberId: offer.proposerMemberId, tab: 'offers', acting: false,
         onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn(), onAnalyze: vi.fn(), onOpen: open,
     })) })
-    const details = tree.root.findAllByType('Pressable' as React.ElementType).find(button => button.props.testID === `trade-details-${offer.id}`)!
-    expect(details.props.accessibilityLabel).toContain('Show details of trade with ')
-    expect(details.findAllByType('Pressable' as React.ElementType)).toHaveLength(1)
-    await act(async () => details.props.onPress())
+    const details = pressables(tree.root).find(button => testIdOf(button) === `trade-details-${offer.id}`)!
+    expect(labelOf(details)).toContain('Show details of trade with ')
+    expect(pressables(details)).toHaveLength(1)
+    await act(async () => press(details))
     expect(open).toHaveBeenCalledTimes(1)
 })
 
@@ -109,9 +109,9 @@ it('keeps a draft pick row opening trade details while players open stats', asyn
         trade: offer, myMemberId: offer.proposerMemberId, tab: 'offers', acting: false,
         onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn(), onAnalyze: vi.fn(), onOpen: open,
     })) })
-    const pick = tree.root.findAllByType('Pressable' as React.ElementType).find(button => button.props.accessibilityLabel?.includes('Round 1'))
+    const pick = pressables(tree.root).find(button => (labelOf(button) as string | undefined)?.includes('Round 1'))
     expect(pick).toBeDefined()
-    await act(async () => pick!.props.onPress())
+    await act(async () => press(pick!))
     expect(open).toHaveBeenCalledOnce()
     expect(push).not.toHaveBeenCalled()
 })
