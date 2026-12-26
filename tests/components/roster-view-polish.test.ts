@@ -12,7 +12,6 @@ import { memberTransactionState } from '@/tests/helpers/fixtures'
 import { clearSessionCaches, setSessionOwner } from '@/lib/session-cache-registry'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { RosterClaimItem } from '@/components/roster/RosterItems'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/ui/Button', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/ui/Button')>()
@@ -60,10 +59,10 @@ vi.mock('@/lib/format', () => ({ countLabel: String, formatAvgPoints: String, fo
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), PageHeader: mockHost('PageHeader'), LoadingState: mockHost('LoadingState'), Button: (await import('@/components/ui/Button')).Button, Card: (await import('@/components/ui/Card')).Card, usePageMetrics: () => ({ padX: 16, usableWidth: mocks.width }) }) })
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
-vi.mock('@/components/roster/RosterItems', async importOriginal => { const { mockHost } = await import('@/tests/helpers/mock-host');
+vi.mock('@/components/roster/RosterItems', async importOriginal => { const { mockHost } = await import('@/tests/helpers/mock-host'); const { spyComponent } = await import('@/tests/helpers/component-spy')
     const actual = await importOriginal<typeof import('@/components/roster/RosterItems')>()
     return {
-        ...actual, RosterClaimItem: (props: React.ComponentProps<typeof actual.RosterClaimItem>) => React.createElement(actual.RosterClaimItem, props),
+        ...actual, RosterClaimItem: spyComponent('RosterClaimItem', actual.RosterClaimItem),
         RosterSectionBand: mockHost('RosterSectionBand'), RosterSlotTag: mockHost('RosterSlotTag'), ROSTER_SLOT_TAG_WIDTH: 52,
     }
 })
@@ -110,7 +109,7 @@ it.each([358, 1600])('keeps claims in the pill and out of the roster at width %s
     expect(mocks.viewRead).toHaveBeenCalledWith(expect.objectContaining({ screen: 'roster', accountId: 'user', memberId: 'member', leagueId: 'league' }))
     expect(mocks.roster).not.toHaveBeenCalled()
     expect(mocks.claims).not.toHaveBeenCalled()
-    expect(screen.baseElement.findAllByType(RosterClaimItem)).toHaveLength(0)
+    expect(instancesOf('RosterClaimItem')).toHaveLength(0)
     const actions = React.Children.toArray(findMock(screen.baseElement, 'PageHeader').props.tabs.props.children)[1] as React.ReactElement<{ children: React.ReactNode }>
     const pill = React.Children.toArray(actions.props.children).find(child => React.isValidElement(child) && child.type === ClaimsPill) as React.ReactElement<{ count: number }>
     expect(pill.props.count).toBe(1)
@@ -120,25 +119,27 @@ it('keeps the Waivers copy and touch target sizes with the shared view', async (
     await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
     expect(mocks.viewRead).toHaveBeenCalledWith(expect.objectContaining({ screen: 'roster', accountId: 'user', params: expect.objectContaining({ section: 'waivers' }) }), true)
     expect(mocks.claims).not.toHaveBeenCalled()
-    const text = textHosts(screen.baseElement).map(node => React.Children.toArray(node.textContent).join('')).join(' ')
+    const text = textHosts(screen.baseElement).map(node => node.textContent ?? '').join(' ')
     expect(text).toContain('Available FAAB $100')
     expect(text).toContain('Priority #6')
     expect(text).toContain('Next run ')
     expect(text).toContain('Pickups 0/2 this week')
     expect(text).not.toMatch(/Dropped players wait|Bids stay private|Higher bids go first|Claim order decides|Successful pickups|scoring week/)
-    const targets = instancesOf('Button').flatMap(button => pressables(button))
+    // Button's own target: the button class with its surface, or the inline target that holds it.
+    const targets = pressables(screen.baseElement).filter(node => node.classList.contains('button') && (node.classList.contains('surface') || node.classList.contains('inlineTarget')))
     expect(targets.length).toBeGreaterThan(0)
+    expect(targets).toHaveLength(instancesOf('Button').length)
     const { controlSize } = await import('@/constants/tokens')
     for (const target of targets) {
         expect(target.className).toMatch(/\b(sm|md|lg|inlineTarget)\b/)
         expect(Math.min(controlSize.button.sm.height, controlSize.button.md.height, controlSize.button.lg.height, controlSize.minTouch)).toBeGreaterThanOrEqual(44)
     }
-    expect(targets.find(target => labelOf(target) === 'Find a player to claim')?.props.className).toContain('fullWidth')
+    expect(targets.find(target => labelOf(target) === 'Find a player to claim')?.className).toContain('fullWidth')
 })
 
 it.each(['cancel', 'edit', 'reorder'])('refreshes the shared Waivers view after %s', async operation => {
     await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const row = screen.baseElement.findByType(RosterClaimItem)
+    const row = instanceOf('RosterClaimItem')
     await act(async () => {
         if (operation === 'cancel') row.props.onCancel('claim')
         if (operation === 'edit') await row.props.onEditBid(claim, 5)
@@ -159,7 +160,7 @@ it('shows pending and finished Waivers claims without a history control', async 
     expect(text).toContain('Recent results')
     expect(text).toContain('Finished Player')
     expect(text).toContain('Failed: outbid')
-    expect(screen.baseElement.findAllByType(RosterClaimItem)).toHaveLength(2)
+    expect(instancesOf('RosterClaimItem')).toHaveLength(2)
     expect(findAllByLabel(screen.baseElement, 'Cancel claim for Player').length).toBeGreaterThan(0)
     expect(findAllByLabel(screen.baseElement, 'What happened?')).toHaveLength(0)
     expect(text).not.toContain('What happened?')
@@ -168,7 +169,7 @@ it('shows pending and finished Waivers claims without a history control', async 
 it('keeps offline claim actions available for the merged mutation queue', async () => {
     mocks.online = false
     await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
-    const row = screen.baseElement.findByType(RosterClaimItem)
+    const row = instanceOf('RosterClaimItem')
     expect(row.props.cancellingId).toBeNull()
     expect(screen.baseElement.textContent).toContain('Offline. Changes stay pending until you reconnect.')
     await act(async () => { row.props.onCancel('claim') })
@@ -181,9 +182,12 @@ it('uses shared section borders around the pending heading and each claim', asyn
     const heading = findByLabel(screen.baseElement, 'Pending claims (1)')
     expect(heading.className).toContain('band')
     expect(heading.className).not.toContain('matchup')
-    const section = instancesOf('Card').find(card => findAllByLabel(card, 'Pending claims (1)').length > 0)!
+    const cards = instancesOf('Card')
+    const section = cards[[...screen.baseElement.querySelectorAll('.card')].findIndex(card => card.contains(heading))]
+    expect(cards).toHaveLength(screen.baseElement.querySelectorAll('.card').length)
     expect(section.props).toMatchObject({ padding: 'none', elevated: 'none', style: { overflow: 'hidden' } })
-    expect(screen.baseElement.findByType(RosterClaimItem).parentElement!.className).toContain('claim')
+    expect(instanceOf('RosterClaimItem')).toBeDefined()
+    expect(elements(screen.baseElement).filter(node => node.classList.contains('claim'))).toHaveLength(1)
 })
 
 it('shows one lock in roster table player metadata', async () => {
@@ -215,7 +219,7 @@ it('shows processed result dates from processed_at with a process date fallback'
     ]
     await act(async () => { screen = render(React.createElement(WaiversSection, { active: true, onFindPlayer: vi.fn() })) })
     const statuses = textHosts(screen.baseElement)
-        .map(node => React.Children.toArray(node.textContent).join(''))
+        .map(node => node.textContent ?? '')
         .filter(text => text.startsWith('Succeeded') || text.startsWith('Failed'))
     expect(statuses).toEqual(['Succeeded · Dec 6', 'Failed: outbid · Dec 5'])
     expect(statuses.join(' ')).not.toContain('Nov')
