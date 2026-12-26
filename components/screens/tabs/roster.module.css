@@ -67,7 +67,17 @@
 
 .headerSlot { composes: tableHeader from '../../ui/text.module.css'; width: var(--roster-table-slot-width); flex-shrink: 0; }
 .headerPlayer { composes: tableHeader from '../../ui/text.module.css'; flex: 1; min-width: var(--roster-table-player-min-width); }
-.headerStat { composes: tableHeader from '../../ui/text.module.css'; width: var(--pancake-table-stat-col-width); flex-shrink: 0; text-align: right; }
+/* A stat header took the stat cell's style after the header's, so the cell's type and color win and the header keeps its weight, tracking and capitals. */
+.headerStat {
+    composes: tableHeader from '../../ui/text.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-variant-numeric: tabular-nums;
+    color: var(--pancake-text-secondary);
+    width: var(--pancake-table-stat-col-width);
+    flex-shrink: 0;
+    text-align: right;
+}
 
 .rosterTableRow {
     composes: view from '../../ui/base.module.css';
