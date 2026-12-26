@@ -13,10 +13,10 @@ async function measureCadence(live: boolean) {
   globalThis.setTimeout = ((callback: () => void, milliseconds: number) => {
     if (milliseconds <= 30_000) queueMicrotask(() => { now += milliseconds; callback() })
     return 1
-  }) as typeof setTimeout
-  globalThis.clearTimeout = (() => {}) as typeof clearTimeout
-  globalThis.setInterval = (() => 1) as typeof setInterval
-  globalThis.clearInterval = (() => {}) as typeof clearInterval
+  }) as unknown as typeof setTimeout
+  globalThis.clearTimeout = (() => {}) as unknown as typeof clearTimeout
+  globalThis.setInterval = (() => 1) as unknown as typeof setInterval
+  globalThis.clearInterval = (() => {}) as unknown as typeof clearInterval
   globalThis.fetch = async input => {
     const url = new URL(input instanceof Request ? input.url : input)
     if (url.hostname === 'espn.invalid') return Response.json({ events: [] })

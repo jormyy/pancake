@@ -15,8 +15,8 @@ async function fixture(run: (calls: string[], intervals: Map<number, number>, ad
   globalThis.setInterval = ((_callback: unknown, milliseconds: number) => {
     intervals.set(++next, milliseconds)
     return next
-  }) as typeof setInterval
-  globalThis.clearInterval = ((id: number) => { intervals.delete(id) }) as typeof clearInterval
+  }) as unknown as typeof setInterval
+  globalThis.clearInterval = ((id: number) => { intervals.delete(id) }) as unknown as typeof clearInterval
   globalThis.fetch = async input => {
     const url = new URL(input instanceof Request ? input.url : input)
     assert.equal(url.hostname, 'database.invalid')
@@ -74,7 +74,7 @@ Deno.test('the live poll lease renews every sixty seconds and releases on idle',
     globalThis.setInterval = ((callback: unknown, milliseconds: number) => {
       interval = milliseconds
       return original(callback as () => void, milliseconds)
-    }) as typeof setInterval
+    }) as unknown as typeof setInterval
     await runLivePoll(new Request('http://function.invalid'))
     assert.equal(interval, 60_000)
     assert.equal(calls.filter(name => name === 'release_live_poll_lease').length, 1)
