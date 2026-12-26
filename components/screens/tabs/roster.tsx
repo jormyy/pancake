@@ -926,8 +926,8 @@ export default function RosterScreen() {
                         <PageScrollView
                             ref={listRef}
                             onScroll={scrollRestoration.onScroll}
-                            onLayout={scrollRestoration.onLayout}
-                            onContentSizeChange={scrollRestoration.onContentSizeChange}
+                            onViewportResize={scrollRestoration.onViewportResize}
+                            onContentResize={scrollRestoration.onContentResize}
                             contentClassName={styles.listContent}
                             contentStyle={{ paddingInline: twoPane ? spacing.none : padX }}
                         >

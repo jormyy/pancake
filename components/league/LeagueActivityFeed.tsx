@@ -8,7 +8,7 @@ import { orderTradeAssets } from '@/lib/trade-assets'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 import { useScreenStatusScroll } from '@/components/ui/ScreenStatusOverlay'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { VirtualList, type ListScrollEvent } from '@/components/ui/VirtualList'
+import { VirtualList, type ScrollMetrics } from '@/components/ui/VirtualList'
 import { useCallback, useMemo } from 'react'
 import { TransactionRow, TRANSACTION_LABELS, activityEventCategory, organizeActivity } from '@/lib/transactions'
 import { alpha, colors, controlSize, spacing, TX_COLORS } from '@/constants/tokens'
@@ -100,7 +100,7 @@ export function ActivityFeed({
     loadMoreError?: string | null
 }) {
     const statusScroll = useScreenStatusScroll()
-    const pullRefresh = usePullToRefresh<ListScrollEvent>(onRefresh, Boolean(refreshing), statusScroll.onScroll)
+    const pullRefresh = usePullToRefresh<ScrollMetrics>(onRefresh, Boolean(refreshing), statusScroll.onScroll)
     const { padX } = usePageMetrics()
     const organized = useMemo(() => organizeActivity(transactions), [transactions])
 

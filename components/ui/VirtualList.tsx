@@ -2,10 +2,10 @@ import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useR
 import { cx } from '@/lib/cx'
 import styles from './VirtualList.module.css'
 
+/** Where a vertical scroller is: its scroll offset, visible height and content height, in pixels. */
+export type ScrollMetrics = { offset: number; viewportHeight: number; contentHeight: number }
 
-/** The event shapes FlashList passed, so scroll restoration and callers read them unchanged. */
-export type ListScrollEvent = { nativeEvent: { contentOffset: { x: number; y: number }; layoutMeasurement: { width: number; height: number }; contentSize: { width: number; height: number } } }
-export type ListLayoutEvent = { nativeEvent: { layout: { x: number; y: number; width: number; height: number } } }
+export const scrollMetrics = (node: HTMLElement): ScrollMetrics => ({ offset: node.scrollTop, viewportHeight: node.clientHeight, contentHeight: node.scrollHeight })
 
 export type VirtualListRef = {
     scrollToOffset: (options: { offset: number; animated?: boolean }) => void
@@ -29,16 +29,15 @@ type Props<T> = {
     /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
     onEndReached?: () => void
     onEndReachedThreshold?: number
-    onScroll?: (event: ListScrollEvent) => void
-    onLayout?: (event: ListLayoutEvent) => void
-    onContentSizeChange?: (width: number, height: number) => void
+    onScroll?: (metrics: ScrollMetrics) => void
+    /** The scroller's visible height, whenever it changes. */
+    onViewportResize?: (height: number) => void
+    /** The content's height, whenever it changes. */
+    onContentResize?: (height: number) => void
     onTouchStart?: TouchEventHandler<HTMLDivElement>
     onTouchMove?: TouchEventHandler<HTMLDivElement>
     onTouchEnd?: TouchEventHandler<HTMLDivElement>
     onTouchCancel?: TouchEventHandler<HTMLDivElement>
-    /** FlashList tuning props with no DOM meaning. */
-    scrollEventThrottle?: number
-    extraData?: unknown
     className?: string
     contentClassName?: string
     style?: CSSProperties
@@ -74,7 +73,7 @@ function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: 
  */
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
-    onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
+    onEndReached, onEndReachedThreshold = 0.5, onScroll, onViewportResize, onContentResize,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
     className, contentClassName, style, contentContainerStyle, 'data-testid': testId,
 }: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
@@ -103,25 +102,21 @@ function VirtualListInner<T>({
         if (!node || !inner || typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(entries => {
             for (const entry of entries) {
-                if (entry.target === node) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: node.clientWidth, height: node.clientHeight } } })
-                else onContentSizeChange?.(inner.scrollWidth, inner.offsetHeight)
+                if (entry.target === node) onViewportResize?.(node.clientHeight)
+                else onContentResize?.(inner.offsetHeight)
             }
             checkEnd()
         })
         observer.observe(node)
         observer.observe(inner)
         return () => observer.disconnect()
-    }, [checkEnd, onContentSizeChange, onLayout])
+    }, [checkEnd, onContentResize, onViewportResize])
 
     useEffect(checkEnd, [checkEnd])
 
     const handleScroll = (event: UIEvent<HTMLDivElement>) => {
         const node = event.currentTarget
-        onScroll?.({ nativeEvent: {
-            contentOffset: { x: node.scrollLeft, y: node.scrollTop },
-            layoutMeasurement: { width: node.clientWidth, height: node.clientHeight },
-            contentSize: { width: node.scrollWidth, height: node.scrollHeight },
-        } })
+        onScroll?.(scrollMetrics(node))
         checkEnd()
     }
 

@@ -1,8 +1,7 @@
 import { useCallback, useRef } from 'react'
 
-type Touch = { nativeEvent: { touches: ArrayLike<{ pageX: number; pageY: number }> } }
-/** A React Native or VirtualList scroll event. */
-type Scroll = { nativeEvent: { contentOffset: { y: number } } }
+type Touch = { touches: ArrayLike<{ pageX: number; pageY: number }> }
+type Scroll = { offset: number }
 type Pull = { x: number; y: number; distance: number }
 
 export function usePullToRefresh<E extends Scroll = Scroll>(onRefresh: (() => void | Promise<void>) | undefined, refreshing = false, onScroll?: (event: E) => void) {
@@ -10,19 +9,19 @@ export function usePullToRefresh<E extends Scroll = Scroll>(onRefresh: (() => vo
     latest.current = { onRefresh, refreshing, onScroll }
     const state = useRef({ offset: 0, pull: null as Pull | null, pending: false })
     const handleScroll = useCallback((event: E) => {
-        state.current.offset = event.nativeEvent.contentOffset.y
+        state.current.offset = event.offset
         if (state.current.offset > 0) state.current.pull = null
         latest.current.onScroll?.(event)
     }, [])
     const onTouchStart = useCallback((event: Touch) => {
-        const touches = event.nativeEvent.touches
+        const touches = event.touches
         state.current.pull = touches.length === 1 && state.current.offset <= 0
             && !state.current.pending && !latest.current.refreshing && latest.current.onRefresh
             ? { x: touches[0].pageX, y: touches[0].pageY, distance: 0 } : null
     }, [])
     const onTouchMove = useCallback((event: Touch) => {
         const pull = state.current.pull
-        const touches = event.nativeEvent.touches
+        const touches = event.touches
         if (!pull) return
         if (touches.length !== 1 || Math.abs(touches[0].pageX - pull.x) > 24) {
             state.current.pull = null

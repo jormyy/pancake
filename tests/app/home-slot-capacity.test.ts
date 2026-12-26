@@ -221,8 +221,8 @@ const pageScroller = () => findByTestId(screen.root, 'matchup-page-scroll')
 const scrollPageTo = (y: number) => pageScroller().props.onScroll({ currentTarget: { scrollLeft: 0, scrollTop: y, clientWidth: 390, clientHeight: 700, scrollWidth: 390, scrollHeight: 2000 } })
 const pullPage = async (distance: number) => act(async () => {
     const scroll = pageScroller()
-    scroll.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 }] } })
-    scroll.props.onTouchMove({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 + distance }] } })
+    scroll.props.onTouchStart({ touches: [{ pageX: 100, pageY: 100 }] })
+    scroll.props.onTouchMove({ touches: [{ pageX: 100, pageY: 100 + distance }] })
     scroll.props.onTouchEnd()
 })
 

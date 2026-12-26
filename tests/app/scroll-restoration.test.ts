@@ -14,8 +14,8 @@ function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
     handlers = useScrollRestoration(scope, ref)
     return null
 }
-const scroll = (y: number) => handlers.onScroll({ nativeEvent: { contentOffset: { y } } })
-const layout = () => handlers.onLayout({ nativeEvent: { layout: { height: 400 } } })
+const scroll = (offset: number) => handlers.onScroll({ offset })
+const layout = () => handlers.onViewportResize(400)
 const render = async (scope = 'home', flash = false) => act(async () => {
     if (screen) screen.update(React.createElement(List, { scope, flash }))
     else screen = create(React.createElement(List, { scope, flash }))
@@ -31,14 +31,14 @@ it.each(['home', 'roster', 'players'])('restores %s to 240 after a player visit 
     screen = undefined
     await render(scope, flash)
     layout()
-    handlers.onContentSizeChange(390, 500)
+    handlers.onContentResize(500)
     scroll(0)
     expect(state.scrollTo).not.toHaveBeenCalled()
     expect(state.scrollToOffset).not.toHaveBeenCalled()
-    handlers.onContentSizeChange(390, 1000)
+    handlers.onContentResize(1000)
     const restore = flash ? state.scrollToOffset : state.scrollTo
     expect(restore).toHaveBeenCalledExactlyOnceWith(flash ? { offset: 240, animated: false } : { y: 240, animated: false })
-    handlers.onContentSizeChange(390, 1200)
+    handlers.onContentResize(1200)
     expect(restore).toHaveBeenCalledOnce()
     scroll(0)
     state.focused = false
@@ -51,7 +51,7 @@ it.each(['home', 'roster', 'players'])('restores %s to 240 after a player visit 
 it('ignores hidden scroll resets and restores when a retained list regains focus', async () => {
     await render()
     layout()
-    handlers.onContentSizeChange(390, 1000)
+    handlers.onContentResize(1000)
     scroll(240)
     state.focused = false
     await render()
@@ -66,7 +66,7 @@ it('isolates dates, filters, teams and signed-in accounts', async () => {
     scroll(240)
     await render('user-a:team-a:day-b')
     layout()
-    handlers.onContentSizeChange(390, 1000)
+    handlers.onContentResize(1000)
     expect(state.scrollTo).not.toHaveBeenCalled()
     scroll(80)
     await render('user-a:team-a:day-a')
@@ -77,6 +77,6 @@ it('isolates dates, filters, teams and signed-in accounts', async () => {
     state.scrollTo.mockClear()
     await render('user-a:team-a:day-a')
     layout()
-    handlers.onContentSizeChange(390, 1000)
+    handlers.onContentResize(1000)
     expect(state.scrollTo).not.toHaveBeenCalled()
 })

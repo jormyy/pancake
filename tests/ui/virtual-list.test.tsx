@@ -27,14 +27,14 @@ it('renders header, rows with separators between them, and footer, or the empty 
     expect(screen.getByText('Empty')).toBeTruthy()
 })
 
-it('reports scrolls in the FlashList event shape and scrolls to an offset from its ref', () => {
+it('reports scroll metrics and scrolls to an offset from its ref', () => {
     const onScroll = vi.fn()
     const ref = createRef<VirtualListRef>()
     render(<VirtualList ref={ref} data-testid="list" data={rows(2)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>} onScroll={onScroll} />)
     const list = screen.getByTestId('list')
     geometry(list, { scrollTop: 120, scrollHeight: 2000, clientHeight: 800 })
     fireEvent.scroll(list)
-    expect(onScroll.mock.calls[0][0].nativeEvent).toMatchObject({ contentOffset: { y: 120 }, layoutMeasurement: { height: 800 }, contentSize: { height: 2000 } })
+    expect(onScroll.mock.calls[0][0]).toEqual({ offset: 120, viewportHeight: 800, contentHeight: 2000 })
     ref.current!.scrollToOffset({ offset: 40, animated: false })
     expect(list.scrollTop).toBe(40)
 })
@@ -60,7 +60,7 @@ it('asks for more once per page when the end comes within the threshold', () => 
 
 it('passes touches through for pull to refresh', () => {
     const touches: number[] = []
-    const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.nativeEvent.touches[0].pageY) })
+    const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.touches[0].pageY) })
     const onTouchEnd = vi.fn()
     render(<VirtualList data-testid="list" data={rows(1)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} />)
