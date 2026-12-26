@@ -2,9 +2,9 @@
 import React from 'react'
 import { act, fireEvent, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebPushSettings } from '@/components/WebPushSettings'
-import { Button } from '@/components/ui'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { disableWebPush, enableWebPush, getWebPushStatus, getWebPushPublicKey, sendTestWebPush } from '@/lib/web-push'
@@ -16,6 +16,9 @@ vi.mock('@/lib/web-push', () => ({
     getWebPushPublicKey: vi.fn(async () => 'synthetic-public-key'), sendTestWebPush: vi.fn(),
     webPushDeniedHint: vi.fn(() => 'Notifications are blocked. Allow them for this site in your browser settings, then reload Pancake.'),
 }))
+
+/** The words a person sees: rendered text and the stand-in buttons' titles. */
+const shown = (renderer: RenderResult) => [renderer.container.textContent ?? '', ...findAllMocks(renderer.baseElement, 'Button').map(node => String(node.props.title))].join(' ')
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -30,7 +33,7 @@ async function mount(status: 'on' | 'off' | 'denied' | 'dismissed') {
     let renderer!: RenderResult
     await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
     const press = (title: string) => {
-        const button = renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === title)
+        const button = findAllMocks(renderer.baseElement, 'Button').find(node => node.getAttribute('title') === title)
         expect(button).toBeDefined()
         void fireEvent.click(button!)
     }
@@ -107,7 +110,7 @@ describe('web notification controls retain their initiating owner', () => {
             hidden = false
             await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
             expect(getWebPushStatus).toHaveBeenCalledTimes(2)
-            const off = renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === 'Turn off')
+            const off = findAllMocks(renderer.baseElement, 'Button').find(node => node.getAttribute('title') === 'Turn off')
             expect(off).toBeDefined()
             await act(async () => { void fireEvent.click(off!) })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
@@ -125,11 +128,11 @@ describe('web notification controls retain their initiating owner', () => {
         const view = await mount('off')
         await act(async () => { view.press('Turn on') })
         expect(showAlert).not.toHaveBeenCalled()
-        const text = JSON.stringify(view.renderer.toJSON())
+        const text = shown(view.renderer)
         expect(text).toContain('Notifications were not turned on. Registration failed')
-        const retry = view.renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === 'Retry')
+        const retry = findAllMocks(view.renderer.baseElement, 'Button').find(node => node.getAttribute('title') === 'Retry')
         expect(retry).toBeDefined()
-        const button = view.renderer.baseElement.findByType(Button)
+        const [button] = findAllMocks(view.renderer.baseElement, 'Button')
         expect(button.props.loading).toBe(false)
         await act(async () => { view.press('Retry') })
         expect(view.onStatusChange.mock.calls).toEqual([['off'], ['on']])
@@ -138,7 +141,7 @@ describe('web notification controls retain their initiating owner', () => {
 
     it.each(['dismissed', 'denied'] as const)('keeps %s devices off with a next step', async status => {
         const view = await mount(status)
-        const text = JSON.stringify(view.renderer.toJSON())
+        const text = shown(view.renderer)
         expect(text).not.toContain('Push notifications are on.')
         expect(text).not.toContain('Turn off')
         expect(text).toContain(status === 'dismissed' ? 'Tap Turn on to try again.' : 'browser settings')

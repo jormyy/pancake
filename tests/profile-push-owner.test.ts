@@ -1,12 +1,11 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { mockHost } from '@/tests/helpers/mock-host'
+import { findAllMocks, mockHost } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProfileScreen from '@/components/screens/tabs/profile'
 import NotificationSettingsScreen from '@/app/(modals)/notification-settings'
 import { NotificationSettings } from '@/components/settings/NotificationSettings'
-import { Button } from '@/components/ui'
 import { SettingsRow } from '@/components/settings/SettingsGroup'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { signOut } from '@/lib/auth'
@@ -68,7 +67,7 @@ function deferred<T>() {
     return { promise, resolve, reject }
 }
 function button(renderer: RenderResult, title: string) {
-    const found = renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === title)
+    const found = findAllMocks(renderer.baseElement, 'Button').find(node => node.getAttribute('title') === title)
     if (!found) throw new Error(`Missing button: ${title}`)
     return found
 }
@@ -125,7 +124,7 @@ it('hides the old subscription preferences while the next owner status is unreso
     auth.user = { id: 'owner-b', email: 'synthetic-next@example.invalid' }
     await act(async () => { renderer.rerender(React.createElement(NotificationSettingsScreen)) })
     expect(preferencePanels(renderer)).toHaveLength(0)
-    expect(renderer.baseElement.findAllByType(Button).some(node => node.getAttribute('title') === 'Turn off')).toBe(false)
+    expect(findAllMocks(renderer.baseElement, 'Button').some(node => node.getAttribute('title') === 'Turn off')).toBe(false)
     auth.ready = true
     auth.tradeEnabled = true
     await act(async () => { nextStatus.resolve('off'); renderer.rerender(React.createElement(NotificationSettingsScreen)) })
@@ -142,7 +141,7 @@ it('does not show a failed old logout on the next owner screen', async () => {
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { fireEvent.click(renderer.baseElement.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!) })
+    await act(async () => { fireEvent.click(findAllMocks(renderer.baseElement, 'SettingsRow').find(node => node.props.label === 'Sign out')!) })
     let action!: Promise<unknown>
     await act(async () => { action = Promise.resolve(vi.mocked(confirmAction).mock.calls.at(-1)![2]()) })
     setSessionOwner('owner-b')
@@ -156,7 +155,7 @@ it('does not confirm logout for an account that replaced the confirmation owner'
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { fireEvent.click(renderer.baseElement.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!) })
+    await act(async () => { fireEvent.click(findAllMocks(renderer.baseElement, 'SettingsRow').find(node => node.props.label === 'Sign out')!) })
     setSessionOwner('owner-b')
     auth.user = { id: 'owner-b', email: 'synthetic-next@example.invalid' }
     await act(async () => { renderer.rerender(React.createElement(ProfileScreen)) })
@@ -169,7 +168,7 @@ it('keeps the local-only logout warning after the initiating account signs out',
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { fireEvent.click(renderer.baseElement.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!) })
+    await act(async () => { fireEvent.click(findAllMocks(renderer.baseElement, 'SettingsRow').find(node => node.props.label === 'Sign out')!) })
     await act(async () => { await vi.mocked(confirmAction).mock.calls.at(-1)![2]() })
     expect(showAlert).toHaveBeenCalledWith('Signed out on this device', expect.stringContaining('Other sessions may still be signed in'))
 })
@@ -181,8 +180,9 @@ it('marks the visible screen frame busy, not the hidden content, while the profi
     const content = instanceOf('ScrollArea')
     expect(content.props['aria-hidden']).toBe(true)
     expect(content.props['aria-busy']).toBeUndefined()
-    expect(content.parentElement!.props['aria-busy']).toBe(true)
-    expect(content.parentElement!.props['aria-hidden']).toBeUndefined()
+    const frame = renderer.container.querySelector('.scroll')!
+    expect(frame.getAttribute('aria-busy')).toBe('true')
+    expect(frame.hasAttribute('aria-hidden')).toBe(false)
     auth.ready = true
 })
 
@@ -193,9 +193,9 @@ it('reveals profile content without waiting for device controls on the notificat
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
     const content = () => instanceOf('ScrollArea')
     expect(content().props['aria-hidden']).toBe(false)
-    expect(content().parentElement!.props['aria-busy']).toBe(false)
+    expect(renderer.container.querySelector('.scroll')!.getAttribute('aria-busy')).toBe('false')
     // pendingContent hides the content and turns off its pointer events until it is ready.
     expect(content().props.className).toBeUndefined()
     expect(getWebPushStatus).not.toHaveBeenCalled()
-    expect(renderer.baseElement.findAllByType(SettingsRow).some(node => node.props.label === 'Notification settings')).toBe(true)
+    expect(findAllMocks(renderer.baseElement, 'SettingsRow').some(node => node.props.label === 'Notification settings')).toBe(true)
 })
