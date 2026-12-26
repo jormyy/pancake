@@ -22,9 +22,9 @@ type Props<T> = {
     ListHeaderComponent?: Slot
     ListFooterComponent?: Slot
     ListEmptyComponent?: Slot
-    /** Lays rows out in this many equal columns, like FlashList's numColumns. */
+    /** Lays rows out in this many equal columns. */
     numColumns?: number
-    /** Items that take a whole row of a multi-column list, as FlashList's overrideItemLayout span did. */
+    /** Items that take a whole row of a multi-column list. */
     fullSpan?: (item: T) => boolean
     /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
     onEndReached?: () => void
@@ -68,8 +68,7 @@ function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: 
 }
 
 /**
- * A vertical list in react-native-web's ScrollView box. It renders every row and lets the browser skip the work for
- * rows off screen (`content-visibility`), instead of FlashList's recycling.
+ * A vertical list. It renders every row and lets the browser skip the work for rows off screen (`content-visibility`).
  */
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
@@ -122,8 +121,8 @@ function VirtualListInner<T>({
 
     const Separator = ItemSeparatorComponent
     const separator = (index: number) => Separator && index < data.length - 1 ? <Separator /> : null
-    // FlashList's cells are exactly a share of the width; the last column takes the rounding remainder so full rows span it all.
-    // Columns keep each separator inside its item's cell, and like FlashList the last row has none.
+    // Cells are exactly a share of the width; the last column takes the rounding remainder so full rows span it all.
+    // Columns keep each separator inside its item's cell, and the last row has none.
     const lastRow = numColumns > 1 ? lastRowStart(data, numColumns, fullSpan) : data.length
     const rows = numColumns > 1
         ? <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${numColumns - 1}, calc(100% / ${numColumns})) minmax(0, 1fr)` }}>

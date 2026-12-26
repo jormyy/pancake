@@ -22,7 +22,7 @@ import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
 
-// The scroller fills its frame from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills its frame from a zero basis.
 const FILL = { flex: 1 }
 
 const THEME_OPTIONS: { label: string; value: ThemePreference; 'aria-label'?: string }[] = [

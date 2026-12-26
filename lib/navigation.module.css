@@ -1,2 +1,2 @@
-/* react-native-web's Text rendered as a link. */
+/* Text rendered as a link. */
 .link { composes: text from '../components/ui/base.module.css'; }

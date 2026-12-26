@@ -9,7 +9,7 @@
 .row:active { opacity: var(--pancake-pressed-opacity); }
 .row:disabled { opacity: 0.58; }
 
-/* react-native-web's Switch: a 40x20 control with a 70%-height track and a round thumb. */
+/* A 40x20 switch with a 70%-height track and a round thumb. */
 .switch {
     composes: view from './base.module.css';
     width: calc(var(--pancake-space-2xl) * 2);

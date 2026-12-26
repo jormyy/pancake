@@ -42,7 +42,7 @@ type MotionPressableProps = {
     children: ReactNode
     onClick?: (event: MouseEvent<HTMLButtonElement>) => void
     onLongPress?: () => void
-    /** react-native-web's default hold before a long press. */
+    /** How long a press is held before it counts as a long press, in milliseconds. */
     delayLongPress?: number
     disabled?: boolean
     disabledOpacity?: number
@@ -61,7 +61,7 @@ type MotionPressableProps = {
     id?: string
 }
 
-/** A pressable surface: a native button that dims while pressed and when disabled, like the Pressable it replaces. */
+/** A pressable surface: a native button that dims while pressed and when disabled. */
 export function MotionPressable({
     children,
     onClick,
@@ -106,7 +106,7 @@ export function MotionPressable({
             aria-expanded={ariaExpanded}
             aria-busy={ariaBusy}
             className={cx(styles.pressable, className)}
-            // The caller's opacity never wins, as in the Pressable this replaces; pressing dims through CSS.
+            // The caller's opacity never wins; pressing dims through CSS.
             style={{ ...style, opacity: disabled ? disabledOpacity : 1 }}
             onPointerDown={onLongPress ? () => {
                 longPressed.current = false

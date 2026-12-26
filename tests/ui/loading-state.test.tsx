@@ -5,7 +5,7 @@ import { LoadingState } from '@/components/ui/LoadingState'
 
 afterEach(cleanup)
 
-it('renders a busy skeleton of two cards without depending on React Native', () => {
+it('renders a busy skeleton of two cards', () => {
     const { container } = render(<LoadingState className="extra" />)
     const root = container.firstElementChild as HTMLElement
     expect(root.tagName).toBe('DIV')

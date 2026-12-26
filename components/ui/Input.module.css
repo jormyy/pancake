@@ -31,7 +31,7 @@
 
 .error { border-color: var(--pancake-danger); }
 
-/* react-native-web's TextInput reset, then the field's type. */
+/* An unstyled input, then the field's type. */
 .input {
     appearance: none;
     -webkit-appearance: none;

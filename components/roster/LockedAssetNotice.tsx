@@ -44,7 +44,7 @@ type AssetSelectionRowProps = {
     children: ReactNode
     onClick?: () => void
     disabled?: boolean
-    /** MotionPressable rows dim when disabled; a plain row keeps its look, as the Pressable it replaces did. */
+    /** MotionPressable rows dim when disabled; a plain row keeps its look. */
     component?: typeof MotionPressable
     disabledOpacity?: number
     className?: string

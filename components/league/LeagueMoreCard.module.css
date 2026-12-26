@@ -10,7 +10,7 @@
 .divider { border-bottom: var(--pancake-border-thin) solid var(--pancake-border); }
 .row:active { opacity: var(--pancake-pressed-opacity); }
 
-/* react-native-web reports hover only for a mouse. */
+/* Hover only for a mouse. */
 @media (hover: hover) {
     .row:hover { background-color: var(--pancake-bg-subtle); }
 }

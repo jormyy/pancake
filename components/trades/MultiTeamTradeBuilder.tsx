@@ -83,7 +83,7 @@ export function MultiTeamTradeBuilder({
     const { width } = useWindowDimensions()
     const [contentWidth, setContentWidth] = useState(Math.min(width, 900))
     const reviewRoot = useRef<HTMLDivElement>(null)
-    // The review's width decides its column layout, as its onLayout did.
+    // The review's width decides its column layout.
     useLayoutEffect(() => {
         const node = reviewRoot.current
         if (!node) return

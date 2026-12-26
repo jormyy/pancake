@@ -19,7 +19,7 @@ type Props = {
     'aria-hidden'?: boolean
 }
 
-/** A vertical scroller laid out like react-native-web's ScrollView: the outer box scrolls, the inner box holds content. */
+/** A vertical scroller: the outer box scrolls, the inner box holds content. */
 export const ScrollArea = forwardRef<HTMLDivElement, Props>(function ScrollArea({ children, className, contentClassName, style, contentStyle, onScroll, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel, 'data-testid': testId, busy, 'aria-hidden': ariaHidden }, ref) {
     return (
         <div ref={ref} className={cx(styles.scroller, className)} style={style} onScroll={onScroll} data-testid={testId} aria-busy={busy} aria-hidden={ariaHidden}

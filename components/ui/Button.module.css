@@ -27,7 +27,7 @@
 .primary:not(.inlineSurface):not(:disabled),
 .danger:not(.inlineSurface):not(:disabled) { box-shadow: var(--pancake-shadow-sm); }
 
-/* react-native-web reports hover only for a mouse, and an inline button's surface never hovers. */
+/* Hover only for a mouse; an inline button's surface never hovers. */
 @media (hover: hover) {
     .primary:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-primary-hover); }
     .danger:not(.inlineSurface):not(:disabled):hover { background-color: var(--pancake-danger-dark); }

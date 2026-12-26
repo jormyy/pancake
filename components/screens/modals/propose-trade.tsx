@@ -68,9 +68,9 @@ function PageFrame({ children }: { children: ReactNode }) {
     return <div className={styles.container}>{children}</div>
 }
 
-// The region drops DeferredContent's minimum height so the scroller can shrink, as its React Native style did.
+// The region drops DeferredContent's minimum height so the scroller can shrink.
 const SCROLL_REGION = { flex: 1, minHeight: 0 }
-// The scroller fills the region from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills the region from a zero basis.
 const FILL = { flex: 1 }
 
 export default function ProposeTradeScreen() {

@@ -16,7 +16,7 @@
     align-items: stretch;
 }
 
-/* react-native-web's ScrollView; AUTH_SCAFFOLD_CSS styles its content box. */
+/* The page's vertical scroller; AUTH_SCAFFOLD_CSS styles its content box. */
 .scroller {
     composes: view from '../ui/base.module.css';
     flex-grow: 1;

@@ -5,7 +5,7 @@ import { Input } from '@/components/ui/Input'
 
 afterEach(cleanup)
 
-it('maps React Native text props to the same input attributes react-native-web wrote', () => {
+it('maps its props to input attributes', () => {
     render(<>
         <Input label="Email" value="" onChange={() => {}} type="email" autoCapitalize="none" autoCorrect={false} autoComplete="email" enterKeyHint="next" />
         <Input label="Password" value="" onChange={() => {}} type="password" />

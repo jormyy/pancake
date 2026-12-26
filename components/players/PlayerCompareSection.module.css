@@ -1,4 +1,4 @@
-/* react-native-web's vertical ScrollView. */
+/* The screen's vertical scroller. */
 .screen {
     composes: view from '../ui/base.module.css';
     flex: 1;
@@ -196,7 +196,7 @@
 .spanDetail { composes: micro; }
 .spanNote { composes: micro; color: var(--pancake-warning-dark); }
 
-/* Nested in the shared coverage line, as a nested Text inherits its font. */
+/* Nested in the shared coverage line, so it inherits its font. */
 .spanNoteInline { color: var(--pancake-warning-dark); }
 
 .pickerList { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-xxs); }

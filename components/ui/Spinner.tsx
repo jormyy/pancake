@@ -8,7 +8,7 @@ type Props = {
     className?: string
 }
 
-/** react-native-web's ActivityIndicator: a progressbar with a spinning arc. */
+/** A progressbar with a spinning arc. */
 export function Spinner({ color, size = 'small', 'aria-label': ariaLabel, className }: Props) {
     const dimension = typeof size === 'number' ? size : size === 'large' ? 36 : 20
     return (

@@ -319,7 +319,7 @@ export default function PlayerDetailScreen() {
                             <span className={styles.summary}>{item.summary}</span>
                             <span className={styles.meta}>{[item.source, formatLeagueDate(item.published_at, timezone)].filter(Boolean).join(' · ')}</span>
                         </>
-                        // Opens the story in a new tab, as react-native-web's Linking.openURL did.
+                        // Opens the story in a new tab.
                         return item.url && /^https?:\/\//.test(item.url)
                             ? <a key={item.id} href={item.url} target="_blank" rel="noopener" className={styles.newsLink}>{body}</a>
                             : <div key={item.id} role={item.url ? 'link' : undefined} className={styles.newsItem}>{body}</div>

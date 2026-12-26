@@ -26,7 +26,7 @@ export function ScreenStatusOverlay({ children }: { children?: ReactNode }) {
         setVisible(visible)
         return () => setVisible(false)
     }, [visible, setVisible])
-    // The notice's height reserves room at the bottom of the screen's scroller, as its onLayout did.
+    // The notice's height reserves room at the bottom of the screen's scroller.
     useLayoutEffect(() => {
         const node = notice.current
         if (!visible || !node) return

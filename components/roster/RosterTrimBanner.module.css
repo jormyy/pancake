@@ -9,7 +9,7 @@
 .title { composes: rowTitle from '../ui/text.module.css'; color: var(--pancake-danger-dark); }
 .detail { composes: meta from '../ui/text.module.css'; color: var(--pancake-danger-dark); }
 
-/* react-native-web's nested vertical ScrollView. */
+/* A nested vertical scroller. */
 .list {
     composes: view from '../ui/base.module.css';
     flex-grow: 1;

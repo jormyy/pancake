@@ -1,7 +1,6 @@
 /*
- * Layout and text defaults matching react-native-web's View and Text, so converted components keep
- * their measurements while their neighbors still render through react-native-web. Compose these
- * into component classes: `composes: view from './base.module.css';`
+ * The app's layout and text defaults: a box is a flex column that doesn't shrink, and text is the system
+ * font with preserved white space. Compose these into component classes: `composes: view from './base.module.css';`
  */
 
 :where(.view) {
@@ -60,7 +59,7 @@
     cursor: default;
 }
 
-/* react-native-web's Text numberOfLines={1}. Compose after `text`. */
+/* One line with an ellipsis. Compose after `text`. */
 :where(.oneLine) {
     max-width: 100%;
     overflow: hidden;
@@ -79,7 +78,7 @@
     opacity: 0;
 }
 
-/* react-native-web's numberOfLines above 1; set -webkit-line-clamp beside it. */
+/* Several lines with an ellipsis; set -webkit-line-clamp beside it. */
 :where(.multiLine) {
     display: -webkit-box;
     max-width: 100%;

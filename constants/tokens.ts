@@ -461,7 +461,7 @@ export const motion = {
     pressedOpacity: 0.76,
 } as const
 
-/** react-native-web's default Switch drawing, which the app's switches have always used. */
+/** The switch's track and thumb colors. */
 const switchColors = {
     'switch-track': '#939393',
     'switch-track-on': '#A3D3CF',
@@ -802,7 +802,7 @@ export function scaleVariables(): Record<string, string> {
     add('tracking', tracking)
     add('weight', fontWeight)
     add('font', fontFamily)
-    // react-native-web's `System` font, which Text uses when it sets no family.
+    // The system font, which text uses when it sets no family.
     vars['font-system'] = '-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif'
     vars.scrim = scrim
     add('brand', brand)

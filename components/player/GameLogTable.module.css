@@ -1,7 +1,7 @@
 .section { composes: view from '../ui/base.module.css'; gap: var(--pancake-space-md); }
 .heading { composes: sectionLabel from '../ui/text.module.css'; }
 
-/* react-native-web's horizontal ScrollView without a scroll indicator. */
+/* A horizontal scroller without a scroll indicator. */
 .tableFrame {
     composes: view from '../ui/base.module.css';
     flex-direction: row;

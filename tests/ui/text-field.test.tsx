@@ -24,7 +24,7 @@ it('keeps a single-line field an input with its keyboard type', () => {
     expect(field.getAttribute('inputmode')).toBe('numeric')
 })
 
-it('submits a single-line field on Enter and ends editing when it blurs, as react-native-web did', () => {
+it('submits a single-line field on Enter and reports blur', () => {
     const onSubmit = vi.fn()
     const onBlur = vi.fn()
     render(<TextField aria-label="Custom timer seconds" onSubmit={onSubmit} onBlur={onBlur} />)

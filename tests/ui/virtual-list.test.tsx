@@ -79,6 +79,6 @@ it('lays out columns with full-row items and keeps separators inside their cells
     expect(grid.style.gridTemplateColumns).toBe('repeat(2, calc(100% / 3)) minmax(0, 1fr)')
     const cells = [...grid.children] as HTMLElement[]
     expect(cells.map(cell => cell.style.gridColumn)).toEqual(['1 / -1', '', '', '', '', ''])
-    // FlashList draws no separator under any cell of the last row.
+    // No separator under any cell of the last row.
     expect(cells.map(cell => cell.querySelectorAll('[data-testid="separator"]').length)).toEqual([1, 1, 1, 1, 0, 0])
 })

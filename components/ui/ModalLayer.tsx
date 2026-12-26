@@ -5,7 +5,7 @@ import styles from './ModalLayer.module.css'
 
 type ModalLayerProps = {
     visible: boolean
-    /** react-native-web's Modal animationType: 'slide' rises in from the bottom and drops out before it unmounts. */
+    /** 'slide' rises in from the bottom and drops out before it unmounts. */
     animationType?: 'none' | 'slide'
     onRequestClose?: () => void
     children: ReactNode
@@ -35,9 +35,9 @@ function focusLast(node: Node): boolean {
 
 /**
  * A full-viewport dialog layer in a body portal: Escape requests close, focus stays inside while it is
- * shown, and focus returns to the opener when it closes. It replaces react-native-web's Modal.
+ * shown, and focus returns to the opener when it closes.
  */
-// react-native-web's Modal animation length.
+// The slide's length.
 const SLIDE_MS = 250
 
 export function ModalLayer({ visible, animationType = 'none', onRequestClose, children, ...label }: ModalLayerProps) {
@@ -100,7 +100,7 @@ function ActiveLayer({ onRequestClose, label, motion, children }: { onRequestClo
         if (opener instanceof HTMLElement && document.contains(opener) && (!document.activeElement || document.activeElement === document.body)) opener.focus()
     }, [opener])
 
-    // Same order as react-native-web: focus brackets around the trap, which holds the fixed dialog.
+    // Focus brackets around the trap, which holds the fixed dialog.
     return (
         <>
             <div className={styles.bracket} tabIndex={0} role="none" />

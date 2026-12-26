@@ -65,7 +65,7 @@ const PAGE_TITLES: { prefix: string; label: string }[] = [
 /** Gradients and translucent overlays the theme variables do not carry yet, applied inline. */
 const SIDEBAR_BACKGROUND = { backgroundImage: webBackgrounds.sidebar }
 const ACTIVE_BADGE = { backgroundColor: webOverlays.navBadgeActive }
-// The scroller fills the sidebar from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills the sidebar from a zero basis.
 const FILL = { flex: 1 }
 
 type TabPress = {
@@ -406,7 +406,7 @@ function WebSidebar() {
 
 function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
     const bar = useRef<HTMLDivElement>(null)
-    // Publishes the bar's height, as its onLayout did, so content below can clear it.
+    // Publishes the bar's height so content below can clear it.
     useEffect(() => {
         const node = bar.current
         const root = typeof document === 'undefined' ? null : document.documentElement

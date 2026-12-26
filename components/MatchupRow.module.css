@@ -1,6 +1,5 @@
 /*
- * Rules that style the same element sit in the order the row's React Native style arrays listed them,
- * so a later state (compact, dense, live, final) still wins.
+ * Rules that style the same element sit in state order, so a later state (compact, dense, live, final) still wins.
  */
 .matchupRow {
     composes: view from './ui/base.module.css';
@@ -117,7 +116,7 @@
 .playerBlockCompact { min-height: calc(var(--pancake-touch) + var(--pancake-space-lg)); }
 .playerBlockDense { min-height: var(--pancake-touch); }
 
-/* React Native's numberOfLines={1} ellipsizeMode="clip". */
+/* One line, clipped without an ellipsis. */
 .fptsNum {
     composes: text oneLine from './ui/base.module.css';
     text-overflow: clip;

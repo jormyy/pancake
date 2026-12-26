@@ -8,7 +8,7 @@
     color: var(--pancake-text-muted);
 }
 
-/* react-native-web's horizontal ScrollView without a scroll indicator. */
+/* A horizontal scroller without a scroll indicator. */
 .scroller {
     composes: view from './ui/base.module.css';
     flex-direction: row;

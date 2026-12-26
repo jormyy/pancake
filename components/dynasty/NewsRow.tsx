@@ -20,7 +20,7 @@ export function NewsRow({ item, dateLabel, onYourTeam = false }: { item: Dynasty
         ) : null}
     </>
     const className = cx(styles.newsRow, onYourTeam && styles.yourTeam)
-    // react-native-web's Linking opened the story in a new tab.
+    // Opens the story in a new tab.
     return item.url
         ? <a href={item.url} target="_blank" rel="noopener noreferrer" className={cx(className, styles.link)} aria-label={label}>{body}</a>
         : <div className={className} aria-label={label}>{body}</div>
