@@ -1,5 +1,4 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import { StyleSheet } from 'react-native'
 
 import { useState } from 'react'
 import { useAuth } from '@/hooks/use-auth'
@@ -78,10 +77,11 @@ export default function JoinLeagueScreen() {
     )
 }
 
-const styles = StyleSheet.create({
+/** React Native styles for the converted Input, which still takes them. */
+const styles = {
     codeInput: {
         ...typeScale.heading,
         fontWeight: fontWeight.bold,
         textAlign: 'center',
     },
-})
+} as const

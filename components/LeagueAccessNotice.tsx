@@ -1,25 +1,17 @@
-import { Platform, StyleSheet, Text, View } from 'react-native'
 import { useLeagueContext } from '@/contexts/league-context'
 import { ErrorBanner } from '@/components/ui'
-import { colors, layout, spacing, type WebOnlyViewStyle, typeScale } from '@/constants/tokens'
+import styles from './LeagueAccessNotice.module.css'
 
 export function LeagueAccessNotice() {
     const { memberships, membershipError, online, refresh } = useLeagueContext()
     if (memberships.length === 0 || (online && !membershipError)) return null
     return (
-        <View style={[styles.overlay, Platform.OS === 'web' && styles.webOverlay]} pointerEvents="box-none" role="status" aria-live="polite" accessibilityLiveRegion="polite">
+        <div className={styles.overlay} role="status" aria-live="polite">
             {online ? <ErrorBanner message="League access could not be checked. Tap to retry." onRetry={() => { void refresh() }} /> : (
-                <View style={styles.notice}>
-                    <Text style={styles.text}>Offline · showing saved data</Text>
-                </View>
+                <div className={styles.notice}>
+                    <span className={styles.text}>Offline · showing saved data</span>
+                </div>
             )}
-        </View>
+        </div>
     )
 }
-
-const styles = StyleSheet.create({
-    overlay: { position: 'absolute', bottom: spacing.sm, left: spacing.lg, right: spacing.lg, zIndex: 1000, alignItems: 'center' },
-    webOverlay: { position: 'fixed', bottom: `calc(${layout.shell.bottomBarHeight + spacing.md}px + env(safe-area-inset-bottom, ${spacing.none}px))` } as unknown as WebOnlyViewStyle,
-    notice: { paddingHorizontal: spacing.xl, paddingVertical: spacing.sm, backgroundColor: colors.bgSubtle },
-    text: { ...typeScale.small, color: colors.textMuted, textAlign: 'center' },
-})

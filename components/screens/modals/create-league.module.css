@@ -1,0 +1,37 @@
+.successContainer {
+    composes: view from '../../ui/base.module.css';
+    flex: 1;
+    justify-content: center;
+    align-items: center;
+    padding: var(--pancake-space-2xl);
+    gap: var(--pancake-space-xl);
+}
+
+.compactSuccessContainer { composes: successContainer; flex-direction: row; padding-top: var(--pancake-space-md); padding-bottom: var(--pancake-space-md); gap: var(--pancake-space-2xl); }
+.successCopy { composes: view from '../../ui/base.module.css'; width: 100%; max-width: var(--pancake-layout-invite-success-max-width); gap: var(--pancake-space-md); align-items: center; }
+.compactSuccessCopy { composes: successCopy; flex: 1; }
+.successActions { composes: view from '../../ui/base.module.css'; width: 100%; max-width: var(--pancake-layout-invite-success-max-width); gap: var(--pancake-space-md); }
+.compactSuccessActions { composes: successActions; width: var(--pancake-layout-invite-success-compact-actions-width); }
+.successSub { composes: body from '../../ui/text.module.css'; text-align: center; }
+
+.codeBox {
+    composes: view from '../../ui/base.module.css';
+    align-self: stretch;
+    align-items: center;
+    background-color: var(--pancake-primary-light);
+    border: var(--pancake-border-thin) solid var(--pancake-primary);
+    border-radius: var(--pancake-radius-lg);
+    padding: var(--pancake-space-xl);
+}
+
+/* react-native-web's selectable Text. */
+.codeText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-heading-size);
+    line-height: var(--pancake-type-heading-line);
+    font-family: var(--pancake-font-display);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+    text-align: center;
+    user-select: text;
+}

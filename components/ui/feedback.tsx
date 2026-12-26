@@ -1,12 +1,13 @@
 import { createContext, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Animated, Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { useReducedMotion } from '@/components/Motion'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { breakpoints, colors, controlSize, elevation, fontWeight, radii, scrim, spacing, typeScale } from '@/constants/tokens'
+import { breakpoints, colors, controlSize, layout } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { ModalLayer } from './ModalLayer'
+import styles from './feedback.module.css'
 import { Button } from './Button'
-import { focusableDialogElements, trapDialogTabFocus, type DialogKeyboardEvent } from './dialogFocus'
+import { focusableDialogElements, trapDialogTabFocus } from './dialogFocus'
 import { scheduleWebFocusRecovery } from './webFocus'
 
 type ToastVariant = 'info' | 'success' | 'warning' | 'error'
@@ -26,9 +27,6 @@ type Confirmation = ConfirmInput & {
     resolve: (value: boolean) => void
     result?: boolean
     opener: HTMLElement | null
-}
-type WebKeyDownProps = {
-    onKeyDown?: (event: DialogKeyboardEvent) => void
 }
 
 type FeedbackApi = {
@@ -53,12 +51,14 @@ type ComponentIcon = 'info' | 'check-circle' | 'warning' | 'error'
 
 let toastSeq = 1
 
-export function FeedbackProvider({ children }: { children: ReactNode }) {
-    const insets = useSafeAreaInsets()
+/** The converted Button still takes a React Native style. */
+const DIALOG_BUTTON = { flex: 1 }
+// Animated.timing's lengths for a toast's fade.
+const TOAST_LEAVE_MS = 140
 
+export function FeedbackProvider({ children }: { children: ReactNode }) {
     const bottomSheet = useWindowDimensions().width < breakpoints.compact
     const [toasts, setToasts] = useState<Toast[]>([])
-    const reduced = useReducedMotion()
     const [confirmState, setConfirmState] = useState<Confirmation | null>(null)
     const [confirmVisible, setConfirmVisible] = useState(false)
     const activeConfirm = useRef<Confirmation | null>(null)
@@ -104,7 +104,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         (input: ConfirmInput) =>
             new Promise<boolean>((resolve) => {
                 if (!mounted.current) { resolve(false); return }
-                const opener = Platform.OS === 'web' && typeof document !== 'undefined'
+                const opener = typeof document !== 'undefined'
                     && document.activeElement instanceof HTMLElement ? document.activeElement : null
                 confirmQueue.current.push({ ...input, resolve, opener, id: ++confirmSequence.current })
                 advanceConfirm()
@@ -154,7 +154,7 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
     }, [api])
 
     useEffect(() => {
-        if (!confirmState || !confirmVisible || Platform.OS !== 'web' || typeof document === 'undefined') return
+        if (!confirmState || !confirmVisible || typeof document === 'undefined') return
         const focusDialog = () => {
             const dialog = document.getElementById(dialogContainerId)
             if (!(dialog instanceof HTMLElement)) return
@@ -175,172 +175,81 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
         setConfirmVisible(false)
         setConfirmState(null)
     }
-    const dialogKeyProps: WebKeyDownProps = Platform.OS === 'web'
-        ? { onKeyDown: (event) => trapDialogTabFocus(dialogContainerId, event) }
-        : {}
 
     return (
         <FeedbackContext.Provider value={api}>
             {children}
-            <View style={[styles.toastHost, { top: insets.top + spacing.lg }]}>
+            <div className={styles.toastHost}>
                 {toasts.map((t) => {
                     const meta = VARIANT_META[t.variant]
                     return (
                         <ToastView key={t.id} toast={t} onExited={() => setToasts(prev => prev.filter(item => item.id !== t.id))}>
-                            <MaterialIcons name={meta.icon} size={20} color={meta.color} />
-                            <View style={styles.toastBody}>
-                                {t.title ? <Text style={styles.toastTitle}>{t.title}</Text> : null}
-                                <Text style={styles.toastMessage}>{t.message}</Text>
-                            </View>
-                            <Pressable onPress={() => dismiss(t.id)} style={styles.toastDismiss} accessibilityRole="button" accessibilityLabel="Dismiss">
-                                <MaterialIcons name="close" size={18} color={colors.textMuted} />
-                            </Pressable>
+                            <MaterialIcons name={meta.icon} size={controlSize.icon.md} color={meta.color} />
+                            <div className={styles.toastBody}>
+                                {t.title ? <span className={styles.toastTitle}>{t.title}</span> : null}
+                                <span className={styles.toastMessage}>{t.message}</span>
+                            </div>
+                            <button type="button" onClick={() => dismiss(t.id)} className={styles.toastDismiss} aria-label="Dismiss">
+                                <MaterialIcons name="close" size={layout.feedback.dismissIconSize} color={colors.textMuted} />
+                            </button>
                         </ToastView>
                     )
                 })}
-            </View>
+            </div>
 
-            {(Platform.OS !== 'web' || confirmState) && <Modal
-                visible={confirmVisible}
-                transparent
-                animationType={Platform.OS === 'web' ? 'none' : reduced ? 'none' : bottomSheet ? 'slide' : 'fade'}
-                onRequestClose={() => closeConfirm(false)}
-                onDismiss={() => {
-                    if (activeConfirm.current?.id === confirmState?.id && activeConfirm.current?.result !== undefined) {
-                        setConfirmState(null)
-                    }
-                }}
-            >
-                <Pressable style={[styles.dialogScrim, bottomSheet && styles.dialogScrimBottom]} onPress={() => closeConfirm(false)}>
-                    <Pressable
-                        nativeID={dialogContainerId}
-                        style={[
-                            styles.dialog,
-                            bottomSheet && [styles.dialogBottom, { paddingBottom: Math.max(insets.bottom, spacing.lg) + spacing.lg }],
-                        ]}
-                        onPress={() => {}}
+            {confirmState ? <ModalLayer visible={confirmVisible} onRequestClose={() => closeConfirm(false)}>
+                <div className={bottomSheet ? styles.dialogScrimBottom : styles.dialogScrim} onClick={() => closeConfirm(false)}>
+                    <div
+                        id={dialogContainerId}
+                        className={bottomSheet ? styles.dialogBottom : styles.dialog}
+                        onClick={event => event.stopPropagation()}
                         role="dialog"
                         aria-modal
                         aria-labelledby={dialogTitleId}
-                        aria-describedby={confirmState?.message ? dialogMessageId : undefined}
+                        aria-describedby={confirmState.message ? dialogMessageId : undefined}
                         tabIndex={-1}
-                        accessibilityViewIsModal
-                        {...dialogKeyProps}
+                        onKeyDown={event => trapDialogTabFocus(dialogContainerId, event)}
                     >
-                        {bottomSheet ? <View style={styles.grabber} aria-hidden /> : null}
-                        <Text nativeID={dialogTitleId} style={styles.dialogTitle}>{confirmState?.title}</Text>
-                        {confirmState?.message ? (
-                            <Text nativeID={dialogMessageId} style={styles.dialogMessage}>{confirmState.message}</Text>
+                        {bottomSheet ? <div className={styles.grabber} aria-hidden /> : null}
+                        <span id={dialogTitleId} className={styles.dialogTitle}>{confirmState.title}</span>
+                        {confirmState.message ? (
+                            <span id={dialogMessageId} className={styles.dialogMessage}>{confirmState.message}</span>
                         ) : null}
-                        <View style={styles.dialogActions}>
+                        <div className={styles.dialogActions}>
                             <Button
-                                title={confirmState?.cancelText ?? 'Cancel'}
+                                title={confirmState.cancelText ?? 'Cancel'}
                                 variant="secondary"
                                 onPress={() => closeConfirm(false)}
-                                style={styles.dialogBtn}
+                                style={DIALOG_BUTTON}
                             />
                             <Button
-                                title={confirmState?.confirmText ?? 'Confirm'}
-                                variant={confirmState?.destructive ? 'danger' : 'primary'}
+                                title={confirmState.confirmText ?? 'Confirm'}
+                                variant={confirmState.destructive ? 'danger' : 'primary'}
                                 onPress={() => closeConfirm(true)}
-                                style={styles.dialogBtn}
+                                style={DIALOG_BUTTON}
                             />
-                        </View>
-                    </Pressable>
-                </Pressable>
-            </Modal>}
+                        </div>
+                    </div>
+                </div>
+            </ModalLayer> : null}
         </FeedbackContext.Provider>
     )
 }
 
 function ToastView({ toast, onExited, children }: { toast: Toast; onExited: () => void; children: ReactNode }) {
     const reduced = useReducedMotion()
-    const [opacity] = useState(() => new Animated.Value(reduced ? 1 : 0))
     const finish = useRef(onExited)
     finish.current = onExited
     useEffect(() => {
-        const animation = Animated.timing(opacity, {
-            toValue: toast.leaving ? 0 : 1,
-            duration: reduced ? 0 : toast.leaving ? 140 : 180,
-            useNativeDriver: Platform.OS !== 'web',
-        })
-        animation.start(({ finished }) => { if (finished && toast.leaving) finish.current() })
-        return () => animation.stop()
-    }, [opacity, reduced, toast.leaving])
-    return <Animated.View style={[styles.toast, { borderLeftColor: VARIANT_META[toast.variant].color, opacity }]}>{children}</Animated.View>
+        if (!toast.leaving) return
+        // A timer ends the fade, so a toast also leaves where animation events never fire.
+        const timer = setTimeout(() => finish.current(), reduced ? 0 : TOAST_LEAVE_MS)
+        return () => clearTimeout(timer)
+    }, [reduced, toast.leaving])
+    return (
+        <div className={cx(styles.toast, !reduced && (toast.leaving ? styles.toastLeaving : styles.toastEntering), reduced && toast.leaving && styles.toastGone)}
+            style={{ borderLeftColor: VARIANT_META[toast.variant].color }}>
+            {children}
+        </div>
+    )
 }
-
-const styles = StyleSheet.create({
-    toastHost: {
-        position: Platform.OS === 'web' ? ('fixed' as 'absolute') : 'absolute',
-        pointerEvents: 'box-none',
-        left: spacing.none,
-        right: spacing.none,
-        alignItems: 'center',
-        gap: spacing.md,
-        zIndex: 9999,
-        paddingHorizontal: spacing.lg,
-    },
-    toast: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        width: '100%',
-        maxWidth: 440,
-        paddingVertical: spacing.lg,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous',
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderLeftWidth: 4,
-        backgroundColor: colors.bgCard,
-        ...(elevation('lg') as object),
-    },
-    toastBody: { flex: 1, gap: spacing.xxs },
-    toastDismiss: { minWidth: controlSize.minTouch, minHeight: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', margin: -spacing.md },
-    toastTitle: { ...typeScale.row, fontWeight: fontWeight.bold, color: colors.textPrimary },
-    toastMessage: { ...typeScale.small, color: colors.textSecondary },
-
-    dialogScrim: {
-        flex: 1,
-        backgroundColor: scrim,
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: spacing.xl,
-    },
-    dialog: {
-        width: '100%',
-        maxWidth: 420,
-        backgroundColor: colors.bgCard,
-        borderRadius: radii['2xl'],
-        borderCurve: 'continuous',
-        padding: spacing['2xl'],
-        gap: spacing.md,
-
-        ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}),
-        ...(elevation('xl') as object),
-    },
-    dialogScrimBottom: { justifyContent: 'flex-end', padding: spacing.none },
-    dialogBottom: {
-        maxWidth: undefined,
-        paddingTop: spacing.sm,
-        paddingHorizontal: spacing.xl,
-        borderBottomLeftRadius: radii.none,
-        borderBottomRightRadius: radii.none,
-        borderTopLeftRadius: radii['3xl'],
-        borderTopRightRadius: radii['3xl'],
-    },
-    grabber: {
-        alignSelf: 'center',
-        width: 36,
-        height: 4,
-        borderRadius: radii.full,
-        backgroundColor: colors.border,
-        marginBottom: spacing.md,
-    },
-    dialogTitle: { ...typeScale.heading, fontWeight: fontWeight.extrabold, color: colors.textPrimary },
-    dialogMessage: { ...typeScale.body, color: colors.textSecondary },
-    dialogActions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.md },
-    dialogBtn: { flex: 1 },
-})

@@ -1,0 +1,3 @@
+.root { composes: view from './ui/base.module.css'; gap: var(--pancake-space-xs); padding: var(--pancake-space-sm) 0; }
+.label { composes: body from './ui/text.module.css'; flex: 1; }
+.meta { composes: meta from './ui/text.module.css'; }

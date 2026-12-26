@@ -1,10 +1,4 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import {
-    StyleSheet,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-} from 'react-native'
 
 import { useRef, useState } from 'react'
 import { changePassword } from '@/lib/auth'
@@ -12,7 +6,8 @@ import { Input, Button, usePageMetrics } from '@/components/ui'
 import { ModalScreen } from '@/components/ui/ModalScreen'
 import { showSuccess } from '@/lib/alert'
 import { getErrorMessage } from '@/lib/shared/errors'
-import { layout, spacing } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './change-password.module.css'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 const MIN_PASSWORD_LENGTH = 8
@@ -73,11 +68,8 @@ export default function ChangePasswordScreen() {
             onBack={() => back()}
             actions={<Button title="Save" size="sm" onPress={handleSave} loading={saving} accessibilityLabel="Update password" />}
         >
-        <KeyboardAvoidingView
-            style={styles.container}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        >
-            <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: padX }]} keyboardShouldPersistTaps="handled">
+        <div className={styles.container}>
+            <ScrollArea contentClassName={styles.content} contentStyle={{ paddingHorizontal: padX }}>
 
                 <Input
                     label="Current password"
@@ -114,21 +106,9 @@ export default function ChangePasswordScreen() {
                     returnKeyType="done"
                     onSubmitEditing={handleSave}
                 />
-            </ScrollView>
-        </KeyboardAvoidingView>
+            </ScrollArea>
+        </div>
         </ModalScreen>
         </>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1 },
-    content: {
-        paddingTop: spacing.xl,
-        paddingBottom: spacing['3xl'],
-        gap: spacing.xl,
-        width: '100%',
-        maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular,
-        alignSelf: 'center',
-    },
-})

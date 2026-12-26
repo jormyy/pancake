@@ -31,7 +31,7 @@ it('shows a retry after a render failure and recovers on retry', async () => {
     state.failed = true
     state.loads = 0
     await act(async () => { screen = create(React.createElement(TimelineRoute)) })
-    expect(screen.root.findByProps({ accessibilityRole: 'alert' }).props.children).toContain('could not load')
+    expect(screen.root.findByProps({ role: 'alert' }).props.children).toContain('could not load')
     expect(screen.root.findAllByType('ModalScreen' as React.ElementType)).toHaveLength(1)
     const failedLoads = state.loads
     expect(failedLoads).toBeGreaterThan(0)

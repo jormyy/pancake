@@ -1,0 +1,18 @@
+.container { flex: 1; background-color: var(--pancake-bg-screen); }
+.fullScreenContent { flex-grow: 1; justify-content: center; align-items: center; padding: var(--pancake-space-lg); }
+.inner { composes: view from './base.module.css'; flex: 1; justify-content: center; align-items: center; padding: var(--pancake-space-lg); gap: var(--pancake-space-md); }
+.plain { composes: view from './base.module.css'; }
+
+.card {
+    composes: view from './base.module.css';
+    align-items: center;
+    gap: var(--pancake-space-md);
+    width: 100%;
+    padding: var(--pancake-space-xl);
+    border-radius: var(--pancake-radius-2xl);
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    box-shadow: var(--pancake-shadow-md);
+}
+
+.cardRoomy { composes: card; padding-left: var(--pancake-space-3xl); padding-right: var(--pancake-space-3xl); }

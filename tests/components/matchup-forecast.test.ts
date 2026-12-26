@@ -3,12 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import type { MatchupForecast } from '@/types/matchup-forecast'
-import { colors, spacing } from '@/constants/tokens'
+import { findByTestId, testIdOf } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value } }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
-const text = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children).flat().join(' ')
+const text = () => screen.root.findAllByType('span' as React.ElementType).map(node => node.props.children).flat().join(' ')
 afterEach(async () => { await act(async () => screen?.unmount()) })
 const forecast = (): MatchupForecast => ({
     matchupId: 'matchup', modelVersion: 'independent-games-v1', status: 'available', stale: false,
@@ -97,15 +97,16 @@ it.each([0.68, 0.5, 0.95, 0.05])('places projections outside the odds and splits
     value.teams[0].winProbability = probability
     value.teams[1].winProbability = 1 - probability
     await render(value)
-    const summary = screen.root.findByProps({ testID: 'matchup-forecast' })
-    expect(summary.children.map(child => typeof child === 'string' ? child : child.props.testID)).toEqual([
+    const summary = findByTestId(screen.root, 'matchup-forecast')
+    expect(summary.children.map(child => typeof child === 'string' ? child : testIdOf(child))).toEqual([
         'matchup-projection-left', 'matchup-odds-left', 'matchup-probability-bar', 'matchup-odds-right', 'matchup-projection-right',
     ])
-    const bar = screen.root.findByProps({ testID: 'matchup-probability-bar' })
-    expect(bar.props.style).toMatchObject({ flex: 1, minWidth: spacing.md })
-    expect(bar.children.map(child => typeof child === 'string' ? null : child.props.style)).toEqual([
-        { flex: probability, backgroundColor: probability >= 0.5 ? colors.success : colors.danger },
-        { flex: 1 - probability, backgroundColor: probability < 0.5 ? colors.success : colors.danger },
+    // The bar class fills the row; each portion grows by its share in the success (leading) or danger (trailing) color.
+    const bar = findByTestId(screen.root, 'matchup-probability-bar')
+    expect(String(bar.props.className).split(' ')).toContain('bar')
+    expect(bar.children.map(child => typeof child === 'string' ? null : [child.props.style, String(child.props.className).split(' ')[0]])).toEqual([
+        [{ flex: probability }, probability >= 0.5 ? 'leading' : 'trailing'],
+        [{ flex: 1 - probability }, probability < 0.5 ? 'leading' : 'trailing'],
     ])
 })
 

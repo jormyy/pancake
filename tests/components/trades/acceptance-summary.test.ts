@@ -7,9 +7,9 @@ import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('react-native', () => ({ Animated: { View: 'View' }, Modal: 'Modal', Pressable: 'Pressable', Text: 'Text', View: 'View', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 390 }) }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
+vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => true }))
-vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 it.each([0, 1, 2])('renders compact acceptance text with %s required drops', async count => {
@@ -18,7 +18,7 @@ it.each([0, 1, 2])('renders compact acceptance text with %s required drops', asy
     let screen!: ReturnType<typeof create>
     await act(async () => { screen = create(React.createElement(FeedbackProvider, null, null)) })
     await act(async () => { void feedbackBridge.api!.confirm({ title: 'Accept trade?', message: tradeAcceptanceSummary(offer, [team], 'me') }) })
-    const text = screen.root.findAllByType('Text' as React.ElementType).map(node => React.Children.toArray(node.props.children).join('')).join('\n')
+    const text = screen.root.findAllByType('span' as React.ElementType).map(node => React.Children.toArray(node.props.children).join('')).join('\n')
     expect(text).toContain('You give: $5 FAAB\nYou get: Incoming Player\nMatthew: 20/20 · IR 2/2 · Taxi 3/3')
     expect(text).toContain('Completes after review.')
     expect(text).not.toContain('Unrelated Roster Name')

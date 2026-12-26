@@ -1,0 +1,16 @@
+.summary { composes: view from './ui/base.module.css'; flex-direction: row; align-items: center; padding: 0 var(--pancake-space-md) var(--pancake-space-md); gap: var(--pancake-space-xs); }
+.value { composes: meta from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; color: var(--pancake-primary-dark); flex-shrink: 0; font-variant-numeric: tabular-nums; }
+
+.bar {
+    composes: view from './ui/base.module.css';
+    flex: 1;
+    min-width: var(--pancake-space-md);
+    height: var(--pancake-space-xs);
+    flex-direction: row;
+    border-radius: var(--pancake-radius-full);
+    overflow: hidden;
+    background-color: var(--pancake-border);
+}
+
+.leading { composes: view from './ui/base.module.css'; background-color: var(--pancake-success); }
+.trailing { composes: view from './ui/base.module.css'; background-color: var(--pancake-danger); }

@@ -1,6 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native'
 import { SwitchRow } from '@/components/ui/SwitchRow'
-import { spacing, textStyles } from '@/constants/tokens'
+import styles from './TaxiAcquisitionChoice.module.css'
 
 export function TaxiAcquisitionChoice({ value, onChange, disabled = false, label = 'Acquire directly into taxi' }: {
     value: boolean
@@ -8,15 +7,10 @@ export function TaxiAcquisitionChoice({ value, onChange, disabled = false, label
     disabled?: boolean
     label?: string
 }) {
-    return <View style={styles.root}>
+    return <div className={styles.root}>
         <SwitchRow accessibilityLabel={label} value={value} onValueChange={onChange} disabled={disabled}>
-            <Text style={styles.label}>{label}</Text>
+            <span className={styles.label}>{label}</span>
         </SwitchRow>
-        <Text style={textStyles.meta}>Once a player leaves your taxi, they cannot return.</Text>
-    </View>
+        <span className={styles.meta}>Once a player leaves your taxi, they cannot return.</span>
+    </div>
 }
-
-const styles = StyleSheet.create({
-    root: { gap: spacing.xs, paddingVertical: spacing.sm },
-    label: { ...textStyles.body, flex: 1 },
-})

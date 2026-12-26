@@ -1,0 +1,74 @@
+.noticeTitle {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-title-size);
+    line-height: var(--pancake-type-title-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+    text-align: center;
+}
+
+.brandMark {
+    composes: view from './ui/base.module.css';
+    width: var(--pancake-layout-welcome-brand-mark-size);
+    height: var(--pancake-layout-welcome-brand-mark-size);
+    border-radius: var(--pancake-radius-2xl);
+    background-color: var(--pancake-primary);
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--pancake-space-sm);
+    box-shadow: var(--pancake-shadow-brand-glow);
+}
+
+.brandMarkText {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-score-size);
+    line-height: var(--pancake-type-score-line);
+    color: var(--pancake-text-white);
+    font-family: var(--pancake-font-display);
+    font-weight: var(--pancake-weight-extrabold);
+}
+
+.title {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-display-size);
+    line-height: var(--pancake-type-display-line);
+    font-family: var(--pancake-font-display);
+    font-weight: var(--pancake-weight-black);
+    color: var(--pancake-text-primary);
+    text-align: center;
+}
+
+.sub { composes: body from './ui/text.module.css'; text-align: center; margin-bottom: var(--pancake-space-md); }
+.features { composes: view from './ui/base.module.css'; width: 100%; gap: var(--pancake-space-md); margin-bottom: var(--pancake-space-xl); }
+
+.featureRow {
+    composes: view from './ui/base.module.css';
+    min-height: var(--pancake-layout-welcome-feature-min-height);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-lg);
+    padding: 0 var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-bg-subtle);
+}
+
+.featureIcon {
+    composes: view from './ui/base.module.css';
+    width: var(--pancake-layout-welcome-feature-icon-size);
+    height: var(--pancake-layout-welcome-feature-icon-size);
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-primary-light);
+    align-items: center;
+    justify-content: center;
+}
+
+.featureText {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    flex: 1;
+    color: var(--pancake-text-secondary);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.actions { composes: view from './ui/base.module.css'; width: 100%; gap: var(--pancake-space-md); }

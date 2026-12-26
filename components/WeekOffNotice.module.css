@@ -1,0 +1,3 @@
+.notice { composes: view from './ui/base.module.css'; padding: var(--pancake-space-lg) var(--pancake-space-lg) 0; }
+.title { composes: pageTitle from './ui/text.module.css'; }
+.body { composes: body from './ui/text.module.css'; }

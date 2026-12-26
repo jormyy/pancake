@@ -1,5 +1,3 @@
-import { Platform } from 'react-native'
-
 const WEB_FOCUS_RECOVERY_DELAYS = [0, 50, 150, 350, 700, 1200, 2000, 3000] as const
 
 const INTERACTIVE_ROLES = new Set(['button', 'checkbox', 'combobox', 'link', 'menuitem', 'radio', 'switch', 'textbox'])
@@ -17,7 +15,7 @@ export function shouldRecoverFocus(target: HTMLElement) {
 }
 
 export function scheduleWebFocusRecovery(focus: () => void): () => void {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return () => {}
+    if (typeof window === 'undefined') return () => {}
 
     const timeoutIds: number[] = []
     let frame: number | null = null
