@@ -1,13 +1,13 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { tradeHarness, tradePayload, blockPayload } from '../helpers/trade-view-fixture'
 import { trade } from '../helpers/fixtures'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { storedDraftYear } from '@/lib/picks'
 
 const mutations = vi.hoisted(() => ({ add: vi.fn(), remove: vi.fn() }))
 vi.mock('@/lib/trades', async original => ({ ...await original<typeof import('@/lib/trades')>(), addTradeBlockItem: mutations.add, removeTradeBlockItem: mutations.remove }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = tradeHarness()
 beforeEach(() => { mutations.add.mockReset().mockResolvedValue(undefined); mutations.remove.mockReset().mockResolvedValue(undefined); boundary.read.mockImplementation(async scope => scope.screen === 'trade-block' ? blockPayload() : tradePayload()) })
 it('does not expose readiness from the previous member error', async () => {

@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { notifyLeagueChange, setLeagueChangesConnected } from '@/lib/league-changes'
 import type { LiveSnapshot } from '@pancake/core'

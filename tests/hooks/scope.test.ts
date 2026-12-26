@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import React, { useEffect, useState } from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { useScope } from '@/hooks/use-scope'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const reads = new Map<string, { promise: Promise<string>; resolve: (value: string) => void }[]>()
 
@@ -39,7 +39,7 @@ async function settle(key: string, index: number, value: string) {
     await act(async () => { reads.get(key)![index].resolve(value) })
 }
 
-let renderer: ReactTestRenderer
+let renderer: RenderResult
 
 beforeEach(() => {
     reads.clear()
@@ -51,8 +51,8 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => renderer?.unmount()) })
 
 it('never shows league A after the screen moved to league B', async () => {
-    await act(async () => { renderer = create(React.createElement(Lineup, { leagueId: 'league-a' })) })
-    await act(async () => { renderer.update(React.createElement(Lineup, { leagueId: 'league-b' })) })
+    await act(async () => { renderer = render(React.createElement(Lineup, { leagueId: 'league-a' })) })
+    await act(async () => { renderer.rerender(React.createElement(Lineup, { leagueId: 'league-b' })) })
     await settle('league-b', 0, 'B lineup')
     await settle('league-a', 0, 'A lineup')
     expect(shown.at(-1)).toBe('B lineup')
@@ -60,7 +60,7 @@ it('never shows league A after the screen moved to league B', async () => {
 })
 
 it('drops an older load that a newer load in the same scope replaced', async () => {
-    await act(async () => { renderer = create(React.createElement(Lineup, { leagueId: 'league-a', newest: true })) })
+    await act(async () => { renderer = render(React.createElement(Lineup, { leagueId: 'league-a', newest: true })) })
     await act(async () => { reload() })
     await settle('league-a', 1, 'new')
     await settle('league-a', 0, 'old')
@@ -68,14 +68,14 @@ it('drops an older load that a newer load in the same scope replaced', async () 
 })
 
 it('drops a load that finishes after the account changed', async () => {
-    await act(async () => { renderer = create(React.createElement(Lineup, { leagueId: 'league-a' })) })
+    await act(async () => { renderer = render(React.createElement(Lineup, { leagueId: 'league-a' })) })
     setSessionOwner('owner-b')
     await settle('league-a', 0, 'owner A lineup')
     expect(shown).not.toContain('owner A lineup')
 })
 
 it('drops a load that finishes after the screen closed', async () => {
-    await act(async () => { renderer = create(React.createElement(Lineup, { leagueId: 'league-a' })) })
+    await act(async () => { renderer = render(React.createElement(Lineup, { leagueId: 'league-a' })) })
     await act(async () => renderer.unmount())
     await settle('league-a', 0, 'late')
     expect(committed).not.toContain('late')

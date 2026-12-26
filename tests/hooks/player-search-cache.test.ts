@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { searchHarness, searchPayload } from '../helpers/search-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = searchHarness()
 beforeEach(() => { boundary.read.mockResolvedValue(searchPayload()) })
 it('paints a dirty cached page while revalidating it', async () => {

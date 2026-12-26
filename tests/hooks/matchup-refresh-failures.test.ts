@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, held, bumpView } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = homeHarness()
 beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })

@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { tradeHarness, tradePayload } from '../helpers/trade-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { expect, it } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = tradeHarness()
 it('admits fresh recovery before an old held response settles and rejects its completion', async () => {
     const old = held<ReturnType<typeof tradePayload>>()

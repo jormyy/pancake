@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { loadPickupState } from '@/lib/roster-add-flow'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = playerHarness()
 const overview = () => ({ ...playerPayload(), lines: undefined, averages: { gamesPlayed: 80, avgPoints: 24 }, player: { ...playerPayload().player, injury_status: 'Out' }, pickup: { status: { status: 'free_agent' }, transactionState: null, claimPending: false, roster: [] } })
 beforeEach(() => { boundary.read.mockImplementation(async scope => {

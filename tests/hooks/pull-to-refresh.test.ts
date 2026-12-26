@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 let latest: ReturnType<typeof usePullToRefresh>
 const refresh = vi.fn<() => Promise<void>>()
 const scrolled = vi.fn()
@@ -19,7 +19,7 @@ const pull = async (x = 100, y = 210, fingers = 1) => act(async () => {
 beforeEach(async () => {
     refresh.mockReset().mockResolvedValue(undefined)
     scrolled.mockClear()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = render(React.createElement(Probe)) })
 })
 afterEach(async () => { await act(async () => screen.unmount()) })
 
@@ -68,7 +68,7 @@ it('prevents overlapping pulls and allows another pull when the request complete
     await act(async () => { finish() })
     await pull()
     expect(refresh).toHaveBeenCalledTimes(2)
-    await act(async () => screen.update(React.createElement(Probe, { refreshing: true })))
+    await act(async () => screen.rerender(React.createElement(Probe, { refreshing: true })))
     await pull()
     expect(refresh).toHaveBeenCalledTimes(2)
 })

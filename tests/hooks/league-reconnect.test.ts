@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { settleBackground } from '../helpers/frames'
 import { afterEach, expect, it } from 'vitest'
 import type { LeagueTab } from '@/lib/league/tabs'
 import { useLeagueTabResources } from '@/hooks/use-league-tab-resources'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 let latest: ReturnType<typeof useLeagueTabResources>
 const frames: string[][] = []
 const Probe = ({ league = 'league', member = 'member', authorized = true, tab = 'results' }: { league?: string; member?: string; authorized?: boolean; tab?: LeagueTab }) => {
@@ -15,20 +16,20 @@ const Probe = ({ league = 'league', member = 'member', authorized = true, tab = 
     return null
 }
 const payload = (memberId: string) => ({ standings: [{ memberId }] })
-const mount = async () => { await act(async () => { screen = create(React.createElement(Probe)) }) }
+const mount = async () => { await act(async () => { screen = render(React.createElement(Probe)) }); await settleBackground() }
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined; frames.length = 0 })
 
 it('retains visible standings offline and replaces them after the next version check', async () => {
     boundary.read.mockResolvedValue(payload('saved'))
     await mount()
     boundary.online = false
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(latest.standings[0].memberId).toBe('saved')
     const next = held<ReturnType<typeof payload>>()
     boundary.read.mockReturnValueOnce(next.promise)
     boundary.online = true
     bumpView()
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(latest.standings[0].memberId).toBe('saved')
     await act(async () => next.resolve(payload('fresh')))
     expect(latest.standings[0].memberId).toBe('fresh')
@@ -39,13 +40,13 @@ it('defers an inactive route reconnect until focus returns', async () => {
     boundary.read.mockResolvedValue(payload('saved'))
     await mount()
     boundary.focused = false; boundary.online = false
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     boundary.online = true
     bumpView()
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(boundary.read).toHaveBeenCalledTimes(1)
     boundary.focused = true
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(boundary.read).toHaveBeenCalledTimes(2)
 })
 
@@ -53,7 +54,7 @@ it('rejects a former league response after the league changes', async () => {
     const old = held<ReturnType<typeof payload>>()
     boundary.read.mockReturnValueOnce(old.promise).mockResolvedValue(payload('new-member'))
     await mount()
-    await act(async () => screen!.update(React.createElement(Probe, { league: 'other' })))
+    await act(async () => screen!.rerender(React.createElement(Probe, { league: 'other' })))
     frames.length = 0
     await act(async () => old.resolve(payload('old-member')))
     expect(latest.standings[0].memberId).toBe('new-member')
@@ -75,9 +76,9 @@ it('retains standings after a failed reconnect and recovers through explicit ret
 
 it('does not start a view read before membership validation', async () => {
     boundary.read.mockResolvedValue(payload('validated'))
-    await act(async () => { screen = create(React.createElement(Probe, { authorized: false })) })
+    await act(async () => { screen = render(React.createElement(Probe, { authorized: false })) })
     expect(boundary.read).not.toHaveBeenCalled()
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(latest.standings[0].memberId).toBe('validated')
 })
 
@@ -88,7 +89,7 @@ it('defers an inactive initial view and its manual retry until focus returns', a
     await act(async () => latest.refreshTab('results'))
     expect(boundary.read).not.toHaveBeenCalled()
     boundary.focused = true
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(latest.standings[0].memberId).toBe('visible')
 })
 
@@ -96,17 +97,17 @@ it('reads only the selected panel and catches its dirty cached view on return', 
     boundary.read.mockImplementation(async scope => scope.params.tab === 'results' ? payload('standings') : { rows: [{ id: 'activity' }] })
     await mount()
     expect(boundary.read).toHaveBeenCalledTimes(1)
-    await act(async () => screen!.update(React.createElement(Probe, { tab: 'history' })))
+    await act(async () => screen!.rerender(React.createElement(Probe, { tab: 'history' })))
     expect(latest.transactions.map(row => row.id)).toEqual(['activity'])
     await act(async () => bumpView())
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe))); await settleBackground()
     expect(latest.standings[0].memberId).toBe('standings')
     expect(boundary.read.mock.calls.map(([scope]) => scope.params.tab)).toEqual(['results', 'history', 'history', 'results'])
 })
 
 it('keeps activity rows through a forced refresh and replaces them with the complete reply', async () => {
     boundary.read.mockResolvedValue({ rows: [{ id: 'saved' }] })
-    await act(async () => { screen = create(React.createElement(Probe, { tab: 'history' })) })
+    await act(async () => { screen = render(React.createElement(Probe, { tab: 'history' })) })
     const next = held<{ rows: { id: string }[] }>()
     boundary.read.mockReturnValueOnce(next.promise)
     let refresh!: Promise<void>
@@ -120,7 +121,7 @@ it('does not accept a suspended reply for a former member', async () => {
     const old = held<ReturnType<typeof payload>>()
     boundary.read.mockReturnValueOnce(old.promise).mockResolvedValue(payload('new-member'))
     await mount()
-    await act(async () => screen!.update(React.createElement(Probe, { member: 'next' })))
+    await act(async () => screen!.rerender(React.createElement(Probe, { member: 'next' })))
     await act(async () => old.resolve(payload('old-member')))
     expect(latest.standings[0].memberId).toBe('new-member')
 })
@@ -137,7 +138,7 @@ it('shows the newest server view after a version changes during a suspended read
 
 it('loads current standings for the inline Playoffs tab', async () => {
     boundary.read.mockResolvedValue(payload('projected-team'))
-    await act(async () => { screen = create(React.createElement(Probe, { tab: 'bracket' })) })
+    await act(async () => { screen = render(React.createElement(Probe, { tab: 'bracket' })) })
     expect(latest.standings[0].memberId).toBe('projected-team')
     expect(boundary.read.mock.calls.map(([scope]) => scope.params.tab)).toEqual(['results'])
 })

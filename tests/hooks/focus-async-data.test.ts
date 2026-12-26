@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useFocusAsyncData } from '@/hooks/use-focus-async-data'
 import { announceRejoin } from '@/lib/lifecycle'
@@ -10,7 +11,6 @@ vi.mock('@/lib/navigation', () => ({
     useFocusEffect: (callback: () => void) => { focusCallbacks.push(callback) },
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = <Value,>() => {
     let resolve!: (value: Value) => void
@@ -24,8 +24,8 @@ describe('useFocusAsyncData', () => {
         const fetcher = vi.fn().mockReturnValueOnce(read.promise).mockResolvedValue('obsolete queued result')
         let latest!: ReturnType<typeof useFocusAsyncData<string>>
         const Probe = () => { latest = useFocusAsyncData(fetcher, ['owner']); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         let first!: Promise<boolean>, queued!: Promise<boolean>
         await act(async () => { first = latest.refresh(); queued = latest.refresh() })
         const detachedRefresh = latest.refresh
@@ -46,11 +46,11 @@ describe('useFocusAsyncData', () => {
             latest = useFocusAsyncData(() => owner === 'a' ? old.promise : Promise.resolve('current'), [owner], { onLoaded: save })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { owner: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { owner: 'a' })) })
         let oldRead!: Promise<boolean>
         await act(async () => { oldRead = latest.refresh() })
-        await act(async () => { renderer.update(React.createElement(Probe, { owner: 'b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { owner: 'b' })) })
         await act(async () => { await latest.refresh() })
         expect(save.mock.calls).toEqual([['current']])
         await act(async () => { renderer.unmount(); old.resolve('old'); await oldRead })
@@ -63,8 +63,8 @@ describe('useFocusAsyncData', () => {
             .mockReturnValueOnce(reads[1].promise).mockReturnValueOnce(reads[2].promise)
         let latest!: ReturnType<typeof useFocusAsyncData<string>>
         const Probe = () => { latest = useFocusAsyncData(fetcher, ['owner']); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         let first!: Promise<boolean>, queued!: Promise<boolean>, newer!: Promise<boolean>
         await act(async () => {
             first = latest.refresh()
@@ -98,8 +98,8 @@ describe('useFocusAsyncData', () => {
             latest = useFocusAsyncData(fetcher, ['owner-a'], { initialData: ['saved'] })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect(latest.isSnapshot).toBe(true)
         await act(async () => { expect(await latest.refresh()).toBe(false) })
         expect(latest.data).toEqual(['saved'])
@@ -121,12 +121,12 @@ describe('useFocusAsyncData', () => {
             snapshots.push({ resourceKey, data: latest.data, loading: latest.loading })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { resourceKey: 'owner-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { resourceKey: 'owner-a' })) })
         await act(async () => { await latest.refresh() })
         expect(latest.data).toBe('owner-a')
 
-        await act(async () => { renderer.update(React.createElement(Probe, { resourceKey: 'owner-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { resourceKey: 'owner-b' })) })
 
         expect(snapshots.find((snapshot) => snapshot.resourceKey === 'owner-b')).toEqual({
             resourceKey: 'owner-b', data: null, loading: true,
@@ -143,8 +143,8 @@ describe('useFocusAsyncData', () => {
             latest = useFocusAsyncData(fetcher, ['owner'])
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
 
         let initial!: Promise<boolean> | undefined
         let refresh!: Promise<boolean> | undefined
@@ -172,42 +172,37 @@ describe('useFocusAsyncData web reconnect and foreground', () => {
     const dispatch = (target: EventTarget, type: string) => target.dispatchEvent(new Event(type))
 
     it('reacts to online/foreground only while focused: online always refetches, foreground only when stale', async () => {
-        const fakeWindow = new EventTarget()
         let visibility = 'visible'
-        const fakeDocument = Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => visibility })
-        const globals = globalThis as { window?: unknown; document?: unknown }
-        globals.window = fakeWindow
-        globals.document = fakeDocument
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
         const fetcher = vi.fn(async () => 'value')
         const Probe = () => { useFocusAsyncData(fetcher, ['k'], { staleMs: 60_000 }); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
-        await act(async () => { dispatch(fakeWindow, 'online') })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
+        await act(async () => { dispatch(window, 'online') })
         expect(fetcher).toHaveBeenCalledTimes(0)
 
         let blur: (() => void) | void
         await act(async () => { blur = (focusCallbacks.at(-1) as () => (() => void) | void)() })
         expect(fetcher).toHaveBeenCalledTimes(1)
 
-        await act(async () => { dispatch(fakeDocument, 'visibilitychange') })
+        await act(async () => { dispatch(document, 'visibilitychange') })
         expect(fetcher).toHaveBeenCalledTimes(1)
 
-        await act(async () => { dispatch(fakeWindow, 'online') })
+        await act(async () => { dispatch(window, 'online') })
         expect(fetcher).toHaveBeenCalledTimes(2)
 
         visibility = 'hidden'
-        await act(async () => { dispatch(fakeDocument, 'visibilitychange') })
+        await act(async () => { dispatch(document, 'visibilitychange') })
         expect(fetcher).toHaveBeenCalledTimes(2)
 
         await act(async () => { if (typeof blur === 'function') blur() })
-        await act(async () => { dispatch(fakeWindow, 'online') })
+        await act(async () => { dispatch(window, 'online') })
         expect(fetcher).toHaveBeenCalledTimes(2)
 
         await act(async () => { renderer.unmount() })
-        await act(async () => { dispatch(fakeWindow, 'online') })
+        await act(async () => { dispatch(window, 'online') })
         expect(fetcher).toHaveBeenCalledTimes(2)
-        delete globals.window
-        delete globals.document
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
     })
 })
 
@@ -220,8 +215,8 @@ it('reuses a fresh saved age, then forces explicit reads and retries failed refr
         latest = useFocusAsyncData(fetcher, ['owner'], { initialData: 'saved', initialFetchedAt: Date.now() - 1000, staleMs: 300_000, onLoaded: save, onFailed: failed })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     let blur: (() => void) | void
     await act(async () => { blur = (focusCallbacks.at(-1) as () => (() => void) | void)() })
     expect(latest.data).toBe('saved')
@@ -241,9 +236,9 @@ it('reuses a fresh saved age, then forces explicit reads and retries failed refr
 
 it.each([0, Date.now() - 300_001, Date.now() + 300_000])('revalidates a missing, expired or future saved timestamp', async (savedAt) => {
     const fetcher = vi.fn(async () => 'fresh')
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { useFocusAsyncData(fetcher, ['owner'], { initialData: 'saved', initialFetchedAt: savedAt, staleMs: 300_000 }); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { (focusCallbacks.at(-1) as () => void)() })
     expect(fetcher).toHaveBeenCalledOnce()
     await act(async () => { renderer.unmount() })
@@ -254,8 +249,8 @@ it('saves the revision captured before a held read rather than the newer revisio
     let revision = 'before'
     let latest!: ReturnType<typeof useFocusAsyncData<string>>
     const Probe = () => { latest = useFocusAsyncData(() => pending.promise, ['owner'], { cacheRevision: () => revision, onLoaded: save }); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     let read!: Promise<boolean>
     await act(async () => { read = latest.refresh() })
     revision = 'after'
@@ -269,8 +264,8 @@ it('refetches the focused resource after the realtime socket rejoins', async () 
     vi.useFakeTimers()
     const fetcher = vi.fn(async () => 'value')
     const Probe = () => { useFocusAsyncData(fetcher, ['rejoin'], { staleMs: 60_000 }); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { (focusCallbacks.at(-1) as () => void)() })
     expect(fetcher).toHaveBeenCalledOnce()
     announceRejoin()

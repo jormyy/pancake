@@ -1,14 +1,14 @@
+// @vitest-environment happy-dom
 import React, { useRef } from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 
 const state = vi.hoisted(() => ({ focused: true, scrollTo: vi.fn(), scrollToOffset: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => state.focused }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let handlers: ReturnType<typeof useScrollRestoration>
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
     const ref = useRef(flash ? { scrollToOffset: state.scrollToOffset } : { scrollTo: state.scrollTo })
     handlers = useScrollRestoration(scope, ref)
@@ -17,8 +17,8 @@ function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
 const scroll = (offset: number) => handlers.onScroll({ offset })
 const layout = () => handlers.onViewportResize(400)
 const render = async (scope = 'home', flash = false) => act(async () => {
-    if (screen) screen.update(React.createElement(List, { scope, flash }))
-    else screen = create(React.createElement(List, { scope, flash }))
+    if (screen) screen.rerender(React.createElement(List, { scope, flash }))
+    else screen = mount(React.createElement(List, { scope, flash }))
 })
 beforeEach(() => { clearSessionCaches(); vi.clearAllMocks(); state.focused = true })
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })

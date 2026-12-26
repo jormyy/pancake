@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { useQuickAdd } from '@/hooks/use-quick-add'
 import type { PlayerRow } from '@/lib/players'
@@ -17,7 +18,6 @@ vi.mock('@/lib/roster-add-flow', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), showSuccess: vi.fn(), confirmAction: vi.fn() }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = <Value,>() => {
     let resolve!: (value: Value) => void
@@ -38,11 +38,11 @@ describe('useQuickAdd owner identity', () => {
             latest = useQuickAdd({ memberId, leagueId, onChanged: vi.fn(), limits: { rosterSize: 20, irSlots: 2, taxiSlots: 0 } })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { memberId: 'member-a', leagueId: 'league-a' })) })
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleAdd(player); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { memberId: 'member-b', leagueId: 'league-b' })) })
         await act(async () => {
             gate.resolve({ roster: [staleRosterPlayer], ineligible: [staleRosterPlayer] })
             await pending

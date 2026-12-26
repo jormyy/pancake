@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { authSession, inspectFixtureSession } from '../helpers/auth-session'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const auth = vi.hoisted(() => ({
@@ -13,6 +14,7 @@ vi.mock('@/lib/supabase', () => ({
     readStoredAuthState: () => inspectFixtureSession(auth.seeded),
         inspectAuthSession: (value: unknown) => inspectFixtureSession(value),
         supabaseAuthStorageKey: 'sb-auth-fixture-auth-token',
+        localAuthChangeEvent: 'pancake-local-auth-change',
     supabase: {
         auth: {
             getSession: () => new Promise(() => {}),
@@ -41,7 +43,6 @@ import { AuthProvider } from '@/hooks/use-auth'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { getCurrentSeason } from '@/lib/shared/season'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const session = authSession
 const deferred = <Value,>() => {
@@ -51,13 +52,13 @@ const deferred = <Value,>() => {
 }
 
 describe('persistent cache across sign-out', () => {
-    let renderer: ReactTestRenderer
+    let renderer: RenderResult
 
     beforeEach(async () => {
         auth.seeded = session('user-a')
         auth.seasonReads = 0
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, null))
+            renderer = render(React.createElement(AuthProvider, null, null))
         })
     })
 

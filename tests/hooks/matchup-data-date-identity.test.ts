@@ -1,11 +1,11 @@
+// @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload, lineup } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useLineupActions } from '@/hooks/use-lineup-actions'
 import { todayET } from '@/lib/shared/dates'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const writes = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/lineup', async original => ({ ...await original<typeof import('@/lib/lineup')>(), setPlayerSlotMoves: writes }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), showSuccess: vi.fn(), confirmAction: vi.fn() }))

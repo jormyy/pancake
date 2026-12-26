@@ -1,12 +1,12 @@
+// @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { homeHarness, homePayload } from '../helpers/home-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { saveScreenView } from '@/lib/cache/screen-cache'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { todayLeague } from '@/lib/timezone'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = homeHarness()
 const empty = () => ({ ...homePayload(), matchup: null })
 beforeEach(() => { boundary.read.mockResolvedValue(empty()) })

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { TableChangeWatch } from '@/lib/realtime-config'
 
@@ -10,11 +11,10 @@ vi.mock('@/lib/realtime', () => ({
     subscribeToTableChanges: (_name: string, subscription: typeof boundary.subscriptions[number]) => { boundary.subscriptions.push(subscription); return subscription },
     unsubscribeFromTableChanges: boundary.remove, reportRealtimeCleanup: vi.fn(),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let useLeagueChangeStream: typeof import('@/hooks/use-league-change-stream').useLeagueChangeStream
 let state: typeof import('@/lib/league-changes')
 let sessions: typeof import('@/lib/session-cache-registry')
-let renderer: ReactTestRenderer | null
+let renderer: RenderResult | null
 const Probe = ({ league = 'one', user = 'user', validated = true }) => { useLeagueChangeStream(league, user, validated); return null }
 beforeEach(async () => {
     vi.resetModules(); vi.clearAllMocks(); boundary.subscriptions.length = 0
@@ -30,7 +30,7 @@ it('uses one league stream, catches up after each real subscription, and fences 
     sessions.setSessionOwner('user')
     const listen = vi.fn()
     const stop = state.listenForLeagueChanges('one', listen)
-    await act(async () => { renderer = create(React.createElement(Probe, {})) })
+    await act(async () => { renderer = render(React.createElement(Probe, {})) })
     expect(boundary.subscriptions).toHaveLength(1)
     const first = boundary.subscriptions[0]
     await act(async () => { first.onStatus('SUBSCRIBED'); await new Promise(resolve => setTimeout(resolve, 10)) })
@@ -39,7 +39,7 @@ it('uses one league stream, catches up after each real subscription, and fences 
     await act(async () => { first.onStatus('SUBSCRIBED'); await new Promise(resolve => setTimeout(resolve, 10)) })
     expect(listen).toHaveBeenCalledTimes(2)
     expect(state.leagueChangesConnected('one')).toBe(true)
-    await act(async () => { sessions.setSessionOwner('other'); renderer!.update(React.createElement(Probe, { user: 'other', league: 'two' })) })
+    await act(async () => { sessions.setSessionOwner('other'); renderer!.rerender(React.createElement(Probe, { user: 'other', league: 'two' })) })
     first.onStatus('SUBSCRIBED')
     expect(listen).toHaveBeenCalledTimes(2)
     expect(state.leagueChangesConnected('one')).toBe(false)
@@ -50,9 +50,9 @@ it('uses one league stream, catches up after each real subscription, and fences 
 it('does not subscribe for unvalidated membership and drops retained row callbacks after cleanup', async () => {
     const receive = vi.fn()
     const stop = state.listenForLeagueChanges('one', receive)
-    await act(async () => { renderer = create(React.createElement(Probe, { validated: false })) })
+    await act(async () => { renderer = render(React.createElement(Probe, { validated: false })) })
     expect(boundary.subscriptions).toHaveLength(0)
-    await act(async () => { renderer!.update(React.createElement(Probe, { validated: true })) })
+    await act(async () => { renderer!.rerender(React.createElement(Probe, { validated: true })) })
     const subscription = boundary.subscriptions[0]
     const payload = { eventType: 'UPDATE' as const, schema: 'public', table: 'league_change_hints', commit_timestamp: '2026-10-18T12:00:00Z', errors: [], old: {}, new: { league_id: 'one', topic: 'stat', scopes: null, revision: 1 } }
     subscription.watches[0].onChange(payload)
@@ -69,7 +69,7 @@ it('reads a fresh baseline on reconnect while an older baseline is held and reje
         .mockResolvedValue({ data: [{ league_id: 'one', topic: 'inventory', revision: 8, scopes: null, details: null }], error: null })
     const listen = vi.fn()
     const stop = state.listenForLeagueChanges('one', listen)
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     const subscription = boundary.subscriptions[0]
     await act(async () => { subscription.onStatus('SUBSCRIBED'); await new Promise(resolve => setTimeout(resolve, 10)) })
     expect(state.leagueChangesConnected('one')).toBe(false)
@@ -85,7 +85,7 @@ it('reads a fresh baseline on reconnect while an older baseline is held and reje
 it('keeps a failed baseline untrusted and retries it before marking the stream fresh', async () => {
     boundary.baseline.mockResolvedValueOnce({ data: null, error: new Error('unavailable') })
         .mockResolvedValue({ data: [], error: null })
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     const subscription = boundary.subscriptions[0]
     await act(async () => { subscription.onStatus('SUBSCRIBED'); await new Promise(resolve => setTimeout(resolve, 10)) })
     expect(state.leagueChangesConnected('one')).toBe(false)
@@ -96,7 +96,7 @@ it('keeps a failed baseline untrusted and retries it before marking the stream f
 
 it('never certifies a baseline with an unsafe counter', async () => {
     boundary.baseline.mockResolvedValue({ data: [{ league_id: 'one', topic: 'inventory', revision: Number.MAX_SAFE_INTEGER + 1, scopes: null, details: null }], error: null })
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     await act(async () => { boundary.subscriptions[0].onStatus('SUBSCRIBED'); await new Promise(resolve => setTimeout(resolve, 20)) })
     expect(state.leagueChangesConnected('one')).toBe(false)
 })

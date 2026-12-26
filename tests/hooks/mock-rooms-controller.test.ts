@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMockRoomsController } from '@/hooks/use-mock-rooms-controller'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
@@ -20,7 +21,6 @@ vi.mock('@/lib/mockDraftRooms', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = <Value,>() => {
     let resolve!: (value: Value) => void
@@ -50,11 +50,11 @@ describe('mock room action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { owner: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { owner: 'a' })) })
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleStartMockRoom(room); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { owner: 'b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { owner: 'b' })) })
         await act(async () => { start.resolve({ id: 'draft-a' }); await pending })
 
         expect(openA).not.toHaveBeenCalled()
@@ -77,8 +77,8 @@ describe('mock room action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleStartMockRoom(room); await Promise.resolve() })
         await act(async () => { renderer.unmount() })
@@ -103,15 +103,15 @@ describe('mock room action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { owner: 'a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { owner: 'a' })) })
         let pendingCreate!: Promise<boolean | undefined>
         await act(async () => {
             latest.setRoomName('A room')
             pendingCreate = latest.handleCreateMockRoom()
             await Promise.resolve()
         })
-        await act(async () => { renderer.update(React.createElement(Probe, { owner: 'b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { owner: 'b' })) })
         await act(async () => { latest.setRoomName('B room') })
         await act(async () => { createRequest.resolve(); await pendingCreate })
         expect(latest.roomName).toBe('B room')
@@ -135,9 +135,9 @@ it('owns mock options separately and defaults each room type', async () => {
         latest = useMockRoomsController({ leagueId: 'league', memberId: 'member', refreshRooms: vi.fn(async () => {}), openDraftRoom: vi.fn() })
         return null
     }
-    let screen!: ReactTestRenderer
+    let screen!: RenderResult
     try {
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = render(React.createElement(Probe)) })
         expect(latest.mockDraftTimerSeconds).toBe(60)
         await act(async () => latest.setMockDraftTimerSeconds(90))
         await act(async () => latest.setRoomDraftType('snake'))
@@ -158,12 +158,12 @@ it('does not complete a replacement owner composer after an old room refresh fin
         latest = useMockRoomsController({ leagueId: `league-${owner}`, memberId: `member-${owner}`, refreshRooms: () => refresh.promise, openDraftRoom: vi.fn() })
         return null
     }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     let pending!: ReturnType<typeof latest.handleCreateMockRoom>
     try {
-        await act(async () => { renderer = create(React.createElement(Probe, { owner: 'a' })) })
+        await act(async () => { renderer = render(React.createElement(Probe, { owner: 'a' })) })
         await act(async () => { pending = latest.handleCreateMockRoom(); await Promise.resolve() })
-        await act(async () => renderer.update(React.createElement(Probe, { owner: 'b' })))
+        await act(async () => renderer.rerender(React.createElement(Probe, { owner: 'b' })))
         await act(async () => latest.setRoomName('Replacement draft'))
         let completed: boolean | undefined
         await act(async () => { refresh.resolve(); completed = await pending })

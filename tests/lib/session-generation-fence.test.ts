@@ -1,6 +1,7 @@
+// @vitest-environment happy-dom
 import { authSession, inspectFixtureSession } from '../helpers/auth-session'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const net = vi.hoisted(() => ({
@@ -33,6 +34,7 @@ vi.mock('@/lib/supabase', async () => {
         readStoredAuthState: () => inspectFixtureSession(net.seeded),
         inspectAuthSession: (value: unknown) => inspectFixtureSession(value),
         supabaseAuthStorageKey: 'sb-auth-fixture-auth-token',
+        localAuthChangeEvent: 'pancake-local-auth-change',
         supabase: {
             auth: {
                 getSession: () => new Promise(() => {}),
@@ -53,7 +55,6 @@ import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cach
 import { getCurrentSeason } from '@/lib/shared/season'
 import { supabase } from '@/lib/supabase'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const session = authSession
 const emit = async (event: string, value: unknown) => { await act(async () => { net.seeded = value; net.callback!(event, value) }) }
@@ -70,14 +71,14 @@ async function cacheRoster(memberId: string) {
 }
 
 describe('session generation fence', () => {
-    let renderer: ReactTestRenderer
+    let renderer: RenderResult
 
     beforeEach(async () => {
         net.seeded = session('user-a')
         net.held.length = 0
         net.rows = { roster_players: [{ id: 'roster-row' }], league_seasons: [{ id: 'season-a', season_year: 2026 }] }
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, null))
+            renderer = render(React.createElement(AuthProvider, null, null))
         })
         await emit('INITIAL_SESSION', session('user-a'))
     })

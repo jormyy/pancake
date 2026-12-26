@@ -33,11 +33,9 @@ beforeEach(() => {
     boundary.online = true; boundary.focused = true; boundary.hidden = false; boundary.version = '1'; boundary.changes = []
     boundary.server = null; boundary.checks.mockClear(); boundary.games.mockReset(); boundary.games.mockResolvedValue({ data: [], error: null })
     boundary.read.mockReset()
-    vi.stubGlobal('navigator', { get onLine() { return boundary.online } })
-    vi.stubGlobal('window', new EventTarget())
-    const page = new EventTarget()
-    Object.defineProperty(page, 'visibilityState', { get: () => boundary.hidden ? 'hidden' : 'visible' })
-    vi.stubGlobal('document', page)
+    // The real DOM stays in place; only connectivity and visibility follow the boundary.
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => boundary.online })
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => boundary.hidden ? 'hidden' : 'visible' })
     vi.stubGlobal('fetch', vi.fn(async (input: string, init?: RequestInit) => {
         const url = new URL(input)
         const args = typeof init?.body === 'string' ? JSON.parse(init.body) as { p_league_id?: string | null; p_member_id?: string | null; p_params?: Record<string, unknown> } : {}

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useLineupActions } from '@/hooks/use-lineup-actions'
 import { planLineupMove } from '@/lib/lineup/movePlan'
@@ -28,7 +29,6 @@ vi.mock('@/lib/alert', () => ({
     showAlert: mocks.showAlert,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 afterEach(() => vi.clearAllMocks())
 
@@ -52,8 +52,8 @@ it.each([
         })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     try {
         await act(async () => { await actions.handleTap({ kind: kind === 'activation' ? 'taxi' : 'bench', index: 0 }) })
         await act(async () => { await actions.handleTap({ kind: 'starter', index: 0 }) })
@@ -81,13 +81,13 @@ it('clears an index selection when the lineup changes and keeps it when unchange
             selectedDate: '2026-07-09', startedTeams: new Set(), reloadLineup: async () => {} })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe, { lineup: first })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe, { lineup: first })) })
     try {
         await act(async () => { await actions.handleTap({ kind: 'starter', index: 0 }) })
-        await act(async () => { renderer.update(React.createElement(Probe, { lineup: first })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { lineup: first })) })
         expect(actions.selected).toEqual({ kind: 'starter', index: 0 })
-        await act(async () => { renderer.update(React.createElement(Probe, { lineup: second })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { lineup: second })) })
         expect(actions.selected).toBeNull()
         await act(async () => { await actions.handleTap({ kind: 'bench', index: 0 }) })
         expect(mocks.plan).not.toHaveBeenCalled()
@@ -109,8 +109,8 @@ it('saves a manual move only for the selected future day', async () => {
         })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     try {
         await act(async () => { await actions.handleTap({ kind: 'bench', index: 0 }) })
         await act(async () => { await actions.handleTap({ kind: 'starter', index: 0 }) })

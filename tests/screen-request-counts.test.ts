@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearScreenViews } from '@/lib/cache/screen-cache'
 import { useScreenView } from '@/hooks/use-screen-view'
@@ -23,7 +24,6 @@ vi.mock('@/hooks/use-browser-read-activity', () => ({ useBrowserReadActivity: ()
 vi.mock('@/lib/league-changes', () => ({ listenForLeagueChanges: () => () => {}, deferLeagueRefresh: () => ({ trigger() {}, cancel() {} }), leagueVersionsConnected: () => false }))
 vi.mock('@/lib/rookieDraft', () => ({ subscribeToRookieDraft: () => ({}), unsubscribeFromRookieDraft: () => Promise.resolve(), processExpiredSnakePick: vi.fn(), makeSnakePick: vi.fn(), commissionerSnakePick: vi.fn(), activateRookieDraftLeague: vi.fn() }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const context = { leagueId: 'league', memberId: 'member', seasonId: 'season', seasonYear: 2027, today: '2026-10-27', version: '1', weekNumber: 1 }
 const rpcName = (screen: string) => `view_${screen.replace(/-/g, '_')}`
 const payload = { context, draft: { id: 'draft', status: 'paused', leagueId: 'league', leagueSeasonId: 'season', isCurrentSeason: true }, orders: [], nextPick: null, prospects: [], matchup: null, selectedDate: '2026-10-27', weekDays: [], leagueMatchups: [], myLineup: null, oppLineup: null, liveStats: {}, teamMatchups: {}, startedTeams: [], todaysGames: [], announcements: [], forecast: null, transactionState: memberTransactionState({ faabBalance: 100, weeklyAddCount: 0, weeklyAddLimit: 2 }), roster: [], picks: [], claims: [], items: [], trades: [], hasMore: false, nextCursor: null, avgMap: {}, avgStatsMap: {}, ownedMap: {}, waiverClearsAt: {}, waiverIds: [], pendingClaimIds: [], players: [], visibleTotals: [], profile: null, preferences: {}, lines: [], availableSeasons: [2027], averages: null, player: { nba_team: null }, transactions: [], rows: [], standings: [], waiverOrder: [], rooms: [] }
@@ -54,9 +54,9 @@ const cases: [string, string, () => unknown][] = [
 ]
 describe('screen view request budgets', () => {
     it.each(cases)('%s opens with one screen request', async (name, screen, hook) => {
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         const Probe = () => { hook(); return null }
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => {})
         const reads = state.requests.filter(path => path.startsWith('/rest/v1/rpc/view_'))
         expect(reads, name).toEqual([`/rest/v1/rpc/${rpcName(screen)}`])
@@ -65,7 +65,7 @@ describe('screen view request budgets', () => {
         await act(async () => { renderer.unmount() })
         if (name === 'rookie controller') return
         state.requests = []
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         expect(state.requests, `${name} reopens before background refresh`).toEqual([])
         await act(async () => { renderer.unmount() })
     })
@@ -80,8 +80,8 @@ it('returns the Players summary with the first screen response', async () => {
     let latest!: ReturnType<typeof usePlayerSearch>
     const frames: ReturnType<typeof usePlayerSearch>[] = []
     const Probe = () => { latest = usePlayerSearch('league', new Map(), new Set(), 'member', { ownerId: 'account' }); frames.push(latest); return null }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe)) })
     expect(state.requests).toEqual(['/rest/v1/rpc/view_players'])
     expect(latest.support?.transactionState).toMatchObject({ faabBalance: 100, weeklyAddLimit: 2, weeklyAddCount: 0 })
     expect(latest.results.players).toHaveLength(20)

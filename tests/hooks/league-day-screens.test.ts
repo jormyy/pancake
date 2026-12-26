@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDynastyRankings, type DynastyRankingView } from '@/hooks/use-dynasty-rankings'
 
@@ -28,7 +29,6 @@ vi.mock('@/lib/dynasty-decisions', async (importOriginal) => {
 })
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn() } }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const scoringSettings = { points: 1 }
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
@@ -71,8 +71,8 @@ describe('Dynasty Hub order', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await flush() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)); await flush() })
 
         for (const [index, { view }] of publishedViews.entries()) {
             await act(async () => { latest.setView(view); await flush() })

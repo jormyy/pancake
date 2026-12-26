@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
 import { clearScreenViews, saveScreenView, type ScreenScope } from '@/lib/cache/screen-cache'
@@ -9,14 +10,13 @@ const state = vi.hoisted(() => ({ owner: 'account', league: 'league', reads: vi.
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: state.league } }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.owner ? { id: state.owner } : null }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: state.reads, rpc: state.reads } }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 let count = -1
 const frames: number[] = []
 const Probe = () => { count = usePendingTradeCount(); frames.push(count); return null }
 const scope = (changes: Partial<ScreenScope> = {}): ScreenScope => ({ accountId: 'account', leagueId: 'league', memberId: 'member', screen: 'home', ...changes })
 const save = (value: number, changes: Partial<ScreenScope> = {}) => saveScreenView(scope(changes), { context: { pendingIncomingCount: value } }, '1')
-const mount = async () => { await act(async () => { screen = create(React.createElement(Probe)) }) }
+const mount = async () => { await act(async () => { screen = render(React.createElement(Probe)) }) }
 beforeEach(() => { state.owner = 'account'; state.league = 'league'; setSessionOwner('account'); clearScreenViews(); frames.length = 0; vi.clearAllMocks() })
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
@@ -40,7 +40,7 @@ it('uses the current league immediately when the selected league changes', async
     await mount()
     state.league = 'other'
     frames.length = 0
-    await act(async () => screen!.update(React.createElement(Probe)))
+    await act(async () => screen!.rerender(React.createElement(Probe)))
     expect(frames).toEqual([5])
 })
 
@@ -48,7 +48,7 @@ it('never displays another account count after an account switch', async () => {
     save(9)
     await mount()
     state.owner = 'next'
-    await act(async () => { setSessionOwner('next'); screen!.update(React.createElement(Probe)) })
+    await act(async () => { setSessionOwner('next'); screen!.rerender(React.createElement(Probe)) })
     expect(count).toBe(0)
     await act(async () => save(4, { accountId: 'next' }))
     expect(count).toBe(4)

@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useDraftAdminControls } from '@/components/league/draft-room/useDraftAdminControls'
 
@@ -23,7 +24,6 @@ vi.mock('@/lib/draft', () => ({
     stopDraft: mocks.stopDraft,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const deferred = () => {
     let resolve!: () => void
@@ -51,20 +51,20 @@ describe('draft admin action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'draft-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { draftId: 'draft-a' })) })
         await act(async () => { latest.handlePauseDraft() })
         expect(latest.adminBusy).toBe(true)
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         expect(latest.adminBusy).toBe(false)
         await act(async () => { latest.handlePauseDraft() })
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-a' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-a' })) })
         expect(latest.adminBusy).toBe(true)
         await act(async () => { latest.handlePauseDraft() })
         expect(mocks.pauseDraft.mock.calls.map(([id]) => id)).toEqual(['draft-a', 'draft-b'])
         await act(async () => { first.resolve(); await first.promise })
         expect(latest.adminBusy).toBe(false)
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         expect(latest.adminBusy).toBe(true)
         await act(async () => { second.resolve(); await second.promise })
         expect(latest.adminBusy).toBe(false)
@@ -90,8 +90,8 @@ describe('draft admin action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { latest[handler](); latest[handler](); await Promise.resolve() })
         expect(mocks[mutation]).toHaveBeenCalledTimes(1)
         await act(async () => { pending.resolve(); await pending.promise })
@@ -114,8 +114,8 @@ describe('draft admin action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe)) })
         await act(async () => { latest.handlePauseDraft(); latest.handleResetDraft(); await Promise.resolve() })
         expect(mocks.pauseDraft).toHaveBeenCalledTimes(1)
         expect(mocks.resetDraft).not.toHaveBeenCalled()
@@ -138,10 +138,10 @@ describe('draft admin action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'draft-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { draftId: 'draft-a' })) })
         await act(async () => { latest.handleResetDraft() })
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         await act(async () => { confirm(); await Promise.resolve() })
 
         expect(mocks.resetDraft).not.toHaveBeenCalled()
@@ -165,11 +165,11 @@ describe('draft admin action ownership', () => {
             })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'draft-a' })) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(Probe, { draftId: 'draft-a' })) })
         await act(async () => { latest.handleStopDraft(); confirm(); await Promise.resolve() })
         expect(mocks.stopDraft).toHaveBeenCalledWith('draft-a')
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         await act(async () => { stop.resolve(); await stop.promise })
 
         expect(refresh).not.toHaveBeenCalled()
@@ -190,12 +190,12 @@ it('rechecks activity and the captured owner after a confirmation closes', async
         })
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe, { canAct: oldOwner })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(Probe, { canAct: oldOwner })) })
     await act(async () => { latest.handleResetDraft() })
     const confirm = mocks.confirmAction.mock.calls.at(-1)![2] as () => void
     allowed = false
-    await act(async () => { renderer.update(React.createElement(Probe, { canAct: () => true })); confirm() })
+    await act(async () => { renderer.rerender(React.createElement(Probe, { canAct: () => true })); confirm() })
     expect(mocks.resetDraft).not.toHaveBeenCalled()
     await act(async () => { latest.handleResetDraft() })
     await act(async () => { (mocks.confirmAction.mock.calls.at(-1)![2] as () => void)() })

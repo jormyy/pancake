@@ -1,9 +1,9 @@
+// @vitest-environment happy-dom
 import { boundary, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { expect, it } from 'vitest'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = playerHarness()
 it('reads the current projection after suspension before the old view settles', async () => {
     const old = held<ReturnType<typeof playerPayload>>()

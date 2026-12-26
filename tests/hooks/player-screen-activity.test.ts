@@ -1,10 +1,10 @@
+// @vitest-environment happy-dom
 import { boundary, bumpView, held } from '../helpers/screen-view-boundary'
 import { playerHarness, playerPayload } from '../helpers/player-view-fixture'
-import { act } from 'react-test-renderer'
+import { act } from '@testing-library/react'
 import { beforeEach, expect, it } from 'vitest'
 import { currentSeasonYear } from '@/lib/shared/season'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const h = playerHarness()
 beforeEach(() => { boundary.read.mockImplementation(async scope => playerPayload(String(scope.params.playerId))) })
 it.each(['hidden', 'offline', 'inactive'] as const)('defers %s cards and catches up only the current player', async mode => {
