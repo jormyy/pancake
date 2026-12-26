@@ -96,9 +96,9 @@ const trades: CompletedTradeHistory[] = [
 
 let screen: RenderResult | undefined
 const host = (type: string) => type as React.ElementType
-const text = () => textHosts(screen!.baseElement).map(node => node.children.join('')).join('\n')
+const text = () => textHosts(screen!.baseElement).map(node => (node.textContent ?? '')).join('\n')
 const managerRows = () => elements(screen!.baseElement).filter(node => node.getAttribute('role') === 'listitem' && String(labelOf(node) ?? '').includes('all seasons'))
-const managerCells = () => managerRows().map(row => textHosts(row).map(node => node.children.join('')))
+const managerCells = () => managerRows().map(row => textHosts(row).map(node => (node.textContent ?? '')))
 
 beforeEach(() => {
     mocks.refresh.mockClear()
@@ -247,7 +247,7 @@ describe('League History', () => {
         await act(async () => { screen = render(React.createElement(LeagueHistory, { seasons, trades: savedTrades, tradeCounts: savedCounts })) })
         await act(async () => fireEvent.change(screen!.baseElement.findByType(host('SegmentedControl')), { target: { value: 'trades' } }))
         expect(elements(screen!.baseElement).filter(node => node.getAttribute('aria-label') === 'Trade season')).toHaveLength(0)
-        expect(elements(screen!.baseElement.findByType(host('ListHeader'))).filter(node => node.type === host('span')).map(node => node.children.join(''))).toEqual(['Manager', 'All seasons'])
+        expect(elements(screen!.baseElement.findByType(host('ListHeader'))).filter(node => node.type === host('span')).map(node => (node.textContent ?? ''))).toEqual(['Manager', 'All seasons'])
         expect(managerCells()).toEqual([
             ['Champion team', '3'],
             ['Runner-up team', '2'],

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
-import { elements } from '@/tests/helpers/dom-tree'
+import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
+import { elements, findByTestId } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import OtherMatchupScreen from '@/components/screens/modals/matchup'
 import { Button } from '@/components/ui/Button'
@@ -71,11 +71,13 @@ it('renders the shared Home components with plain position labels and no lineup 
     const lineup = instanceOf('MatchupLineupView')
     expect(lineup.props.hideSlotCounts).toBe(true)
     expect(lineup.props.autoSetControl).toBeUndefined()
-    const hosts = elements(screen!.baseElement).filter(node => typeof node.tagName === 'STRING')
+    const hosts = elements(screen!.baseElement)
     expect(hosts.filter(node => String(node.getAttribute('aria-label') ?? '').startsWith('Select '))).toEqual([])
     const position = hosts.find(node => node.getAttribute('aria-label') === 'PG slot, Jayson Tatum')!
     expect(position.getAttribute('role')).toBeNull()
-    expect(position.props.onClick).toBeUndefined()
+    // A position is a plain label: pressing it opens nothing.
+    await act(async () => { fireEvent.click(position) })
+    expect([state.push, state.replace].every(fn => fn.mock.calls.length === 0)).toBe(true)
     await act(async () => instanceOf('DaySelector').props.onSelect('2026-10-28'))
     expect(state.setDate).toHaveBeenCalledWith('2026-10-28')
 })
@@ -89,8 +91,9 @@ it('opens another matchup from the shared strip below the lineup', async () => {
     expect(strip.props.matchups).toEqual(payload().leagueMatchups)
     expect(strip.props.currentMatchupId).toBe('other')
     expect(elements(screen!.baseElement).filter(node => node.getAttribute('aria-current') === 'true')).toHaveLength(1)
-    const content = strip.parentElement!
-    expect(content.children.at(-1)).toBe(strip)
+    // The strip comes last on the screen, below the lineup.
+    const stripNode = findByTestId(screen!.baseElement, 'other-matchups')
+    expect(stripNode.parentElement!.lastElementChild).toBe(stripNode)
     await act(async () => strip.props.onOpen('next-matchup'))
     expect(state.replace).toHaveBeenCalledExactlyOnceWith({ pathname: '/(modals)/matchup', params: { matchupId: 'next-matchup', date: '2026-10-27' } })
 })

@@ -341,7 +341,7 @@ it('previews a tapped player, links to the profile, and points to the scoring sh
 
 it('shows the matchup and lineup immediately without daily cards or a toggle', async () => {
     await mount(false)
-    const types = elements(screen.baseElement).filter(node => typeof node.tagName === 'STRING').map(node => String(node.type))
+    const types = elements(screen.baseElement).map(node => String(node.type))
     expect(types).toContain('ScoreCard')
     expect(types).not.toContain('InlineLineupEditor')
     expect(types).not.toContain('DailyWaivers')

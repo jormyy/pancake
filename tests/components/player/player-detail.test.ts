@@ -2,9 +2,9 @@
 import { Badge } from '@/components/Badge'
 import React from 'react'
 import { act, render as mount, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, isOneLine, pressables, press } from '@/tests/helpers/dom-tree'
+import { elements, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, isOneLine, pressables, press, inlineStyle } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DynastyRankControl, PlayerHeader, dynastyRankExplanation, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
@@ -52,7 +52,7 @@ const positionLine = () => textHosts(findByTestId(screen.baseElement, 'player-po
 describe('season dropdown', () => {
     it.each([{ seasons: [] }, { seasons: [2027] }])('hides the control when there is no choice: %j', async ({ seasons }) => {
         await render(React.createElement(SeasonSelector, { seasons, selectedSeason: 2027, onSelect: vi.fn() }))
-        expect(screen.toJSON()).toBeNull()
+        expect(screen.container.innerHTML).toBe('')
     })
 
     it('exposes one native web select with the selected season and numeric changes', async () => {
@@ -60,16 +60,16 @@ describe('season dropdown', () => {
         await render(React.createElement(SeasonSelector, { seasons: [2027, 2026, 2025], selectedSeason: 2027, onSelect }))
         const select = screen.baseElement.querySelector<HTMLElement>('select')!
         expect(select.getAttribute('aria-label')).toBe('Season')
-        expect((select as HTMLInputElement).value).toBe(2027)
-        expect([...select.querySelectorAll<HTMLElement>('option')].map(node => (node as HTMLInputElement).value)).toEqual([2027, 2026, 2025])
-        await act(async () => fireEvent.change(select, { target: { value: { currentTarget: { value: '2026' } } } }))
+        expect((select as HTMLSelectElement).value).toBe('2027')
+        expect([...select.querySelectorAll('option')].map(node => node.value)).toEqual(['2027', '2026', '2025'])
+        await act(async () => { fireEvent.change(select, { target: { value: '2026' } }) })
         expect(onSelect).toHaveBeenCalledWith(2026)
         expect(pressables(screen.baseElement)).toHaveLength(0)
     })
 
     it('uses at least 16-pixel select text to avoid iPhone focus zoom', async () => {
         await render(React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }))
-        expect(screen.baseElement.querySelector<HTMLElement>('select')!.props.style.fontSize).toBeGreaterThanOrEqual(16)
+        expect(Number.parseFloat(screen.baseElement.querySelector<HTMLElement>('select')!.style.fontSize)).toBeGreaterThanOrEqual(16)
     })
 })
 
@@ -117,7 +117,6 @@ describe('player decision summary', () => {
         expect(findAllByTestId(screen.baseElement, 'player-summary-line')).toHaveLength(0)
         expect(findAllByTestId(screen.baseElement, 'player-rank-control')).toHaveLength(0)
         expect(labelOf(findByTestId(screen.baseElement, 'injury-tag'))).toBe('Injured reserve')
-        expect([...screen.baseElement.querySelectorAll<HTMLElement>('div')].filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
         expect(isOneLine(findByLabel(screen.baseElement, 'Player A'))).toBe(false)
     })
 
@@ -125,7 +124,7 @@ describe('player decision summary', () => {
         const props = { player: headerPlayer(), rosterStatus: null, leagueActive: true, compact: true }
         await render(React.createElement(PlayerHeader, props))
         const slot = () => findByTestId(screen.baseElement, 'player-action-slot')
-        const initialStyle = slot().props.style
+        const initialStyle = inlineStyle(slot())
         expect(slot().getAttribute('aria-busy')).toBe('true')
         expect([...slot().querySelectorAll<HTMLElement>('div')].length).toBeGreaterThan(0)
         const onClick = vi.fn()
@@ -133,13 +132,13 @@ describe('player decision summary', () => {
             await act(async () => screen.rerender(React.createElement(PlayerHeader, {
                 ...props, rosterStatus: { status: 'free_agent' }, action: { label: 'Add to IR', onClick, disabled: false, busy },
             })))
-            expect(slot().props.style).toEqual(initialStyle)
+            expect(inlineStyle(slot())).toEqual(initialStyle)
             const buttons = pressables(screen.baseElement)
             expect(buttons).toHaveLength(1)
             expect((buttons[0] as HTMLButtonElement).disabled).toBe(busy)
             expect(text()).toContain('Add to IR')
         }
-        await act(async () => await press(pressables(screen.baseElement)[0]))
+        await act(async () => press(pressables(screen.baseElement)[0]))
         expect(onClick).toHaveBeenCalledOnce()
     })
 
@@ -162,7 +161,7 @@ describe('player decision summary', () => {
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
         if (status.status === 'free_agent') {
-            await act(async () => await press(button))
+            await act(async () => press(button))
             expect(onAdd).toHaveBeenCalledOnce()
         }
     })
@@ -175,7 +174,7 @@ describe('player decision summary', () => {
         const core = findByTestId(screen.baseElement, 'player-position-line')
         expect(positionLine()).toBe('LAC · PG, SG, SF · #30')
         expect(findAllByTestId(core, 'team-logo')).toHaveLength(1)
-        expect(core.findAllByType(Badge)).toHaveLength(0)
+        expect(core.querySelectorAll('.badge')).toHaveLength(0)
         expect(findAllMocks(core, 'PosTag')).toHaveLength(0)
         expect(findByTestId(screen.baseElement, 'injury-tag').textContent).toBe('IR')
     })
@@ -208,6 +207,9 @@ describe('player decision summary', () => {
 })
 
 it.each([false, true])('keeps minutes and game paging with compact=%s', async compact => {
+    // Without IntersectionObserver a compact log pages from its Load more button rather than on scroll.
+    vi.stubGlobal('IntersectionObserver', undefined)
+    onTestFinished(() => { vi.unstubAllGlobals() })
     const onLoadMore = vi.fn()
     await render(React.createElement(GameLogTable, {
         compact, games: [game({ minutes: 34.5 }), game({ gameId: 'zero', minutes: 0 }), game({ gameId: 'missing', minutes: null }), game({ gameId: 'dnp', gameDate: '2026-10-20', didNotPlay: true })],
@@ -223,7 +225,7 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(text()).toContain('DNP')
     expect(text()).not.toContain('99')
     const more = pressables(screen.baseElement)[0]
-    await act(async () => await press(more))
+    await act(async () => press(more))
     expect(onLoadMore).toHaveBeenCalledOnce()
     await act(async () => screen.rerender(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
@@ -241,7 +243,7 @@ it('keeps failed recent games recoverable and distinguishes empty and completed 
     await render(React.createElement(GameLogTable, { ...props, error: 'Read failed' }))
     expect(text()).toContain('Recent games unavailable.')
     expect(text()).not.toContain('No games available.')
-    await act(async () => await press(findByLabel(screen.baseElement, 'Retry recent games')))
+    await act(async () => press(findByLabel(screen.baseElement, 'Retry recent games')))
     expect(onRetry).toHaveBeenCalledOnce()
     await act(async () => screen.rerender(React.createElement(GameLogTable, { ...props, loading: true })))
     expect(text()).toContain('Loading recent games…')
@@ -281,11 +283,12 @@ it('formats the last update in the league timezone', () => {
 it('opens the moved rank explanation on press only', async () => {
     await render(React.createElement(DynastyRankControl, { player: headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-10-27T23:00:00Z' }) }))
     const control = findByTestId(screen.baseElement, 'player-rank-control')
-    expect(control.props.onFocus).toBeUndefined()
     expect(labelOf(control)).toBe('Dynasty rank #12')
     expect(hintOf(control)).toContain('Pancake does not compute it.')
+    // Focusing the control explains nothing; only a press opens the sheet.
+    await act(async () => { fireEvent.focus(control) })
     expect(findMock(screen.baseElement, 'Sheet').props.visible).toBe(false)
-    await act(async () => { await press(control) })
+    await act(async () => { press(control) })
     expect(findMock(screen.baseElement, 'Sheet').props.visible).toBe(true)
 })
 

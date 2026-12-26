@@ -1,19 +1,12 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { act, render as mount, type RenderResult, fireEvent } from '@testing-library/react'
 import { mockHost } from '@/tests/helpers/mock-host'
 import { elements, labelOf, textHosts, pressables, press } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { PlayerCompareSection } from '@/components/players/PlayerCompareSection'
 import type { PlayerRow } from '@/lib/players'
 import { playerRow } from '../helpers/fixtures'
-import { TextField } from '@/components/ui/TextField'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
-vi.mock('@/components/ui/TextField', async importOriginal => {
-    const original = await importOriginal<typeof import('@/components/ui/TextField')>()
-    const { spyComponent } = await import('@/tests/helpers/component-spy')
-    return { ...original, TextField: spyComponent('TextField', original.TextField) }
-})
 
 const state = vi.hoisted(() => ({
     params: {} as { a?: string; b?: string },
@@ -99,46 +92,44 @@ let screen: RenderResult | undefined
 
 // The picker measures its list against the scroller; these stand in for the browser's layout.
 const geometry = { contentY: 260, cardY: 0, listY: 120, listHeight: 0, offset: 0, viewport: 844 }
-const createNodeMock = (element: React.ReactElement) => {
-    const props = element.props as { className?: string; 'data-testid'?: string }
-    if (props['data-testid'] === 'compare-picker-list') return {
-        get offsetHeight() { return geometry.listHeight },
-        getBoundingClientRect: () => ({ bottom: geometry.contentY + geometry.cardY + geometry.listY + geometry.listHeight - geometry.offset }),
-    }
-    if (String(props.className ?? '').split(' ').includes('screen')) return {
-        get clientHeight() { return geometry.viewport },
-        getBoundingClientRect: () => ({ top: 0 }),
-    }
-    return { focus() {} }
+// Elements report this geometry in place of browser layout.
+const isList = (node: HTMLElement) => node.getAttribute('data-testid') === 'compare-picker-list'
+const isScreen = (node: HTMLElement) => node.classList.contains('screen')
+function stubGeometry() {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) { return isList(this) ? geometry.listHeight : 0 })
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(function (this: HTMLElement) { return isScreen(this) ? geometry.viewport : 0 })
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        if (isList(this)) return { bottom: geometry.contentY + geometry.cardY + geometry.listY + geometry.listHeight - geometry.offset } as DOMRect
+        return { top: 0, bottom: 0 } as DOMRect
+    })
 }
 
 const render = async () => {
     await act(async () => {
         if (screen) screen.rerender(React.createElement(PlayerCompareSection))
-        else screen = mount(React.createElement(PlayerCompareSection), { createNodeMock })
+        else { stubGeometry(); screen = mount(React.createElement(PlayerCompareSection)) }
     })
     return screen!.baseElement
 }
 
-const scroller = (root: HTMLElement) => root.find(node => node.tagName === 'DIV' && String(node.className ?? '').split(' ').includes('screen'))
+const scroller = (root: HTMLElement) => elements(root).find(node => node.tagName === 'DIV' && node.classList.contains('screen'))!
 
 const pickerRows = (root: HTMLElement) =>
     elements(root).filter((node) => String(labelOf(node) ?? '').startsWith('Compare '))
 
-const pickerInput = (root: HTMLElement) =>
-    root.findAllByType(TextField)[0]
+const pickerInput = (root: HTMLElement) => root.querySelector<HTMLInputElement>('input') ?? undefined
 
 const layoutPicker = async (
     root: HTMLElement,
     next: { contentY?: number; cardY?: number; listY?: number; listHeight: number },
 ) => {
     Object.assign(geometry, { contentY: next.contentY ?? 260, cardY: next.cardY ?? 0, listY: next.listY ?? 120, listHeight: next.listHeight })
-    await act(async () => { scroller(root).props.onScroll() })
+    await act(async () => { fireEvent.scroll(scroller(root)) })
 }
 
 const scrollTo = async (root: HTMLElement, offset: number) => {
     geometry.offset = offset
-    await act(async () => { scroller(root).props.onScroll() })
+    await act(async () => { fireEvent.scroll(scroller(root)) })
 }
 
 beforeEach(() => {
@@ -168,7 +159,7 @@ afterEach(async () => {
 it('renders every match and loads the next page at the end of the rows', async () => {
     let root = await render()
     expect(pickerRows(root)).toHaveLength(20)
-    expect((pickerInput(root) as HTMLInputElement).value).toBe('pl')
+    expect(pickerInput(root)!.value).toBe('pl')
 
     await layoutPicker(root, { listHeight: 880 })
     await scrollTo(root, 0)
@@ -192,7 +183,7 @@ it('renders every match and loads the next page at the end of the rows', async (
     const rows = pickerRows(root)
     expect(rows).toHaveLength(26)
     expect(labelOf(rows.at(-1)!)).toBe('Compare E2E Player026')
-    expect((pickerInput(root) as HTMLInputElement).value).toBe('pl')
+    expect(pickerInput(root)!.value).toBe('pl')
 })
 
 it('pages from the rows in the Change flow, where the comparison table sits below the picker', async () => {

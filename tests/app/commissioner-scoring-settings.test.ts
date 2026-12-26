@@ -1,19 +1,13 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { textHosts } from '@/tests/helpers/dom-tree'
+import { textHosts, findByLabel } from '@/tests/helpers/dom-tree'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CommissionerSettingsScreen from '@/components/screens/modals/commissioner-settings'
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
 import { TextField } from '@/components/ui/TextField'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
-vi.mock('@/components/ui/TextField', async importOriginal => {
-    const original = await importOriginal<typeof import('@/components/ui/TextField')>()
-    const { spyComponent } = await import('@/tests/helpers/component-spy')
-    return { ...original, TextField: spyComponent('TextField', original.TextField) }
-})
 
-const field = (root: HTMLElement, label: string) => root.findAllByType(TextField).find(node => node.getAttribute('aria-label') === label)!
+const field = (root: HTMLElement, label: string) => findByLabel(root, label) as HTMLInputElement
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))
 
@@ -50,7 +44,7 @@ describe('commissioner scoring bonus inputs', () => {
         await act(async () => { renderer = render(React.createElement(CommissionerSettingsScreen)) })
         try {
             const input = field(renderer.baseElement, `${label} weight`)
-            expect((input as HTMLInputElement).value).toBe(value)
+            expect(input.value).toBe(value)
             await act(async () => { fireEvent.change(input, { target: { value: changed } }) })
             expect(mocks.updateScoring).toHaveBeenCalledWith(key, changed)
         } finally {
@@ -79,8 +73,8 @@ it('shows the league timezone and explains its clock boundaries', async () => {
     await act(async () => { renderer = render(React.createElement(CommissionerSettingsScreen)) })
     try {
         const input = field(renderer.baseElement, 'League timezone')
-        expect((input as HTMLInputElement).value).toBe('America/Chicago')
-        expect(input.props.readOnly).toBeFalsy()
+        expect(input.value).toBe('America/Chicago')
+        expect(input.readOnly).toBe(false)
         await act(async () => fireEvent.change(input, { target: { value: 'Asia/Tokyo' } }))
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
         const text = textHosts(renderer.baseElement).map(node => node.textContent).join(' ')

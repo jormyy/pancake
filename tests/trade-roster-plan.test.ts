@@ -52,7 +52,7 @@ describe('trade roster plan', () => {
         const taxi = findByLabel(renderer!.baseElement, 'Player A: taxi')
         expect((taxi as HTMLButtonElement).disabled).toBe(true)
         expect(String(taxi.className).split(' ')).toContain('unavailable')
-        await act(async () => await press(taxi))
+        await act(async () => press(taxi))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -82,7 +82,7 @@ describe('trade roster plan', () => {
             avgStatsMap: new Map([['player-a', { avg_minutes_played: 31.5 }]]),
         })) })
         const text = renderer!.baseElement.textContent
-        for (const value of ['"42.0"," FP', '31.5', '"27.0"," FP', '25.1']) expect(text).toContain(value)
+        for (const value of ['42.0 FP', '31.5', '27.0 FP', '25.1']) expect(text).toContain(value)
     })
 
     it('shows drop choices directly and saves the selected drop', async () => {
@@ -90,7 +90,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = render(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [rosterPlayer()], value: emptyPlan, onChange,
         })) })
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Drop Player A at completion')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Drop Player A at completion')))
         expect(onChange).toHaveBeenCalledWith({ ...emptyPlan, dropPlayerIds: ['player-a'], rosterMoves: [] })
         expect(renderer!.baseElement.textContent).not.toContain('requires')
     })
@@ -101,7 +101,7 @@ describe('trade roster plan', () => {
             incoming, roster: [rosterPlayer()], value: { ...emptyPlan, dropPlayerIds: ['player-a'] }, onChange,
         })) })
         expect(a11yState(findByLabel(renderer!.baseElement, 'Drop Player A at completion')).checked).toBe(true)
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Incoming player: ir')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Incoming player: ir')))
         expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: ['incoming'], dropPlayerIds: ['player-a'] })
     })
 
@@ -131,7 +131,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = render(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [], value: emptyPlan, onChange,
         })) })
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Incoming player: active')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Incoming player: active')))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -139,11 +139,11 @@ describe('trade roster plan', () => {
         const onChange = vi.fn()
         const props = { incoming: [{ ...incoming[0], yearsExp: 0, nbaDraftNumber: 1 }], roster: [], value: emptyPlan, onChange }
         await act(async () => { renderer = render(React.createElement(TradeRosterPlanEditor, props)) })
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Incoming player: taxi')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Incoming player: taxi')))
         expect(onChange).toHaveBeenLastCalledWith({ ...emptyPlan, taxiPlayerIds: ['incoming'] })
         const taxiPlan = { ...emptyPlan, taxiPlayerIds: ['incoming'] }
         await act(async () => { renderer!.rerender(React.createElement(TradeRosterPlanEditor, { ...props, value: taxiPlan })) })
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Incoming player: active')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Incoming player: active')))
         expect(onChange).toHaveBeenLastCalledWith(emptyPlan)
     })
 
@@ -204,6 +204,7 @@ it('keeps lock explanations and roster choices outside the player stats target',
     })) })
     const targets = pressables(renderer!.baseElement)
     expect(targets.some(target => labelOf(target) === 'Locked by a pending trade')).toBe(true)
-    for (const target of targets) expect(pressables(target)).toHaveLength(1)
-    expect(targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick ?? targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick).toBeTypeOf('function')
+    // No press target sits inside another.
+    for (const target of targets) expect(pressables(target)).toHaveLength(0)
+    expect(targets.find(target => labelOf(target) === 'Open Player A')?.tagName).toBe('BUTTON')
 })

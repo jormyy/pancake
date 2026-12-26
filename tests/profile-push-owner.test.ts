@@ -179,10 +179,10 @@ it('marks the visible screen frame busy, not the hidden content, while the profi
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
     const content = instanceOf('ScrollArea')
-    expect(content.getAttribute('aria-hidden')).toBe('true')
-    expect(content.getAttribute('aria-busy')).toBeNull()
-    expect(content.parentElement!.getAttribute('aria-busy')).toBe('true')
-    expect(content.parentElement!.getAttribute('aria-hidden')).toBeNull()
+    expect(content.props['aria-hidden']).toBe(true)
+    expect(content.props['aria-busy']).toBeUndefined()
+    expect(content.parentElement!.props['aria-busy']).toBe(true)
+    expect(content.parentElement!.props['aria-hidden']).toBeUndefined()
     auth.ready = true
 })
 
@@ -192,10 +192,10 @@ it('reveals profile content without waiting for device controls on the notificat
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(ProfileScreen)); mounted = renderer })
     const content = () => instanceOf('ScrollArea')
-    expect(content().getAttribute('aria-hidden')).toBe('false')
-    expect(content().parentElement!.getAttribute('aria-busy')).toBe('false')
+    expect(content().props['aria-hidden']).toBe(false)
+    expect(content().parentElement!.props['aria-busy']).toBe(false)
     // pendingContent hides the content and turns off its pointer events until it is ready.
-    expect(content().className).toBeUndefined()
+    expect(content().props.className).toBeUndefined()
     expect(getWebPushStatus).not.toHaveBeenCalled()
     expect(renderer.baseElement.findAllByType(SettingsRow).some(node => node.props.label === 'Notification settings')).toBe(true)
 })

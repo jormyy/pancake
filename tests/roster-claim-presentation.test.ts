@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { navigation } from './helpers/native-component-mocks'
 import React from 'react'
-import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { findAllByTestId, findAllByLabel, findByLabel, press } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RosterClaimItem } from '@/components/roster/RosterItems'
@@ -35,10 +35,10 @@ it('shows the scheduled run without repeated priority or order and preserves cla
     expect(text).toContain('Bid $10')
     expect(text).not.toContain('Order ')
     expect(text).not.toContain('Waiver priority')
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Move Player A claim up')) })
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Move Player A claim down')) })
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Save bid for Player A')) })
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Cancel claim for Player A')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Move Player A claim up')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Move Player A claim down')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Save bid for Player A')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Cancel claim for Player A')) })
     expect(onReorder.mock.calls).toEqual([['claim', 'up'], ['claim', 'down']])
     expect(onEditBid).toHaveBeenCalledWith(claim, 10)
     expect(onCancel).toHaveBeenCalledWith('claim')
@@ -59,12 +59,12 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
     try {
         await act(async () => { renderer = render(React.createElement(RosterClaimItem, { claim, cancellingId: null, waiverMode: 'faab', onCancel: vi.fn(), onReorder: vi.fn(), onEditBid })) })
         expect(isPwaUpdateHeld()).toBe(false)
-        await act(async () => fireEvent.change(instancesOf('TextField').find(node => node.props['aria-label'] === 'Bid for Player A')!, { target: { value: '0010' } }))
+        await act(async () => instancesOf('TextField').find(node => node.props['aria-label'] === 'Bid for Player A')!.props.onChange('0010'))
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Save bid for Player A')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Save bid for Player A')))
         expect((findByLabel(renderer!.baseElement, 'Bid for Player A') as HTMLInputElement).value).toBe('0010')
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => await press(findByLabel(renderer!.baseElement, 'Save bid for Player A')))
+        await act(async () => press(findByLabel(renderer!.baseElement, 'Save bid for Player A')))
         expect((findByLabel(renderer!.baseElement, 'Bid for Player A') as HTMLInputElement).value).toBe('10')
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {
@@ -80,7 +80,7 @@ it('opens the history for a finished claim', async () => {
         claim: { ...claim, status: 'failed_priority' }, cancellingId: null, onCancel: vi.fn(),
         onReorder: vi.fn(), onEditBid: vi.fn(), onTimeline,
     })) })
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'What happened?')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'What happened?')) })
     expect(onTimeline).toHaveBeenCalledOnce()
 })
 
@@ -93,15 +93,15 @@ it('opens the claimed and dropped players from their names without touching clai
     await act(async () => { renderer = render(React.createElement(RosterClaimItem, { claim: dropped, cancellingId: null, waiverMode: 'faab', onCancel, onReorder, onEditBid })) })
     const claimed = findByLabel(renderer!.baseElement, 'View Player A stats')
     expect(findAllByTestId(claimed, 'player-row-avatar')).toHaveLength(1)
-    await act(async () => await press(claimed))
-    await act(async () => await press(findByLabel(renderer!.baseElement, 'View Player B stats')))
+    await act(async () => press(claimed))
+    await act(async () => press(findByLabel(renderer!.baseElement, 'View Player B stats')))
     expect(navigation.push.mock.calls).toEqual([
         [tradePlayerDetailRoute({ playerId: 'player', name: 'Player A', nbaId: null, team: 'BOS', positions: ['PG'], injuryStatus: undefined, yearsExp: undefined, careerGames: undefined })],
         [tradePlayerDetailRoute({ playerId: 'drop', name: 'Player B', nbaId: '456' })],
     ])
     navigation.push.mockClear()
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Cancel claim for Player A')) })
-    await act(async () => { await press(findByLabel(renderer!.baseElement, 'Move Player A claim up')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Cancel claim for Player A')) })
+    await act(async () => { press(findByLabel(renderer!.baseElement, 'Move Player A claim up')) })
     expect(navigation.push).not.toHaveBeenCalled()
     expect(onCancel).toHaveBeenCalledWith('claim')
     expect(onReorder).toHaveBeenCalledWith('claim', 'up')

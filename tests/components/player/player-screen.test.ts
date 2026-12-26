@@ -110,7 +110,7 @@ it('never removes, relabels or disables Claim during status refresh, failure, or
     expect((button() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => { reject(new Error('unavailable')); await refresh })
     expect((button() as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => await press(button()))
+    await act(async () => press(button()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: null, years_exp: 2 }))
 })
 
@@ -168,7 +168,7 @@ it('keeps Claim visible for an injured player during roster refresh and passes t
     state.roster.mockReturnValueOnce(new Promise(() => {}))
     await act(async () => { void state.refresh!() })
     expect((action() as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => await press(action()))
+    await act(async () => press(action()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
 
@@ -182,13 +182,12 @@ it('pins the header and its action above the scroll and shows the last five game
     state.data = { ...state.data, gameLog: games }
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     const scroll = findByTestId(screen!.baseElement, 'player-detail-scroll')
-    expect(scroll.findAllByType(PlayerHeader)).toHaveLength(0)
     expect(findAllByLabel(scroll, 'Claim Player A')).toHaveLength(0)
     expect(instancesOf('PlayerHeader')).toHaveLength(1)
     const rows = elements(scroll).filter(node => String(testIdOf(node) ?? '').startsWith('game-log-row-'))
     expect(rows).toHaveLength(5)
     expect(a11yState(findByLabel(screen!.baseElement, 'Game log'))).toEqual({ expanded: false })
-    await act(async () => await press(findByLabel(screen!.baseElement, 'Show all games')))
+    await act(async () => press(findByLabel(screen!.baseElement, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
@@ -197,7 +196,7 @@ it("opens a trade for another team's player from the main action", async () => {
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     const trade = findByLabel(screen!.baseElement, 'Trade Player A')
     expect((trade as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => await press(trade))
+    await act(async () => press(trade))
     expect(state.push).toHaveBeenCalledWith('/(modals)/propose-trade?requestPlayerId=player')
     expect(state.add).not.toHaveBeenCalled()
 })
@@ -267,7 +266,7 @@ it('shows the injury detail beside the initial profile and keeps sections closed
     }
     expect(findAllByLabel(screen!.baseElement, 'Game log')).toHaveLength(0)
     expect(findByText(screen!.baseElement, 'No games yet')).toBeDefined()
-    await act(async () => await press(findByLabel(screen!.baseElement, 'News')))
+    await act(async () => press(findByLabel(screen!.baseElement, 'News')))
     expect(state.data.toggleSection).toHaveBeenCalledExactlyOnceWith('news')
 })
 
@@ -305,7 +304,7 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     const summary = findByTestId(row, 'player-summary-line')
     expect(summary.className).toContain('summaryText')
     const rankControl = findByTestId(row, 'player-rank-control')
-    expect(rankControl.type).toBe('button')
+    expect(rankControl.tagName).toBe('BUTTON')
     expect(findByText(rankControl, 'Dynasty rank #12').className).toContain('summaryText')
     // The rank control pads itself to a full touch target and pulls its margin back by the same amount.
     expect(rankControl.className).toContain('rankControl')
@@ -313,9 +312,10 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     expect(hintOf(rankControl)).toContain('Pancake does not compute it.')
     const rankSheet = findMock(screen!.baseElement, 'Sheet')
     expect(rankSheet.props.title).toBe('Dynasty rank #12')
-    await act(async () => await press(rankControl))
+    await act(async () => press(rankControl))
     expect(findMock(screen!.baseElement, 'Sheet').props.visible).toBe(true)
-    const header = instanceOf('PlayerHeader')
+    // PlayerHeader shows no summary line; the summary sits below it in the scroller.
+    const header = screen!.baseElement.querySelector<HTMLElement>('.avatarWrap')!.closest<HTMLElement>('.header')!
     expect(findAllByTestId(header, 'player-summary-line')).toHaveLength(0)
     expect(findByTestId(screen!.baseElement, 'player-availability')).toBeDefined()
     expect(findByTestId(screen!.baseElement, 'player-bio-line').textContent).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')

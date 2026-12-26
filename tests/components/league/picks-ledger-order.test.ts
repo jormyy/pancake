@@ -5,16 +5,8 @@ import { act, render, type RenderResult } from '@testing-library/react'
 import { elements, testIdOf, labelOf, findByTestId } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PicksBankList } from '@/components/league/LeaguePicksBank'
-import { ItemSeparator } from '@/components/ItemSeparator'
-import { SectionBand } from '@/components/ui/SectionBand'
 import { storedDraftYear } from '@/lib/picks'
 import { borderWidth, spacing } from '@/constants/tokens'
-import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
-vi.mock('@/components/ItemSeparator', async importOriginal => {
-    const original = await importOriginal<typeof import('@/components/ItemSeparator')>()
-    const { spyComponent } = await import('@/tests/helpers/component-spy')
-    return { ...original, ItemSeparator: spyComponent('ItemSeparator', original.ItemSeparator) }
-})
 
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState') }) })
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
@@ -77,10 +69,10 @@ it('orders a round by its draft order once set, and keeps a pick with no slot af
 })
 
 // Everything the list draws, top to bottom: each row by its year and round, and what is drawn between rows.
-const drawn = () => elements(screen.baseElement).filter(node => node.type === ItemSeparator || node.type === SectionBand
+const drawn = () => elements(screen.baseElement).filter(node => node.classList.contains('separator') || node.classList.contains('band')
     || node.getAttribute('role') === 'listitem' || testIdOf(node) === 'pick-round-divider' || testIdOf(node) === 'pick-year-divider').map(node =>
-    node.type === ItemSeparator ? 'line'
-        : node.type === SectionBand ? `band ${node.props.label}`
+    node.classList.contains('separator') ? 'line'
+        : node.classList.contains('band') ? `band ${node.querySelector('span')?.textContent}`
             : testIdOf(node) === 'pick-round-divider' ? 'round rule'
                 : testIdOf(node) === 'pick-year-divider' ? 'year gap'
                     : String(labelOf(node)).split(' (')[0])
@@ -95,7 +87,7 @@ it('separates years with a gap and rounds with a rule on a phone, each heavier t
         'year gap',
         '2028 Round 1', 'line', '2028 Round 1', 'line', '2028 Round 1',
     ])
-    expect(instancesOf('ItemSeparator')[0].querySelector<HTMLElement>('div')!.className).toContain('separator')
+    expect(screen.baseElement.querySelector<HTMLElement>('.separator')!.className).toContain('separator')
     // The roundDivider class is a strong border tall and the yearDivider class a large space tall (tools/parity/cases/LeagueTables.tsx draws both).
     expect(findByTestId(screen.baseElement, 'pick-round-divider').className).toContain('roundDivider')
     expect(findByTestId(screen.baseElement, 'pick-year-divider').className).toContain('yearDivider')

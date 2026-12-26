@@ -58,8 +58,7 @@ export function a11yState(node: Element): Record<string, unknown> {
     const flag = (name: string) => node.hasAttribute(name) ? node.getAttribute(name) !== 'false' : undefined
     const state: Record<string, unknown> = {
         selected: flag('aria-selected') ?? flag('aria-pressed'),
-        disabled: node.getAttribute('aria-disabled') === 'true' || ('disabled' in node && node.disabled === true) ? true
-            : 'disabled' in node ? false : flag('aria-disabled'),
+        disabled: node.getAttribute('aria-disabled') === 'true' || ('disabled' in node && node.disabled === true) ? true : flag('aria-disabled'),
         expanded: flag('aria-expanded'),
         checked: node.getAttribute('aria-checked') === 'mixed' ? 'mixed' : flag('aria-checked'),
         busy: flag('aria-busy'),

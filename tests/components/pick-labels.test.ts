@@ -143,7 +143,7 @@ describe('slot beside every pick', () => {
         const slots = slotNodes()
         expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj.\u00a01.04)'))
         for (const node of slots) {
-            expect(node.parentElement?.type).toBe('span')
+            expect(node.parentElement?.tagName).toBe('SPAN')
             expect(node.className).toBe('slot')
         }
         expect(spokenLabels()).toEqual(expect.arrayContaining([

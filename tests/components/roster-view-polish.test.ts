@@ -133,7 +133,7 @@ it('keeps the Waivers copy and touch target sizes with the shared view', async (
         expect(target.className).toMatch(/\b(sm|md|lg|inlineTarget)\b/)
         expect(Math.min(controlSize.button.sm.height, controlSize.button.md.height, controlSize.button.lg.height, controlSize.minTouch)).toBeGreaterThanOrEqual(44)
     }
-    expect(targets.find(target => labelOf(target) === 'Find a player to claim').className).toContain('fullWidth')
+    expect(targets.find(target => labelOf(target) === 'Find a player to claim')?.props.className).toContain('fullWidth')
 })
 
 it.each(['cancel', 'edit', 'reorder'])('refreshes the shared Waivers view after %s', async operation => {
@@ -203,7 +203,7 @@ it.each(['start', 'bench', null] as const)('shows the today pin on wide Roster r
             injury_status: null, nba_id: null, nba_draft_number: null, years_exp: 2 },
     }]
     await act(async () => { screen = render(React.createElement(RosterScreen)) })
-    const labels = elements(screen.baseElement).filter(node => typeof node.tagName === 'STRING').map(labelOf)
+    const labels = elements(screen.baseElement).map(labelOf)
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')
     expect(labels.includes('Pinned to bench')).toBe(pin === 'bench')
 })
