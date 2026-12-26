@@ -34,9 +34,10 @@ let screen: ReactTestRenderer
 const render = async () => {
     await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
 }
-const pressables = (label: string) => screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityLabel === label)
-const main = () => screen.root.find(node => node.type === ('View' as React.ElementType) && node.props.role === 'main')
-const mainStyle = () => Object.assign({}, ...[main().props.style].flat(Infinity).filter(Boolean))
+const pressables = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)
+const main = () => screen.root.find(node => node.type === ('div' as React.ElementType) && node.props.role === 'main')
+// contentCompact pads the content below the measured top bar: var(--pancake-mobile-topbar-height, calc(56px + the top inset)).
+const mainClasses = () => String(main().props.className).split(' ')
 
 beforeEach(() => {
     state.pathname = '/'
@@ -55,9 +56,9 @@ it.each([
     state.pathname = pathname
     await render()
     expect(pressables('Open menu')).toHaveLength(1)
-    expect(screen.root.findAll(node => node.props.testID === 'back-header-inset')).toHaveLength(0)
-    expect(mainStyle().paddingTop).toBe('var(--pancake-mobile-topbar-height, calc(56px + env(safe-area-inset-top, 0px)))')
-    expect(screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityRole === 'link')).toHaveLength(5)
+    expect(screen.root.findAll(node => (node.props.testID ?? node.props['data-testid']) === 'back-header-inset')).toHaveLength(0)
+    expect(mainClasses()).toContain('contentCompact')
+    expect(screen.root.findAll(node => node.props.role === 'link')).toHaveLength(5)
 })
 
 it('keeps the top bar on a trade opened from Trades', async () => {
@@ -65,15 +66,15 @@ it('keeps the top bar on a trade opened from Trades', async () => {
     state.params = { tradeId: 'incoming-trade' }
     await render()
     expect(pressables('Open menu')).toHaveLength(1)
-    expect(mainStyle().paddingTop).toContain('--pancake-mobile-topbar-height')
+    expect(mainClasses()).toContain('contentCompact')
 })
 
 it('gives every route the same top padding for the top bar', async () => {
     await render()
-    const tabPadding = mainStyle().paddingTop
+    const tabPadding = main().props.className
     for (const pathname of ['/players', '/player/123', '/league', '/profile']) {
         state.pathname = pathname
         await act(async () => { screen.update(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
-        expect(mainStyle().paddingTop).toBe(tabPadding)
+        expect(main().props.className).toBe(tabPadding)
     }
 })

@@ -1,17 +1,18 @@
 import MaterialIcons from '@/components/ui/MaterialIcons'
 import { Outlet } from 'react-router'
-import { ComponentProps, startTransition, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
-import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { ComponentProps, startTransition, type MouseEvent, type PropsWithChildren, useCallback, useEffect, useRef, useState } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { createPortal } from 'react-dom'
 import { Link, useGlobalSearchParams, usePathname, useRouter } from '@/lib/navigation'
 import { useLeagueContext } from '@/contexts/league-context'
 import { usePendingTradeCount } from '@/hooks/use-pending-trade-count'
 import { useBootShellHandoff } from '@/hooks/use-boot-shell-handoff'
-import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss } from '@/constants/tokens'
+import { brand, breakpoints, colors, controlSize, spacing, themeVariablesCss, webBackgrounds, webOverlays } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { ScrollArea } from '@/components/ui/ScrollArea'
 import { hasShellBackHeader, SHELL_SECTION_CHILDREN } from '@/constants/navigation'
 import { Sheet } from '@/components/ui/Sheet'
-import { styles } from './webTabShellStyles'
+import styles from './WebTabShell.module.css'
 import pancakeLogo from '@/assets/images/pancake_logo.png'
 
 type IconName = ComponentProps<typeof MaterialIcons>['name']
@@ -61,7 +62,11 @@ const PAGE_TITLES: { prefix: string; label: string }[] = [
     { prefix: '/draft', label: 'Draft Room' },
 ]
 
-const ARIA_CURRENT_PAGE = { 'aria-current': 'page' } as const
+/** Gradients and translucent overlays the theme variables do not carry yet, applied inline. */
+const SIDEBAR_BACKGROUND = { backgroundImage: webBackgrounds.sidebar }
+const ACTIVE_BADGE = { backgroundColor: webOverlays.navBadgeActive }
+// The scroller fills the sidebar from a zero basis, as its React Native `flex: 1` did.
+const FILL = { flex: 1 }
 
 type TabPress = {
     defaultPrevented?: boolean
@@ -77,7 +82,7 @@ type TabPress = {
 const transitionedPresses = new WeakSet<object>()
 
 function isPlainTabPress(event: unknown) {
-    if (Platform.OS !== 'web' || event == null || typeof event !== 'object') return false
+    if (event == null || typeof event !== 'object') return false
     const press = ((event as TabPress).nativeEvent ?? event) as TabPress
     if (typeof press !== 'object' || press === null) return false
     if (press.defaultPrevented || press.metaKey || press.ctrlKey || press.shiftKey || press.altKey) return false
@@ -90,8 +95,6 @@ function isPlainTabPress(event: unknown) {
     if (press !== outer) press.preventDefault?.()
     return true
 }
-
-type PressableState = { hovered?: boolean; pressed?: boolean }
 
 function tradesNavLabel(label: string, pendingCount: number) {
     if (pendingCount <= 0) return label
@@ -131,21 +134,14 @@ function useDocumentTitle() {
 }
 
 function BrandMark({ compact = false }: { compact?: boolean }) {
-    return (
-        <Image
-            source={{ uri: pancakeLogo }}
-            style={compact ? styles.brandMarkCompact : styles.brandMark}
-            testID={compact ? 'pancake-brand' : undefined}
-            resizeMode="contain"
-        />
-    )
+    return <img src={pancakeLogo} alt="" draggable={false} className={styles.brandMark} data-testid={compact ? 'pancake-brand' : undefined} />
 }
 
 function NavIcon({ name, active = false, size = controlSize.icon.md }: { name: IconName; active?: boolean; size?: number }) {
     return (
-        <View style={styles.navIconFrame} aria-hidden>
+        <div className={styles.navIconFrame} aria-hidden>
             <MaterialIcons name={name} size={size} color={active ? colors.textWhite : brand.onStrong} />
-        </View>
+        </div>
     )
 }
 
@@ -154,10 +150,10 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
     const { height: viewportHeight } = useWindowDimensions()
     const [open, setOpen] = useState(false)
     const [anchor, setAnchor] = useState<{ x: number; y: number; width: number; height: number } | null>(null)
-    const wrapRef = useRef<View>(null)
-    const triggerRef = useRef<View>(null)
-    const activeOptionRef = useRef<View>(null)
-    const menuRef = useRef<ScrollView>(null)
+    const wrapRef = useRef<HTMLDivElement>(null)
+    const triggerRef = useRef<HTMLButtonElement>(null)
+    const activeOptionRef = useRef<HTMLButtonElement>(null)
+    const menuRef = useRef<HTMLDivElement>(null)
     const pathname = usePathname()
     const light = tone === 'light'
     const router = useRouter()
@@ -177,8 +173,8 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
                 event.preventDefault()
                 closeMenu()
             } else if (event.key === 'Tab') {
-                const menu = menuRef.current?.getInnerViewNode() as HTMLElement | null
-                const options = menu?.querySelectorAll<HTMLElement>('[role="button"]')
+                const menu = menuRef.current
+                const options = menu?.querySelectorAll<HTMLElement>('button')
                 if (!options?.length) return
                 const first = options[0]
                 const last = options[options.length - 1]
@@ -201,29 +197,29 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
 
     const toggleMenu = () => {
         if (open) { closeMenu(); return }
-        const node = wrapRef.current as unknown as HTMLElement | null
-        if (!node?.getBoundingClientRect) return
+        const node = wrapRef.current
+        if (!node) return
         const { left, top, width, height } = node.getBoundingClientRect()
         setAnchor({ x: left, y: top, width, height })
         setOpen(true)
     }
-    const nameStyle = [styles.leagueName, light && styles.leagueNameLight]
-    const metaStyle = [styles.leagueMeta, light && styles.leagueMetaLight]
+    const nameClass = light ? styles.leagueNameLight : styles.leagueName
+    const metaClass = light ? styles.leagueMetaLight : styles.leagueMeta
     const chevronColor = light ? colors.textMuted : brand.onMuted
 
     if (!current) {
         const waiting = membershipStatus !== 'empty' && membershipStatus !== 'unavailable'
         return (
-            <View style={[styles.leagueSwitchWrap, light && styles.leagueSwitchWrapLight]}>
-                <View style={[styles.leagueSwitch, light && styles.leagueSwitchLight]} aria-busy={waiting} accessibilityState={{ busy: waiting }}>
-                    <View style={styles.flex1}>
-                        <Text style={nameStyle} numberOfLines={1} ellipsizeMode="clip" aria-hidden={waiting}>{waiting ? '\u00a0' : membershipStatus === 'empty' ? 'No league' : 'League unavailable'}</Text>
+            <div className={light ? styles.leagueSwitchWrapLight : styles.leagueSwitchWrap}>
+                <div className={light ? styles.leagueSwitchLight : styles.leagueSwitch} aria-busy={waiting}>
+                    <div className={styles.flex1}>
+                        <span className={cx(nameClass, styles.clip)} aria-hidden={waiting}>{waiting ? '\u00a0' : membershipStatus === 'empty' ? 'No league' : 'League unavailable'}</span>
                         {light ? null : (
-                            <Text style={metaStyle} numberOfLines={1} ellipsizeMode="clip" aria-hidden={waiting}>{waiting ? '\u00a0' : membershipStatus === 'empty' ? 'Create or join from League' : 'Waiting for league access'}</Text>
+                            <span className={cx(metaClass, styles.clip)} aria-hidden={waiting}>{waiting ? '\u00a0' : membershipStatus === 'empty' ? 'Create or join from League' : 'Waiting for league access'}</span>
                         )}
-                    </View>
-                </View>
-            </View>
+                    </div>
+                </div>
+            </div>
         )
     }
 
@@ -231,156 +227,127 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
     const currentTeamName = current.team_name ?? 'Team'
 
     return (
-        <View ref={wrapRef} style={[styles.leagueSwitchWrap, light && styles.leagueSwitchWrapLight]}>
-            <Pressable
+        <div ref={wrapRef} className={light ? styles.leagueSwitchWrapLight : styles.leagueSwitchWrap}>
+            <button
                 ref={triggerRef}
-                onPress={toggleMenu}
-                style={({ hovered, pressed }: PressableState) => [
-                    styles.leagueSwitch,
-                    light && styles.leagueSwitchLight,
-                    hovered && (light ? styles.leagueSwitchLightHover : styles.leagueSwitchHover),
-                    pressed && styles.pressed,
-                ]}
-                accessibilityRole="button"
-                accessibilityLabel="Switch league"
+                type="button"
+                onClick={toggleMenu}
+                className={light ? styles.leagueSwitchButtonLight : styles.leagueSwitchButton}
+                aria-label="Switch league"
                 aria-expanded={open}
             >
-                <View style={styles.flex1}>
-                    <Text style={nameStyle} numberOfLines={1} ellipsizeMode="tail">{currentLeagueName}</Text>
+                <div className={styles.flex1}>
+                    <span className={nameClass}>{currentLeagueName}</span>
                     {light ? null : (
-                        <Text style={metaStyle} numberOfLines={1} ellipsizeMode="tail">{currentTeamName}</Text>
+                        <span className={metaClass}>{currentTeamName}</span>
                     )}
-                </View>
+                </div>
                 <MaterialIcons name={open ? 'expand-less' : 'expand-more'} size={controlSize.icon.md} color={chevronColor} />
-            </Pressable>
+            </button>
 
             {open && anchor && typeof document !== 'undefined' ? createPortal(
-                <View style={styles.leagueMenuLayer}>
-                <Pressable style={StyleSheet.absoluteFill} onPress={closeMenu} accessibilityLabel="Close league menu" />
-                <ScrollView
-                    ref={menuRef}
-                    contentContainerStyle={{ padding: spacing.sm }}
-                    style={[
-                        styles.leagueMenu,
-
-                        {
-                            top: anchor.y + anchor.height + spacing.xs,
-                            left: anchor.x,
-                            width: anchor.width,
-                            maxHeight: Math.max(0, viewportHeight - anchor.y - anchor.height - spacing.xs - spacing.sm),
-                        },
-                    ]}
+                <div className={styles.leagueMenuLayer}>
+                <button type="button" className={styles.leagueMenuBackdrop} onClick={closeMenu} aria-label="Close league menu" />
+                <div
+                    className={styles.leagueMenu}
+                    style={{
+                        top: anchor.y + anchor.height + spacing.xs,
+                        left: anchor.x,
+                        width: anchor.width,
+                        maxHeight: Math.max(0, viewportHeight - anchor.y - anchor.height - spacing.xs - spacing.sm),
+                    }}
                 >
+                    <div ref={menuRef} className={styles.leagueMenuContent}>
                     {memberships.map((membership) => {
                         const active = membership.id === current.id
                         return (
-                            <Pressable
+                            <button
                                 key={membership.id}
                                 ref={active ? activeOptionRef : undefined}
-                                onPress={() => {
+                                type="button"
+                                onClick={() => {
                                     setCurrent(membership)
                                     closeMenu()
                                 }}
-                                accessibilityRole="button"
-                                accessibilityLabel={`Switch to ${membership.leagues?.name ?? 'League'}`}
-                                accessibilityState={{ selected: active }}
-                                style={({ hovered, pressed }: PressableState) => [
-                                    styles.leagueMenuItem,
-                                    active && styles.leagueMenuItemActive,
-                                    hovered && styles.leagueMenuItemHover,
-                                    pressed && styles.pressed,
-                                ]}
+                                aria-label={`Switch to ${membership.leagues?.name ?? 'League'}`}
+                                aria-selected={active}
+                                className={active ? styles.leagueMenuItemActive : styles.leagueMenuItemHoverable}
                             >
-                                <View style={styles.flex1}>
-                                    <Text style={styles.leagueMenuName} numberOfLines={1} ellipsizeMode="tail">{membership.leagues?.name ?? 'League'}</Text>
-                                    <Text style={styles.leagueMenuMeta} numberOfLines={1} ellipsizeMode="tail">{membership.team_name ?? 'Team'}</Text>
-                                </View>
+                                <div className={styles.flex1}>
+                                    <span className={styles.leagueMenuName}>{membership.leagues?.name ?? 'League'}</span>
+                                    <span className={styles.leagueMenuMeta}>{membership.team_name ?? 'Team'}</span>
+                                </div>
                                 {active ? <MaterialIcons name="check" size={controlSize.icon.sm} color={colors.primary} /> : null}
-                            </Pressable>
+                            </button>
                         )
                     })}
-                    <Pressable style={styles.leagueMenuItem} accessibilityRole="button" accessibilityLabel="Join or create a league"
-                        onPress={() => { closeMenu(); setJoining(true) }}>
+                    <button type="button" className={styles.leagueMenuItem} aria-label="Join or create a league"
+                        onClick={() => { closeMenu(); setJoining(true) }}>
                         <MaterialIcons name="add" size={controlSize.icon.sm} color={colors.primary} />
-                        <Text style={[styles.leagueMenuName, styles.flex1]}>Join or create a league</Text>
-                    </Pressable>
-                </ScrollView>
-                </View>,
+                        <span className={styles.leagueMenuNameFill}>Join or create a league</span>
+                    </button>
+                    </div>
+                </div>
+                </div>,
                 document.body,
             ) : null}
             <Sheet visible={joining} accessibilityLabel="Join or create a league" onClose={() => setJoining(false)}>
-                <Pressable style={styles.leagueMenuItem} accessibilityRole="button" accessibilityLabel="Join with Invite Code"
-                    onPress={() => { setJoining(false); router.push('/(modals)/join-league') }}>
-                    <Text style={styles.leagueMenuName}>Join with Invite Code</Text>
-                </Pressable>
-                <Pressable style={styles.leagueMenuItem} accessibilityRole="button" accessibilityLabel="Create a League"
-                    onPress={() => { setJoining(false); router.push('/(modals)/create-league') }}>
-                    <Text style={styles.leagueMenuName}>Create a League</Text>
-                </Pressable>
+                <button type="button" className={styles.leagueMenuItem} aria-label="Join with Invite Code"
+                    onClick={() => { setJoining(false); router.push('/(modals)/join-league') }}>
+                    <span className={styles.leagueMenuNameWrap}>Join with Invite Code</span>
+                </button>
+                <button type="button" className={styles.leagueMenuItem} aria-label="Create a League"
+                    onClick={() => { setJoining(false); router.push('/(modals)/create-league') }}>
+                    <span className={styles.leagueMenuNameWrap}>Create a League</span>
+                </button>
             </Sheet>
-        </View>
+        </div>
     )
+}
+
+/** The anchor Link clones for a sidebar item, taking its href and press handler. */
+function NavAnchor({ href, onPress, ...props }: { href?: string; onPress?: (event: MouseEvent<HTMLAnchorElement>) => void } & Omit<ComponentProps<'a'>, 'href' | 'onClick'>) {
+    return <a href={href} onClick={onPress} {...props} />
 }
 
 function SidebarNavButton({
     label,
     icon,
     active,
-    onPress,
     href,
-    disabled = false,
-    loading = false,
     badge,
     accessibilityLabel,
 }: {
     label: string
     icon: IconName
     active?: boolean
-    onPress?: () => void
-    href?: ComponentProps<typeof Link>['href']
-    disabled?: boolean
-    loading?: boolean
+    href: ComponentProps<typeof Link>['href']
     badge?: number
     accessibilityLabel?: string
 }) {
-
-    const [hovered, setHovered] = useState(false)
-    const [pressed, setPressed] = useState(false)
     const router = useRouter()
     const onLinkPress = (event: unknown) => {
-        if (!href || !isPlainTabPress(event)) return
+        if (!isPlainTabPress(event)) return
         startTransition(() => router.dismissTo(href))
     }
-    const button = (
-        <Pressable
-            onPress={onPress}
-            onHoverIn={() => setHovered(true)}
-            onHoverOut={() => setHovered(false)}
-            onPressIn={() => setPressed(true)}
-            onPressOut={() => setPressed(false)}
-            disabled={disabled || loading}
-            style={StyleSheet.flatten([
-                styles.sideNavItem,
-                active && styles.sideNavItemActive,
-                hovered && !active && styles.sideNavItemHover,
-                pressed && styles.pressed,
-                (disabled || loading) && styles.sideNavItemDisabled,
-            ])}
-            accessibilityRole={href ? 'link' : 'button'}
-            accessibilityLabel={accessibilityLabel ?? label}
-            accessibilityState={{ selected: active, disabled: disabled || loading }}
-            {...(active ? ARIA_CURRENT_PAGE : null)}
-        >
-            <NavIcon name={icon} active={active} />
-            <Text style={[styles.sideNavText, active && styles.sideNavTextActive]} numberOfLines={1}>{label}</Text>
-            {typeof badge === 'number' && badge > 0 ? (
-                <View style={[styles.navBadge, active && styles.navBadgeActive]} aria-hidden>
-                    <Text style={styles.navBadgeText}>{badge}</Text>
-                </View>
-            ) : null}
-        </Pressable>
+    return (
+        <Link href={href} dismissTo asChild onPress={onLinkPress}>
+            <NavAnchor
+                className={active ? styles.sideNavItemActive : styles.sideNavItem}
+                aria-label={accessibilityLabel ?? label}
+                aria-selected={active}
+                aria-current={active ? 'page' : undefined}
+            >
+                <NavIcon name={icon} active={active} />
+                <span className={active ? styles.sideNavTextActive : styles.sideNavText}>{label}</span>
+                {typeof badge === 'number' && badge > 0 ? (
+                    <div className={styles.navBadge} style={active ? ACTIVE_BADGE : undefined} aria-hidden>
+                        <span className={styles.navBadgeText}>{badge}</span>
+                    </div>
+                ) : null}
+            </NavAnchor>
+        </Link>
     )
-    return href ? <Link href={href} dismissTo asChild onPress={onLinkPress}>{button}</Link> : button
 }
 
 const ACCOUNT_ROUTES = ['/profile', '/notification-settings', '/change-password']
@@ -391,16 +358,16 @@ function WebSidebar() {
     const pendingTradeCount = usePendingTradeCount()
 
     return (
-        <View style={styles.sidebar} role="navigation" aria-label="Primary">
-            <ScrollView style={styles.sidebarScroll} contentContainerStyle={styles.sidebarScrollContent}>
-                <View style={styles.brandRow}>
+        <div className={styles.sidebar} style={SIDEBAR_BACKGROUND} role="navigation" aria-label="Primary">
+            <ScrollArea style={FILL} contentClassName={styles.sidebarScrollContent}>
+                <div className={styles.brandRow}>
                     <BrandMark />
-                    <Text style={styles.brandTitle}>Pancake</Text>
-                </View>
+                    <span className={styles.brandTitle}>Pancake</span>
+                </div>
 
                 <LeagueSwitcher />
 
-                <View style={styles.navGroup}>
+                <div className={styles.navGroup}>
                     {PRIMARY_NAV.map((item) => {
                         const isTrades = item.href === '/trades'
                         return (
@@ -415,9 +382,9 @@ function WebSidebar() {
                             />
                         )
                     })}
-                </View>
+                </div>
 
-                <View style={styles.navGroup}>
+                <div className={styles.navGroup}>
                     <SidebarNavButton
                         label="League"
                         icon="emoji-events"
@@ -430,30 +397,39 @@ function WebSidebar() {
                         active={onAccountPage}
                         href="/profile"
                     />
-                </View>
+                </div>
 
-            </ScrollView>
-        </View>
+            </ScrollArea>
+        </div>
     )
 }
 
 function MobileTopBar({ onMenuPress }: { onMenuPress: () => void }) {
-    useEffect(() => () => {
-        if (typeof document !== 'undefined') document.documentElement.style.removeProperty('--pancake-mobile-topbar-height')
+    const bar = useRef<HTMLDivElement>(null)
+    // Publishes the bar's height, as its onLayout did, so content below can clear it.
+    useEffect(() => {
+        const node = bar.current
+        const root = typeof document === 'undefined' ? null : document.documentElement
+        if (!node || !root || typeof node.offsetHeight !== 'number') return
+        const measure = () => root.style.setProperty('--pancake-mobile-topbar-height', `${node.offsetHeight}px`)
+        measure()
+        const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+        observer?.observe(node)
+        return () => {
+            observer?.disconnect()
+            root.style.removeProperty('--pancake-mobile-topbar-height')
+        }
     }, [])
-    const measure = (event: LayoutChangeEvent) => {
-        if (typeof document !== 'undefined') document.documentElement.style.setProperty('--pancake-mobile-topbar-height', `${event.nativeEvent.layout.height}px`)
-    }
     return (
-        <View style={styles.mobileTopbar} onLayout={measure} testID="mobile-topbar">
+        <div ref={bar} className={styles.mobileTopbar} data-testid="mobile-topbar">
             <BrandMark compact />
-            <View style={styles.mobileLeagueWrap}>
+            <div className={styles.mobileLeagueWrap}>
                 <LeagueSwitcher tone="light" />
-            </View>
-            <Pressable onPress={onMenuPress} style={styles.mobileMenuButton} accessibilityRole="button" accessibilityLabel="Open menu">
+            </div>
+            <button type="button" onClick={onMenuPress} className={styles.mobileMenuButton} aria-label="Open menu">
                 <MaterialIcons name="menu" size={controlSize.icon.md} color={colors.textPrimary} />
-            </Pressable>
-        </View>
+            </button>
+        </div>
     )
 }
 
@@ -464,41 +440,42 @@ function MobileBottomNav() {
     const pendingTradeCount = usePendingTradeCount()
 
     return (
-        <View style={styles.mobileBottomNav} role="navigation" aria-label="Primary">
+        <div className={styles.mobileBottomNav} role="navigation" aria-label="Primary">
             {MOBILE_NAV.map((item) => {
                 const active = isRouteActive(pathname, item.href)
                 const atDestination = (item.href === '/' ? active : pathname === item.href) && !hasShellBackHeader(pathname, params)
                 const badge = item.href === '/trades' ? pendingTradeCount : 0
                 const displayLabel = MOBILE_LABELS[item.href]
                 return (
-                    <Pressable
+                    <button
                         key={item.href}
-                        onPress={(event) => {
+                        type="button"
+                        onClick={(event) => {
                             if (atDestination) return
                             if (isPlainTabPress(event)) startTransition(() => router.dismissTo(item.href))
                             else router.dismissTo(item.href)
                         }}
-                        style={({ pressed }: PressableState) => [styles.bottomNavItem, pressed && styles.pressed]}
-                        accessibilityRole="link"
-                        accessibilityLabel={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
-                        accessibilityState={{ selected: active }}
-                        {...(active ? ARIA_CURRENT_PAGE : null)}
+                        className={styles.bottomNavItem}
+                        role="link"
+                        aria-label={item.href === '/trades' ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                        aria-selected={active}
+                        aria-current={active ? 'page' : undefined}
                     >
-                        <View style={styles.bottomNavIconWrap} aria-hidden>
+                        <div className={styles.bottomNavIconWrap} aria-hidden>
                             <MaterialIcons name={item.icon} size={controlSize.icon.lg} color={active ? colors.primary : colors.textMuted} />
                             {badge > 0 ? (
-                                <View style={[styles.navBadge, styles.bottomNavBadge]}>
-                                    <Text style={styles.navBadgeText}>{badge}</Text>
-                                </View>
+                                <div className={styles.bottomNavBadge}>
+                                    <span className={styles.navBadgeText}>{badge}</span>
+                                </div>
                             ) : null}
-                        </View>
-                        <Text style={[styles.bottomNavText, active && styles.bottomNavTextActive]} numberOfLines={1} ellipsizeMode="clip">
+                        </div>
+                        <span className={active ? styles.bottomNavTextActive : styles.bottomNavText}>
                             {displayLabel}
-                        </Text>
-                    </Pressable>
+                        </span>
+                    </button>
                 )
             })}
-        </View>
+        </div>
     )
 }
 
@@ -516,20 +493,20 @@ function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () =
     return (
         <Sheet visible={visible} accessibilityLabel="Menu" onClose={onClose}>
             {menuItems.map((item) => (
-                <Pressable
+                <button
                     key={item.key}
-                    onPress={() => {
+                    type="button"
+                    onClick={() => {
                         item.onPress()
                         onClose()
                     }}
-                    style={styles.sheetItem}
-                    accessibilityRole="button"
-                    accessibilityLabel={item.label}
+                    className={styles.sheetItem}
+                    aria-label={item.label}
                 >
                     <MaterialIcons name={item.icon} size={controlSize.icon.md} color={colors.textSecondary} />
-                    <Text style={styles.sheetItemText}>{item.label}</Text>
+                    <span className={styles.sheetItemText}>{item.label}</span>
                     <MaterialIcons name="chevron-right" size={controlSize.icon.md} color={colors.textPlaceholder} />
-                </Pressable>
+                </button>
             ))}
         </Sheet>
     )
@@ -545,16 +522,16 @@ export function WebAppShell({ children, chrome = true }: PropsWithChildren<{ chr
     const [menuOpen, setMenuOpen] = useState(false)
 
     return (
-        <View style={chrome ? [styles.root, compact ? styles.rootCompact : styles.rootDesktop] : styles.flex1}>
+        <div className={chrome ? compact ? styles.rootCompact : styles.rootDesktop : styles.flex1}>
             {chrome ? (compact ? <MobileTopBar onMenuPress={() => setMenuOpen(true)} /> : <WebSidebar />) : null}
-            <View key="route-content" style={chrome ? [styles.content, compact && styles.contentCompactBottom, compact && styles.contentCompact] : styles.flex1} role={chrome ? 'main' : undefined}>{children}</View>
+            <div key="route-content" className={chrome ? compact ? styles.contentCompact : styles.content : styles.flex1} role={chrome ? 'main' : undefined}>{children}</div>
             {chrome && compact ? (
                 <>
                     <MobileBottomNav />
                     <MobileMenuSheet visible={menuOpen} onClose={() => setMenuOpen(false)} />
                 </>
             ) : null}
-        </View>
+        </div>
     )
 }
 

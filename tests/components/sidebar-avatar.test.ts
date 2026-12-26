@@ -3,6 +3,8 @@ import Module from 'node:module'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { findAllByLabel, findByLabel, hostParent } from '@/tests/helpers/host-tree'
+import { controlSize, layout } from '@/constants/tokens'
 
 const mocks = vi.hoisted(() => ({
     userId: 'owner-a', width: 1440, pathname: '/profile', read: vi.fn(), eq: vi.fn(), renders: [] as { owner: string; uri: unknown }[],
@@ -55,11 +57,11 @@ it.each([
 ])('links Profile from the desktop sidebar on %s', async (pathname, profileActive, leagueActive) => {
     mocks.pathname = pathname
     await mount()
-    const link = (label: string) => screen.root.findAll(node => node.type === ('Pressable' as React.ElementType) && node.props.accessibilityLabel === label)
+    const link = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)
     expect(link('Profile')).toHaveLength(1)
-    expect(link('Profile')[0].parent!.props.href).toBe('/profile')
-    expect(link('Profile')[0].props.accessibilityState.selected).toBe(profileActive)
-    expect(link('League')[0].props.accessibilityState.selected).toBe(leagueActive)
+    expect(hostParent(link('Profile')[0])!.props.href).toBe('/profile')
+    expect(link('Profile')[0].props['aria-selected']).toBe(profileActive)
+    expect(link('League')[0].props['aria-selected']).toBe(leagueActive)
 })
 
 it.each([1440, 390])('reserves the league switch geometry before identity resolves at width %s', async width => {
@@ -68,22 +70,22 @@ it.each([1440, 390])('reserves the league switch geometry before identity resolv
     await mount()
     expect(screen.root.findAllByProps({ children: 'League unavailable' })).toHaveLength(0)
     expect(screen.root.findAllByProps({ children: 'Waiting for league access' })).toHaveLength(0)
-    const placeholder = screen.root.findAllByType('Text' as React.ElementType).find(node => node.props.children === '\u00a0')!
+    // The placeholder and the loaded switch share the switch class, so the box keeps its size when identity resolves.
+    const classes = (node: { props: { className?: string } }) => String(node.props.className).split(' ')
+    const placeholder = screen.root.findAllByType('span' as React.ElementType).find(node => node.props.children === '\u00a0')!
     const beforeSwitch = placeholder.parent!.parent!
     const beforeWrapper = beforeSwitch.parent!
-    const flatten = (style: unknown) => Object.assign({}, ...(Array.isArray(style) ? style.filter(Boolean) : [style]))
-    const before = flatten(beforeSwitch.props.style)
-    const wrapper = flatten(beforeWrapper.props.style)
+    const switchClass = width === 390 ? 'leagueSwitchLight' : 'leagueSwitch'
+    expect(classes(beforeSwitch)).toContain(switchClass)
     mocks.league = {
         current: { id: 'member', team_name: 'A team', leagues: { name: 'A long league name that fills both lines' } },
         currentLeague: { id: 'league' }, memberships: [], isCommissioner: true,
     }
     await act(async () => screen.update(React.createElement(WebAppShell, null, null)))
-    const titleBox = screen.root.findByProps({ accessibilityLabel: 'Switch league' })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Switch league' })).toHaveLength(1)
-    expect(flatten(typeof titleBox.props.style === 'function' ? titleBox.props.style({}) : titleBox.props.style).height).toBe(before.height)
-    expect(flatten(titleBox.parent!.props.style)).toEqual(wrapper)
-    expect(before.minHeight).toBe(width === 390 ? 44 : 68)
+    const titleBox = findByLabel(screen.root, 'Switch league')
+    expect(classes(titleBox)).toContain(switchClass)
+    expect(titleBox.parent!.props.className).toBe(beforeWrapper.props.className)
+    expect(width === 390 ? controlSize.minTouch : layout.shell.leagueHeight).toBe(width === 390 ? 44 : 68)
 })
 
 it.each(['loading', 'available', 'signed-out'])('keeps unresolved league access neutral for %s', async membershipStatus => {
@@ -109,10 +111,10 @@ it.each(['/profile', '/player/player-a', '/propose-trade'])('keeps the global to
     mocks.width = 390
     mocks.pathname = '/'
     await mount()
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Open menu' })).toHaveLength(1)
+    expect(findAllByLabel(screen.root, 'Open menu')).toHaveLength(1)
     mocks.pathname = pathname
     await act(async () => screen.update(React.createElement(WebAppShell, null, null)))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Open menu' })).toHaveLength(1)
+    expect(findAllByLabel(screen.root, 'Open menu')).toHaveLength(1)
     expect(screen.root.findAllByProps({ 'aria-label': 'Primary' })).toHaveLength(1)
 })
 afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllMocks() })
