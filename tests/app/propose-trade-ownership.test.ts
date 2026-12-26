@@ -409,7 +409,7 @@ describe('propose trade async ownership', () => {
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
         const review = findByTestId(renderer.root, 'trade-submit')
-        expect(review.props.accessibilityLabel).toBe('Review trade proposal')
+        expect(review.props['aria-label']).toBe('Review trade proposal')
         await act(async () => { press(review) })
         expect(findAllByTestId(renderer.root, 'trade-confirm-submit')).not.toHaveLength(0)
         expect(findAllByTestId(renderer.root, 'trade-submit')).toHaveLength(0)
@@ -538,7 +538,7 @@ describe('propose trade async ownership', () => {
         await act(async () => { renderer = create(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
         const banner = findByTestId(renderer.root, 'trade-item-limit')
-        expect(banner.props.accessibilityRole).toBe('alert')
+        expect(banner.props.role).toBe('alert')
         expect(banner.props.children.props.children).toBe('This trade has 101 items. Remove 1 to meet the 100-item limit.')
         expect(findByTestId(renderer.root, 'trade-submit').props.disabled).toBe(true)
         await act(async () => { renderer.unmount() })

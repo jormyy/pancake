@@ -41,11 +41,11 @@ const toggle = () => {
     const value = row.props['aria-checked'] as boolean
     return { props: { value, onValueChange: (next: boolean) => { if (next !== value) row.props.onClick() } } }
 }
-const submit = () => screen.root.findAllByType(type('Pressable')).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
+const submit = () => screen.root.findAll(node => node.type === ('button' as React.ElementType) && node.props['aria-label'] === 'Submit waiver claim')[0]
 const fullLimits = { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 0, status: 'active' }
 const setLeague = (league: Record<string, unknown>) => { mocks.league = league }
 const rerender = () => act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-const texts = () => screen.root.findAllByType(type('Text')).flatMap(node => node.props.children).join(' ')
+const texts = () => screen.root.findAllByType(type('span')).flatMap(node => node.props.children).join(' ')
 const member = [{ id: 'member', user_id: 'user' }]
 beforeEach(async () => {
     vi.clearAllMocks(); mocks.injury = 'Out'; mocks.epoch = 0
@@ -60,15 +60,15 @@ it('synthetic league: explains and disables Submit while roster limits are missi
     setLeague({ id: 'league', roster_size: 1, taxi_slots: 0, status: 'active' })
     await mount()
     expect(submit().props.disabled).toBe(true)
-    expect(submit().props.accessibilityHint).toBe('League roster settings are still loading. Try again in a moment.')
-    expect(screen.root.findByProps({ testID: 'claim-limits-loading' }).props.role).toBe('status')
-    await act(async () => submit().props.onPress())
+    expect(submit().props['aria-description']).toBe('League roster settings are still loading. Try again in a moment.')
+    expect(screen.root.findByProps({ 'data-testid': 'claim-limits-loading' }).props.role).toBe('status')
+    await act(async () => submit().props.onClick())
     expect(mocks.claim).not.toHaveBeenCalled()
     setLeague(fullLimits)
     await rerender()
     expect(submit().props.disabled).toBe(false)
-    expect(screen.root.findAllByProps({ testID: 'claim-limits-loading' })).toHaveLength(0)
-    await act(async () => submit().props.onPress())
+    expect(screen.root.findAllByProps({ 'data-testid': 'claim-limits-loading' })).toHaveLength(0)
+    await act(async () => submit().props.onClick())
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
 })
 
@@ -81,7 +81,7 @@ it.each([
     let release!: (value: typeof member) => void
     mocks.members.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
     let pending!: Promise<void>
-    await act(async () => { pending = submit().props.onPress() })
+    await act(async () => { pending = submit().props.onClick() })
     setLeague(changed)
     await rerender()
     expect(screen.root.findAllByType(type('Switch'))).toHaveLength(0)
@@ -95,7 +95,7 @@ it('synthetic league: unchanged limits during the membership read still submit t
     let release!: (value: typeof member) => void
     mocks.members.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
     let pending!: Promise<void>
-    await act(async () => { pending = submit().props.onPress() })
+    await act(async () => { pending = submit().props.onClick() })
     setLeague({ ...fullLimits })
     await rerender()
     await act(async () => { release(member); await pending })

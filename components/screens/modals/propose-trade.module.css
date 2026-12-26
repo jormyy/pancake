@@ -1,0 +1,63 @@
+.container { composes: view from '../../ui/base.module.css'; flex: 1; background-color: var(--pancake-bg-screen); }
+.lead { composes: view from '../../ui/base.module.css'; width: 100%; min-width: 0; gap: var(--pancake-space-md); }
+
+.scrollContent {
+    width: 100%;
+    max-width: var(--pancake-layout-content-max-width);
+    min-width: 0;
+    align-self: center;
+    gap: var(--pancake-space-md);
+    padding-top: var(--pancake-space-md);
+    padding-bottom: var(--pancake-space-4xl);
+}
+
+.submitButton {
+    composes: button from '../../ui/base.module.css';
+    background-color: var(--pancake-primary);
+    padding: 0 var(--pancake-space-xl);
+    min-height: var(--pancake-touch);
+    border-radius: var(--pancake-radius-md);
+    min-width: calc(var(--pancake-touch) + var(--pancake-space-2xl));
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+}
+
+.submitButtonDisabled { composes: submitButton; background-color: var(--pancake-bg-muted); border: var(--pancake-border-thin) solid var(--pancake-border-light); opacity: 0.55; }
+
+.submitText {
+    composes: text oneLine from '../../ui/base.module.css';
+    font-size: var(--pancake-type-row-size);
+    line-height: var(--pancake-type-row-line);
+    color: var(--pancake-text-white);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.submitTextDisabled { composes: submitText; color: var(--pancake-text-placeholder); }
+
+.lockBanner {
+    composes: view from '../../ui/base.module.css';
+    padding: var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-lg);
+    border: var(--pancake-border-thin) solid var(--pancake-warning-dark);
+    background-color: var(--pancake-warning-light);
+}
+
+.lockBannerText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-warning-dark);
+    text-align: center;
+}
+
+.emptyCenter { composes: view from '../../ui/base.module.css'; align-items: center; padding: var(--pancake-space-4xl); }
+
+.emptyText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-placeholder);
+    text-align: center;
+}

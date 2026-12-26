@@ -536,6 +536,7 @@ export const layout = {
     webPush: { rowMinHeight: unit(15), copyMinWidth: unit(45), placeholderWidth: unit(20) },
     feedback: { toastMaxWidth: unit(110), dialogMaxWidth: unit(105), toastAccentWidth: unit(1), dismissIconSize: halfUnit(9) },
     profile: { photoBadgeSize: halfUnit(11), photoBadgeIcon: unit(3) },
+    claim: { sideColumnWidth: unit(95), bidInputWidth: unit(16), footerBidInputWidth: unit(14), checkSize: unit(6), checkIcon: unit(4) },
     welcome: { brandMarkSize: unit(14), featureMinHeight: unit(12), featureIconSize: halfUnit(17), featureIconGlyph: halfUnit(9) },
     dynasty: { searchMaxWidth: unit(105), errorMaxWidth: unit(130), footerHeight: halfUnit(27) },
     players: { resultsMinHeight: unit(80), sortDirBasis: unit(35), filterCountSize: unit(5) },

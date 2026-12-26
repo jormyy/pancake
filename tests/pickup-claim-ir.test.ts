@@ -42,7 +42,7 @@ const toggle = () => {
     const value = row.props['aria-checked'] as boolean
     return { props: { value, onValueChange: (next: boolean) => { if (next !== value) row.props.onClick() } } }
 }
-const submit = () => pressables(screen.root).find(node => node.props.accessibilityLabel === 'Submit waiver claim')!
+const submit = () => pressables(screen.root).find(node => node.props['aria-label'] === 'Submit waiver claim')!
 beforeEach(async () => {
     vi.clearAllMocks(); mocks.injury = 'Out'; mocks.epoch = 0
     mocks.read.mockResolvedValue([rosterPlayer()])
@@ -61,7 +61,7 @@ it('claims to a full active roster without a drop when the owner turns off IR, a
     mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
     expect(toggle().props.value).toBe(false)
-    expect(screen.root.findAllByType(type('Text')).flatMap(node => node.props.children)).toContain('DROP A PLAYER (optional)')
+    expect(screen.root.findAllByType(type('span')).flatMap(node => node.props.children)).toContain('DROP A PLAYER (optional)')
     expect(findByTestId(screen.root, 'claim-full-roster-note').props.children)
         .toBe('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.')
     expect(submit().props.disabled).toBe(false)

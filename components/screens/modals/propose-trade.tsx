@@ -8,9 +8,7 @@ import { tradeDraft } from '@/lib/trade-draft'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { invalidateSeasonCache } from '@/lib/shared/season'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 import { useLocalSearchParams } from '@/lib/navigation'
-import { SafeAreaView } from 'react-native-safe-area-context'
 
 import { MAX_TRADE_ITEMS, MAX_TRADE_PARTICIPANTS } from '@pancake/core'
 import { EmptyState } from '@/components/EmptyState'
@@ -20,7 +18,8 @@ import { TradeAnalysisSummary } from '@/components/trades/TradeAnalysisSummary'
 import { TradePartnersCard } from '@/components/trades/TradePartnersCard'
 import { TradeValueCard } from '@/components/trades/TradeValueCard'
 import { TradeRouteOverview } from '@/components/trades/TradeCard'
-import { colors, controlSize, fontWeight, layout, radii, spacing, typeScale } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './propose-trade.module.css'
 import { PageHeader, usePageMetrics } from '@/components/ui/Page'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
@@ -65,11 +64,14 @@ import { takeTradeAnalyzerDraft } from '@/lib/trade-analyzer-session'
 import { clearTradeComposerDraft, readTradeComposerDraft, saveTradeComposerDraft } from '@/lib/trade-composer-draft'
 import { useGoBack } from '@/components/ui/useGoBack'
 
-function PageFrame({ style, children }: { style: StyleProp<ViewStyle>; children: ReactNode }) {
-    return Platform.OS === 'web'
-        ? <View style={style}>{children}</View>
-        : <SafeAreaView style={style} edges={['top']}>{children}</SafeAreaView>
+function PageFrame({ children }: { children: ReactNode }) {
+    return <div className={styles.container}>{children}</div>
 }
+
+// The region drops DeferredContent's minimum height so the scroller can shrink, as its React Native style did.
+const SCROLL_REGION = { flex: 1, minHeight: 0 }
+// The scroller fills the region from a zero basis, as its React Native `flex: 1` did.
+const FILL = { flex: 1 }
 
 export default function ProposeTradeScreen() {
     const recoveryReady = useRef(false)
@@ -635,8 +637,8 @@ export default function ProposeTradeScreen() {
 
     if (!current) {
         return (
-            <PageFrame style={styles.container}>
-                <View style={styles.emptyCenter}><Text style={styles.emptyText}>No active league.</Text></View>
+            <PageFrame>
+                <div className={styles.emptyCenter}><span className={styles.emptyText}>No active league.</span></div>
             </PageFrame>
         )
     }
@@ -669,7 +671,7 @@ export default function ProposeTradeScreen() {
         />
     )
     if (reviewing) {
-        return <PageFrame style={styles.container}>
+        return <PageFrame>
             <TradeLegalityScreen trade={draft} memberId={myMemberId} teams={rosterPreviews}
                 loading={!sendBlock && (!canSubmit || rosterPreviews.length === 0)} sendBlock={sendBlock}
                 saving={submitting} error={composer.rosterError ?? legalityError}
@@ -684,7 +686,7 @@ export default function ProposeTradeScreen() {
     }
 
     return (
-        <PageFrame style={styles.container}>
+        <PageFrame>
             <PageHeader
                 title={tradeComposerTitle(mode)}
                 showTitle
@@ -695,33 +697,23 @@ export default function ProposeTradeScreen() {
                         accessibilityLabel="Review trade proposal" targetId="trade-submit" />
                 )}
             />
-            <DeferredContent ready={editorReady} key={ownerIdentity} style={styles.scrollRegion}>
-            <ScrollView key="editor" ref={builderAnchor.scrollRef} {...builderAnchor.scrollProps} style={styles.scroll} contentContainerStyle={[styles.scrollContent, { paddingHorizontal: padX }]} keyboardShouldPersistTaps="handled">
-                <View ref={builderAnchor.leadRef} style={styles.lead}>
+            <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
+            <ScrollArea key="editor" ref={builderAnchor.scrollRef} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingHorizontal: padX }}>
+                <div ref={builderAnchor.leadRef} className={styles.lead}>
                     {tradingClosed ? (
-                        <View style={styles.lockBanner}>
-                            <Text style={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</Text>
-                        </View>
+                        <div className={styles.lockBanner}>
+                            <span className={styles.lockBannerText}>Trades are locked only from the trade deadline until the champion is finalized.</span>
+                        </div>
                     ) : null}
                     {itemLimitMessage ? (
-                        <View
-                            style={styles.lockBanner}
-                            accessibilityRole="alert"
-                            accessibilityLiveRegion="polite"
-                            testID="trade-item-limit"
-                        >
-                            <Text style={styles.lockBannerText}>{itemLimitMessage}</Text>
-                        </View>
+                        <div className={styles.lockBanner} role="alert" aria-live="polite" data-testid="trade-item-limit">
+                            <span className={styles.lockBannerText}>{itemLimitMessage}</span>
+                        </div>
                     ) : null}
                     {participantLimitMessage ? (
-                        <View
-                            style={styles.lockBanner}
-                            accessibilityRole="alert"
-                            accessibilityLiveRegion="polite"
-                            testID="trade-participant-limit"
-                        >
-                            <Text style={styles.lockBannerText}>{participantLimitMessage}</Text>
-                        </View>
+                        <div className={styles.lockBanner} role="alert" aria-live="polite" data-testid="trade-participant-limit">
+                            <span className={styles.lockBannerText}>{participantLimitMessage}</span>
+                        </div>
                     ) : null}
                     {membersError ? (
                         <>
@@ -751,11 +743,11 @@ export default function ProposeTradeScreen() {
                             />
                         </>
                     )}
-                </View>
+                </div>
                 {!membersError && composer.participantViews.length >= 2 ? (
                     <MultiTeamTradeBuilder {...multiTeamBuilderProps} />
                 ) : null}
-            </ScrollView>
+            </ScrollArea>
             </DeferredContent>
         </PageFrame>
     )
@@ -764,57 +756,16 @@ export default function ProposeTradeScreen() {
 
 function HeaderAction({ title, onPress, disabled = false, accessibilityLabel, targetId }: { title: string; onPress: () => void; disabled?: boolean; accessibilityLabel?: string; targetId?: string }) {
     return (
-        <Pressable
-            onPress={onPress}
-            style={[styles.submitButton, disabled && styles.submitButtonDisabled]}
+        <button
+            type="button"
+            onClick={onPress}
+            className={disabled ? styles.submitButtonDisabled : styles.submitButton}
             disabled={disabled}
-            accessibilityRole="button"
-            accessibilityState={{ disabled }}
-            accessibilityLabel={accessibilityLabel ?? title}
-            testID={targetId}
+            aria-label={accessibilityLabel ?? title}
+            data-testid={targetId}
             id={targetId}
         >
-            <Text style={[styles.submitText, disabled && styles.submitTextDisabled]} numberOfLines={1}>{title}</Text>
-        </Pressable>
+            <span className={disabled ? styles.submitTextDisabled : styles.submitText}>{title}</span>
+        </button>
     )
 }
-
-const styles = StyleSheet.create({
-    container: { flex: 1, backgroundColor: colors.bgScreen },
-    scroll: { flex: 1 },
-    scrollRegion: { flex: 1, minHeight: 0 },
-    lead: { width: '100%', minWidth: 0, gap: spacing.md },
-    scrollContent: {
-        width: '100%',
-        maxWidth: layout.contentMaxWidth,
-        minWidth: 0,
-        alignSelf: 'center',
-        gap: spacing.md,
-        paddingTop: spacing.md,
-        paddingBottom: spacing['4xl'],
-    },
-    submitButton: {
-        backgroundColor: colors.primary,
-        paddingHorizontal: spacing.xl,
-        minHeight: controlSize.minTouch,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        minWidth: controlSize.minTouch + spacing['2xl'],
-        flexShrink: 0,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    submitButtonDisabled: { backgroundColor: colors.bgMuted, borderWidth: 1, borderColor: colors.borderLight, opacity: 0.55 },
-    submitText: { ...typeScale.row, color: colors.textWhite, fontWeight: fontWeight.bold },
-    submitTextDisabled: { color: colors.textPlaceholder },
-    lockBanner: {
-        padding: spacing.lg,
-        borderRadius: radii.lg,
-        borderWidth: 1,
-        borderColor: colors.warningDark,
-        backgroundColor: colors.warningLight,
-    },
-    lockBannerText: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.warningDark, textAlign: 'center' },
-    emptyCenter: { alignItems: 'center', padding: spacing['4xl'] },
-    emptyText: { ...typeScale.body, color: colors.textPlaceholder, textAlign: 'center' },
-})
