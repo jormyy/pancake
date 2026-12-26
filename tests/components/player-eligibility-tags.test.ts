@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
-import { labelOf, findAllByTestId, findByTestId, findAllByLabel, textHosts } from '@/tests/helpers/dom-tree'
+import { labelOf, findAllByTestId, findByTestId, findAllByLabel, inlineStyle, textHosts } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
 import { expect, it, vi } from 'vitest'
 import { compactBadgeTokens } from '@/components/ui/Badge'
@@ -115,7 +115,7 @@ it('shows team, roles, and jersey number on the second line, and injuries on the
     }))
     expect(details(screen)).toEqual(['LAL · PG, SG · #15'])
     const metadata = findByTestId(screen.baseElement, 'player-meta-line')
-    expect(metadata.findAllByType(Badge)).toHaveLength(0)
+    expect(metadata.querySelectorAll('.badge')).toHaveLength(0)
     expect(findAllByTestId(metadata, 'team-logo')).toHaveLength(1)
     expect(findByTestId(screen.baseElement, 'player-name-line').textContent).toBe('A very long player name')
     expect(labelOf(findByTestId(findByTestId(screen.baseElement, 'player-row-avatar'), 'injury-tag'))).toBe('Out')
@@ -167,7 +167,7 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
         item, currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set([item.id]),
         showStats, isAdding: false, onAdd: () => {}, onClick: () => {},
     }))
-    const text = (node: HTMLElement | string): string => typeof node === 'string' ? node : node.children.map(text).join('')
+    const text = (node: HTMLElement) => node.textContent ?? ''
     const stats = findByTestId(screen.baseElement, 'player-stats-line')
     if (showStats) expect(textHosts(stats).slice(0, 2).map(text)).toEqual(['38.2', '28.0'])
     else expect(text(stats)).toContain('38.2 FP · 28.0 mins')
@@ -216,10 +216,10 @@ it('shows the same second line in the roster sheet, without age or experience', 
 
 it.each(['DTD', 'O', 'OUT', 'IR', 'R', 'T:1'])('renders %s below the game-line size with the compact token', async label => {
     const screen = await render(React.createElement(Badge, { label, size: 'compact' }))
-    const text = [...screen.baseElement.querySelectorAll<HTMLElement>('span')].at(-1)!
-    const container = screen.baseElement.querySelector<HTMLElement>('div')!
+    const container = screen.container.querySelector<HTMLElement>('.badge')!
+    const text = [...container.querySelectorAll<HTMLElement>('span')].at(-1)!
     expect(container.className).toContain('compact')
-    expect(text.props.style.fontSize).toBe(compactBadgeTokens.fontSize)
+    expect(inlineStyle(text).fontSize).toBe(compactBadgeTokens.fontSize)
     expect(text.textContent).toBe(label)
     expect(compactBadgeTokens.minHeight).toBe(12)
     expect(compactBadgeTokens.fontSize).toBe(9)
@@ -263,7 +263,7 @@ it('marks a row avatar on the Los Angeles birthday while keeping the picture', a
     const next = await render(React.createElement(PlayerRowContent, {
         name: 'Birthday Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', birthdate: '2000-12-07', nbaId: '1629029',
     }))
-    expect(findAllByLabel(next.baseElement, "Birthday Player's birthday today")).toHaveLength(0)
+    expect(findAllByLabel(next.container, "Birthday Player's birthday today")).toHaveLength(0)
     vi.useRealTimers()
     await act(async () => { screen.unmount(); next.unmount() })
 })
