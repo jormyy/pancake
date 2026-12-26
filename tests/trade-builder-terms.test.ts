@@ -45,7 +45,7 @@ const render = async (extra: Record<string, unknown>) => {
 
 it('hides offer terms when building an analysis', async () => {
     const renderer = await render({ showTerms: false })
-    expect(renderer.root.findAllByType('TextInput' as React.ElementType)).toHaveLength(0)
+    expect(renderer.root.findAllByType('input' as React.ElementType)).toHaveLength(0)
     await act(async () => { renderer.unmount() })
 })
 

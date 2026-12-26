@@ -23,7 +23,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'me' }, currentLeague: { id: 'league' } }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { lockedAssets: data.locks, tradeLockedAssets: data.locks } }) }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }) }))
@@ -74,7 +74,7 @@ it('preserves trade player and pick disabled states with independently pressable
     const icon = findAllByLabel(screen.root, 'Locked by a pending trade')[0]
     expect(a11yState(icon)?.disabled).toBe(false)
     for (let parent = icon.parent; parent; parent = parent.parent) {
-        if (parent.type === 'Pressable' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
+        if (parent.type === 'button' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
     }
     await act(async () => await icon.props.onClick({ stopPropagation: noop }))
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')

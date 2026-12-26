@@ -49,9 +49,9 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
         <div className={styles.card}>
             <div className={styles.row}>
                 <span className={styles.rowLabel}>Future Draft Years (1–10)</span>
-                <TextField className={styles.scoreInput} aria-label="Future Draft Years (1–10)" keyboardType="numeric"
-                    value={value} editable={!disabled && baseline !== null && !saving}
-                    onChangeText={text => { setValue(text); setSaved(false); setError(null) }} />
+                <TextField className={styles.scoreInput} aria-label="Future Draft Years (1–10)" inputMode="numeric"
+                    value={value} readOnly={disabled || baseline === null || saving}
+                    onChange={text => { setValue(text); setSaved(false); setError(null) }} />
             </div>
             <span className={styles.settingHint}>Increasing the window creates picks for every team. Lowering is blocked if a later pick has been traded or included in a trade.</span>
             {error ? <ErrorBanner message={error} onRetry={baseline === null ? () => setAttempt(attempt + 1) : save} /> : null}

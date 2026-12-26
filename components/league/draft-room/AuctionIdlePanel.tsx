@@ -60,8 +60,8 @@ export function AuctionIdlePanel({
                 className={styles.nominationModeHint} height={textStyles.meta.lineHeight * 2} />
             {controller.nominating ? <>
                 <TextField className={styles.searchInput} value={controller.searchQuery}
-                    onChangeText={controller.setSearchQuery} placeholder="Search player name..."
-                    autoFocus editable={controller.actionsReady && controller.realtimeConnected} aria-label="Search player name" />
+                    onChange={controller.setSearchQuery} placeholder="Search player name..."
+                    autoFocus readOnly={!controller.actionsReady || !controller.realtimeConnected} aria-label="Search player name" />
                 <div className={styles.results}>
                     {controller.searchResults.length > 0 ? controller.searchResults.map(item => (
                         <MotionPressable key={item.id} className={styles.playerResult}

@@ -19,12 +19,12 @@ vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRoste
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/Motion', () => ({ MotionView: 'View', MotionPressable: 'Pressable' }))
+vi.mock('@/components/Motion', () => ({ MotionView: 'div', MotionPressable: 'button' }))
 const jerseyQueries = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ in: jerseyQueries.read }) }) } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithChildren) => React.createElement('View', null, children) }))
+vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children) }))
 
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 

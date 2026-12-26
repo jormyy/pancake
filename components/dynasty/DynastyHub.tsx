@@ -260,7 +260,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                         <div className={styles.searchRow}>
                             <Input
                                 value={rankings.query}
-                                onChangeText={rankings.setQuery}
+                                onChange={rankings.setQuery}
                                 placeholder="Search rankings"
                                 leftIcon="search"
                                 autoCorrect={false}

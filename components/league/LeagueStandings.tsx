@@ -315,7 +315,7 @@ export function StandingsTable({
             ))}
         </div>
     ) : (
-        <StatusEmptyState nativeID={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
+        <StatusEmptyState id={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
     )
 
     return (

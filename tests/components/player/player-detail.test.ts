@@ -8,7 +8,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, isOneLine, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/ui', () => ({ Card: 'Card' }))
@@ -110,8 +110,8 @@ describe('player decision summary', () => {
         expect(findAllByTestId(screen.root, 'player-summary-line')).toHaveLength(0)
         expect(findAllByTestId(screen.root, 'player-rank-control')).toHaveLength(0)
         expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
-        expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
-        expect(findByLabel(screen.root, 'Player A').props.numberOfLines).toBeUndefined()
+        expect(screen.root.findAllByType(type('div')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
+        expect(isOneLine(findByLabel(screen.root, 'Player A'))).toBe(false)
     })
 
     it('reserves a fixed action slot from the first frame and takes its label from props', async () => {

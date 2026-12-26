@@ -50,6 +50,6 @@ it.each(['pending', 'accepted', 'claim'])('selects assets according to %s locks'
         expect(togglePick).toHaveBeenCalledOnce()
         expect(view.root.findAllByType('LockedAssetNotice' as React.ElementType).every(node => node.props.locks.length === 0)).toBe(true)
     }
-    expect(view.root.findAllByType('Text' as React.ElementType).map(node => String(node.props.children)).join(' ')).not.toContain('in other offers')
+    expect(view.root.findAllByType('span' as React.ElementType).map(node => String(node.props.children)).join(' ')).not.toContain('in other offers')
     await act(async () => view.unmount())
 })

@@ -86,8 +86,8 @@ export function AuctionLivePanel({
                                 <span className={styles.bidStepText}>−</span>
                             </MotionPressable>
                             <TextField className={cx(styles.bidAmountInput, compact && styles.bidAmountInputCompact)}
-                                value={controller.bidText} onChangeText={(value) => controller.setBidText(value.replace(/[^0-9]/g, ''))}
-                                editable={bidReady} keyboardType="number-pad" selectTextOnFocus aria-label="Bid amount" />
+                                value={controller.bidText} onChange={(value) => controller.setBidText(value.replace(/[^0-9]/g, ''))}
+                                readOnly={!bidReady} inputMode="numeric" selectTextOnFocus aria-label="Bid amount" />
                             <MotionPressable className={styles.bidStep}
                                 onClick={() => controller.setBidText((value) => String(Math.min(
                                     remainingBudget, (parseInt(value, 10) || minimumBid - 1) + 1,

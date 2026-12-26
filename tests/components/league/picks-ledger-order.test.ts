@@ -10,7 +10,7 @@ import { borderWidth, spacing } from '@/constants/tokens'
 import { findByTestId, labelOf, testIdOf } from '@/tests/helpers/host-tree'
 
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 const viewport = vi.hoisted(() => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }))

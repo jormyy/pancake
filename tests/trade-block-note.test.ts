@@ -35,7 +35,7 @@ it('retains a failed note edit and closes only after a successful save', async (
     let renderer!: ReturnType<typeof create>
     await act(async () => { renderer = create(React.createElement(NoteHarness, { onSave })) })
     await act(async () => press(findByLabel(renderer.root, 'Edit trade block note for 2028 pick')))
-    await act(async () => renderer.root.findByProps({ 'aria-label': 'Trade block note for 2028 pick' }).props.onChangeText('Young guards'))
+    await act(async () => renderer.root.findByProps({ 'aria-label': 'Trade block note for 2028 pick' }).props.onChange('Young guards'))
     expect(isPwaUpdateHeld()).toBe(true)
     await act(async () => { await renderer.root.findByProps({ title: 'Save note' }).props.onClick() })
     expect(onSave).toHaveBeenLastCalledWith(item, 'Young guards')

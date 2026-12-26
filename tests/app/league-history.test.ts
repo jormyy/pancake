@@ -29,7 +29,7 @@ vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'ListHeader' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({
-    ScreenStatusScrollView: 'ScrollView', ScreenStatusOverlay: 'ScreenStatusOverlay', ScreenStatusProvider: 'ScreenStatusProvider',
+    ScreenStatusScrollView: 'div', ScreenStatusOverlay: 'ScreenStatusOverlay', ScreenStatusProvider: 'ScreenStatusProvider',
 }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ ready, children }: { ready: boolean; children: React.ReactNode }) => ready ? children : null }))
 vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => ({ ...mocks.state, retryCurrentTab: mocks.refresh, handleTabChange: mocks.change }) }))

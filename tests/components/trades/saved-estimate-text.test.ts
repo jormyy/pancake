@@ -6,7 +6,7 @@ import type { Trade } from '@/lib/trades'
 import { trade } from '../../helpers/fixtures'
 import { textHosts } from '../../helpers/host-tree'
 
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
+vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: vi.fn() }))
 vi.mock('@/components/trades/TradeAnalysisSummary', () => ({ TradeAnalysisSummary: 'Summary' }))

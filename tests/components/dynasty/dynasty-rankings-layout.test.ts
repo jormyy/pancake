@@ -28,13 +28,13 @@ vi.mock('@/components/ui/VirtualList', async () => {
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
     return {
-        Button: () => null, Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
+        Button: () => null, Card: 'div', ErrorBanner: () => null, Input: 'input',
         SegmentedControl: ({ options, value }: { options: { label: string; value: string }[]; value: string }) =>
-            RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
+            RuntimeReact.createElement('div', {}, options.map((option) => RuntimeReact.createElement('button', {
                 key: option.value,
-                accessibilityRole: 'tab',
+                role: 'tab',
                 'aria-label': option.label,
-                accessibilityState: { selected: option.value === value },
+                'aria-selected': option.value === value,
             }))),
     }
 })

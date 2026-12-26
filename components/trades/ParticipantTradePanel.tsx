@@ -233,7 +233,7 @@ export function ParticipantTradePanel({
                 {adding ? (
                     <div className={styles.sheetBody}>
                         {participant.roster.length > SEARCH_THRESHOLD ? (
-                            <Input value={query} onChangeText={setQuery} placeholder="Search players" leftIcon="search"
+                            <Input value={query} onChange={setQuery} placeholder="Search players" leftIcon="search"
                                 aria-label={`Search ${mine ? 'your' : teamName} players`} autoCorrect={false} />
                         ) : null}
                         <TradeAssetColumn
@@ -266,12 +266,12 @@ export function ParticipantTradePanel({
                                                     className={cx(styles.faabInput, error && styles.faabInputInvalid)}
                                                     value={value}
                                                     placeholder="0"
-                                                    placeholderTextColor={colors.inputPlaceholder}
-                                                    onChangeText={(nextValue) => {
+                                                    placeholderColor={colors.inputPlaceholder}
+                                                    onChange={(nextValue) => {
                                                         if (canUpdateTradeFaabInput(value, nextValue)) onFaabChange(memberId, destinationId, nextValue)
                                                     }}
                                                     maxLength={Math.max(MAX_TRADE_FAAB_DIGITS, value.length)}
-                                                    keyboardType="numeric"
+                                                    inputMode="numeric"
                                                     aria-label={error
                                                         ? `FAAB sent by ${teamName} to ${toName}. ${error}`
                                                         : `FAAB sent by ${teamName} to ${toName}`}

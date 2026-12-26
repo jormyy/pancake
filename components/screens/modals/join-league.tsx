@@ -47,7 +47,7 @@ export default function JoinLeagueScreen() {
             autoCapitalize="characters"
             autoCorrect={false}
             value={inviteCode}
-            onChangeText={(t) => setInviteCode(t.toUpperCase())}
+            onChange={(t) => setInviteCode(t.toUpperCase())}
             aria-label="Invite code"
             style={styles.codeInput}
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
@@ -58,7 +58,7 @@ export default function JoinLeagueScreen() {
             label="Your team name"
             placeholder="e.g. Buckets BC"
             value={teamName}
-            onChangeText={setTeamName}
+            onChange={setTeamName}
             aria-label="Your team name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />

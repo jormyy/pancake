@@ -336,9 +336,9 @@ export function MockRoomsPanel({
                 <TextField
                     className={styles.textInput}
                     value={roomName}
-                    onChangeText={onRoomNameChange}
+                    onChange={onRoomNameChange}
                     placeholder="Room name"
-                    placeholderTextColor={colors.inputPlaceholder}
+                    placeholderColor={colors.inputPlaceholder}
                     aria-label="Mock room name"
                 />
                 <span className={panelStyles.nominationModeLabel}>Room type</span>
@@ -353,9 +353,9 @@ export function MockRoomsPanel({
                 <TextField
                     className={styles.textInput}
                     value={roomScheduledAt}
-                    onChangeText={onRoomScheduledAtChange}
+                    onChange={onRoomScheduledAtChange}
                     placeholder={`YYYY-MM-DD HH:mm (${leagueTimezoneLabel(timezone)})`}
-                    placeholderTextColor={colors.inputPlaceholder}
+                    placeholderColor={colors.inputPlaceholder}
                     autoCapitalize="none"
                     aria-label="Mock room start time"
                 />

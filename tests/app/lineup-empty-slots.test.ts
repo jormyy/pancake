@@ -110,7 +110,7 @@ it('shows Start, Auto and Bench for occupied active rows only', async () => {
         bench: [pinPlayer('Bench', 'bench')], benchSlots: 3 }
     mocks.readView.mockResolvedValue({ ...mocks.lineup, ir: [pinPlayer('IR')], taxi: [pinPlayer('Taxi')] })
     await mount()
-    expect(screen.root.findAllByProps({ accessibilityRole: 'radio' })).toHaveLength(6)
+    expect(screen.root.findAllByProps({ role: 'radio' })).toHaveLength(6)
     expect(a11yState(pinButton('Pin Starter to start')).checked).toBe(true)
     expect(a11yState(pinButton('Set Starter to Auto')).checked).toBe(false)
     expect(a11yState(pinButton('Pin Bench to bench')).checked).toBe(true)

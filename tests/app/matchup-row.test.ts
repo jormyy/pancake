@@ -80,7 +80,7 @@ it('opens profiles and scores while positions stay plain labels', async () => {
     const position = findByLabel(screen.root, 'PG slot, Mine')
     expect(position.type).toBe('div')
     expect(position.props.onClick).toBeUndefined()
-    expect(position.props.accessibilityRole).toBeUndefined()
+    expect(position.props.role).toBeUndefined()
     expect(screen.root.findAll(node => String(labelOf(node) ?? '').startsWith('Select '))).toEqual([])
 })
 

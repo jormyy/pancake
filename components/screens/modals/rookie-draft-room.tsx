@@ -355,9 +355,9 @@ export default function RookieDraftRoomScreen() {
                                 <TextField
                                     className={styles.searchInput}
                                     placeholder="Search prospects…"
-                                    placeholderTextColor={colors.inputPlaceholder}
+                                    placeholderColor={colors.inputPlaceholder}
                                     value={query}
-                                    onChangeText={setQuery}
+                                    onChange={setQuery}
                                     autoCorrect={false}
                                     aria-label="Search prospects"
                                 />
@@ -455,7 +455,7 @@ function ProspectRow({
             className={styles.resultRow}
             onClick={!canPick || picking ? undefined : () => onPick(player)}
             disabled={!canPick || picking}
-            accessibilityRole={canPick ? 'button' : 'text'}
+            role={canPick ? 'button' : 'text'}
             aria-label={canPick ? `${actionLabel} ${player.display_name}` : player.display_name}
         >
             <PlayerRowContent name={player.display_name} nbaId={player.nba_id} team={player.nba_team}
@@ -589,7 +589,7 @@ function RookieSelectionSheet({
                                             key={row.id}
                                             role="checkbox"
                                             aria-checked={chosen}
-                                            accessibilityState={{ checked: chosen, disabled: picking }}
+                                            aria-disabled={picking}
                                             aria-label={`Drop ${row.players?.display_name ?? 'Player'}`}
                                             className={cx(styles.overflowDropRow, chosen && styles.dropRowChosen)}
                                             onClick={() => onToggleDrop(row.id)}

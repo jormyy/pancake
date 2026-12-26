@@ -374,9 +374,9 @@ function PlayerSearchSection({
                     <TextField
                         className={styles.searchInput}
                         placeholder={isSavedMode ? 'Search saved players...' : 'Search players...'}
-                        placeholderTextColor={colors.inputPlaceholder}
+                        placeholderColor={colors.inputPlaceholder}
                         value={search.search.query}
-                        onChangeText={search.search.setQuery}
+                        onChange={search.search.setQuery}
                         autoCorrect={false}
                         aria-label={isSavedMode ? 'Search saved players' : 'Search players'}
                     />

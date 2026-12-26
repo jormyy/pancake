@@ -39,7 +39,7 @@ describe('roster overflow recovery ownership', () => {
             renderer = create(React.createElement(RosterTrimBanner, props))
         })
         const dropActions = renderer.root.findAll((node) =>
-            (node.type === ('Pressable' as React.ElementType) || node.type === ('button' as React.ElementType)) && String(labelOf(node) ?? '').startsWith('Drop '))
+            (node.type === ('button' as React.ElementType)) && String(labelOf(node) ?? '').startsWith('Drop '))
 
         expect(dropActions).toHaveLength(2)
         expect(dropActions.every((node) => node.props.disabled === true)).toBe(true)

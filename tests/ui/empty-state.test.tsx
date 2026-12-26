@@ -27,7 +27,7 @@ it('reserves space for longer copy while hiding the measuring text from assistiv
 })
 
 it('announces status and keeps its slot while loading', () => {
-    const { rerender } = render(<StatusEmptyState loading message="No activity" description="Activity shows here." aria-label="Activity status" nativeID="activity-status" />)
+    const { rerender } = render(<StatusEmptyState loading message="No activity" description="Activity shows here." aria-label="Activity status" id="activity-status" />)
     const status = screen.getByRole('status', { name: 'Activity status' })
     expect(status.id).toBe('activity-status')
     expect(status.getAttribute('aria-busy')).toBe('true')

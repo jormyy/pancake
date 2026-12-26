@@ -108,7 +108,7 @@ const StarterRow = memo(function StarterRow({
             disabledOpacity={readOnly ? 1 : undefined}
             label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
             aria-description={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
-            accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
+            aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
             <span className={cx(styles.slotLabel, styles.oneLine)}>{slot.slotType}</span>
             {p ? (
@@ -171,7 +171,7 @@ const BenchRow = memo(function BenchRow({
             disabledOpacity={readOnly ? 1 : undefined}
             label={`Bench ${player.displayName}`}
             aria-description={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
-            accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
+            aria-selected={isSelected} aria-disabled={disabled || isLocked || targetState === 'invalid'}
         >
 <PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
                         playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
@@ -718,7 +718,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                                 disabledOpacity={readOnly ? 1 : undefined}
                                 aria-label="Empty bench slot"
                                 aria-description={state === 'valid' ? 'Move the selected player to the bench' : undefined}
-                                accessibilityState={{ disabled }}
+                                aria-disabled={disabled}
                             >
                                 <span className={styles.benchEmpty}>Empty bench slot</span>
                             </MotionPressable>

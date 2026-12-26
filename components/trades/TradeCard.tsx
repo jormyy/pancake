@@ -360,7 +360,7 @@ export function TradeCard({
                     className={cx(styles.linkButton, styles.footerLink)}
                     onClick={onOpen}
                     aria-label={`Show details of trade with ${model.opponentName}`}
-                    accessibilityState={{ selected }}
+                    aria-selected={selected}
                     data-testid={`trade-details-${trade.id}`}
                     id={`trade-details-${trade.id}`}
                 >

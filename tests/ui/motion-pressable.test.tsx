@@ -8,7 +8,7 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 
 it('presses, keeps its place, and lets the caller style it except for opacity', () => {
     const onClick = vi.fn()
-    render(<MotionPressable onClick={onClick} accessibilityRole="button" aria-label="Add" style={{ paddingInline: 8, opacity: 0.2 }}>Add</MotionPressable>)
+    render(<MotionPressable onClick={onClick} role="button" aria-label="Add" style={{ paddingInline: 8, opacity: 0.2 }}>Add</MotionPressable>)
     const control = screen.getByRole('button', { name: 'Add' })
     fireEvent.click(control)
     expect(onClick).toHaveBeenCalledOnce()
@@ -49,7 +49,7 @@ it('fires a long press after the hold and swallows the click that ends it', () =
 })
 
 it('maps the role and accessibility state onto the button', () => {
-    render(<MotionPressable accessibilityRole="checkbox" aria-checked aria-label="Pick" accessibilityState={{ selected: true }} aria-description="Adds the pick">Pick</MotionPressable>)
+    render(<MotionPressable role="checkbox" aria-checked aria-label="Pick" aria-selected={true} aria-description="Adds the pick">Pick</MotionPressable>)
     const control = screen.getByRole('checkbox', { name: 'Pick' })
     expect(control.getAttribute('aria-checked')).toBe('true')
     expect(control.getAttribute('aria-selected')).toBe('true')

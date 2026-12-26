@@ -252,7 +252,7 @@ export default function ProfileScreen() {
                                 <TextField
                                     className={styles.input}
                                     value={displayName}
-                                    onChangeText={setDisplayName}
+                                    onChange={setDisplayName}
                                     aria-label="Display name"
                                 />
                             )}
@@ -272,10 +272,10 @@ export default function ProfileScreen() {
                                     className={styles.input}
                                     value={teamName}
                                     maxLength={40}
-                                    onChangeText={setTeamName}
-                                    onSubmitEditing={handleSave}
+                                    onChange={setTeamName}
+                                    onSubmit={handleSave}
                                     placeholder="Your team name"
-                                    placeholderTextColor={colors.inputPlaceholder}
+                                    placeholderColor={colors.inputPlaceholder}
                                     aria-label="Team name"
                                 />
                             ) : undefined}

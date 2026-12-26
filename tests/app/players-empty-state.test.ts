@@ -27,7 +27,7 @@ vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
 vi.mock('@/components/ui/RetainedPanel', () => ({ RetainedPanel: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: ({ children }: React.PropsWithChildren) => children, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
-vi.mock('@/components/ui', () => ({ Card: 'View', FilterSelect: 'FilterSelect', LoadingState: 'LoadingState', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16, compact: true }) }))
+vi.mock('@/components/ui', () => ({ Card: 'div', FilterSelect: 'FilterSelect', LoadingState: 'LoadingState', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16, compact: true }) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer | undefined
 const empty = () => screen!.root.findAllByType('EmptyState' as React.ElementType)

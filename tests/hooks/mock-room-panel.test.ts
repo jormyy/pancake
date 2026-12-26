@@ -7,7 +7,7 @@ import type { MockDraftRoom } from '@/lib/mockDraftRooms'
 import { findByLabel, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportHeight: 900 }) }))
 vi.mock('@/components/ui', () => ({ Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
 const noop = () => {}

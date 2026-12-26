@@ -162,7 +162,7 @@ function RosterTablePlayerItem({
                 disabled={isBusy}
                 disabledOpacity={1}
                 aria-label={`Open ${item.players.display_name}`}
-                accessibilityState={{ disabled: isBusy }}
+                aria-disabled={isBusy}
             >
                 <div className={styles.rosterTableSlot}><RosterSlotTag slotType={slotType} /></div>
                 <div className={styles.rosterTablePlayerCell}>

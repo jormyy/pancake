@@ -23,7 +23,8 @@ type Props = {
     labelStyle?: CSSProperties
     'aria-label'?: string
     'aria-description'?: string
-    accessibilityState?: { disabled?: boolean; busy?: boolean }
+    'aria-disabled'?: boolean
+    'aria-busy'?: boolean
 }
 
 const FOREGROUND: Record<ButtonVariant, string> = {
@@ -49,12 +50,13 @@ export function Button({
     labelStyle,
     'aria-label': ariaLabel,
     'aria-description': ariaDescription,
-    accessibilityState,
+    'aria-disabled': ariaDisabled,
+    'aria-busy': ariaBusy,
 }: Props) {
     const iconSize = controlSize.button[size].icon
     const fg = FOREGROUND[variant]
     const isDisabled = disabled || loading
-    const busy = loading || accessibilityState?.busy === true
+    const busy = loading || ariaBusy === true
     const inline = size === 'inline'
     const extra = style
     const keepsSize = !fullWidth && extra?.flex == null && extra?.flexShrink == null && extra?.flexGrow == null
@@ -76,7 +78,7 @@ export function Button({
             disabled={isDisabled}
             aria-label={ariaLabel ?? title}
             aria-description={ariaDescription}
-            aria-disabled={isDisabled || accessibilityState?.disabled === true}
+            aria-disabled={isDisabled || ariaDisabled === true}
             aria-busy={busy}
             className={cx(styles.button, inline ? styles.inlineTarget : surface, keepsSize && styles.keepSize, fullWidth && styles.fullWidth)}
             style={extra}

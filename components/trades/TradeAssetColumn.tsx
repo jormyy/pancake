@@ -57,7 +57,7 @@ function PlayerRow({
             <LockedAssetNotice locks={locks} />
             <AssetSelectionRow locks={locks} className={cx(styles.playerAction, disabled && styles.playerActionDisabled)}
                 onClick={onToggle} disabled={disabled}
-                accessibilityState={{ selected, disabled }} aria-pressed={selected}
+                aria-selected={selected} aria-disabled={disabled} aria-pressed={selected}
                 label={`${selected ? 'Remove' : 'Add'} ${p.display_name} ${selected ? 'from' : 'to'} trade`}
                 data-testid={testId} id={testId}>
                 <span className={styles.playerActionText}>{selected ? 'Remove' : 'Add'}</span>
@@ -89,7 +89,7 @@ function PickRow({
             className={cx(styles.playerRow, selected && styles.playerRowSelected)}
             onClick={onToggle}
             disabled={checking || locks.length > 0 || blocked && !selected}
-            accessibilityState={{ disabled: checking || locks.length > 0 || blocked && !selected }}
+            aria-disabled={checking || locks.length > 0 || blocked && !selected}
             label={`${action} ${pickSpokenLabel(pick)} pick via ${pick.originalTeamName} for trade`}
             data-testid={testId}
             id={testId}

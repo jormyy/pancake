@@ -34,13 +34,13 @@ vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
     return {
-        Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
+        Card: 'div', ErrorBanner: () => null, Input: 'input',
         SegmentedControl: ({ options, value }: { options: { label: string; value: string }[]; value: string }) =>
-            RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
+            RuntimeReact.createElement('div', {}, options.map((option) => RuntimeReact.createElement('button', {
                 key: option.value,
-                accessibilityRole: 'tab',
+                role: 'tab',
                 'aria-label': option.label,
-                accessibilityState: { selected: option.value === value },
+                'aria-selected': option.value === value,
             }))),
     }
 })
@@ -103,7 +103,7 @@ describe('dynasty tools UI', () => {
     it('renders only the three requested ranking tabs with 5-year selected', async () => {
         let renderer!: ReturnType<typeof create>
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
-        const tabs = renderer.root.findAll((node) => node.props.accessibilityRole === 'tab')
+        const tabs = renderer.root.findAll((node) => node.props.role === 'tab')
         const rankingTabs = tabs.filter((node) => ['5-Year Points', '3-Year Points', 'Rookies & Picks']
             .includes(node.props['aria-label']))
 

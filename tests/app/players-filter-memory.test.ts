@@ -27,7 +27,7 @@ vi.mock('@/components/players/PlayerCompareSection', () => ({ PlayerCompareSecti
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/RetainedPanel', () => ({ RetainedPanel: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: () => null, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
-vi.mock('@/components/ui', () => ({ Card: 'View', FilterSelect: 'FilterSelect', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16 }) }))
+vi.mock('@/components/ui', () => ({ Card: 'div', FilterSelect: 'FilterSelect', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16 }) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer | undefined
@@ -43,7 +43,7 @@ afterEach(unmount)
 it('keeps the Players search and filters when the screen is left and mounted again', async () => {
     await mount(React.createElement(PlayersScreen))
     await act(async () => {
-        searchInput().props.onChangeText('James')
+        searchInput().props.onChange('James')
         filter('Position').props.onChange('C')
         filter('Team').props.onChange(['LAL'])
         filter('Health').props.onChange('healthy')

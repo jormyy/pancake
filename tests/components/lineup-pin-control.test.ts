@@ -3,7 +3,7 @@ import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { LineupPinControl } from '@/components/LineupPinControl'
 
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
+vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, title, children }: { visible: boolean; title: string; children: React.ReactNode }) => visible ? React.createElement('Sheet', { title }, children) : null }))
 
@@ -14,7 +14,7 @@ it('announces one selected pin and sends the chosen role', async () => {
     let screen!: ReturnType<typeof create>
     await act(async () => { screen = create(React.createElement(LineupPinControl, { name: 'Player', pin: null, disabled: false, onChange })) })
     try {
-        const radios = screen.root.findAllByProps({ accessibilityRole: 'radio' })
+        const radios = screen.root.findAllByProps({ role: 'radio' })
         expect(radios.map(radio => radio.props['aria-checked'])).toEqual([false, true, false])
         await act(async () => { radios[0].props.onClick({ stopPropagation: vi.fn() }) })
         expect(onChange).toHaveBeenCalledWith('start')
@@ -33,11 +33,11 @@ it('shows the current pin as one compact control and opens every choice in a she
     let screen!: ReturnType<typeof create>
     await act(async () => { screen = create(React.createElement(LineupPinControl, { name: 'Player', pin: 'bench', disabled: false, onChange, compact: true })) })
     try {
-        expect(screen.root.findAllByProps({ accessibilityRole: 'radio' })).toHaveLength(0)
+        expect(screen.root.findAllByProps({ role: 'radio' })).toHaveLength(0)
         const trigger = screen.root.findByProps({ 'aria-label': 'Lineup pin for Player: Bench' })
         await act(async () => { trigger.props.onClick({ stopPropagation: vi.fn() }) })
         expect(screen.root.findByType('Sheet' as React.ElementType).props.title).toBe('Pin Player')
-        const radios = screen.root.findAllByProps({ accessibilityRole: 'radio' })
+        const radios = screen.root.findAllByProps({ role: 'radio' })
         expect(radios.map(radio => radio.props['aria-checked'])).toEqual([false, false, true])
         await act(async () => { radios[1].props.onClick({ stopPropagation: vi.fn() }) })
         expect(onChange).toHaveBeenCalledExactlyOnceWith(null)

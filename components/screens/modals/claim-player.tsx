@@ -356,7 +356,7 @@ export default function ClaimPlayerScreen() {
                 onClick={handleSubmit}
                 aria-label={claimId ? "Save waiver claim" : "Submit waiver claim"}
                 aria-description={blocked['aria-description']}
-                aria-disabled={blocked.accessibilityState.disabled}
+                aria-disabled={blocked['aria-disabled']}
                 disabled={submitDisabled}
             >
                 <span className={styles.submitButtonText}>{claimId ? 'Save Claim' : usableWidth < NARROW_HEADER ? 'Submit' : 'Submit Claim'}</span>
@@ -422,8 +422,8 @@ export default function ClaimPlayerScreen() {
                             <TextField
                                 className={styles.bidInput}
                                 value={bidInput}
-                                onChangeText={setBid}
-                                keyboardType="numeric"
+                                onChange={setBid}
+                                inputMode="numeric"
                                 selectTextOnFocus
                                 aria-label="FAAB bid amount"
                             />
@@ -490,7 +490,7 @@ export default function ClaimPlayerScreen() {
                         }
                     }}
                     label={`Select ${item.players.display_name} to drop`}
-                    accessibilityState={{ selected: isSelected, disabled: locks.length > 0 }}
+                    aria-selected={isSelected} aria-disabled={locks.length > 0}
                     disabled={locks.length > 0}
                     aria-description={assetLockReason(locks) ?? noRoomReason}
                 >
@@ -512,8 +512,8 @@ export default function ClaimPlayerScreen() {
                 <TextField
                     className={styles.footerBidInput}
                     value={bidInput}
-                    onChangeText={setBid}
-                    keyboardType="numeric"
+                    onChange={setBid}
+                    inputMode="numeric"
                     selectTextOnFocus
                     aria-label="FAAB bid amount"
                 />

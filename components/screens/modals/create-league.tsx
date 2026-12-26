@@ -112,7 +112,7 @@ export default function CreateLeagueScreen() {
             label="League name"
             placeholder="e.g. Hoops Dynasty"
             value={leagueName}
-            onChangeText={setLeagueName}
+            onChange={setLeagueName}
             aria-label="League name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
@@ -122,7 +122,7 @@ export default function CreateLeagueScreen() {
             label="Your team name"
             placeholder="e.g. Buckets BC"
             value={teamName}
-            onChangeText={setTeamName}
+            onChange={setTeamName}
             aria-label="Your team name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
@@ -131,9 +131,9 @@ export default function CreateLeagueScreen() {
         <Input
             label="Auction budget per team ($)"
             placeholder="200"
-            keyboardType="number-pad"
+            inputMode="numeric"
             value={auctionBudget}
-            onChangeText={setAuctionBudget}
+            onChange={setAuctionBudget}
             aria-label="Auction budget per team"
             hint={isCompactLandscape ? undefined : 'Every manager gets the same budget.'}
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}

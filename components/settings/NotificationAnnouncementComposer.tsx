@@ -40,7 +40,7 @@ export function NotificationAnnouncementComposer() {
     return <div className={styles.group}>
         <div className={styles.row}>
             <Input aria-label="League announcement" placeholder="League announcement"
-                value={body} onChangeText={change} editable={!busy} maxLength={500} containerStyle={FIELD} />
+                value={body} onChange={change} readOnly={busy} maxLength={500} containerStyle={FIELD} />
             <Button title={busy ? 'Sending…' : 'Publish'} aria-label="Publish announcement" loading={busy}
                 disabled={busy || !body.trim()} onClick={() => void publish()} />
         </div>

@@ -75,36 +75,33 @@ export default function ChangePasswordScreen() {
                     label="Current password"
                     error={error?.field === 'current' ? error.message : undefined}
                     value={currentPassword}
-                    onChangeText={setCurrentPassword}
-                    secureTextEntry
+                    onChange={setCurrentPassword}
+                    type="password"
                     autoComplete="current-password"
-                    textContentType="password"
                     leftIcon="lock-outline"
-                    returnKeyType="next"
+                    enterKeyHint="next"
                 />
                 <Input
                     label="New password"
                     error={error?.field === 'new' ? error.message : undefined}
                     value={newPassword}
-                    onChangeText={setNewPassword}
-                    secureTextEntry
+                    onChange={setNewPassword}
+                    type="password"
                     autoComplete="new-password"
-                    textContentType="newPassword"
                     leftIcon="lock"
-                    returnKeyType="next"
+                    enterKeyHint="next"
                     hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
                 />
                 <Input
                     label="Confirm new password"
                     value={confirmPassword}
-                    onChangeText={setConfirmPassword}
-                    secureTextEntry
+                    onChange={setConfirmPassword}
+                    type="password"
                     autoComplete="new-password"
-                    textContentType="newPassword"
                     leftIcon="lock"
                     error={error?.field === 'confirm' ? error.message : undefined}
-                    returnKeyType="done"
-                    onSubmitEditing={handleSave}
+                    enterKeyHint="done"
+                    onSubmit={handleSave}
                 />
             </ScrollArea>
         </div>

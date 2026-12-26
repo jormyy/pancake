@@ -38,8 +38,6 @@ export function MotionView({
     return <div className={cx(styles.view, className)} style={style}>{children}</div>
 }
 
-type AccessibilityState = { disabled?: boolean; selected?: boolean; checked?: boolean | 'mixed'; expanded?: boolean; busy?: boolean }
-
 type MotionPressableProps = {
     children: ReactNode
     onClick?: (event: MouseEvent<HTMLButtonElement>) => void
@@ -50,12 +48,14 @@ type MotionPressableProps = {
     disabledOpacity?: number
     style?: CSSProperties
     className?: string
-    accessibilityRole?: string
     role?: string
     'aria-label'?: string
     'aria-description'?: string
-    accessibilityState?: AccessibilityState
+    'aria-disabled'?: boolean
+    'aria-selected'?: boolean
     'aria-checked'?: boolean | 'mixed'
+    'aria-expanded'?: boolean
+    'aria-busy'?: boolean
     'aria-current'?: 'date' | 'page' | 'step' | boolean
     'data-testid'?: string
     id?: string
@@ -71,12 +71,14 @@ export function MotionPressable({
     disabledOpacity = 0.58,
     style,
     className,
-    accessibilityRole,
     role,
     'aria-label': ariaLabel,
     'aria-description': ariaDescription,
-    accessibilityState,
+    'aria-disabled': ariaDisabled,
+    'aria-selected': ariaSelected,
     'aria-checked': ariaChecked,
+    'aria-expanded': ariaExpanded,
+    'aria-busy': ariaBusy,
     'aria-current': ariaCurrent,
     'data-testid': testId,
     id,
@@ -88,22 +90,21 @@ export function MotionPressable({
         if (timer.current) clearTimeout(timer.current)
         timer.current = null
     }
-    const elementRole = role ?? accessibilityRole
     return (
         <button
             type="button"
             id={id}
             data-testid={testId}
-            role={elementRole && elementRole !== 'button' ? elementRole : undefined}
+            role={role && role !== 'button' ? role : undefined}
             disabled={disabled}
             aria-label={ariaLabel}
             aria-description={ariaDescription}
-            aria-disabled={accessibilityState?.disabled ?? disabled}
-            aria-selected={accessibilityState?.selected}
-            aria-checked={ariaChecked ?? accessibilityState?.checked}
+            aria-disabled={ariaDisabled ?? disabled}
+            aria-selected={ariaSelected}
+            aria-checked={ariaChecked}
             aria-current={ariaCurrent}
-            aria-expanded={accessibilityState?.expanded}
-            aria-busy={accessibilityState?.busy}
+            aria-expanded={ariaExpanded}
+            aria-busy={ariaBusy}
             className={cx(styles.pressable, className)}
             // The caller's opacity never wins, as in the Pressable this replaces; pressing dims through CSS.
             style={{ ...style, opacity: disabled ? disabledOpacity : 1 }}

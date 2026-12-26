@@ -45,20 +45,18 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
                     placeholder="you@example.com"
                     autoCapitalize="none"
                     autoComplete="email"
-                    keyboardType="email-address"
-                    textContentType="emailAddress"
+                    type="email"
                     value={email}
-                    onChangeText={setEmail}
+                    onChange={setEmail}
                 />
                 <Input
                     label="Password"
                     placeholder="Your password"
-                    secureTextEntry
+                    type="password"
                     autoComplete="password"
-                    textContentType="password"
                     value={password}
-                    onChangeText={setPassword}
-                    onSubmitEditing={onSubmit}
+                    onChange={setPassword}
+                    onSubmit={onSubmit}
                 />
                 <Button title="Sign In" size="lg" fullWidth loading={loading} onClick={onSubmit} style={formStyles.submit} />
             </div>
@@ -121,9 +119,8 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                     label="Display name"
                     placeholder="Maple Manager"
                     autoComplete="name"
-                    textContentType="name"
                     value={displayName}
-                    onChangeText={setDisplayName}
+                    onChange={setDisplayName}
                 />
                 <Input
                     label="Username"
@@ -132,27 +129,25 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                     autoCorrect={false}
                     hint="Lowercase letters, numbers, underscores"
                     value={username}
-                    onChangeText={(value) => setUsername(value.toLowerCase())}
+                    onChange={(value) => setUsername(value.toLowerCase())}
                 />
                 <Input
                     label="Email"
                     placeholder="you@example.com"
                     autoCapitalize="none"
                     autoComplete="email"
-                    keyboardType="email-address"
-                    textContentType="emailAddress"
+                    type="email"
                     value={email}
-                    onChangeText={setEmail}
+                    onChange={setEmail}
                 />
                 <Input
                     label="Password"
                     placeholder="Minimum 8 characters"
-                    secureTextEntry
+                    type="password"
                     autoComplete="new-password"
-                    textContentType="newPassword"
                     value={password}
-                    onChangeText={setPassword}
-                    onSubmitEditing={onSubmit}
+                    onChange={setPassword}
+                    onSubmit={onSubmit}
                 />
                 <Button title="Create Account" size="lg" fullWidth loading={loading} onClick={onSubmit} style={formStyles.submit} />
             </div>

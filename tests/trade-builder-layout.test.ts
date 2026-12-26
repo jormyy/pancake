@@ -49,7 +49,7 @@ it('stacks one card per team, you first, then the offer terms', async () => {
 it('has no separate analyze step or sender tabs', async () => {
     const renderer = await render()
     expect(findAllByLabel(renderer.root, 'Analyze trade proposal')).toHaveLength(0)
-    expect(renderer.root.findAll(node => node.props.accessibilityRole === 'tab')).toHaveLength(0)
+    expect(renderer.root.findAll(node => node.props.role === 'tab')).toHaveLength(0)
     expect(findAllByTestId(renderer.root, 'trade-deal-summary')).toHaveLength(0)
     await act(async () => renderer.unmount())
 })

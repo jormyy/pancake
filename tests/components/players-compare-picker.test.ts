@@ -35,7 +35,7 @@ vi.mock('@/contexts/league-context', () => ({
     }),
 }))
 vi.mock('@/components/ui', () => ({
-    Card: 'View',
+    Card: 'div',
     FilterSelect: 'FilterSelect',
     usePageMetrics: () => ({ padX: 16 }),
 }))

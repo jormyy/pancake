@@ -131,8 +131,8 @@ export default function CommissionerSettingsScreen() {
                                 placeholder="America/Los_Angeles"
                                 autoCapitalize="none"
                                 autoCorrect={false}
-                                editable={authorityReady && !saving}
-                                onChangeText={value => updateField('timezone', value)}
+                                readOnly={!authorityReady || saving}
+                                onChange={value => updateField('timezone', value)}
                             />
                         </div>
                         <span className={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</span>
@@ -150,12 +150,11 @@ export default function CommissionerSettingsScreen() {
                                     className={styles.scoreInput}
                                     aria-label={`${label} weight`}
                                     value={scoring[key] ?? ''}
-                                    onChangeText={(v) => {
+                                    onChange={(v) => {
                                         if (/^-?\d*\.?\d*$/.test(v) || v === '-') {
                                             updateScoring(key, v)
                                         }
                                     }}
-                                    keyboardType="default"
                                     selectTextOnFocus
                                 />
                             </div>
@@ -224,8 +223,8 @@ export default function CommissionerSettingsScreen() {
                                     className={styles.scoreInput}
                                     aria-label={label}
                                     value={value}
-                                    onChangeText={set}
-                                    keyboardType="numeric"
+                                    onChange={set}
+                                    inputMode="numeric"
                                     selectTextOnFocus
                                 />
                             </div>
@@ -259,7 +258,7 @@ export default function CommissionerSettingsScreen() {
                             { label: 'Taxi Tenure (seasons)', value: draft.taxiMaxSeasons ?? '', set: (value: string) => updateField('taxiMaxSeasons', value) },
                         ].map(({ label, value, set }) => <div key={label} className={styles.row}>
                             <span className={styles.rowLabel}>{label}</span>
-                            <TextField className={styles.scoreInput} aria-label={label} value={value} onChangeText={set} keyboardType="numeric" />
+                            <TextField className={styles.scoreInput} aria-label={label} value={value} onChange={set} inputMode="numeric" />
                         </div>)}
 
                         <button type="button" role="checkbox" aria-checked={draft.allowInactiveTrades ?? false}
@@ -296,7 +295,7 @@ export default function CommissionerSettingsScreen() {
                             <div key={label} className={cx(styles.row, styles.rowBorder)}>
                                 <span className={styles.rowLabel}>{label}</span>
                                 <TextField className={styles.scoreInput} aria-label={label} value={value}
-                                    onChangeText={set} keyboardType="numeric" selectTextOnFocus />
+                                    onChange={set} inputMode="numeric" selectTextOnFocus />
                             </div>
                         ))}
                     </div>
@@ -321,9 +320,9 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeDeadline}
-                                onChangeText={(value) => updateField('tradeDeadline', value)}
+                                onChange={(value) => updateField('tradeDeadline', value)}
                                 placeholder="None"
-                                placeholderTextColor={colors.inputPlaceholder}
+                                placeholderColor={colors.inputPlaceholder}
                                 aria-label="Trade deadline, month and day"
                                 selectTextOnFocus
                             />
@@ -365,8 +364,8 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeVetoWindowHours}
-                                onChangeText={(value) => updateField('tradeVetoWindowHours', value)}
-                                keyboardType="numeric"
+                                onChange={(value) => updateField('tradeVetoWindowHours', value)}
+                                inputMode="numeric"
                                 selectTextOnFocus
                             />
                         </div>
@@ -375,8 +374,8 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeVetoThresholdPercent}
-                                onChangeText={(value) => updateField('tradeVetoThresholdPercent', value)}
-                                keyboardType="numeric"
+                                onChange={(value) => updateField('tradeVetoThresholdPercent', value)}
+                                inputMode="numeric"
                                 selectTextOnFocus
                             />
                         </div>
@@ -405,10 +404,10 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.overrideInput}
                                 value={overrideFaab}
-                                onChangeText={setOverrideFaab}
-                                keyboardType="numeric"
+                                onChange={setOverrideFaab}
+                                inputMode="numeric"
                                 placeholder="FAAB balance"
-                                placeholderTextColor={colors.inputPlaceholder}
+                                placeholderColor={colors.inputPlaceholder}
                             />
                             <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set FAAB</span>
@@ -418,10 +417,10 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.overrideInput}
                                 value={overrideAdds}
-                                onChangeText={setOverrideAdds}
-                                keyboardType="numeric"
+                                onChange={setOverrideAdds}
+                                inputMode="numeric"
                                 placeholder="Weekly adds used"
-                                placeholderTextColor={colors.inputPlaceholder}
+                                placeholderColor={colors.inputPlaceholder}
                             />
                             <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set Adds</span>

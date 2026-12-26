@@ -121,7 +121,7 @@ function PlayerSearchItemImpl({
                         onClick={() => onToggleSave(item)}
                         disabled={saveDisabled}
                         aria-label={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
-                        accessibilityState={{ selected: saved, disabled: saveDisabled }}
+                        aria-selected={saved} aria-disabled={saveDisabled}
                     >
                         <div className={cx(styles.saveBtn, saved && styles.saveBtnActive)}>
                             <MaterialIcons

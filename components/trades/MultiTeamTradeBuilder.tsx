@@ -224,14 +224,14 @@ export function MultiTeamTradeBuilder({
                     <TextField
                         className={cx(styles.notesInput, notesError && styles.notesInputInvalid)}
                         placeholder="Add a message to your trade offer..."
-                        placeholderTextColor={colors.inputPlaceholder}
+                        placeholderColor={colors.inputPlaceholder}
                         value={notes}
-                        onChangeText={(value) => {
+                        onChange={(value) => {
                             const nextBytes = utf8ByteLength(value)
                             if (nextBytes <= MAX_TRADE_NOTES_BYTES || nextBytes < notesBytes) onNotesChange?.(value)
                         }}
                         multiline
-                        numberOfLines={3}
+                        rows={3}
                         aria-label={notesError
                             ? `Trade notes. ${notesError}`
                             : `Trade notes. ${notesBytes} of ${MAX_TRADE_NOTES_BYTES} UTF-8 bytes.`
@@ -263,13 +263,13 @@ export function MultiTeamTradeBuilder({
                         <TextField
                             className={cx(styles.termInput, expirationError && styles.termInputInvalid)}
                             value={expirationDays}
-                            onChangeText={(value) => {
+                            onChange={(value) => {
                                 if (/^\d*$/.test(value) && value.length <= String(MAX_TRADE_EXPIRATION_DAYS).length) {
                                     onExpirationDaysChange?.(value)
                                 }
                             }}
                             maxLength={String(MAX_TRADE_EXPIRATION_DAYS).length}
-                            keyboardType="numeric"
+                            inputMode="numeric"
                             aria-label={expirationError
                                 ? `Trade offer expiration in days. ${expirationError}`
                                 : 'Trade offer expiration in days'

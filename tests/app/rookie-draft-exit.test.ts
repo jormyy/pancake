@@ -93,7 +93,7 @@ it.each(['member', 'other'])('only offers a pick when the manager owns the turn:
     try {
         const action = row.root.findByType('MotionPressable' as React.ElementType)
         expect(action.props.disabled).toBe(nextMember !== 'member')
-        expect(action.props.accessibilityRole).toBe(nextMember === 'member' ? 'button' : 'text')
+        expect(action.props.role).toBe(nextMember === 'member' ? 'button' : 'text')
         expect(action.props['aria-label']).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
         expect(row.root.findAll((node) => node.props.children === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
         if (nextMember === 'member') {

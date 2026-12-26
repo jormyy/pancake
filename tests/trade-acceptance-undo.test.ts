@@ -53,7 +53,7 @@ const multi = (accepted: (string | null)[]) => trade({
     })),
 })
 const type = (value: string) => value as React.ElementType
-const labels = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('Pressable')).map(node => node.props['aria-label'])
+const labels = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('button')).map(node => node.props['aria-label'])
 
 describe('canUndoAcceptance', () => {
     it('allows an accepted team to undo while another team is still deciding', () => {

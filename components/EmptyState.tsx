@@ -19,15 +19,15 @@ type Props = {
     reserveCopy?: { message: string; description: string }
 }
 
-export function StatusEmptyState({ loading = false, message, description, 'aria-label': ariaLabel, nativeID }: {
+export function StatusEmptyState({ loading = false, message, description, 'aria-label': ariaLabel, id }: {
     loading?: boolean
     message: string
     description: string
     'aria-label': string
-    nativeID?: string
+    id?: string
 }) {
     return (
-        <div id={nativeID} className={styles.status} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={ariaLabel}>
+        <div id={id} className={styles.status} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={ariaLabel}>
             <div className={styles.statusSlot}>{!loading ? <EmptyState message={message} description={description} fullScreen={false} /> : null}</div>
         </div>
     )
