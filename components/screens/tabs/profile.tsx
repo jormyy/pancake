@@ -1,14 +1,4 @@
 import { useUnsentFormUpdate } from '@/hooks/use-unsent-form-update'
-import {
-    View,
-    Text,
-    TextInput,
-    Pressable,
-    ScrollView,
-    StyleSheet,
-    Platform,
-    ActivityIndicator,
-} from 'react-native'
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from '@/lib/navigation'
 import { pickImage } from '@/lib/pick-image'
@@ -18,7 +8,11 @@ import { updateProfile, uploadAvatar, signOut } from '@/lib/auth'
 import { updateTeamName } from '@/lib/league'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { useLeagueContext } from '@/contexts/league-context'
-import { colors, controlSize, layout, radii, spacing, textStyles } from '@/constants/tokens'
+import { colors, controlSize, layout } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import { Spinner } from '@/components/ui/Spinner'
+import { TextField } from '@/components/ui/TextField'
+import styles from './profile.module.css'
 import { Avatar } from '@/components/Avatar'
 import { SettingsGroup, SettingsRow } from '@/components/settings/SettingsGroup'
 import { Button, ErrorBanner, Page, PageHeader, SegmentedControl, usePageMetrics } from '@/components/ui'
@@ -27,6 +21,9 @@ import { getErrorMessage } from '@/lib/shared/errors'
 import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
+
+// The scroller fills its frame from a zero basis, as its React Native `flex: 1` did.
+const FILL = { flex: 1 }
 
 const THEME_OPTIONS: { label: string; value: ThemePreference; accessibilityLabel?: string }[] = [
     { label: 'Light', value: 'light' },
@@ -216,47 +213,46 @@ export default function ProfileScreen() {
                     onRetry={() => { void retryProfile() }}
                 />
             ) : null}
-            <View style={styles.scroll} aria-busy={!contentVisible} accessibilityState={{ busy: !contentVisible }}>
-            <ScrollView aria-hidden={!contentVisible} pointerEvents={contentVisible ? 'auto' : 'none'} style={[styles.scroll, !contentVisible && styles.pendingContent]} contentContainerStyle={[styles.scrollContent, styles.formColumn, { paddingHorizontal: padX }]}>
-                <View style={styles.identity}>
-                    <Pressable
-                        onPress={handlePickAvatar}
+            <div className={styles.scroll} aria-busy={!contentVisible}>
+            <ScrollArea aria-hidden={!contentVisible} className={contentVisible ? undefined : styles.pendingContent} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingHorizontal: padX }}>
+                <div className={styles.identity}>
+                    <button
+                        type="button"
+                        onClick={handlePickAvatar}
                         disabled={avatarUploading || !profileLoaded}
-                        style={styles.avatarWrapper}
-                        accessibilityRole="button"
-                        accessibilityLabel="Change profile photo"
-                        accessibilityState={{ disabled: avatarUploading || !profileLoaded, busy: avatarUploading }}
+                        className={styles.avatarWrapper}
+                        aria-label="Change profile photo"
+                        aria-busy={avatarUploading}
                     >
                         <Avatar
                             name={profile?.display_name ?? profile?.username ?? '?'}
                             size={controlSize.avatar.profile}
                             uri={profile?.avatar_url}
                         />
-                        <View style={styles.avatarBadge}>
+                        <div className={styles.avatarBadge}>
                             {avatarUploading
-                                ? <ActivityIndicator size={12} color={colors.textWhite} />
-                                : <MaterialIcons name="photo-camera" size={12} color={colors.textWhite} />
+                                ? <Spinner size={layout.profile.photoBadgeIcon} color={colors.textWhite} />
+                                : <MaterialIcons name="photo-camera" size={layout.profile.photoBadgeIcon} color={colors.textWhite} />
                             }
-                        </View>
-                    </Pressable>
-                    <View style={styles.identityText}>
-                        <Text style={[textStyles.pageTitle, { minHeight: textStyles.pageTitle.lineHeight }]} numberOfLines={1}>
+                        </div>
+                    </button>
+                    <div className={styles.identityText}>
+                        <span className={styles.name}>
                             {profile?.display_name ?? ''}
-                        </Text>
-                        <Text style={[textStyles.meta, { minHeight: textStyles.meta.lineHeight }]} numberOfLines={1}>{profile?.username ? `@${profile.username}` : ''}</Text>
-                    </View>
-                </View>
+                        </span>
+                        <span className={styles.username}>{profile?.username ? `@${profile.username}` : ''}</span>
+                    </div>
+                </div>
 
                 <SettingsGroup title="Account">
                     {editing ? (
                         <SettingsRow
                             label="Name"
                             accessory={(
-                                <TextInput
-                                    style={styles.input}
+                                <TextField
+                                    className={styles.input}
                                     value={displayName}
                                     onChangeText={setDisplayName}
-                                    returnKeyType="next"
                                     accessibilityLabel="Display name"
                                 />
                             )}
@@ -272,12 +268,11 @@ export default function ProfileScreen() {
                             label="Team name"
                             value={editing && current ? null : current?.team_name ?? ''}
                             accessory={editing && current ? (
-                                <TextInput
-                                    style={styles.input}
+                                <TextField
+                                    className={styles.input}
                                     value={teamName}
                                     maxLength={40}
                                     onChangeText={setTeamName}
-                                    returnKeyType="done"
                                     onSubmitEditing={handleSave}
                                     placeholder="Your team name"
                                     placeholderTextColor={colors.inputPlaceholder}
@@ -292,18 +287,16 @@ export default function ProfileScreen() {
                     <SettingsRow label="Notification settings" onPress={() => router.push('/(modals)/notification-settings')} />
                 </SettingsGroup>
 
-                {Platform.OS === 'web' ? (
-                    <SettingsGroup title="Appearance">
-                        <View style={styles.themeRow}>
-                            <SegmentedControl<ThemePreference>
-                                options={THEME_OPTIONS}
-                                value={theme}
-                                onChange={changeTheme}
-                                accessibilityLabel="Theme"
-                            />
-                        </View>
-                    </SettingsGroup>
-                ) : null}
+                <SettingsGroup title="Appearance">
+                    <div className={styles.themeRow}>
+                        <SegmentedControl<ThemePreference>
+                            options={THEME_OPTIONS}
+                            value={theme}
+                            onChange={changeTheme}
+                            accessibilityLabel="Theme"
+                        />
+                    </div>
+                </SettingsGroup>
 
                 <SettingsGroup title="Leagues">
                     <SettingsRow label="Create a league" onPress={() => router.push('/(modals)/create-league')} />
@@ -314,44 +307,8 @@ export default function ProfileScreen() {
                     <SettingsRow label="Change password" onPress={() => router.push('/(modals)/change-password')} />
                     <SettingsRow label="Sign out" tone="danger" chevron={false} onPress={handleSignOut} />
                 </SettingsGroup>
-            </ScrollView>
-            </View>
+            </ScrollArea>
+            </div>
         </Page>
     )
 }
-
-const styles = StyleSheet.create({
-    formColumn: { width: '100%', maxWidth: layout.formMaxWidth, alignSelf: 'center' },
-    scroll: { flex: 1 },
-    pendingContent: { opacity: 0 },
-    scrollContent: { paddingTop: spacing.lg, paddingBottom: spacing['2xl'], gap: spacing.lg },
-    identity: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-    identityText: { flex: 1, minWidth: 0, gap: spacing.xxs },
-    themeRow: { padding: spacing.md },
-    avatarWrapper: { position: 'relative', flexShrink: 0 },
-    avatarBadge: {
-        position: 'absolute',
-        bottom: spacing.none,
-        right: spacing.none,
-        width: 22,
-        height: 22,
-        borderRadius: radii.full,
-        backgroundColor: colors.primary,
-        justifyContent: 'center',
-        alignItems: 'center',
-        borderWidth: 2,
-        borderColor: colors.bgScreen,
-    },
-    input: {
-        flex: 1.4,
-        minWidth: 0,
-        minHeight: controlSize.minTouch,
-        fontSize: controlSize.field.fontSize,
-        color: colors.textPrimary,
-        textAlign: 'right',
-        borderBottomWidth: 1.5,
-        borderBottomColor: colors.primary,
-        paddingVertical: spacing.xs,
-    },
-})
-

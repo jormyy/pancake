@@ -9,7 +9,9 @@ import { SeasonSelector } from '@/components/player/SeasonSelector'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { readPlayerHeader } from '@/components/player/navigation'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
-import { breakpoints, colors, controlSize, fontWeight, layout, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { breakpoints } from '@/constants/tokens'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './[id].module.css'
 import { BackButton, Page, usePageMetrics } from '@/components/ui'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
@@ -32,19 +34,14 @@ import { getErrorMessage } from '@/lib/shared/errors'
 import { type MemberTransactionState } from '@/lib/league'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import {
-    ScrollView,
-    Pressable,
-    Linking,
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { formatLeagueDate } from '@/lib/timezone'
 
 const TWO_COLUMN_MIN = breakpoints.desktop
-const SIDE_COLUMN_WIDTH = layout.railWidth
+
+/** React Native styles for the converted Card and scroller, which still take them. */
+const CARD = { overflow: 'hidden' } as const
+const FILL = { flex: 1, minHeight: 0 }
 
 export default function PlayerDetailScreen() {
     const { id, playerHeader, pickupHint } = useLocalSearchParams<{ id: string; playerHeader?: string; pickupHint?: string }>()
@@ -245,35 +242,34 @@ export default function PlayerDetailScreen() {
         />
     ) : null
     const bandToggle = (label: string, section: 'games' | 'news' | 'history') => (
-        <Pressable accessibilityRole="button" accessibilityLabel={label}
-            accessibilityState={{ expanded: opened[section] === true }} aria-expanded={opened[section] === true}
-            onPress={() => toggleSection(section)} style={styles.bandAction}>
-            <Text style={styles.bandLink}>{section === 'games' ? (opened.games === true ? 'Show fewer' : 'Show all') : opened[section] === true ? 'Hide' : 'Show'}</Text>
-        </Pressable>
+        <button type="button" aria-label={label} aria-expanded={opened[section] === true}
+            onClick={() => toggleSection(section)} className={styles.bandAction}>
+            <span className={styles.bandLink}>{section === 'games' ? (opened.games === true ? 'Show fewer' : 'Show all') : opened[section] === true ? 'Hide' : 'Show'}</span>
+        </button>
     )
     const gameLogEmpty = !gameLogLoading && !gameLogError && gameLog.length === 0
     const availability = playerAvailability(rosterStatus, current?.team_name)
     const infoCard = (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="Player info" />
-            <View style={styles.cardBody}>
-                {availability.label ? <Text style={[styles.infoLine, styles.availability, { color: availability.tone }]} numberOfLines={1} testID="player-availability">{availability.label}</Text> : null}
+            <div className={styles.cardBody}>
+                {availability.label ? <span className={styles.availability} style={{ color: availability.tone }} data-testid="player-availability">{availability.label}</span> : null}
                 <PlayerSummaryRow player={player} />
-                {infoLine ? <Text style={styles.infoLine} testID="player-info-line">{infoLine}</Text> : null}
-                {bioLine ? <Text style={textStyles.meta} testID="player-bio-line">{bioLine}</Text> : null}
-                {injuryDetails ? <Text style={textStyles.meta}>{injuryDetails}</Text> : null}
-            </View>
+                {infoLine ? <span className={styles.infoLine} data-testid="player-info-line">{infoLine}</span> : null}
+                {bioLine ? <span className={styles.meta} data-testid="player-bio-line">{bioLine}</span> : null}
+                {injuryDetails ? <span className={styles.meta}>{injuryDetails}</span> : null}
+            </div>
         </Card>
     )
     const averagesCard = (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="Season averages" detail={includesLive || seasonControl ? (
-                <View style={styles.bandDetail}>
-                    {includesLive ? <Text style={styles.bandHint}>Live</Text> : null}
+                <div className={styles.bandDetail}>
+                    {includesLive ? <span className={styles.bandHint}>Live</span> : null}
                     {seasonControl}
-                </View>
+                </div>
             ) : undefined} />
-            <View style={styles.cardBody}>
+            <div className={styles.cardBody}>
                 <StatsOverview
                     averages={seasonAverages}
                     seasonYear={selectedSeason}
@@ -285,14 +281,14 @@ export default function PlayerDetailScreen() {
                     includesLive={includesLive}
                     embedded
                 />
-            </View>
+            </div>
         </Card>
     )
     const gameLogCard = (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="Game log" decorative detail={gameLogEmpty ? undefined : bandToggle('Game log', 'games')} />
-            <View style={styles.cardBody}>
-                {gameLogEmpty ? <Text style={textStyles.meta}>No games yet</Text> : (
+            <div className={styles.cardBody}>
+                {gameLogEmpty ? <span className={styles.meta}>No games yet</span> : (
                     <GameLogTable
                         games={gameLog}
                         compact={!twoColumn}
@@ -310,30 +306,36 @@ export default function PlayerDetailScreen() {
                         onShowAll={() => toggleSection('games')}
                     />
                 )}
-            </View>
+            </div>
         </Card>
     )
     const newsCard = (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="News" decorative detail={bandToggle('News', 'news')} />
             {opened.news === true ? (
-                <View style={styles.cardBody}>
-                    {newsLoading ? <Text style={textStyles.meta}>Loading news…</Text> : newsError ? <Button size="sm" variant="outline" title="Retry news" onPress={() => { void retryNews(true) }} /> : news.length === 0 ? <Text style={textStyles.meta}>No recent news.</Text> : news.map(item => <Pressable key={item.id} accessibilityRole={item.url ? 'link' : undefined} disabled={!item.url} onPress={() => { if (item.url && /^https?:\/\//.test(item.url)) void Linking.openURL(item.url) }} style={styles.newsItem}>
-                        <Text style={textStyles.rowTitle}>{item.title}</Text>
-                        <Text style={textStyles.body}>{item.summary}</Text>
-                        <Text style={textStyles.meta}>{[item.source, formatLeagueDate(item.published_at, timezone)].filter(Boolean).join(' · ')}</Text>
-                    </Pressable>)}
-                </View>
+                <div className={styles.cardBody}>
+                    {newsLoading ? <span className={styles.meta}>Loading news…</span> : newsError ? <Button size="sm" variant="outline" title="Retry news" onPress={() => { void retryNews(true) }} /> : news.length === 0 ? <span className={styles.meta}>No recent news.</span> : news.map(item => {
+                        const body = <>
+                            <span className={styles.rowTitle}>{item.title}</span>
+                            <span className={styles.summary}>{item.summary}</span>
+                            <span className={styles.meta}>{[item.source, formatLeagueDate(item.published_at, timezone)].filter(Boolean).join(' · ')}</span>
+                        </>
+                        // Opens the story in a new tab, as react-native-web's Linking.openURL did.
+                        return item.url && /^https?:\/\//.test(item.url)
+                            ? <a key={item.id} href={item.url} target="_blank" rel="noopener" className={styles.newsLink}>{body}</a>
+                            : <div key={item.id} role={item.url ? 'link' : undefined} className={styles.newsItem}>{body}</div>
+                    })}
+                </div>
             ) : null}
         </Card>
     )
     const historyCard = showTransactions ? (
-        <Card padding="none" elevated="none" style={styles.card}>
+        <Card padding="none" elevated="none" style={CARD}>
             <SectionBand label="League history" decorative detail={bandToggle('League history', 'history')} />
             {opened.history === true ? (
-                <View style={styles.cardBody}>
-                    {historyLoading ? <Text style={textStyles.meta}>Loading history…</Text> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onPress={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
-                </View>
+                <div className={styles.cardBody}>
+                    {historyLoading ? <span className={styles.meta}>Loading history…</span> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onPress={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
+                </div>
             ) : null}
         </Card>
     ) : null
@@ -341,7 +343,7 @@ export default function PlayerDetailScreen() {
     return (
         <>
             <Page title={player.display_name}>
-                <View key={ownerIdentity} style={styles.initialSlot}>
+                <div key={ownerIdentity} className={styles.initialSlot}>
                 <PlayerHeader locks={locks}
                     player={player}
                     rosterStatus={rosterStatus}
@@ -359,20 +361,20 @@ export default function PlayerDetailScreen() {
                     compact={usableWidth < 600}
                     padX={padX}
                 />
-                <ScrollView testID="player-detail-scroll" style={styles.scroller} contentContainerStyle={[styles.scroll, { paddingHorizontal: padX }]}>
-                    <View style={styles.body}>
+                <ScrollArea testID="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingHorizontal: padX }}>
+                    <div className={styles.body}>
                         {twoColumn ? (
-                            <View style={styles.columns}>
-                                <View style={styles.sideColumn}>
+                            <div className={styles.columns}>
+                                <div className={styles.sideColumn}>
                                     {averagesCard}
-                                </View>
-                                <View style={styles.mainColumn}>
+                                </div>
+                                <div className={styles.mainColumn}>
                                     {infoCard}
                                     {gameLogCard}
                                     {newsCard}
                                     {historyCard}
-                                </View>
-                            </View>
+                                </div>
+                            </div>
                         ) : (
                             <>
                                 {infoCard}
@@ -382,36 +384,14 @@ export default function PlayerDetailScreen() {
                                 {historyCard}
                             </>
                         )}
-                        {dataWarnings.map(message => <Text key={message} style={styles.warningText}>{message}</Text>)}
-                        {!loadedPlayer && !loading ? <Text style={styles.errorText}>{playerError ?? 'Player not found.'}</Text> : null}
-                    </View>
-                </ScrollView>
-                </View>
+                        {dataWarnings.map(message => <span key={message} className={styles.warningText}>{message}</span>)}
+                        {!loadedPlayer && !loading ? <span className={styles.errorText}>{playerError ?? 'Player not found.'}</span> : null}
+                    </div>
+                </ScrollArea>
+                </div>
             </Page>
 
             <QuickAddModals quickAdd={quickAdd} memberId={current?.id} limits={limits} allowIR={currentLeague?.status !== 'offseason'} />
         </>
     )
 }
-
-
-const styles = StyleSheet.create({
-    newsItem: { paddingVertical: spacing.md, gap: spacing.xs },
-    card: { overflow: 'hidden' },
-    cardBody: { padding: spacing.lg, gap: spacing.md },
-    infoLine: { ...textStyles.rowTitle, color: colors.textSecondary, flexShrink: 1 },
-    availability: { fontWeight: fontWeight.bold },
-    bandDetail: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-    bandHint: { ...textStyles.meta, color: colors.textMuted },
-    bandAction: { minHeight: controlSize.minTouch, minWidth: controlSize.minTouch, alignItems: 'center', justifyContent: 'center', paddingHorizontal: spacing.sm },
-    bandLink: { ...typeScale.small, fontWeight: fontWeight.semibold, color: colors.primaryDark },
-    scroll: { width: '100%', maxWidth: layout.contentMaxWidth, alignSelf: 'center', paddingTop: spacing.sm, paddingBottom: spacing['2xl'], gap: spacing.md },
-    body: { gap: spacing.md },
-    initialSlot: { flex: 1, minHeight: 0 },
-    scroller: { flex: 1, minHeight: 0 },
-    columns: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
-    sideColumn: { width: SIDE_COLUMN_WIDTH, flexShrink: 0, gap: spacing.md },
-    mainColumn: { flex: 1, minWidth: 0, gap: spacing.md },
-    errorText: { ...textStyles.body, textAlign: 'center', marginTop: spacing['4xl'], color: colors.textMuted },
-    warningText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.semibold },
-})

@@ -19,12 +19,13 @@ type Props = {
     onTouchCancel?: TouchEventHandler<HTMLDivElement>
     testID?: string
     busy?: boolean
+    'aria-hidden'?: boolean
 }
 
 /** A vertical scroller laid out like react-native-web's ScrollView: the outer box scrolls, the inner box holds content. */
-export const ScrollArea = forwardRef<HTMLDivElement, Props>(function ScrollArea({ children, className, contentClassName, style, contentStyle, onScroll, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel, testID, busy }, ref) {
+export const ScrollArea = forwardRef<HTMLDivElement, Props>(function ScrollArea({ children, className, contentClassName, style, contentStyle, onScroll, onTouchStart, onTouchMove, onTouchEnd, onTouchCancel, testID, busy, 'aria-hidden': ariaHidden }, ref) {
     return (
-        <div ref={ref} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={onScroll} data-testid={testID} aria-busy={busy}
+        <div ref={ref} className={cx(styles.scroller, className)} style={domStyle(style)} onScroll={onScroll} data-testid={testID} aria-busy={busy} aria-hidden={ariaHidden}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
             <div className={cx(styles.content, contentClassName)} style={domStyle(contentStyle)}>{children}</div>
         </div>

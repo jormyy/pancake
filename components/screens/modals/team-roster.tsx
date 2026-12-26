@@ -4,12 +4,6 @@ import { rosterViewData, type RosterView } from '@/lib/cache/view-types'
 import { DeferredContent } from '@/components/ui/DeferredContent'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 import { useDraftActivity as useModalActivity } from '@/components/league/draft-room/useDraftActivity'
-import {
-    View,
-    Text,
-    ScrollView,
-    StyleSheet,
-} from 'react-native'
 import { useLocalSearchParams, useRouter } from '@/lib/navigation'
 import { useEffect, useMemo, useState } from 'react'
 import { useLeagueContext } from '@/contexts/league-context'
@@ -24,9 +18,15 @@ import type { TradePickItem } from '@/lib/trades'
 import { EmptyState } from '@/components/EmptyState'
 import { ReadOnlyRosterPlayerItem, RosterPickItem, RosterSectionBand } from '@/components/roster/RosterItems'
 import { Button, ErrorBanner, LoadingState, Page, PageHeader, usePageMetrics } from '@/components/ui'
-import { colors, controlSize, layout, radii, spacing, textStyles } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { ScrollArea } from '@/components/ui/ScrollArea'
+import styles from './team-roster.module.css'
+
 import { useGoBack } from '@/components/ui/useGoBack'
 import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
+
+// The scroller fills its frame from a zero basis, as its React Native `flex: 1` did.
+const FILL = { flex: 1 }
 
 const EMPTY_ROSTER: RosterPlayer[] = []
 type TeamRosterCache = {
@@ -162,45 +162,45 @@ export default function TeamRosterScreen() {
         const size = Math.max(items.length, capacity)
         if (size === 0) return null
         return (
-            <View style={styles.card}>
+            <div className={styles.card}>
                 <RosterSectionBand label={label} tone={tone} />
                 {items.map((item, index) => (
-                    <View key={item.id} style={index < size - 1 ? styles.rowDivider : undefined}>
+                    <div key={item.id} className={index < size - 1 ? styles.rowDivider : styles.view}>
                         <ReadOnlyRosterPlayerItem
                             item={item}
                             avgFpts={avgMap.get(item.players.id)}
                             avgMinutes={avgStatsMap.get(item.players.id)?.avg_minutes_played}
                             onPress={() => push({ pathname: '/player/[id]', params: { id: item.players.id } })}
                         />
-                    </View>
+                    </div>
                 ))}
                 {Array.from({ length: Math.max(0, capacity - items.length) }, (_, index) => (
-                    <View key={`empty-${index}`} style={[styles.emptySlot, items.length + index < size - 1 && styles.rowDivider]}>
-                        <Text style={styles.emptySlotText}>{empty}</Text>
-                    </View>
+                    <div key={`empty-${index}`} className={cx(styles.emptySlot, items.length + index < size - 1 && styles.rowDivider)}>
+                        <span className={styles.emptySlotText}>{empty}</span>
+                    </div>
                 ))}
-            </View>
+            </div>
         )
     }
 
     const renderPicksSection = () => {
         if (sortedPicks === null) return null
         return (
-            <View style={styles.card}>
+            <div className={styles.card}>
                 <RosterSectionBand
                     label="Draft picks"
-                    detail={<Text style={styles.bandHint} numberOfLines={1}>{countLabel(sortedPicks.length, 'pick')}</Text>}
+                    detail={<span className={styles.bandHint}>{countLabel(sortedPicks.length, 'pick')}</span>}
                 />
                 {sortedPicks.length > 0 ? sortedPicks.map((pick, index) => (
-                    <View key={pick.pickId} style={index < sortedPicks.length - 1 ? styles.rowDivider : undefined}>
+                    <div key={pick.pickId} className={index < sortedPicks.length - 1 ? styles.rowDivider : styles.view}>
                         <RosterPickItem pick={pick} myTeamName={viewedTeamName} />
-                    </View>
+                    </div>
                 )) : (
-                    <View style={styles.emptySlot}>
-                        <Text style={styles.emptySlotText}>No draft picks</Text>
-                    </View>
+                    <div className={styles.emptySlot}>
+                        <span className={styles.emptySlotText}>No draft picks</span>
+                    </div>
                 )}
-            </View>
+            </div>
         )
     }
 
@@ -224,21 +224,16 @@ export default function TeamRosterScreen() {
                 ) : null}
             />
 
-            <ScrollView
-                style={styles.list}
-                aria-busy={loading}
-                accessibilityState={{ busy: loading }}
-                contentContainerStyle={[styles.listContent, { paddingHorizontal: padX }]}
-            >
+            <ScrollArea style={FILL} busy={loading} contentClassName={styles.listContent} contentStyle={{ paddingHorizontal: padX }}>
                 {loadError ? <ErrorBanner message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : null}
-                <DeferredContent style={styles.sections} ready={ownsRoster || Boolean(loadError) || !memberId || !scope}>
+                <DeferredContent className={styles.sections} ready={ownsRoster || Boolean(loadError) || !memberId || !scope}>
                 {!memberId ? (
-                    <Text>Choose a team to view its roster.</Text>
+                    <span className={styles.plain}>Choose a team to view its roster.</span>
                 ) : !scope ? (
                     membershipStatus === 'loading' ? <LoadingState />
                         : membershipStatus === 'unavailable'
                             ? <ErrorBanner message="League access is unavailable. Tap to retry." onRetry={() => { void refresh() }} />
-                            : <Text>Join a league to view team rosters.</Text>
+                            : <span className={styles.plain}>Join a league to view team rosters.</span>
                 ) : (!ownsRoster && !loadError) || (loading && !ownsRoster) ? (
                     <LoadingState />
                 ) : ownsRoster ? (
@@ -259,31 +254,7 @@ export default function TeamRosterScreen() {
                     </>
                 ) : null}
                 </DeferredContent>
-            </ScrollView>
+            </ScrollArea>
         </Page>
     )
 }
-
-
-const styles = StyleSheet.create({
-
-    list: { flex: 1 },
-    listContent: { width: '100%', maxWidth: layout.statLineupMaxWidth, alignSelf: 'center', paddingVertical: spacing.md, gap: spacing.md },
-    sections: { gap: spacing.md },
-    card: {
-        backgroundColor: colors.bgCard,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        overflow: 'hidden',
-    },
-    bandHint: { ...textStyles.meta, color: colors.info },
-    rowDivider: { borderBottomWidth: 1, borderBottomColor: colors.separator },
-    emptySlot: {
-        minHeight: controlSize.minTouch,
-        justifyContent: 'center',
-        paddingHorizontal: spacing.lg,
-    },
-    emptySlotText: { ...textStyles.meta, color: colors.textPlaceholder, fontStyle: 'italic' },
-})

@@ -1,0 +1,17 @@
+.view { composes: view from '../../ui/base.module.css'; }
+.plain { composes: text from '../../ui/base.module.css'; }
+.listContent { width: 100%; max-width: var(--pancake-layout-stat-lineup-max-width); align-self: center; padding-top: var(--pancake-space-md); padding-bottom: var(--pancake-space-md); gap: var(--pancake-space-md); }
+.sections { gap: var(--pancake-space-md); }
+
+.card {
+    composes: view from '../../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.bandHint { composes: meta from '../../ui/text.module.css'; composes: oneLine from '../../ui/base.module.css'; color: var(--pancake-info); }
+.rowDivider { composes: view from '../../ui/base.module.css'; border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
+.emptySlot { composes: view from '../../ui/base.module.css'; min-height: var(--pancake-touch); justify-content: center; padding: 0 var(--pancake-space-lg); }
+.emptySlotText { composes: meta from '../../ui/text.module.css'; color: var(--pancake-text-placeholder); font-style: italic; }
