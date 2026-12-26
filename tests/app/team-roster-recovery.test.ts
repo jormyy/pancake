@@ -186,7 +186,7 @@ describe('team roster slot capacity', () => {
     afterEach(async () => { await act(async () => screen?.unmount()) })
     const mount = async () => { await act(async () => { screen = create(React.createElement(TeamRosterScreen)) }) }
     const counts = () => Object.fromEntries(['roster', 'IR', 'taxi'].map((kind) => [kind,
-        screen.root.findAllByType('Text' as React.ElementType).filter((node) => node.props.children === `Empty ${kind} slot`).length,
+        screen.root.findAllByType('span' as React.ElementType).filter((node) => node.props.children === `Empty ${kind} slot`).length,
     ]))
     it('shows all active, IR and taxi places after a successful empty read', async () => {
         await mount()

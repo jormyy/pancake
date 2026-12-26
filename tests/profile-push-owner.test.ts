@@ -10,6 +10,7 @@ import { setSessionOwner } from '@/lib/session-cache-registry'
 import { signOut } from '@/lib/auth'
 import { enableWebPush, getWebPushStatus } from '@/lib/web-push'
 import { showAlert, confirmAction } from '@/lib/alert'
+import { ScrollArea } from '@/components/ui/ScrollArea'
 
 const auth = vi.hoisted(() => ({ user: { id: 'owner-a', email: 'synthetic@example.invalid' }, ready: true, tradeEnabled: true }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
@@ -170,7 +171,7 @@ it('marks the visible screen frame busy, not the hidden content, while the profi
     auth.ready = false
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProfileScreen)); mounted = renderer })
-    const content = renderer.root.findByType('ScrollView' as React.ElementType)
+    const content = renderer.root.findByType(ScrollArea)
     expect(content.props['aria-hidden']).toBe(true)
     expect(content.props['aria-busy']).toBeUndefined()
     expect(content.parent!.props['aria-busy']).toBe(true)
@@ -183,10 +184,11 @@ it('reveals profile content without waiting for device controls on the notificat
     vi.mocked(getWebPushStatus).mockReturnValueOnce(pending.promise)
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProfileScreen)); mounted = renderer })
-    const content = () => renderer.root.findByType('ScrollView' as React.ElementType)
+    const content = () => renderer.root.findByType(ScrollArea)
     expect(content().props['aria-hidden']).toBe(false)
     expect(content().parent!.props['aria-busy']).toBe(false)
-    expect(content().props.pointerEvents).toBe('auto')
+    // pendingContent hides the content and turns off its pointer events until it is ready.
+    expect(content().props.className).toBeUndefined()
     expect(getWebPushStatus).not.toHaveBeenCalled()
     expect(renderer.root.findAllByType(SettingsRow).some(node => node.props.label === 'Notification settings')).toBe(true)
 })

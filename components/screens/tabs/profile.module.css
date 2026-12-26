@@ -1,0 +1,44 @@
+.scroll { composes: view from '../../ui/base.module.css'; flex: 1; }
+/* Hidden and inert to the pointer until the profile is ready, as before. */
+.pendingContent { opacity: 0; pointer-events: none; }
+
+.scrollContent {
+    padding-top: var(--pancake-space-lg);
+    padding-bottom: var(--pancake-space-2xl);
+    gap: var(--pancake-space-lg);
+    width: 100%;
+    max-width: var(--pancake-layout-form-max-width);
+    align-self: center;
+}
+
+.identity { composes: view from '../../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-lg); }
+.identityText { composes: view from '../../ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.name { composes: pageTitle from '../../ui/text.module.css'; composes: oneLine from '../../ui/base.module.css'; min-height: var(--pancake-type-heading-line); }
+.username { composes: meta from '../../ui/text.module.css'; composes: oneLine from '../../ui/base.module.css'; min-height: var(--pancake-type-small-line); }
+.themeRow { composes: view from '../../ui/base.module.css'; padding: var(--pancake-space-md); }
+.avatarWrapper { composes: button from '../../ui/base.module.css'; position: relative; flex-shrink: 0; }
+
+.avatarBadge {
+    composes: view from '../../ui/base.module.css';
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: var(--pancake-layout-profile-photo-badge-size);
+    height: var(--pancake-layout-profile-photo-badge-size);
+    border-radius: var(--pancake-radius-full);
+    background-color: var(--pancake-primary);
+    justify-content: center;
+    align-items: center;
+    border: var(--pancake-border-strong) solid var(--pancake-bg-screen);
+}
+
+.input {
+    flex: 1.4;
+    min-width: 0;
+    min-height: var(--pancake-touch);
+    font-size: var(--pancake-field-font-size);
+    color: var(--pancake-text-primary);
+    text-align: right;
+    border-bottom: var(--pancake-border-medium) solid var(--pancake-primary);
+    padding: var(--pancake-space-xs) 0;
+}

@@ -18,13 +18,12 @@ const mocks = vi.hoisted(() => ({
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
-vi.mock('react-native', () => ({
-    Platform: { get OS() { return mocks.platform } }, View: 'View', Text: 'Text',
-    TextInput: (props: Record<string, unknown>) => {
+vi.mock('react-native', () => ({ Platform: { get OS() { return mocks.platform } } }))
+vi.mock('@/components/ui/TextField', () => ({
+    TextField: (props: Record<string, unknown>) => {
         if (props.accessibilityLabel === 'Team name') mocks.teamRenders.push({ memberId: mocks.memberId, value: props.value })
         return React.createElement('TextInput', props)
-    }, Pressable: 'Pressable', ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator',
-    StyleSheet: { create: (value: unknown) => value },
+    },
 }))
 vi.mock('@/lib/pick-image', () => ({ pickImage: mocks.pickImage }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
@@ -63,7 +62,7 @@ vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: 'Scree
 let screen: ReactTestRenderer
 const button = (title: string) => screen.root.findAllByType('Button' as React.ElementType).find((node) => node.props.title === title)!
 const input = (label: string) => screen.root.findAllByType('TextInput' as React.ElementType).find((node) => node.props.accessibilityLabel === label)!
-const textValues = () => screen.root.findAllByType('Text' as React.ElementType)
+const textValues = () => screen.root.findAllByType('span' as React.ElementType)
     .map((node) => node.props.children)
     .filter((value): value is string => typeof value === 'string')
 beforeEach(async () => {
@@ -191,23 +190,23 @@ it('keeps a returning account guarded until its original save completes', async 
 })
 
 
-const photo = () => screen.root.findAllByType('Pressable' as React.ElementType)
-    .find((node) => node.props.accessibilityLabel === 'Change profile photo')!
+const photo = () => screen.root.findAllByType('button' as React.ElementType)
+    .find((node) => node.props['aria-label'] === 'Change profile photo')!
 
 it('does not leave the next account photo control busy after an old upload', async () => {
     let finish!: (url: string) => void
     mocks.uploadAvatar.mockReturnValueOnce(new Promise<string>((resolve) => { finish = resolve }))
     let pending!: Promise<void>
-    await act(async () => { pending = photo().props.onPress() })
-    expect(photo().props.accessibilityState.busy).toBe(true)
+    await act(async () => { pending = photo().props.onClick() })
+    expect(photo().props['aria-busy']).toBe(true)
     mocks.userId = 'next-user'
     await act(async () => { screen.update(React.createElement(ProfileScreen)) })
     const busy = photo().props.disabled
     await act(async () => { finish('http://127.0.0.1/old-avatar.png'); await pending })
     expect(busy).toBe(false)
     expect(photo().props.disabled).toBe(false)
-    expect(photo().props.accessibilityState.busy).toBe(false)
-    await act(async () => photo().props.onPress())
+    expect(photo().props['aria-busy']).toBe(false)
+    await act(async () => photo().props.onClick())
     expect(mocks.uploadAvatar).toHaveBeenLastCalledWith('next-user', expect.any(Object))
 })
 
@@ -215,7 +214,7 @@ it('does not upload a photo selected after its account is replaced', async () =>
     let choose!: (value: { uri: string; width: number; height: number; mimeType: string; fileSize: number }) => void
     mocks.pickImage.mockReturnValueOnce(new Promise((resolve) => { choose = resolve }))
     let pending!: Promise<void>
-    await act(async () => { pending = photo().props.onPress() })
+    await act(async () => { pending = photo().props.onClick() })
     mocks.userId = 'next-user'
     await act(async () => { screen.update(React.createElement(ProfileScreen)) })
     await act(async () => { choose({ uri: 'old.png', width: 1, height: 1, mimeType: 'image/png', fileSize: 1 }); await pending })
@@ -228,7 +227,7 @@ it('admits one photo picker while the picker is open', async () => {
     mocks.pickImage.mockReturnValue(new Promise((resolve) => { cancel = resolve }))
     let first!: Promise<void>
     let second!: Promise<void>
-    await act(async () => { first = photo().props.onPress(); second = photo().props.onPress() })
+    await act(async () => { first = photo().props.onClick(); second = photo().props.onClick() })
     const prompts = mocks.pickImage.mock.calls.length
     await act(async () => { cancel(null); await Promise.all([first, second]) })
     expect(prompts).toBe(1)
@@ -365,10 +364,11 @@ it('keeps editing busy when the profile resource updates before the team save se
 
 it('reserves both identity lines and leaves unknown account values blank', async () => {
     await act(async () => mocks.receiveProfile?.({ display_name: '', username: '', avatar_url: null }))
-    const names = screen.root.findAllByType('Text' as React.ElementType)
-        .filter(node => Array.isArray(node.props.style) && node.props.style.some((style: { minHeight?: number }) => style?.minHeight))
+    // The name and username classes each keep one line's minimum height while empty.
+    const names = screen.root.findAllByType('span' as React.ElementType)
+        .filter(node => ['name', 'username'].some(name => String(node.props.className).split(' ').includes(name)))
     expect(names).toHaveLength(2)
-    expect(names.every(node => node.props.style.some((style: { minHeight?: number }) => (style?.minHeight ?? 0) > 0))).toBe(true)
+    expect(names.every(node => node.props.children === '')).toBe(true)
     const nameRow = screen.root.findAllByType('SettingsRow' as React.ElementType).find(node => node.props.label === 'Name')
     await act(async () => button('Cancel').props.onPress())
     expect(nameRow).toBeDefined()
