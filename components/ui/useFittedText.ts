@@ -1,11 +1,10 @@
 import { useLayoutEffect, useRef } from 'react'
-import { Platform, type Text } from 'react-native'
 
 export function useFittedText(label: string, enabled = true, inset = 0) {
-    const ref = useRef<Text>(null)
+    const ref = useRef<HTMLSpanElement>(null)
     useLayoutEffect(() => {
-        if (!enabled || Platform.OS !== 'web' || typeof document === 'undefined') return
-        const node = ref.current as unknown as HTMLElement | null
+        if (!enabled || typeof document === 'undefined') return
+        const node = ref.current
         if (!node || typeof node.getBoundingClientRect !== 'function') return
         let disposed = false
         const original = node.style.fontSize

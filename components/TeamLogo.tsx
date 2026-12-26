@@ -1,5 +1,5 @@
 import { memo, useCallback, useState, type CSSProperties } from 'react'
-import { domStyle } from '@/lib/dom-style'
+import { cx } from '@/lib/cx'
 import styles from './TeamLogo.module.css'
 
 const ESPN_CODES: Record<string, string> = {
@@ -33,15 +33,15 @@ export function teamLogoUrl(team: string | null | undefined): string | null {
 type TeamLogoProps = {
     team: string
     size: number
-    /** A React Native text style for the fallback, from a caller that has not converted yet. */
-    textStyle?: Parameters<typeof domStyle>[0]
+    /** The fallback abbreviation's text class. */
+    textClassName?: string
     fallback?: boolean
 }
 
-export const TeamLogo = memo(function TeamLogo({ team, size, textStyle, fallback = true }: TeamLogoProps) {
+export const TeamLogo = memo(function TeamLogo({ team, size, textClassName, fallback = true }: TeamLogoProps) {
     const uri = teamLogoUrl(team)
     const [failed, setFailed] = useState(false)
     const handleError = useCallback(() => setFailed(true), [])
-    if (!uri || failed) return fallback ? <span className={styles.fallback} style={domStyle(textStyle)}>{team}</span> : null
+    if (!uri || failed) return fallback ? <span className={cx(styles.fallback, textClassName)}>{team}</span> : null
     return <img src={uri} alt={team} className={styles.logo} style={logoStyle(size)} draggable={false} data-testid="team-logo" onError={handleError} />
 })

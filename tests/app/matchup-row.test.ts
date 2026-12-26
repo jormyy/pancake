@@ -4,11 +4,10 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow, sameMatchupGame } from '@/components/MatchupRow'
 import { compactPlayerTextWidth } from '@/lib/matchup-row-layout'
 import type { LiveStatLine } from '@/lib/games'
-import { componentTokens } from '@/constants/tokens'
-import { findAllByTestId, labelOf } from '../helpers/host-tree'
+import { findAllByTestId, findByLabel, findByTestId, labelOf, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
-vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'web' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value }, useWindowDimensions: () => ({ width: 402, height: 874 }) }))
+vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))
@@ -34,7 +33,7 @@ it.each([
     [false, 34, 32],
 ])('keeps full portraits for every row width (compact=%s)', async (compact, frame, size) => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), compact })) })
-    const frames = screen.root.findAllByProps({ testID: 'matchup-player-avatar' })
+    const frames = findAllByTestId(screen.root, 'matchup-player-avatar')
     expect(frames.every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === frame)).toBe(true)
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === size)).toBe(true)
 })
@@ -42,7 +41,7 @@ it.each([
 it.each([375, 390])('keeps 34px portraits at a %spx viewport', async viewport => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), compactTextWidth: compactPlayerTextWidth(viewport) })) })
     expect(compactPlayerTextWidth(viewport)).toBeCloseTo(viewport === 375 ? 73.5 : 81)
-    expect(screen.root.findAllByProps({ testID: 'matchup-player-avatar' }).every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === 34)).toBe(true)
+    expect(findAllByTestId(screen.root, 'matchup-player-avatar').every(node => Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean)).width === 34)).toBe(true)
     expect(screen.root.findAllByType('Avatar' as React.ElementType).every(node => node.props.size === 32)).toBe(true)
 })
 
@@ -51,7 +50,7 @@ it('keeps the first initial for every multi-part name', async () => {
     const oppPlayer = { ...rowPlayer('Theirs', 'OKC'), displayName: 'Davis VanVleet', nbaTeam: null, injuryStatus: null }
     const props = { ...rowProps(), myPlayer, oppPlayer, compactTextWidth: 55 }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    const names = () => screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(node => node.props.children)
+    const names = () => findAllByTestId(screen.root, 'matchup-player-name').map(node => node.props.children)
     expect(names()).toEqual(['F. VanV…', 'D. VanV…'])
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, compactTextWidth: 200 })))
     expect(names()).toEqual(['F. VanVleet', 'D. VanVleet'])
@@ -61,7 +60,7 @@ it('reserves the team logo and inline injury badge in the compact name width', a
     const base = { ...rowProps(), oppPlayer: null, compactTextWidth: 73.5 }
     const player = { ...rowPlayer('Mine', 'TOR'), displayName: 'Victor Wembanyama', injuryStatus: 'Questionable' }
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...base, myPlayer: player })) })
-    const name = () => screen.root.findByProps({ testID: 'matchup-player-name' }).props.children
+    const name = () => findByTestId(screen.root, 'matchup-player-name').props.children
     expect(name()).toBe('V. W…')
     await act(async () => screen.update(React.createElement(MatchupRow, { ...base, myPlayer: { ...player, nbaTeam: null, injuryStatus: null } })))
     expect(name()).toBe('V. Wembany…')
@@ -79,35 +78,35 @@ it('opens profiles and scores while positions stay plain labels', async () => {
     await press('Score breakdown for Theirs')
     expect(onOpenDetails).toHaveBeenCalledTimes(2)
     expect(onOpenPlayer).toHaveBeenCalledTimes(2)
-    const position = screen.root.findByProps({ accessibilityLabel: 'PG slot, Mine' })
-    expect(position.type).toBe('View')
+    const position = findByLabel(screen.root, 'PG slot, Mine')
+    expect(position.type).toBe('div')
     expect(position.props.onPress).toBeUndefined()
     expect(position.props.accessibilityRole).toBeUndefined()
-    expect(screen.root.findAll(node => String(node.props.accessibilityLabel ?? '').startsWith('Select '))).toEqual([])
+    expect(screen.root.findAll(node => String(labelOf(node) ?? '').startsWith('Select '))).toEqual([])
 })
 
 it('labels each empty position individually', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), myPlayer: null, slotType: 'BE', slotIndex: 2 })) })
-    const position = screen.root.findByProps({ accessibilityLabel: 'Empty BE slot 3' })
-    expect(position.type).toBe('View')
-    expect(position.findByType('Text' as React.ElementType).props.children).toBe('BE')
+    const position = findByLabel(screen.root, 'Empty BE slot 3')
+    expect(position.type).toBe('div')
+    expect(textHosts(position).map(node => node.props.children)).toEqual(['BE'])
 })
 
 it('keeps injuries beside names and games visible without no-game team text', async () => {
     const props = rowProps()
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    const texts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const texts = () => textHosts(screen.root).map(node => node.props.children)
     expect(findAllByTestId(screen.root, 'injury-tag').map(tag => [tag.props.children, labelOf(tag)])).toEqual([['DTD', 'Day-To-Day'], ['OUT', 'Out']])
-    const lines = screen.root.findAllByProps({ testID: 'matchup-game-line' })
-    expect(lines.map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
+    const lines = findAllByTestId(screen.root, 'matchup-game-line')
+    expect(lines.map(labelOf)).toEqual(['TOR @ OKC', 'OKC vs TOR'])
     expect(lines.map(line => line.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['OKC'], ['TOR']])
-    expect(screen.root.findAllByProps({ testID: 'matchup-player-name' }).map(name => name.parent!.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['TOR'], ['OKC']])
+    expect(findAllByTestId(screen.root, 'matchup-player-name').map(name => name.parent!.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['TOR'], ['OKC']])
     for (const badge of screen.root.findAllByType('InjuryBadge' as React.ElementType)) {
-        expect(badge.parent!.findAllByType('Text' as React.ElementType).some(node => ['Mine', 'Theirs'].includes(node.props.children))).toBe(true)
+        expect(textHosts(badge.parent!).some(node => ['Mine', 'Theirs'].includes(node.props.children))).toBe(true)
     }
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, playingTeams: new Set<string>(), teamMatchups: new Map<string, { opponent: string; isHome: boolean }>() })))
     expect(texts().join(' ')).not.toMatch(/TOR|OKC|OFF|No game/)
-    expect(screen.root.findAllByProps({ testID: 'matchup-game-line' })).toHaveLength(0)
+    expect(findAllByTestId(screen.root, 'matchup-game-line')).toHaveLength(0)
     expect(texts().filter(text => text === '-')).toHaveLength(2)
     expect(texts()).not.toContain('0')
 })
@@ -119,7 +118,7 @@ it('renders the game line and tip time together on the first row commit', async 
         ['CLE', { opponent: 'WAS', isHome: true, gameTime: '2026-10-28T23:00:00Z', timezone: 'America/New_York', status: 'Scheduled' }],
     ]) }
     await act(async () => {
-        screen = create(React.createElement(React.Profiler, { id: 'row', onRender: () => commits.push(screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(node => node.props.accessibilityLabel).filter((value): value is string => typeof value === 'string')) }, React.createElement(MatchupRow, props)))
+        screen = create(React.createElement(React.Profiler, { id: 'row', onRender: () => commits.push(findAllByTestId(screen.root, 'matchup-game-line').map(labelOf).filter((value): value is string => typeof value === 'string')) }, React.createElement(MatchupRow, props)))
     })
     expect(commits).toHaveLength(1)
     expect(commits[0].filter(text => / (vs|@) /.test(text))).toEqual(['WAS @ CLE 7:00 PM', 'CLE vs WAS 7:00 PM'])
@@ -131,7 +130,7 @@ it.each([true, false])('never shows lineup pin tags in matchup rows (compact=%s)
         ...props, compact,
         myPlayer: { ...props.myPlayer, lineupPin: 'start' }, oppPlayer: { ...props.oppPlayer, lineupPin: 'bench' },
     })) })
-    expect(screen.root.findAllByType('View' as React.ElementType).filter(node => /^Pinned to /.test(String(node.props.accessibilityLabel)))).toHaveLength(0)
+    expect(screen.root.findAll(node => /^Pinned to /.test(String(labelOf(node))))).toHaveLength(0)
 })
 
 it('bolds only scores from finished games, not live or upcoming ones', async () => {
@@ -140,8 +139,9 @@ it('bolds only scores from finished games, not live or upcoming ones', async () 
         ['OKC', { opponent: 'DEN', isHome: true, status: 'InProgress' }],
     ]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    const weight = (name: string) => [screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('Text' as React.ElementType).props.style].flat(Infinity)
-        .reduce((current: string | undefined, style: { fontWeight?: string } | false | null) => style && style.fontWeight ? style.fontWeight : current, undefined)
+    // fptsFinal is extrabold; every other score keeps fptsNum's medium weight.
+    const weight = (name: string) => String(screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.className)
+        .split(' ').includes('fptsFinal') ? '800' : '500'
     expect(weight('Mine')).toBe('800')
     expect(weight('Theirs')).toBe('500')
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, teamMatchups: new Map([['TOR', { opponent: 'BOS', isHome: false, status: 'Scheduled' }], ['OKC', { opponent: 'DEN', isHome: true, status: 'Final' }]]) })))
@@ -151,11 +151,10 @@ it('bolds only scores from finished games, not live or upcoming ones', async () 
 
 it.each([['PG', true], ['C', true], ['UTIL', true], ['IR', true], ['BE', false], ['TX', false]])('weights the %s slot label heavier: %s, on the same faint tint', async (slotType, strong) => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), slotType })) })
-    const chip = screen.root.findByProps({ accessibilityLabel: `${slotType} slot, Mine` })
-    const fill = Object.assign({}, ...[chip.props.style].flat(Infinity).filter(Boolean)).backgroundColor
-    const label = Object.assign({}, ...[chip.findByType('Text' as React.ElementType).props.style].flat(Infinity).filter(Boolean))
-    expect(fill).toMatch(/rgba|color-mix/)
-    expect(label.fontWeight).toBe(strong ? '900' : '800')
+    const chip = findByLabel(screen.root, `${slotType} slot, Mine`)
+    expect(chip.props.style.backgroundColor).toMatch(/rgba|color-mix/)
+    // slotChipText is extrabold and slotChipTextStrong black.
+    expect(String(chip.findByType('span' as React.ElementType).props.className).split(' ').includes('slotChipTextStrong')).toBe(strong)
 })
 
 it.each([
@@ -168,24 +167,25 @@ it.each([
         liveStats: new Map(stats ? [['Mine', stats]] : []),
         teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, status }]]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props as unknown as React.ComponentProps<typeof MatchupRow>)) })
-    expect(screen.root.findByProps({ accessibilityLabel: 'Score breakdown for Mine' }).findByType('Text' as React.ElementType).props.children).toBe(expected)
+    expect(screen.root.findByProps({ accessibilityLabel: 'Score breakdown for Mine' }).findByType('span' as React.ElementType).props.children).toBe(expected)
 })
 
 it.each([true, false])('centres an empty slot on a single line (compact=%s)', async compact => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), oppPlayer: null, compact })) })
     const body = screen.root.findByProps({ accessibilityLabel: 'No starter' })
-    expect(body.findAllByType('Text' as React.ElementType)).toHaveLength(1)
-    expect(Object.assign({}, ...[body.props.style].flat(Infinity).filter(Boolean)).justifyContent).toBe('center')
+    expect(textHosts(body)).toHaveLength(1)
+    // playerBlock centres its content vertically.
+    expect(String(body.props.className).split(' ')).toContain('playerBlock')
 })
 
 it('shows a dash until the game starts, then the real score, and highlights live players', async () => {
     const props = { ...rowProps(), myPlayer: rowPlayer('Mine', 'TOR'), oppPlayer: rowPlayer('Theirs', 'OKC'), projections: new Map([['Mine', 42.84], ['Theirs', 18]]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    const scores = () => ['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('Text' as React.ElementType))
+    const scores = () => ['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType))
     expect(scores().map(score => score.props.children)).toEqual(['-', '-'])
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, liveStats: new Map([['Mine', { didNotPlay: false } as LiveStatLine]]), liveTeams: new Set(['TOR']) })))
     expect(scores().map(score => score.props.children)).toEqual(['0', '-'])
-    const highlighted = screen.root.findAll(node => node.type === ('View' as React.ElementType) && [node.props.style].flat(Infinity).some((style: { borderLeftWidth?: number } | null) => style?.borderLeftWidth != null))
+    const highlighted = screen.root.findAll(node => node.type === 'div' && /\bsideActive(?:Left|Right)\b/.test(String(node.props.className)))
     expect(highlighted).toHaveLength(1)
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, slotType: 'IR' })))
     expect(scores().map(score => score.props.children)).toEqual(['-', '-'])
@@ -206,34 +206,34 @@ const unavailableProps = (statusLabel: string | null, clockUnavailable: boolean,
 
 it.each([true, false])('marks both sides when an in-progress game time is unavailable (compact=%s)', async compact => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...unavailableProps(null, true), compact })) })
-    const lines = () => screen.root.findAllByProps({ testID: 'matchup-game-line' })
-    expect(lines().map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
-    expect(lines().map(line => line.findAllByType('Text' as React.ElementType).map(node => node.props.children))).toEqual([['@', 'Time N/A'], ['vs', 'Time N/A']])
+    const lines = () => findAllByTestId(screen.root, 'matchup-game-line')
+    expect(lines().map(labelOf)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
+    expect(lines().map(line => textHosts(line).map(node => node.props.children))).toEqual([['@', 'Time N/A'], ['vs', 'Time N/A']])
     expect(lines().map(line => line.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['OKC'], ['TOR']])
-    const detailRow = Object.assign({}, ...[lines()[0].parent!.props.style].flat(Infinity).filter(Boolean))
-    expect(detailRow.height).toBe(componentTokens.matchupRow.gameLineHeight)
-    expect(['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('Text' as React.ElementType).props.children)).toEqual(['0', '0'])
+    // detailRow keeps the game line height.
+    expect(String(lines()[0].parent!.props.className).split(' ')).toContain('detailRow')
+    expect(['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.children)).toEqual(['0', '0'])
 })
 
 it('restores a verified live clock after the feed recovers', async () => {
     const props = unavailableProps(null, true)
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    expect(screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
+    expect(findAllByTestId(screen.root, 'matchup-game-line').map(labelOf)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, teamMatchups: liveMatchups('Q1 8:42', false) })))
-    expect(screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC Q1 8:42', 'OKC vs TOR Q1 8:42'])
-    expect(screen.root.findAllByType('Text' as React.ElementType).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
+    expect(findAllByTestId(screen.root, 'matchup-game-line').map(labelOf)).toEqual(['TOR @ OKC Q1 8:42', 'OKC vs TOR Q1 8:42'])
+    expect(textHosts(screen.root).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
 })
 
 it('keeps a final game label unchanged', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, unavailableProps('Final', false, 'Final'))) })
-    expect(screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC Final', 'OKC vs TOR Final'])
-    expect(screen.root.findAllByType('Text' as React.ElementType).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
+    expect(findAllByTestId(screen.root, 'matchup-game-line').map(labelOf)).toEqual(['TOR @ OKC Final', 'OKC vs TOR Final'])
+    expect(textHosts(screen.root).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
 })
 
 it('keeps a verified period from a healthy partial feed', async () => {
     await act(async () => { screen = create(React.createElement(MatchupRow, unavailableProps('Q2', false, 'Q2'))) })
-    expect(screen.root.findAllByProps({ testID: 'matchup-game-line' }).map(line => line.props.accessibilityLabel)).toEqual(['TOR @ OKC Q2', 'OKC vs TOR Q2'])
-    expect(screen.root.findAllByType('Text' as React.ElementType).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
+    expect(findAllByTestId(screen.root, 'matchup-game-line').map(labelOf)).toEqual(['TOR @ OKC Q2', 'OKC vs TOR Q2'])
+    expect(textHosts(screen.root).filter(node => node.props.children === 'Time N/A')).toHaveLength(0)
 })
 
 it('detects a clock availability change on otherwise identical games', () => {

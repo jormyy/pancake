@@ -1,0 +1,114 @@
+.card {
+    composes: view from './ui/base.module.css';
+    margin-top: var(--pancake-space-md);
+    margin-bottom: var(--pancake-space-sm);
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-xl);
+    border: var(--pancake-border-medium) solid var(--pancake-border-light);
+    overflow: hidden;
+    box-shadow: var(--pancake-shadow-md);
+}
+
+.cardCompact {
+    composes: card;
+    border-width: 0;
+    box-shadow: var(--pancake-shadow-none);
+    margin-top: var(--pancake-space-xs);
+    margin-bottom: var(--pancake-space-xs);
+    border-radius: var(--pancake-radius-xl);
+}
+
+.header {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    padding: var(--pancake-space-md) var(--pancake-space-xl) var(--pancake-space-sm);
+    gap: var(--pancake-space-md);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+    background-color: var(--pancake-bg-subtle);
+}
+
+.headerCompact {
+    composes: header;
+    border-bottom-width: 0;
+    background-color: var(--pancake-bg-card);
+    padding: var(--pancake-space-xs) var(--pancake-space-md);
+}
+
+.week {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    flex-shrink: 1;
+    min-width: 0;
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-primary-dark);
+    letter-spacing: var(--pancake-tracking-caps);
+}
+
+.teams {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    padding: var(--pancake-space-md) var(--pancake-space-xl) 0;
+    gap: var(--pancake-space-md);
+}
+
+.teamsCompact { composes: teams; padding: var(--pancake-space-xxs) var(--pancake-space-md) 0; }
+
+.navigation {
+    composes: button from './ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-touch);
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+}
+
+.scores {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    padding: var(--pancake-space-xxs) var(--pancake-space-xl) var(--pancake-space-sm);
+}
+
+.scoresCompact { composes: scores; gap: var(--pancake-space-md); padding: var(--pancake-space-xxs) var(--pancake-space-md) var(--pancake-space-md); }
+.side { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.sideRight { composes: side; align-items: flex-end; }
+
+.teamName {
+    composes: text oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    flex-grow: 1;
+    min-width: 0;
+    width: 100%;
+    color: var(--pancake-text-muted);
+    font-weight: var(--pancake-weight-semibold);
+}
+
+.teamNameCompact { font-size: var(--pancake-type-caption-size); line-height: var(--pancake-type-caption-line); }
+
+.record {
+    composes: text oneLine from './ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    color: var(--pancake-text-placeholder);
+    font-weight: var(--pancake-weight-semibold);
+    margin-top: var(--pancake-space-xxs);
+}
+
+/* The score's Text also took the side's flex and gap. */
+.score {
+    composes: hero from './ui/text.module.css';
+    composes: oneLine from './ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    gap: var(--pancake-space-xxs);
+}
+
+.textRight { text-align: right; }
+.scoreCompact { font-size: var(--pancake-type-score-size); line-height: var(--pancake-type-score-line); }
+.scoreWin { color: var(--pancake-text-primary); }
+.scoreLose { color: var(--pancake-text-muted); }

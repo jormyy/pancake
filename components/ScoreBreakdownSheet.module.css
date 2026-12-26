@@ -1,0 +1,75 @@
+.heads { composes: view from './ui/base.module.css'; flex-direction: row; gap: var(--pancake-space-xl); margin-bottom: var(--pancake-space-lg); }
+.head { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; gap: var(--pancake-space-xxs); }
+.headRight { composes: head; align-items: flex-end; }
+.oneLine { composes: oneLine from './ui/base.module.css'; }
+
+/* React Native's numberOfLines={1} ellipsizeMode="clip"; useFittedText shrinks the name to fit. */
+.name { composes: rowTitle from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; max-width: 100%; text-overflow: clip; }
+.status { composes: meta from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; }
+.total { composes: compactScore from './ui/text.module.css'; color: var(--pancake-text-primary); margin-top: var(--pancake-space-xs); }
+.textRight { text-align: right; }
+
+.table {
+    composes: view from './ui/base.module.css';
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-radius: var(--pancake-radius-lg);
+    overflow: hidden;
+}
+
+.tableRow {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    min-height: var(--pancake-table-score-breakdown-row-height);
+    padding: 0 var(--pancake-space-md);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.ruleRow {
+    composes: view from './ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    min-height: var(--pancake-table-header-height);
+    padding: 0 var(--pancake-space-md);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-separator);
+}
+
+.headCell {
+    composes: sectionLabel from './ui/text.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    text-align: center;
+}
+
+.headCellNum { composes: headCell; width: var(--pancake-table-stat-col-width); }
+.headCellLabel { composes: headCell; flex: 1; min-width: 0; }
+
+.cell {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-secondary);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    width: var(--pancake-table-stat-col-width);
+}
+
+.pointsCell { composes: cell; font-weight: var(--pancake-weight-bold); color: var(--pancake-text-primary); }
+.negative { color: var(--pancake-danger-dark); }
+.labelCell { composes: view from './ui/base.module.css'; flex: 1; min-width: 0; align-items: center; }
+
+.label {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    color: var(--pancake-text-primary);
+}
+
+.weight {
+    composes: text from './ui/base.module.css';
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+    color: var(--pancake-text-muted);
+}

@@ -7,6 +7,7 @@ import { clearSessionCaches } from '@/lib/session-cache-registry'
 import HomeScreen from '@/app/(tabs)/index'
 import { OtherMatchups } from '@/components/OtherMatchups'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
+import { findAllByLabel, findByLabel, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-day', () => ({ useLeagueDay: () => '2026-10-11' }))
 
 vi.mock('@/components/MatchupForecastSummary', () => ({ MatchupForecastSummary: 'MatchupForecastSummary' }))
@@ -98,7 +99,7 @@ const populatedStarters = () => {
 it('shows the BE template count instead of deriving bench places from roster size', async () => {
     await mount()
     expect(rows('PG')).toHaveLength(0)
-    expect(screen.root.findByProps({ accessibilityLabel: 'No lineups set this day' }).props.children).toBe('No lineups set this day')
+    expect(findByLabel(screen.root, 'No lineups set this day').props.children).toBe('No lineups set this day')
     expect(rows('BE')).toHaveLength(3)
     expect(rows('IR')).toHaveLength(2)
     expect(rows('TX')).toHaveLength(2)
@@ -111,7 +112,7 @@ it('omits reserve sections with zero configured places', async () => {
     mocks.league.taxi_slots = 0
     await mount()
     expect(rows('PG')).toHaveLength(0)
-    expect(screen.root.findAllByType('Text' as React.ElementType).filter((node) => node.props.children === 'Starters')).toHaveLength(0)
+    expect(textHosts(screen.root).filter((node) => node.props.children === 'Starters')).toHaveLength(0)
     expect(rows('BE')).toHaveLength(0)
     expect(rows('IR')).toHaveLength(0)
     expect(rows('TX')).toHaveLength(0)
@@ -122,7 +123,7 @@ it('hides the bench fraction without a lineup and never shows an over-capacity f
     const player = mocks.lineup.starters[0].player!
     mocks.lineup.bench = [player]
     await mount()
-    const counts = () => screen.root.findAllByType('Text' as React.ElementType).map(node => node.props.children)
+    const counts = () => textHosts(screen.root).map(node => node.props.children)
     expect(counts()).toContain('1/3')
     mocks.lineup = { ...mocks.lineup, starters: [{ slotType: 'PG', player: null }] }
     await act(async () => screen.update(React.createElement(HomeScreen)))
@@ -345,7 +346,7 @@ it('places the current week strip below the lineup and opens a read-only matchup
     const scroll = screen.root.findByProps({ testID: 'matchup-page-scroll' })
     const strip = scroll.findByType(OtherMatchups)
     expect(strip.props.matchups).toEqual(mocks.leagueMatchups)
-    expect(scroll.findAllByProps({ accessibilityLabel: 'Open Owls versus Foxes' })).toHaveLength(1)
+    expect(findAllByLabel(scroll, 'Open Owls versus Foxes')).toHaveLength(1)
     await act(async () => strip.props.onOpen('other-matchup'))
     expect(mocks.push).toHaveBeenCalledWith({ pathname: '/(modals)/matchup', params: { matchupId: 'other-matchup', date: '2026-10-11' } })
 })
