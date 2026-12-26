@@ -37,11 +37,13 @@ function buildAssets(manifest: Manifest): DocumentAssets {
     const entry = manifest[ENTRY]
     if (!entry) throw new Error(`Vite manifest has no ${ENTRY} entry`)
     const imports = [...collectImports(manifest, ENTRY)]
-    const css = [entry, ...imports.map(key => manifest[key])].flatMap(chunk => chunk?.css ?? [])
+    // The app's single stylesheet is a manifest entry of its own, not a CSS file of the entry chunk.
+    const css = Object.values(manifest).filter(chunk => chunk.file.endsWith('.css')).map(chunk => chunk.file)
+    if (css.length !== 1) throw new Error(`Expected one stylesheet in the Vite manifest, found ${css.length}`)
     return {
         script: `/${entry.file}`,
         modulePreloads: imports.map(key => `/${manifest[key].file}`),
-        stylesheets: [...new Set(css)].map(file => `/${file}`),
+        stylesheets: css.map(file => `/${file}`),
         fonts: (entry.assets ?? []).filter(file => file.endsWith('.woff2')).map(file => `/${file}`),
     }
 }
@@ -138,6 +140,9 @@ export default defineConfig(({ mode }) => {
         build: {
             outDir: 'dist',
             emptyOutDir: true,
+            // One stylesheet, loaded with the document. Split CSS made every screen preloaded in the background
+            // add a stylesheet, and each one recalculated every element's style.
+            cssCodeSplit: false,
             manifest: true,
             sourcemap: false,
             rollupOptions: { input: path.join(root, ENTRY) },
