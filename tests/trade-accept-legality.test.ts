@@ -139,7 +139,7 @@ it.each([false, true])('keeps revaluation independent from snapshot mutation gat
     })) })
     const revalue = findByLabel(view.baseElement, 'Revalue this trade with current inputs')
     expect((revalue as HTMLButtonElement).disabled).toBe(busy)
-    expect(a11yState(revalue).disabled).toBe(busy)
+    expect(a11yState(revalue).disabled ?? false).toBe(busy)
     if (!busy) {
         await act(async () => await press(revalue))
         expect(onAnalyze).toHaveBeenCalledOnce()

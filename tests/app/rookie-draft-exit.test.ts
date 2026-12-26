@@ -113,7 +113,7 @@ const selection = (overrides: Record<string, unknown> = {}) => ({
     expectedOverallPick: 1, destination: 'active', dropIds: [], roster: [rosterRow('a1', 'active'), rosterRow('t1', 'taxi')],
     rosterError: null, error: null, requestId: 'request', ...overrides,
 })
-const sheetText = (sheet: ReturnType<RenderResult['root']['findByType']>) => textHosts(sheet)
+const sheetText = (sheet: HTMLElement) => textHosts(sheet)
     .map((node) => [node.textContent].flat(3).join('')).join(' | ')
 const selectionSheet = () => findAllMocks(screen.baseElement, 'Sheet').find((node) => node.props.title === 'Draft A rookie')!
 
