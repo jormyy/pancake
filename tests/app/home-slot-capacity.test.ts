@@ -2,26 +2,19 @@
 import React from 'react'
 import { act, fireEvent, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
-import { elements, findByTestId, findAllByLabel, findByLabel, textHosts } from '@/tests/helpers/dom-tree'
+import { elements, findByTestId, findAllByLabel, findByLabel, textHosts, findAllByTestId } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { LineupPlayer } from '@/lib/lineup'
 import { saveHomeGameDisplay } from '@/lib/home-surface'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
 import HomeScreen from '@/app/(tabs)/index'
-import { OtherMatchups } from '@/components/OtherMatchups'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
-import { ScrollArea } from '@/components/ui/ScrollArea'
 import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
 vi.mock('@/components/OtherMatchups', async importOriginal => {
     const original = await importOriginal<typeof import('@/components/OtherMatchups')>()
     const { spyComponent } = await import('@/tests/helpers/component-spy')
     return { ...original, OtherMatchups: spyComponent('OtherMatchups', original.OtherMatchups) }
-})
-vi.mock('@/components/ui/ScrollArea', async importOriginal => {
-    const original = await importOriginal<typeof import('@/components/ui/ScrollArea')>()
-    const { spyComponent } = await import('@/tests/helpers/component-spy')
-    return { ...original, ScrollArea: spyComponent('ScrollArea', original.ScrollArea) }
 })
 vi.mock('@/hooks/use-league-day', () => ({ useLeagueDay: () => '2026-10-11' }))
 
@@ -195,8 +188,8 @@ it('replaces old rows with one error and leaves the day selector active', async 
     expect(findAllMocks(screen.baseElement, 'ErrorBanner')).toHaveLength(1)
     const selector = findMock(screen.baseElement, 'DaySelector')
     expect(selector.props.selectedDate).toBe('2026-10-12')
-    const boundary = elements(screen.baseElement).filter(node => node.tagName === 'DIV' && 'inert' in node.props)[0]
-    expect(boundary?.props.inert).toBe(false)
+    // The loaded content stays interactive.
+    expect(screen.baseElement.querySelector('[inert]')).toBeNull()
     await act(async () => { await selector.props.onSelect('2026-10-11') })
     expect(mocks.setSelectedDate).toHaveBeenCalledWith('2026-10-11')
     expect(mocks.loadLineups).not.toHaveBeenCalled()
@@ -231,12 +224,17 @@ it('keeps a warm matchup visible and omits announcements when their read finishe
 
 // The page scroller's host, which receives the browser's scroll and touch events.
 const pageScroller = () => findByTestId(screen.baseElement, 'matchup-page-scroll')
-const scrollPageTo = (y: number) => pageScroller().props.onScroll({ currentTarget: { scrollLeft: 0, scrollTop: y, clientWidth: 390, clientHeight: 700, scrollWidth: 390, scrollHeight: 2000 } })
+const scrollPageTo = (y: number) => {
+    const scroll = pageScroller()
+    Object.defineProperties(scroll, { clientHeight: { configurable: true, value: 700 }, scrollHeight: { configurable: true, value: 2000 } })
+    scroll.scrollTop = y
+    fireEvent.scroll(scroll)
+}
 const pullPage = async (distance: number) => act(async () => {
     const scroll = pageScroller()
-    scroll.props.onTouchStart({ touches: [{ pageX: 100, pageY: 100 }] })
-    scroll.props.onTouchMove({ touches: [{ pageX: 100, pageY: 100 + distance }] })
-    scroll.props.onTouchEnd()
+    fireEvent.touchStart(scroll, { touches: [{ pageX: 100, pageY: 100 }] })
+    fireEvent.touchMove(scroll, { touches: [{ pageX: 100, pageY: 100 + distance }] })
+    fireEvent.touchEnd(scroll)
 })
 
 it('pulls fresh Home data without remounting the loaded matchup', async () => {
@@ -341,7 +339,7 @@ it('previews a tapped player, links to the profile, and points to the scoring sh
 
 it('shows the matchup and lineup immediately without daily cards or a toggle', async () => {
     await mount(false)
-    const types = elements(screen.baseElement).map(node => String(node.type))
+    const types = elements(screen.baseElement).map(node => node.getAttribute('data-mock') ?? node.tagName.toLowerCase())
     expect(types).toContain('ScoreCard')
     expect(types).not.toContain('InlineLineupEditor')
     expect(types).not.toContain('DailyWaivers')
@@ -353,7 +351,7 @@ it('shows the matchup and lineup immediately without daily cards or a toggle', a
 
 it('keeps the score header day strip and rows inside one vertical scroller', async () => {
     await act(async () => { screen = renderDetached(React.createElement(HomeScreen)) })
-    const scrollers = instancesOf('ScrollArea')
+    const scrollers = [...screen.baseElement.querySelectorAll<HTMLElement>('.scroller')]
     expect(scrollers).toHaveLength(1)
     expect(findAllMocks(scrollers[0], 'ScoreCard')).toHaveLength(1)
     expect(findAllMocks(scrollers[0], 'DaySelector')).toHaveLength(1)
@@ -364,7 +362,9 @@ it('places the current week strip below the lineup and opens a read-only matchup
     mocks.leagueMatchups = [{ id: 'other-matchup', homeMemberId: 'a', awayMemberId: 'b', homeTeamName: 'Owls', awayTeamName: 'Foxes', homePoints: 12, awayPoints: 10, isMine: false, isFinalized: false }]
     await mount()
     const scroll = screen.baseElement.querySelector<HTMLElement>('[data-testid="matchup-page-scroll"]')!
-    const strip = scroll.findByType(OtherMatchups)
+    // The strip renders inside the page scroller.
+    expect(findAllByTestId(scroll, 'other-matchups')).toHaveLength(1)
+    const strip = instanceOf('OtherMatchups')
     expect(strip.props.matchups).toEqual(mocks.leagueMatchups)
     expect(findAllByLabel(scroll, 'Open Owls versus Foxes')).toHaveLength(1)
     await act(async () => strip.props.onOpen('other-matchup'))
