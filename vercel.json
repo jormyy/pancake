@@ -8,8 +8,9 @@
   },
   "git": {
     "deploymentEnabled": {
-      "main": true,
-      "work/pancake-t_43badb9b-waivers": false
+      "*": false,
+      "**": false,
+      "main": true
     }
   },
   "routes": [
