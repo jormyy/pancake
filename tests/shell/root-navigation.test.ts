@@ -133,11 +133,13 @@ it.each([['root', RootExports], ['modals', ModalExports]])('offers a reload for 
 })
 
 it.each([['root', RootExports], ['modals', ModalExports]])('retries a failed route under %s without a browser', async (_name, layout) => {
-    vi.stubGlobal('window', undefined)
     const retry = vi.fn(async () => {})
     const Boundary = (layout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
     await act(async () => { screen = renderDetached(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
-    await act(async () => findMock(screen.baseElement, 'EmptyState').props.onAction())
+    const { onAction } = findMock(screen.baseElement, 'EmptyState').props
+    // The action checks for a window only when it runs, as it would outside a browser.
+    vi.stubGlobal('window', undefined)
+    try { await act(async () => onAction()) } finally { vi.unstubAllGlobals() }
     expect(retry).toHaveBeenCalledOnce()
 })

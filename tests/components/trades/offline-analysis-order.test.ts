@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, textHosts } from '@/tests/helpers/dom-tree'
+import { textHosts } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Trade, TradePickItem } from '@/lib/trades'
 import { trade } from '../../helpers/fixtures'
@@ -69,8 +69,7 @@ it.each(['missing', 'rejected'])('offers a retry instead of live values after a 
     } })
 
     await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade })) })
-    const text = () => elements(renderer!.baseElement).filter(node => typeof node.tagName === 'STRING')
-        .map(node => node.children.filter(child => typeof child === 'string').join('')).join(' ')
+    const text = () => renderer!.baseElement.textContent ?? ''
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
     expect(text()).toContain(outcome === 'missing' ? 'Trade estimate unavailable' : 'Trade inputs changed')
     expect(text()).not.toMatch(/Valued with current inputs|Updating values/)
@@ -102,7 +101,7 @@ it('orders metadata-free server assets from historical picks and saves the resul
     request.mockResolvedValue({ revaluation: { ...value, tradeId: 'history' } })
     await act(async () => { renderer = render(React.createElement(TradeAnalyzer, { prefillTrade })) })
     await act(async () => { await vi.advanceTimersByTimeAsync(300) })
-    const shown = (node: HTMLElement): string => node.children.map(child => typeof child === 'string' ? child : shown(child)).join('')
+    const shown = (node: HTMLElement): string => node.textContent ?? ''
     const labels = () => textHosts(renderer!.baseElement).flatMap(node => /Round/.test(shown(node)) ? [shown(node)] : [])
     expect(labels()).toEqual(['2029 Round 1 · My team', '2030 Round 2 · My team', '2031 Round 1 · My team'])
     const snapshot = saved.get('snapshot') as { analysis: typeof analysis }

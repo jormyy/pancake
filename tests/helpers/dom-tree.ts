@@ -75,3 +75,7 @@ export function findByText(root: ParentNode, text: string) {
     if (found.length !== 1) throw new Error(`Expected one element with the text "${text}", found ${found.length}`)
     return found[0]
 }
+
+/** Buttons whose visible text or label is `name`, as a person would find them. */
+export const buttonsNamed = (root: ParentNode, name: string) =>
+    pressables(root).filter(node => node.textContent?.trim() === name || labelOf(node) === name || node.getAttribute('title') === name)

@@ -3,7 +3,7 @@ import './helpers/native-component-mocks'
 import React from 'react'
 import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { findAllByLabel, findByLabel, hostParent, press, textHosts } from '@/tests/helpers/dom-tree'
-import { findAllMocks } from '@/tests/helpers/mock-host'
+import { findAllMocks, type MockElement } from '@/tests/helpers/mock-host'
 import { describe, expect, it, vi } from 'vitest'
 import { LockedAssetNotice } from '@/components/roster/LockedAssetNotice'
 import { RosterPlayerItem, TaxiPlayerItem } from '@/components/roster/RosterItems'
@@ -89,7 +89,8 @@ it('keeps player navigation and disables changes while a pending trade reserves 
         }))
     })
     expect((findByLabel(renderer.baseElement, 'Move Test Player to IR') as HTMLButtonElement).disabled).toBe(true)
-    expect(findByLabel(renderer.baseElement, 'Open Test Player').props.onLongPress).toBeUndefined()
+    // A locked row offers no long press. PressButton is a mock here, so read the props the row gave it.
+    expect((findByLabel(renderer.baseElement, 'Open Test Player') as MockElement).props.onLongPress).toBeUndefined()
     expect(findAllByLabel(renderer.baseElement, 'Locked by a pending trade').length).toBeGreaterThan(0)
     await act(async () => { renderer.unmount() })
 })
@@ -105,18 +106,25 @@ it('shows one icon for several reservations and explains taps and long presses',
     const icon = renderer.baseElement.querySelector<HTMLElement>('button')!
     expect(findAllMocks(renderer.baseElement, 'MaterialIcons')).toHaveLength(1)
     expect(textHosts(renderer.baseElement)).toHaveLength(0)
-    const stopPropagation = vi.fn()
-    await act(async () => { fireEvent.click(icon) })
-    vi.useFakeTimers()
+    // The icon stops its taps and holds from reaching the row around it.
+    const escaped: string[] = []
+    const record = (event: Event) => { escaped.push(event.type) }
+    for (const type of ['click', 'pointerdown']) document.body.addEventListener(type, record)
     try {
-        // A hold explains the lock too, and the click that ends it neither presses the row nor explains twice.
-        await act(async () => { icon.props.onPointerDown({ stopPropagation }); vi.advanceTimersByTime(500) })
-        await act(async () => { icon.props.onPointerUp(); fireEvent.click(icon) })
+        await act(async () => { fireEvent.click(icon) })
+        vi.useFakeTimers()
+        try {
+            // A hold explains the lock too, and the click that ends it neither presses the row nor explains twice.
+            await act(async () => { fireEvent.pointerDown(icon); vi.advanceTimersByTime(500) })
+            await act(async () => { fireEvent.pointerUp(icon); fireEvent.click(icon) })
+        } finally {
+            vi.useRealTimers()
+        }
     } finally {
-        vi.useRealTimers()
+        for (const type of ['click', 'pointerdown']) document.body.removeEventListener(type, record)
     }
     await act(async () => { await Promise.resolve() })
-    expect(stopPropagation).toHaveBeenCalledTimes(3)
+    expect(escaped).toEqual([])
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
     await act(async () => { renderer.unmount() })
 })

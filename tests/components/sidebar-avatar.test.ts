@@ -100,8 +100,8 @@ it.each([
 ])('shows the confirmed league state for %s', async (membershipStatus, name, detail) => {
     mocks.league.membershipStatus = membershipStatus
     await mount()
-    expect(screen.baseElement.findAllByProps({ children: name })).toHaveLength(1)
-    expect(screen.baseElement.findAllByProps({ children: detail })).toHaveLength(1)
+    expect(findAllByText(screen.baseElement, name)).toHaveLength(1)
+    expect(findAllByText(screen.baseElement, detail)).toHaveLength(1)
     expect(screen.baseElement.findAllByProps({ 'aria-busy': true })).toHaveLength(0)
 })
 it.each(['/profile', '/player/player-a', '/propose-trade'])('keeps the global top bar on the pushed route %s', async pathname => {

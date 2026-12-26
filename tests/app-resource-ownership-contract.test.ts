@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { act, fireEvent, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
 import { a11yState, labelOf, press, elements } from '@/tests/helpers/dom-tree'
 import { findAllMocks } from '@/tests/helpers/mock-host'
@@ -136,7 +136,7 @@ describe('mounted route resource ownership', () => {
     it.each(['member', 'league'] as const)('rejects late playoff bracket data after the selected %s changes', async changed => {
         let resolveOld!: (value: ReturnType<typeof bracket>) => void
         state.bracket.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-        await act(async () => { screen = render(renderBracket()) })
+        await act(async () => { screen = renderDetached(renderBracket()) })
         if (changed === 'member') state.member = { id: 'replacement' }
         else state.league = { ...state.league, id: 'replacement' }
         state.bracket.mockResolvedValue(bracket('Current team'))
@@ -159,7 +159,7 @@ describe('mounted route resource ownership', () => {
     it('rejects a hidden bracket reply and reads once when visible again', async () => {
         let resolveOld!: (value: ReturnType<typeof bracket>) => void
         state.bracket.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-        await act(async () => { screen = render(renderBracket()) })
+        await act(async () => { screen = renderDetached(renderBracket()) })
         await act(async () => { state.visible = false; document.dispatchEvent(new Event('visibilitychange')) })
         await act(async () => { resolveOld(bracket('Hidden reply')) })
         expect(rendered()).not.toContain('Hidden reply')

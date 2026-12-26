@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { afterEach, expect, it } from 'vitest'
 import { TeamLogo, teamLogoUrl } from '@/components/TeamLogo'
 
@@ -19,7 +19,7 @@ it.each([null, undefined, '', 'FA', 'XYZ'])('has no logo for %s', team => {
 it('shows the logo at text size, labelled with the team', async () => {
     await act(async () => { screen = render(React.createElement(TeamLogo, { team: 'MEM', size: 14 })) })
     const image = screen.baseElement.querySelector<HTMLElement>('img')!
-    expect(image.props.style).toEqual({ width: 14, height: 14 })
+    expect([image.style.width, image.style.height]).toEqual(['14px', '14px'])
     expect(image.className).toContain('logo')
     expect(image.getAttribute('alt')).toBe('MEM')
 })
@@ -28,7 +28,7 @@ it('falls back to the abbreviation for unknown teams and failed images', async (
     await act(async () => { screen = render(React.createElement(TeamLogo, { team: 'XYZ', size: 14 })) })
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe('XYZ')
     await act(async () => screen.rerender(React.createElement(TeamLogo, { key: 'MEM', team: 'MEM', size: 14 })))
-    await act(async () => screen.baseElement.querySelector<HTMLElement>('img')!.props.onError())
+    await act(async () => { fireEvent.error(screen.baseElement.querySelector<HTMLElement>('img')!) })
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe('MEM')
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('img')]).toHaveLength(0)
 })

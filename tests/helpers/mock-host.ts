@@ -36,3 +36,12 @@ export function findMock(root: ParentNode, name: string) {
     if (found.length !== 1) throw new Error(`Expected one mocked ${name}, found ${found.length}`)
     return found[0]
 }
+
+/** Mocked components of any kind whose props include every key and value in `props`. */
+export const findAllMocksByProps = (root: ParentNode, props: Record<string, unknown>) => ([...root.querySelectorAll('[data-mock]')] as MockElement[])
+    .filter(node => Object.entries(props).every(([key, value]) => node.props[key] === value))
+export function findMockByProps(root: ParentNode, props: Record<string, unknown>) {
+    const found = findAllMocksByProps(root, props)
+    if (found.length !== 1) throw new Error(`Expected one mocked component with ${JSON.stringify(props)}, found ${found.length}`)
+    return found[0]
+}

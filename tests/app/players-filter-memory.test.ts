@@ -2,6 +2,7 @@
 // Intent (user's report): "after applying a filter then clicking on a player to look at their player
 // profile, it removes the filter". Opening a profile unmounts the Players screen; Back mounts it again.
 import React from 'react'
+import { findMockByProps } from '@/tests/helpers/mock-host'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/components/screens/tabs/players'
@@ -34,8 +35,8 @@ let screen: RenderResult | undefined
 const mount = async (element: React.ReactElement) => { await act(async () => { screen = render(element) }) }
 const unmount = async () => { await act(async () => screen?.unmount()); screen = undefined }
 const searchInput = () => screen!.baseElement.querySelector<HTMLElement>('[aria-label="Search players"]')!
-const filter = (label: string) => screen!.baseElement.findByProps({ label })
-const shown = () => ({ search: (searchInput() as HTMLInputElement).value, position: (filter('Position') as HTMLInputElement).value, teams: screen!.baseElement.findByProps({ label: 'Team' }).props.selected, health: (filter('Health') as HTMLInputElement).value })
+const filter = (label: string) => findMockByProps(screen!.baseElement, { label })
+const shown = () => ({ search: (searchInput() as HTMLInputElement).value, position: filter('Position').props.value, teams: filter('Team').props.selected, health: filter('Health').props.value })
 
 beforeEach(() => { clearSessionCaches(); state.leagueId = 'league-a' })
 afterEach(unmount)
@@ -44,9 +45,9 @@ it('keeps the Players search and filters when the screen is left and mounted aga
     await mount(React.createElement(PlayersScreen))
     await act(async () => {
         fireEvent.change(searchInput(), { target: { value: 'James' } })
-        fireEvent.change(filter('Position'), { target: { value: 'C' } })
-        fireEvent.change(filter('Team'), { target: { value: ['LAL'] } })
-        fireEvent.change(filter('Health'), { target: { value: 'healthy' } })
+        filter('Position').props.onChange('C')
+        filter('Team').props.onChange(['LAL'])
+        filter('Health').props.onChange('healthy')
     })
     await unmount()
     await mount(React.createElement(PlayersScreen))
@@ -58,11 +59,11 @@ it.each([
     ['a new signed-in session', () => clearSessionCaches()],
 ])('starts unfiltered in %s', async (_name, change) => {
     await mount(React.createElement(PlayersScreen))
-    await act(async () => { fireEvent.change(filter('Position'), { target: { value: 'C' } }) })
+    await act(async () => { filter('Position').props.onChange('C') })
     await unmount()
     change()
     await mount(React.createElement(PlayersScreen))
-    expect((filter('Position') as HTMLInputElement).value).toBe('ALL')
+    expect(filter('Position').props.value).toBe('ALL')
 })
 
 it('keeps the rankings view and search across a remount', async () => {

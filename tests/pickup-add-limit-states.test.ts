@@ -2,7 +2,7 @@
 import './helpers/native-component-mocks'
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, findByText } from '@/tests/helpers/dom-tree'
+import { elements, findByText, findAllByText } from '@/tests/helpers/dom-tree'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PlayerSearchItem } from '@/components/PlayerSearchItem'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
@@ -52,7 +52,7 @@ describe('pickup entry points when the weekly add limit is reached', () => {
         const claim = tree.baseElement.querySelector<HTMLElement>('[aria-label="Claim Player A"]')!
         expect((claim as HTMLButtonElement).disabled).toBe(false)
         expect(elements(tree.baseElement).filter((node) => node.tagName === 'SPAN').map((node) => node.textContent)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
-        const button = claim.find((node) => node.tagName === 'DIV' && String(node.className).split(' ').includes('addBtn'))
+        const button = elements(claim).find((node) => node.tagName === 'DIV' && String(node.className).split(' ').includes('addBtn'))!
         expect(String(button.className).split(' ')).toContain('addBtnWaiver')
     })
 
@@ -107,7 +107,7 @@ describe('pickup entry points when the weekly add limit is reached', () => {
         const action = tree.baseElement.querySelector<HTMLElement>('[aria-label="Claim Player A"]')!
         expect(action.getAttribute('aria-disabled')).toBe('false')
         expect(action.getAttribute('aria-description')).toBeNull()
-        expect(tree.baseElement.findAllByProps({ children: CAPTION })).toHaveLength(0)
+        expect(findAllByText(tree.baseElement, CAPTION)).toHaveLength(0)
         await act(async () => { fireEvent.click(action) })
         expect(onClaim).toHaveBeenCalled()
     })

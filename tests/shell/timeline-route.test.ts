@@ -13,7 +13,7 @@ vi.mock('@/components/timeline/TimelineScreen', () => ({
     default: () => {
         state.loads += 1
         if (state.failed) throw new Error('Missing screen')
-        return React.createElement('TimelineScreen', {}, 'Season events')
+        return React.createElement('span', {}, 'Season events')
     },
 }))
 let screen: RenderResult
@@ -22,7 +22,7 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllM
 it('renders the loaded timeline screen', async () => {
     state.failed = false
     await act(async () => { screen = render(React.createElement(TimelineRoute)) })
-    expect(findMock(screen.baseElement, 'TimelineScreen').props.children).toBe('Season events')
+    expect(screen.baseElement.textContent).toContain('Season events')
     expect(findMock(screen.baseElement, 'ModalScreen').props.title).toBe('Timeline')
 })
 
@@ -37,6 +37,6 @@ it('shows a retry after a render failure and recovers on retry', async () => {
     expect(failedLoads).toBeGreaterThan(0)
     state.failed = false
     await act(async () => fireEvent.click(screen.baseElement.querySelector<HTMLElement>('[title="Retry timeline"]')!))
-    expect(findMock(screen.baseElement, 'TimelineScreen').props.children).toBe('Season events')
+    expect(screen.baseElement.textContent).toContain('Season events')
     expect(state.loads).toBeGreaterThan(failedLoads)
 })

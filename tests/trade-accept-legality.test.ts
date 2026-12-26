@@ -2,7 +2,7 @@
 import './helpers/native-component-mocks'
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { a11yState, findByLabel, findByTestId, press } from '@/tests/helpers/dom-tree'
+import { a11yState, findByLabel, findByTestId, press, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { expect, it, vi } from 'vitest'
 import { TradeDetailsPanel } from '@/components/trades/TradeDetailsPanel'
 import { trade, rosterPlayer } from './helpers/fixtures'
@@ -28,7 +28,7 @@ it.each(['member-a', 'member-b'])('allows only the proposer to cancel during rev
         context: { trade: offer, myMemberId: memberId, tab: 'history' },
         actions: { acting: true, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    const buttons = [...view.baseElement.querySelectorAll<HTMLElement>('[title="Cancel trade"]')]
+    const buttons = buttonsNamed(view.baseElement, 'Cancel trade')
     expect(buttons).toHaveLength(memberId === 'member-a' ? 1 : 0)
     if (buttons.length) {
         expect((buttons[0] as HTMLButtonElement).disabled).toBe(false)
@@ -47,9 +47,9 @@ it('shows the SQL cancellation error and retains the trade', async () => {
         context: { trade: trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() }), myMemberId: 'member-a', tab: 'history' },
         actions: { acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    await act(async () => fireEvent.click(view.baseElement.querySelector<HTMLElement>('[title="Cancel trade"]')!))
+    await act(async () => fireEvent.click(buttonsNamed(view.baseElement, 'Cancel trade')[0]))
     expect(view.baseElement.textContent).toContain('The review window has ended.')
-    expect((view.baseElement.querySelector<HTMLElement>('[title="Cancel trade"]')! as HTMLButtonElement).disabled).toBe(false)
+    expect((buttonsNamed(view.baseElement, 'Cancel trade')[0] as HTMLButtonElement).disabled).toBe(false)
     await act(async () => view.unmount())
 })
 
