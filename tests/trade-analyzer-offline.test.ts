@@ -13,7 +13,7 @@ const composer = vi.hoisted(() => ({
     prefillFromTrade: vi.fn(), participantName: (id: string) => id === 'me' ? 'My team' : 'E2E Team 2',
 }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 12, usableWidth: 402 }) }))
 vi.mock('@/components/trades/TradeAnalysisSummary', () => ({ TradeAnalysisSummary: 'TradeAnalysisSummary' }))

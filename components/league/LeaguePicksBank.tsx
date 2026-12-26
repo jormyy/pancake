@@ -187,13 +187,13 @@ function PicksLedgerHeader({
                 : option.value === 'traded'
                   ? tradedCount
                   : totalCount
-        const accessibilityLabel =
+        const ariaLabel =
             option.value === 'mine'
                 ? `Show my draft picks, ${pickCountState(mineCount)}`
                 : option.value === 'traded'
                   ? `Show traded draft picks, ${pickCountState(tradedCount)}`
                   : `Show all draft picks, ${pickCountState(totalCount)}`
-        return { ...option, badge: loading ? undefined : badge, reserveBadge: true, accessibilityLabel }
+        return { ...option, badge: loading ? undefined : badge, reserveBadge: true, 'aria-label': ariaLabel }
     })
 
     return (
@@ -204,7 +204,7 @@ function PicksLedgerHeader({
                     options={options}
                     value={filter}
                     onChange={onFilterChange}
-                    accessibilityLabel={filterAccessibilityLabel}
+                    aria-label={filterAccessibilityLabel}
                     idBase={PICK_FILTER_TAB_ID_BASE}
                     controlledPanelId={PICK_FILTER_PANEL_ID}
                     equalWidth

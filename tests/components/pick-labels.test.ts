@@ -23,7 +23,7 @@ vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: null, 
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => true }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
@@ -135,7 +135,7 @@ describe('slot beside every pick', () => {
         const slots = slotNodes()
         expect(slots.map(node => ownText(node).trim())).toEqual(Array(6).fill('(proj.\u00a01.04)'))
         for (const node of slots) {
-            expect(['Text', 'span']).toContain(node.parent?.type)
+            expect(node.parent?.type).toBe('span')
             expect(node.props.className).toBe('slot')
         }
         expect(spokenLabels()).toEqual(expect.arrayContaining([

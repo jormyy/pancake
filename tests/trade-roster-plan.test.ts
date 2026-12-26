@@ -198,5 +198,5 @@ it('keeps lock explanations and roster choices outside the player stats target',
     const targets = pressables(renderer!.root)
     expect(targets.some(target => labelOf(target) === 'Locked by a pending trade')).toBe(true)
     for (const target of targets) expect(pressables(target)).toHaveLength(1)
-    expect(targets.find(target => labelOf(target) === 'Open Player A')?.props.onPress ?? targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick).toBeTypeOf('function')
+    expect(targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick ?? targets.find(target => labelOf(target) === 'Open Player A')?.props.onClick).toBeTypeOf('function')
 })

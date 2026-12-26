@@ -47,8 +47,8 @@ export default function JoinLeagueScreen() {
             autoCapitalize="characters"
             autoCorrect={false}
             value={inviteCode}
-            onChangeText={(t) => setInviteCode(t.toUpperCase())}
-            accessibilityLabel="Invite code"
+            onChange={(t) => setInviteCode(t.toUpperCase())}
+            aria-label="Invite code"
             style={styles.codeInput}
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
@@ -58,8 +58,8 @@ export default function JoinLeagueScreen() {
             label="Your team name"
             placeholder="e.g. Buckets BC"
             value={teamName}
-            onChangeText={setTeamName}
-            accessibilityLabel="Your team name"
+            onChange={setTeamName}
+            aria-label="Your team name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
@@ -69,7 +69,7 @@ export default function JoinLeagueScreen() {
             <ModalScreen
                 title="Join League"
                 onBack={() => goBack()}
-                actions={<Button title="Join" size="sm" onPress={handleJoin} loading={loading} accessibilityLabel="Join league" />}
+                actions={<Button title="Join" size="sm" onClick={handleJoin} loading={loading} aria-label="Join league" />}
             >
                 <ModalForm compact={isCompactLandscape} rowFields={[codeField, teamField]} error={error} />
             </ModalScreen>

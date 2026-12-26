@@ -25,7 +25,7 @@ const suite: ParitySuite<Module> = {
             <Card elevated="md" surface="muted" bordered={false}>{body}</Card>
             <Card elevated="lg" surface="subtle" padding={6} radius="sm">{body}</Card>
             <Card surface="screen" elevated="none" style={{ paddingInline: 24, marginInline: 8, gap: 4 }}>{body}{body}</Card>
-            <Card onPress={() => {}} accessibilityLabel="Open card">{body}</Card>
+            <Card onClick={() => {}} aria-label="Open card">{body}</Card>
             <Card elevated="none" style={{ borderColor: colors.primary, boxShadow: shadows.sm }}>{body}</Card>
         </View> },
         { name: 'section-bands', render: ({ SectionBand }) => <View style={{ gap: 8 }}>
@@ -48,7 +48,7 @@ const suite: ParitySuite<Module> = {
             <View style={{ flexDirection: 'row' }}>{[[42.2, true], [7, false], [30, false]].map(([value, lead], index) =>
                 <View key={index} style={{ flexBasis: '33%', maxWidth: '33%', alignItems: 'center' }}><StatCell variant="summary" value={value as number} highlight={lead as boolean} /></View>)}</View>
             <View style={{ flexDirection: 'row', overflow: 'hidden' }}>{Array.from({ length: 10 }, (_, index) => <StatCell key={index} value={index * 3.3} style={{ width: 44, textAlign: 'center' }} />)}</View>
-            <View style={{ flexDirection: 'row' }}><StatCell value={1234.56} numberOfLines={1} style={{ width: 30 }} /><StatCell value={5} style={{ color: colors.success, textAlign: 'left' }} /></View>
+            <View style={{ flexDirection: 'row' }}><StatCell value={1234.56} oneLine style={{ width: 30 }} /><StatCell value={5} style={{ color: colors.success, textAlign: 'left' }} /></View>
         </View> },
     ],
 }

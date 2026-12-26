@@ -37,6 +37,6 @@ export function TradeReviewCancellation({ trade, memberId }: { trade: Trade; mem
     return <>
         {error ? <ErrorBanner message={error} onRetry={requestCancel} /> : null}
         <Button title="Cancel trade" variant="secondary" disabled={saving} loading={saving}
-            onPress={requestCancel} />
+            onClick={requestCancel} />
     </>
 }

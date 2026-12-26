@@ -99,8 +99,8 @@ export function ParticipantTradePanel({
         </button>
     ) : null
 
-    const removeControl = (onPress: () => void, label: string, testID: string) => (
-        <TradeRemoveButton label={label} testID={testID} onPress={onPress} />
+    const removeControl = (onClick: () => void, label: string, testId: string) => (
+        <TradeRemoveButton label={label} data-testid={testId} onClick={onClick} />
     )
     const removeButton = (asset: 'player' | 'pick', id: string, label: string) =>
         removeControl(() => remove(asset, id), label, `trade-remove-${memberId}-${asset}-${id}`)
@@ -233,8 +233,8 @@ export function ParticipantTradePanel({
                 {adding ? (
                     <div className={styles.sheetBody}>
                         {participant.roster.length > SEARCH_THRESHOLD ? (
-                            <Input value={query} onChangeText={setQuery} placeholder="Search players" leftIcon="search"
-                                accessibilityLabel={`Search ${mine ? 'your' : teamName} players`} autoCorrect={false} />
+                            <Input value={query} onChange={setQuery} placeholder="Search players" leftIcon="search"
+                                aria-label={`Search ${mine ? 'your' : teamName} players`} autoCorrect={false} />
                         ) : null}
                         <TradeAssetColumn
                             memberId={memberId}
@@ -266,17 +266,17 @@ export function ParticipantTradePanel({
                                                     className={cx(styles.faabInput, error && styles.faabInputInvalid)}
                                                     value={value}
                                                     placeholder="0"
-                                                    placeholderTextColor={colors.inputPlaceholder}
-                                                    onChangeText={(nextValue) => {
+                                                    placeholderColor={colors.inputPlaceholder}
+                                                    onChange={(nextValue) => {
                                                         if (canUpdateTradeFaabInput(value, nextValue)) onFaabChange(memberId, destinationId, nextValue)
                                                     }}
                                                     maxLength={Math.max(MAX_TRADE_FAAB_DIGITS, value.length)}
-                                                    keyboardType="numeric"
-                                                    accessibilityLabel={error
+                                                    inputMode="numeric"
+                                                    aria-label={error
                                                         ? `FAAB sent by ${teamName} to ${toName}. ${error}`
                                                         : `FAAB sent by ${teamName} to ${toName}`}
                                                     aria-invalid={Boolean(error)}
-                                                    testID={`trade-faab-${memberId}-${destinationId}`}
+                                                    data-testid={`trade-faab-${memberId}-${destinationId}`}
                                                     id={`trade-faab-${memberId}-${destinationId}`}
                                                 />
                                             </div>
@@ -298,7 +298,7 @@ export function ParticipantTradePanel({
             <Sheet visible={routing !== null} title={routing ? `Send ${routing.label} to` : undefined} onClose={() => setRouting(null)}>
                 {routing ? participant.destinationIds.map((destinationId) => {
                     const active = destinationId === routeDestinationId
-                    const testID = `trade-${routing.asset}-route-${memberId}-${routing.id}-${destinationId}`
+                    const testId = `trade-${routing.asset}-route-${memberId}-${routing.id}-${destinationId}`
                     return (
                         <button
                             type="button"
@@ -311,8 +311,8 @@ export function ParticipantTradePanel({
                             }}
                             aria-label={`Route ${routing.label} to ${participantName(destinationId)}`}
                             aria-selected={active}
-                            data-testid={testID}
-                            id={testID}
+                            data-testid={testId}
+                            id={testId}
                         >
                             <span className={cx(styles.sheetOptionText, active && styles.sheetOptionTextActive)}>
                                 {participantName(destinationId)}

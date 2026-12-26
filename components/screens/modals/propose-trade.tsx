@@ -68,9 +68,9 @@ function PageFrame({ children }: { children: ReactNode }) {
     return <div className={styles.container}>{children}</div>
 }
 
-// The region drops DeferredContent's minimum height so the scroller can shrink, as its React Native style did.
+// The region drops DeferredContent's minimum height so the scroller can shrink.
 const SCROLL_REGION = { flex: 1, minHeight: 0 }
-// The scroller fills the region from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills the region from a zero basis.
 const FILL = { flex: 1 }
 
 export default function ProposeTradeScreen() {
@@ -693,8 +693,8 @@ export default function ProposeTradeScreen() {
                 onBack={leave}
                 backLabel="Cancel trade proposal"
                 actions={(
-                    <HeaderAction title="Review" disabled={!canSubmit} onPress={() => setReviewing(true)}
-                        accessibilityLabel="Review trade proposal" targetId="trade-submit" />
+                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => setReviewing(true)}
+                        aria-label="Review trade proposal" targetId="trade-submit" />
                 )}
             />
             <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
@@ -754,14 +754,14 @@ export default function ProposeTradeScreen() {
 }
 
 
-function HeaderAction({ title, onPress, disabled = false, accessibilityLabel, targetId }: { title: string; onPress: () => void; disabled?: boolean; accessibilityLabel?: string; targetId?: string }) {
+function HeaderAction({ title, onClick, disabled = false, 'aria-label': ariaLabel, targetId }: { title: string; onClick: () => void; disabled?: boolean; 'aria-label'?: string; targetId?: string }) {
     return (
         <button
             type="button"
-            onClick={onPress}
+            onClick={onClick}
             className={disabled ? styles.submitButtonDisabled : styles.submitButton}
             disabled={disabled}
-            aria-label={accessibilityLabel ?? title}
+            aria-label={ariaLabel ?? title}
             data-testid={targetId}
             id={targetId}
         >

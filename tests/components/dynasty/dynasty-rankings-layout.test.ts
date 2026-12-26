@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@/components/ui/VirtualList', async () => {
     const RuntimeReact = await import('react')
-    function MockFlashList({ data, renderItem, ListEmptyComponent }: {
+    function MockVirtualList({ data, renderItem, ListEmptyComponent }: {
         data?: unknown[]
         renderItem: (args: { item: unknown; index: number }) => React.ReactNode
         ListEmptyComponent?: React.ReactNode
@@ -23,18 +23,18 @@ vi.mock('@/components/ui/VirtualList', async () => {
         return RuntimeReact.createElement(React.Fragment, null,
             data?.length ? data.map((item, index) => RuntimeReact.createElement(React.Fragment, { key: index }, renderItem({ item, index }))) : ListEmptyComponent)
     }
-    return { VirtualList: MockFlashList }
+    return { VirtualList: MockVirtualList }
 })
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
     return {
-        Button: () => null, Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
+        Button: () => null, Card: 'div', ErrorBanner: () => null, Input: 'input',
         SegmentedControl: ({ options, value }: { options: { label: string; value: string }[]; value: string }) =>
-            RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
+            RuntimeReact.createElement('div', {}, options.map((option) => RuntimeReact.createElement('button', {
                 key: option.value,
-                accessibilityRole: 'tab',
-                accessibilityLabel: option.label,
-                accessibilityState: { selected: option.value === value },
+                role: 'tab',
+                'aria-label': option.label,
+                'aria-selected': option.value === value,
             }))),
     }
 })

@@ -2,5 +2,5 @@
 
 .pressable { composes: button from './ui/base.module.css'; }
 
-/* Pressed beats the inline opacity, as the Pressable's pressed state did. */
+/* Pressed beats the inline opacity. */
 .pressable:not(:disabled):active { opacity: var(--pancake-pressed-opacity) !important; }

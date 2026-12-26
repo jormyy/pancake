@@ -39,10 +39,10 @@ export function NotificationAnnouncementComposer() {
     }
     return <div className={styles.group}>
         <div className={styles.row}>
-            <Input aria-label="League announcement" accessibilityLabel="League announcement" placeholder="League announcement"
-                value={body} onChangeText={change} editable={!busy} maxLength={500} containerStyle={FIELD} />
-            <Button title={busy ? 'Sending…' : 'Publish'} accessibilityLabel="Publish announcement" loading={busy}
-                disabled={busy || !body.trim()} onPress={() => void publish()} />
+            <Input aria-label="League announcement" placeholder="League announcement"
+                value={body} onChange={change} readOnly={busy} maxLength={500} containerStyle={FIELD} />
+            <Button title={busy ? 'Sending…' : 'Publish'} aria-label="Publish announcement" loading={busy}
+                disabled={busy || !body.trim()} onClick={() => void publish()} />
         </div>
         {owned && state.status ? <span role="status" className={styles.meta}>{state.status}</span> : null}
         {owned && state.status === 'Published' ? <span className={styles.meta}>Members see this in the app. Only members who turned on Commissioner messages also get a push.</span> : null}

@@ -16,11 +16,11 @@ vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 vi.mock('@/components/ui', async () => {
     const RuntimeReact = await import('react')
     return {
-        Button: () => null, Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
+        Button: () => null, Card: 'div', ErrorBanner: () => null, Input: 'input',
         SegmentedControl: ({ options, value }: { options: { label: string; value: string }[]; value: string }) =>
-            RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
-                key: option.value, accessibilityRole: 'tab', accessibilityLabel: option.label,
-                accessibilityState: { selected: option.value === value },
+            RuntimeReact.createElement('div', {}, options.map((option) => RuntimeReact.createElement('button', {
+                key: option.value, role: 'tab', 'aria-label': option.label,
+                'aria-selected': option.value === value,
             }))),
     }
 })

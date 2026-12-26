@@ -334,16 +334,16 @@ function PlayerSide({
 
     const gameStarted = stats != null || isLive || matchup?.status === 'InProgress' || matchup?.status === 'Final'
     const score = (
-        <MotionPressable key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onPress={onOpenDetails} disabled={!player || !onOpenDetails}
-            accessibilityLabel={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
+        <MotionPressable key="score" className={cx(styles.scoreTarget, compact && styles.scoreTargetCompact, compact && (left ? styles.scoreTargetCompactLeft : styles.scoreTargetCompactRight))} onClick={onOpenDetails} disabled={!player || !onOpenDetails}
+            aria-label={player ? `Score breakdown for ${player.displayName}` : 'Empty score'}>
             <FantasyScore value={player && gameStarted ? fpts ?? 0 : null}
                 isLive={isLive} isFinal={isFinal} side={side} compact={compact} dense={dense} />
         </MotionPressable>
     )
     const body = (
         <MotionPressable key="body" className={cx(styles.playerBlock, compact && styles.playerBlockCompact, dense && !compact && styles.playerBlockDense)} style={{ alignItems: align }}
-            onPress={onOpenPlayer} disabled={!player || !onOpenPlayer}
-            accessibilityLabel={player ? `Open ${player.displayName} player profile` : emptySlotLabel(slotType)}>
+            onClick={onOpenPlayer} disabled={!player || !onOpenPlayer}
+            aria-label={player ? `Open ${player.displayName} player profile` : emptySlotLabel(slotType)}>
             {block}
         </MotionPressable>
     )

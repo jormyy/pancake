@@ -17,10 +17,10 @@ export type RosterSheetAction = {
     key: string
     label: string
     icon: IconName
-    onPress: () => void
+    onClick: () => void
     tone?: 'default' | 'danger'
     disabled?: boolean
-    accessibilityLabel?: string
+    'aria-label'?: string
 }
 
 function statCells(avgFpts: number | undefined, stats: RosterAverage | undefined): [string, string][] {
@@ -94,9 +94,9 @@ export function PlayerPreviewSheet({
                             return <LockedActionExplanation key={action.key} locks={action.key === 'page' ? [] : locks} label={action.label}>
                             <button
                                 type="button"
-                                onClick={action.onPress}
+                                onClick={action.onClick}
                                 disabled={disabled}
-                                aria-label={action.accessibilityLabel ?? action.label}
+                                aria-label={action['aria-label'] ?? action.label}
                                 className={cx(styles.action, disabled && styles.actionDisabled, index < actions.length - 1 && styles.actionDivider)}
                             >
                                 <MaterialIcons

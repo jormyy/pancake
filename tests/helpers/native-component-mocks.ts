@@ -11,9 +11,9 @@ vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 
 vi.mock('@/components/Motion', () => ({
     MotionPressable: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
-        React.createElement('Pressable', props, children),
+        React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
-        React.createElement('View', props, children),
+        React.createElement('div', props, children),
 }))
 export const renderCounts = { avatar: 0 }
 vi.mock('@/components/Avatar', () => ({
@@ -25,7 +25,7 @@ vi.mock('@/components/Avatar', () => ({
 vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))
 // ModalLayer portals into document.body, which the test renderer lacks; render its content in place, as the old Modal mock did.
 vi.mock('@/components/ui/ModalLayer', () => ({
-    ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('Modal', props, children),
+    ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('dialog', props, children),
 }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 

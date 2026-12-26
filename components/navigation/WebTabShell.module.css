@@ -34,7 +34,7 @@
     padding: var(--pancake-space-sm) var(--pancake-space-md) var(--pancake-space-xl);
 }
 
-/* react-native-web's Image with resizeMode="contain". */
+/* The logo image, contained in its box. */
 .brandMark { display: block; flex-shrink: 0; width: var(--pancake-touch); height: var(--pancake-touch); object-fit: contain; }
 
 .brandTitle {

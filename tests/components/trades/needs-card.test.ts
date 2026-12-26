@@ -63,7 +63,7 @@ it('keeps the one-tap propose action under the needs rows', async () => {
     expect(actions).toHaveLength(1)
     expect(button().props.title).toBe('Locked')
     expect(button().props.fullWidth).toBe(true)
-    expect(button().props.accessibilityLabel).toBe('Propose trade')
+    expect(button().props['aria-label']).toBe('Propose trade')
     await act(async () => { press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
 })

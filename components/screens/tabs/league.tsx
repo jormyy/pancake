@@ -189,7 +189,7 @@ function LeagueScreen() {
                         value={screen.tab}
                         onChange={screen.handleTabChange}
                         options={PRIMARY_TABS.map((tab) => ({ label: tab.label, value: tab.value }))}
-                        accessibilityLabel="League sections"
+                        aria-label="League sections"
                         idBase="league-tab"
                         controlledPanelId={activePanelId}
                         noWrap

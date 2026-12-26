@@ -23,20 +23,20 @@ const props = (overrides: Record<string, unknown> = {}) => ({
     ...overrides,
 })
 
-const swapLabels = () => screen.root.findAll((node) => typeof node.props.accessibilityLabel === 'string' &&
-    node.props.accessibilityLabel.startsWith('Swap '))
+const swapLabels = () => screen.root.findAll((node) => typeof node.props['aria-label'] === 'string' &&
+    node.props['aria-label'].startsWith('Swap '))
 
 it('offers a swap with an injured active player when the bench is full', async () => {
     const swap = vi.fn()
     await act(async () => { screen = create(React.createElement(IRResolutionModal, props({ onSwapWithInjured: swap }))) })
     expect(swapLabels().length).toBeGreaterThan(0)
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Swap Healthy Vet with Injured Star' })[0].props.onPress())
+    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Swap Healthy Vet with Injured Star' })[0].props.onClick())
     expect(swap).toHaveBeenCalledExactlyOnceWith(healthyIr, injured)
 })
 
 it('keeps the existing Drop option beside the swap', async () => {
     await act(async () => { screen = create(React.createElement(IRResolutionModal, props())) })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Drop Healthy Vet' }).length).toBeGreaterThan(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Drop Healthy Vet' }).length).toBeGreaterThan(0)
 })
 
 it('hides the swap when the active roster has room', async () => {
@@ -66,10 +66,10 @@ it('never offers a taxi swap', async () => {
 it('does not activate or swap while the roster limit is unknown but still allows a drop', async () => {
     const activate = vi.fn(), swap = vi.fn(), drop = vi.fn()
     await act(async () => { screen = create(React.createElement(IRResolutionModal, props({ rosterSize: undefined, onActivate: activate, onSwapWithInjured: swap, onDrop: drop }))) })
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Activate Healthy Vet' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Activate Healthy Vet' })).toHaveLength(0)
     expect(activate).not.toHaveBeenCalled()
     expect(swapLabels()).toHaveLength(0)
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Drop Healthy Vet' })[0].props.onPress())
+    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Drop Healthy Vet' })[0].props.onClick())
     expect(drop).toHaveBeenCalledWith(healthyIr)
 })
 
@@ -84,13 +84,13 @@ it('shows Swap with an injured player above Drop when tapping Activate at exact 
             onSwapWithInjured: swap,
         })))
     })
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Activate Healthy Vet' }).props.onPress())
+    await act(async () => screen.root.findByProps({ 'aria-label': 'Activate Healthy Vet' }).props.onClick())
     const sheet = screen.root.findByType('Sheet' as React.ElementType)
     expect(sheet.props.title).toBe('Swap or drop to activate')
     const swapBtn = screen.root.findByProps({ title: 'Swap to IR' })
-    expect(swapBtn.props.accessibilityLabel).toBe('Swap Healthy Vet with Injured Star')
+    expect(swapBtn.props['aria-label']).toBe('Swap Healthy Vet with Injured Star')
     expect(screen.root.findAllByProps({ title: 'Drop' })).toHaveLength(2)
-    await act(async () => swapBtn.props.onPress())
+    await act(async () => swapBtn.props.onClick())
     expect(swap).toHaveBeenCalledExactlyOnceWith(healthyIr, injured)
 })
 
@@ -100,7 +100,7 @@ it.each([
     ['no injured active player', { activeRoster: [(() => { const p = rosterPlayer({ id: 'h' }); p.players = { ...p.players, display_name: 'Healthy Guard', injury_status: null }; return p })()] }],
 ])('keeps Drop to activate sub-view when %s', async (_label, overrides) => {
     await act(async () => { screen = create(React.createElement(IRResolutionModal, props(overrides))) })
-    await act(async () => screen.root.findByProps({ accessibilityLabel: 'Activate Healthy Vet' }).props.onPress())
+    await act(async () => screen.root.findByProps({ 'aria-label': 'Activate Healthy Vet' }).props.onClick())
     const sheet = screen.root.findByType('Sheet' as React.ElementType)
     expect(sheet.props.title).toBe('Drop to activate')
     expect(screen.root.findAllByProps({ title: 'Swap to IR' })).toHaveLength(0)

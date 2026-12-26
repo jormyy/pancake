@@ -7,22 +7,22 @@ import type { VirtualListRef } from '@/components/ui/VirtualList'
 
 afterEach(cleanup)
 
-it('reports scrolls in react-native-web ScrollView shape and scrolls to an offset', () => {
+it('reports scroll metrics and scrolls to an offset', () => {
     const onScroll = vi.fn()
     const ref = createRef<VirtualListRef>()
-    render(<PageScrollView ref={ref} testID="page" onScroll={onScroll}><p>Content</p></PageScrollView>)
+    render(<PageScrollView ref={ref} data-testid="page" onScroll={onScroll}><p>Content</p></PageScrollView>)
     const scroller = screen.getByTestId('page')
     ref.current!.scrollTo({ y: 240, animated: false })
     expect(scroller.scrollTop).toBe(240)
     fireEvent.scroll(scroller)
-    expect(onScroll).toHaveBeenCalledWith({ nativeEvent: expect.objectContaining({ contentOffset: { x: 0, y: 240 } }) })
+    expect(onScroll).toHaveBeenCalledWith(expect.objectContaining({ offset: 240 }))
     ref.current!.scrollToOffset({ offset: 12 })
     expect(scroller.scrollTop).toBe(12)
 })
 
 it('passes touches through for pull-to-refresh', () => {
     const onTouchStart = vi.fn()
-    render(<PageScrollView testID="page" onTouchStart={onTouchStart}><p>Content</p></PageScrollView>)
+    render(<PageScrollView data-testid="page" onTouchStart={onTouchStart}><p>Content</p></PageScrollView>)
     fireEvent.touchStart(screen.getByTestId('page'), { touches: [{ pageX: 1, pageY: 2 }] })
     expect(onTouchStart).toHaveBeenCalledOnce()
 })

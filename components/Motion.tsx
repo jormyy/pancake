@@ -38,47 +38,49 @@ export function MotionView({
     return <div className={cx(styles.view, className)} style={style}>{children}</div>
 }
 
-type AccessibilityState = { disabled?: boolean; selected?: boolean; checked?: boolean | 'mixed'; expanded?: boolean; busy?: boolean }
-
 type MotionPressableProps = {
     children: ReactNode
-    onPress?: (event: MouseEvent<HTMLButtonElement>) => void
+    onClick?: (event: MouseEvent<HTMLButtonElement>) => void
     onLongPress?: () => void
-    /** react-native-web's default hold before a long press. */
+    /** How long a press is held before it counts as a long press, in milliseconds. */
     delayLongPress?: number
     disabled?: boolean
     disabledOpacity?: number
     style?: CSSProperties
     className?: string
-    accessibilityRole?: string
     role?: string
-    accessibilityLabel?: string
-    accessibilityHint?: string
-    accessibilityState?: AccessibilityState
+    'aria-label'?: string
+    'aria-description'?: string
+    'aria-disabled'?: boolean
+    'aria-selected'?: boolean
     'aria-checked'?: boolean | 'mixed'
+    'aria-expanded'?: boolean
+    'aria-busy'?: boolean
     'aria-current'?: 'date' | 'page' | 'step' | boolean
-    testID?: string
+    'data-testid'?: string
     id?: string
 }
 
-/** A pressable surface: a native button that dims while pressed and when disabled, like the Pressable it replaces. */
+/** A pressable surface: a native button that dims while pressed and when disabled. */
 export function MotionPressable({
     children,
-    onPress,
+    onClick,
     onLongPress,
     delayLongPress = 500,
     disabled,
     disabledOpacity = 0.58,
     style,
     className,
-    accessibilityRole,
     role,
-    accessibilityLabel,
-    accessibilityHint,
-    accessibilityState,
+    'aria-label': ariaLabel,
+    'aria-description': ariaDescription,
+    'aria-disabled': ariaDisabled,
+    'aria-selected': ariaSelected,
     'aria-checked': ariaChecked,
+    'aria-expanded': ariaExpanded,
+    'aria-busy': ariaBusy,
     'aria-current': ariaCurrent,
-    testID,
+    'data-testid': testId,
     id,
 }: MotionPressableProps) {
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -88,24 +90,23 @@ export function MotionPressable({
         if (timer.current) clearTimeout(timer.current)
         timer.current = null
     }
-    const elementRole = role ?? accessibilityRole
     return (
         <button
             type="button"
             id={id}
-            data-testid={testID}
-            role={elementRole && elementRole !== 'button' ? elementRole : undefined}
+            data-testid={testId}
+            role={role && role !== 'button' ? role : undefined}
             disabled={disabled}
-            aria-label={accessibilityLabel}
-            aria-description={accessibilityHint}
-            aria-disabled={accessibilityState?.disabled ?? disabled}
-            aria-selected={accessibilityState?.selected}
-            aria-checked={ariaChecked ?? accessibilityState?.checked}
+            aria-label={ariaLabel}
+            aria-description={ariaDescription}
+            aria-disabled={ariaDisabled ?? disabled}
+            aria-selected={ariaSelected}
+            aria-checked={ariaChecked}
             aria-current={ariaCurrent}
-            aria-expanded={accessibilityState?.expanded}
-            aria-busy={accessibilityState?.busy}
+            aria-expanded={ariaExpanded}
+            aria-busy={ariaBusy}
             className={cx(styles.pressable, className)}
-            // The caller's opacity never wins, as in the Pressable this replaces; pressing dims through CSS.
+            // The caller's opacity never wins; pressing dims through CSS.
             style={{ ...style, opacity: disabled ? disabledOpacity : 1 }}
             onPointerDown={onLongPress ? () => {
                 longPressed.current = false
@@ -120,7 +121,7 @@ export function MotionPressable({
                     longPressed.current = false
                     return
                 }
-                onPress?.(event)
+                onClick?.(event)
             }}
         >
             {children}

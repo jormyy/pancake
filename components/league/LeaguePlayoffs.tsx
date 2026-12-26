@@ -194,8 +194,8 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
     return (
         <MotionPressable
             className={styles.matchupRow}
-            onPress={() => router.push(`/matchup?matchupId=${matchup.id}`)}
-            accessibilityLabel={label}
+            onClick={() => router.push(`/matchup?matchupId=${matchup.id}`)}
+            aria-label={label}
         >
             <span className={cx(styles.homeName, homeWon && styles.won, awayWon && styles.lost, matchup.homeId === myMemberId && !homeWon && !awayWon && styles.me)}>{matchup.homeName}</span>
             <span className={styles.versus}>vs</span>

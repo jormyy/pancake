@@ -19,15 +19,15 @@ type Props = {
     reserveCopy?: { message: string; description: string }
 }
 
-export function StatusEmptyState({ loading = false, message, description, accessibilityLabel, nativeID }: {
+export function StatusEmptyState({ loading = false, message, description, 'aria-label': ariaLabel, id }: {
     loading?: boolean
     message: string
     description: string
-    accessibilityLabel: string
-    nativeID?: string
+    'aria-label': string
+    id?: string
 }) {
     return (
-        <div id={nativeID} className={styles.status} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={accessibilityLabel}>
+        <div id={id} className={styles.status} role="status" aria-live="polite" aria-busy={loading ? true : undefined} aria-label={ariaLabel}>
             <div className={styles.statusSlot}>{!loading ? <EmptyState message={message} description={description} fullScreen={false} /> : null}</div>
         </div>
     )
@@ -39,7 +39,7 @@ export function EmptyState({ message, description, icon, actionLabel, onAction, 
             <div className={styles.inline}>
                 <span className={styles.inlineText}>{message}</span>
                 {description ? <span className={styles.description}>{description}</span> : null}
-                {actionLabel && onAction ? <Button title={actionLabel} variant="outline" size="sm" onPress={onAction} /> : null}
+                {actionLabel && onAction ? <Button title={actionLabel} variant="outline" size="sm" onClick={onAction} /> : null}
             </div>
         )
     }
@@ -64,7 +64,7 @@ export function EmptyState({ message, description, icon, actionLabel, onAction, 
                 </div>
             ) : <span className={styles.description}>{description}</span> : null}
             {actionLabel && onAction ? (
-                <Button title={actionLabel} variant="outline" onPress={onAction} style={{ marginTop: spacing.sm }} />
+                <Button title={actionLabel} variant="outline" onClick={onAction} style={{ marginTop: spacing.sm }} />
             ) : null}
         </PromptFrame>
     )

@@ -91,9 +91,9 @@ export function DraftPanel({
                         rookieTimerExpiryBehavior={rookieTimerExpiryBehavior} onRookieTimerExpiryBehaviorChange={onRookieTimerExpiryBehaviorChange} />
                     <Button
                         title={canStartAuction ? 'Start Auction Draft' : 'Start Rookie Draft'}
-                        onPress={canStartAuction ? onStartDraft : onStartRookieDraft}
+                        onClick={canStartAuction ? onStartDraft : onStartRookieDraft}
                         disabled={draftLoading || !timerValid}
-                        accessibilityLabel={startLabel}
+                        aria-label={startLabel}
                     />
                 </div>
             ) : ready && !activeDraft ? <span className={panelStyles.meta}>No live draft.</span> : null}

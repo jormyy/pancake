@@ -276,7 +276,7 @@ function TradesScreen() {
     const needsKnown = tab === 'offers' && (offersHaveData || (online && !tradesError && !activeTabLoading))
     const tradeTabs = (
         <SegmentedControl<TradeTabKey> variant="tabs" equalWidth options={tabOptions} value={tab} onChange={changeTab}
-            idBase="trade-section" accessibilityLabel="Trade sections" />
+            idBase="trade-section" aria-label="Trade sections" />
     )
     const needsCard = needsKnown ? (
         <TradeNeedsCard

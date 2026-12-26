@@ -2,82 +2,67 @@ import { forwardRef, type CSSProperties } from 'react'
 import { cx } from '@/lib/cx'
 import styles from './TextField.module.css'
 
-type KeyboardType = 'default' | 'email-address' | 'numeric' | 'number-pad' | 'decimal-pad' | 'phone-pad' | 'url'
-
 type Props = {
     value?: string
-    onChangeText?: (text: string) => void
+    onChange?: (text: string) => void
     placeholder?: string
-    placeholderTextColor?: string
-    keyboardType?: KeyboardType
+    placeholderColor?: string
+    type?: 'text' | 'email' | 'tel' | 'url'
+    inputMode?: 'numeric' | 'decimal'
     autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters'
     autoCorrect?: boolean
-    editable?: boolean
+    readOnly?: boolean
     selectTextOnFocus?: boolean
     maxLength?: number
-    accessibilityLabel?: string
+    'aria-label'?: string
     autoFocus?: boolean
-    /** react-native-web's onEndEditing, which fires on blur. */
-    onEndEditing?: () => void
-    /** react-native-web's onSubmitEditing: Enter in a single-line field, which then blurs it. */
-    onSubmitEditing?: () => void
-    /** A one-row textarea that keeps line breaks, like react-native-web's multiline TextInput. */
+    onBlur?: () => void
+    /** Enter in a single-line field, which then blurs it. */
+    onSubmit?: () => void
+    /** A textarea that keeps line breaks; one row unless `rows` says otherwise. */
     multiline?: boolean
-    /** A multiline field's rows, as react-native-web's numberOfLines set them. */
-    numberOfLines?: number
+    rows?: number
     id?: string
-    testID?: string
+    'data-testid'?: string
     'aria-invalid'?: boolean
     className?: string
     style?: CSSProperties
 }
 
-// react-native-web's keyboardType mapping to input type and inputmode.
-function inputKind(keyboardType: KeyboardType | undefined) {
-    switch (keyboardType) {
-        case 'email-address': return { type: 'email' }
-        case 'numeric': case 'number-pad': return { type: 'text', inputMode: 'numeric' as const }
-        case 'decimal-pad': return { type: 'text', inputMode: 'decimal' as const }
-        case 'phone-pad': return { type: 'tel' }
-        case 'url': return { type: 'url' }
-        default: return { type: 'text' }
-    }
-}
-
-/** react-native-web's bare TextInput: an unstyled input that callers size and color. */
+/** An unstyled text input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
-    value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, onEndEditing, onSubmitEditing, multiline = false, numberOfLines, id, testID, 'aria-invalid': ariaInvalid, className, style,
+    value, onChange, placeholder, placeholderColor, type = 'text', inputMode, autoCapitalize = 'sentences', autoCorrect = true,
+    readOnly, selectTextOnFocus = false, maxLength, 'aria-label': ariaLabel, autoFocus, onBlur, onSubmit, multiline = false, rows, id, 'data-testid': testId, 'aria-invalid': ariaInvalid, className, style,
 }, ref) {
-    const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
+    const placeholderStyle = placeholderColor ? { '--placeholder-color': placeholderColor } as CSSProperties : undefined
     const Element = multiline ? 'textarea' : 'input'
     return (
         <Element
             // A multiline field's ref is its textarea; callers that hold refs use single-line fields.
             ref={ref as never}
             dir="auto"
-            {...multiline ? { rows: numberOfLines ?? 1 } : inputKind(keyboardType)}
-            className={cx(styles.input, placeholderTextColor && styles.placeholder, className)}
+            {...multiline ? { rows: rows ?? 1 } : { type, inputMode }}
+            className={cx(styles.input, placeholderColor && styles.placeholder, className)}
             style={{ ...placeholderStyle, ...style }}
             value={value}
-            onChange={event => onChangeText?.(event.currentTarget.value)}
+            onChange={event => onChange?.(event.currentTarget.value)}
             onFocus={selectTextOnFocus ? event => event.currentTarget.select() : undefined}
-            onBlur={onEndEditing}
-            onKeyDown={onSubmitEditing && !multiline ? event => {
+            onBlur={onBlur}
+            onKeyDown={onSubmit && !multiline ? event => {
                 if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-                onSubmitEditing()
+                onSubmit()
                 event.currentTarget.blur()
             } : undefined}
             placeholder={placeholder}
-            aria-label={accessibilityLabel}
+            aria-label={ariaLabel}
             aria-invalid={ariaInvalid}
             id={id}
-            data-testid={testID}
+            data-testid={testId}
             autoFocus={autoFocus}
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCorrect ? 'on' : 'off'}
             spellCheck={autoCorrect}
-            readOnly={editable === false}
+            readOnly={readOnly}
             maxLength={maxLength}
         />
     )

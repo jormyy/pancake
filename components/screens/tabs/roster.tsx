@@ -126,7 +126,7 @@ function RosterTablePlayerItem({
     avgFpts,
     stats,
     isBusy,
-    onPress,
+    onClick,
     onLongPress,
     onToggleIR,
     allowIR,
@@ -138,7 +138,7 @@ function RosterTablePlayerItem({
     avgFpts?: number
     stats?: RosterAverage
     isBusy: boolean
-    onPress: (item: RosterPlayer) => void
+    onClick: (item: RosterPlayer) => void
     onLongPress?: (item: RosterPlayer) => void
     onToggleIR: (item: RosterPlayer) => void
     allowIR: boolean
@@ -157,12 +157,12 @@ function RosterTablePlayerItem({
         <div className={styles.view}><div className={styles.rosterTableRow}>
             <MotionPressable
                 className={styles.rosterTableOpen}
-                onPress={() => onPress(item)}
+                onClick={() => onClick(item)}
                 onLongPress={onLongPress && !locks.length ? () => onLongPress(item) : undefined}
                 disabled={isBusy}
                 disabledOpacity={1}
-                accessibilityLabel={`Open ${item.players.display_name}`}
-                accessibilityState={{ disabled: isBusy }}
+                aria-label={`Open ${item.players.display_name}`}
+                aria-disabled={isBusy}
             >
                 <div className={styles.rosterTableSlot}><RosterSlotTag slotType={slotType} /></div>
                 <div className={styles.rosterTablePlayerCell}>
@@ -193,7 +193,7 @@ function RosterTablePlayerItem({
                         <span className={actionDisabled ? styles.tableActionTextDisabled : styles.tableActionText}>{rosterLocation(item) === 'ir' ? 'Activate' : 'IR'}</span>
                     </button>
                 ) : null}
-                <button type="button" className={styles.moreButton} onClick={() => onPress(item)} disabled={isBusy}
+                <button type="button" className={styles.moreButton} onClick={() => onClick(item)} disabled={isBusy}
                     aria-label={`More actions for ${item.players.display_name}`}>
                     <MaterialIcons name="more-horiz" size={controlSize.icon.md} color={colors.textSecondary} />
                 </button>
@@ -670,32 +670,32 @@ export default function RosterScreen() {
             key: 'page',
             label: 'Player page',
             icon: 'person',
-            accessibilityLabel: `View ${name} player page`,
-            onPress: run(() => push(`/player/${item.players.id}`)),
+            'aria-label': `View ${name} player page`,
+            onClick: run(() => push(`/player/${item.players.id}`)),
         }]
         if (rosterLocation(item) === 'active' && rosterOverflow === 0) {
             actions.push({
                 key: 'lineup',
                 label: 'Move in lineup',
                 icon: 'swap-vert',
-                accessibilityLabel: `Move ${name} in lineup`,
-                onPress: run(() => push(`/(modals)/lineup?playerId=${encodeURIComponent(item.players.id)}`)),
+                'aria-label': `Move ${name} in lineup`,
+                onClick: run(() => push(`/(modals)/lineup?playerId=${encodeURIComponent(item.players.id)}`)),
             })
         }
         if (rosterLocation(item) === 'taxi') {
-            actions.push({ key: 'taxi', label: 'Activate from taxi squad', icon: 'arrow-upward', onPress: run(() => { void handleToggleTaxi(item) }) })
+            actions.push({ key: 'taxi', label: 'Activate from taxi squad', icon: 'arrow-upward', onClick: run(() => { void handleToggleTaxi(item) }) })
         } else {
             if (rosterLocation(item) === 'ir' || currentLeague?.status !== 'offseason' && isIREligible(item.players.injury_status)) {
                 actions.push({
                     key: 'ir',
                     label: rosterLocation(item) === 'ir' ? 'Activate from IR' : 'Move to IR',
                     icon: 'local-hospital',
-                    onPress: run(() => { void handleToggleIR(item) }),
+                    onClick: run(() => { void handleToggleIR(item) }),
                 })
             }
         }
         if (!isTradingClosed(currentLeague)) {
-            actions.push({ key: 'trade', label: 'Propose a trade', icon: 'swap-horiz', onPress: run(() => push('/(modals)/propose-trade')) })
+            actions.push({ key: 'trade', label: 'Propose a trade', icon: 'swap-horiz', onClick: run(() => push('/(modals)/propose-trade')) })
         }
         actions.push({
             key: 'drop',
@@ -703,8 +703,8 @@ export default function RosterScreen() {
             label: 'Drop player',
             icon: 'person-remove',
             tone: 'danger',
-            accessibilityLabel: `Drop ${name}`,
-            onPress: run(() => handleDropPrompt(item)),
+            'aria-label': `Drop ${name}`,
+            onClick: run(() => handleDropPrompt(item)),
         })
         return actions
     }, [sheetPlayer, push, rosterOverflow, currentLeague, handleToggleIR, handleToggleTaxi, handleDropPrompt])
@@ -781,7 +781,7 @@ export default function RosterScreen() {
                         avgFpts={avgMap.get(taxiItem.players.id)}
                         stats={avgStatsMap.get(taxiItem.players.id)}
                         isBusy={taxiingId === taxiItem.id}
-                        onPress={handleOpenRosterPlayer}
+                        onClick={handleOpenRosterPlayer}
                         onToggleIR={handleToggleIR}
                     allowIR={currentLeague?.status !== 'offseason'}
                         onToggleTaxi={handleToggleTaxi}
@@ -794,7 +794,7 @@ export default function RosterScreen() {
                     taxiingId={taxiingId}
                     avgFpts={avgMap.get((item as RosterPlayer).players.id)}
                     avgMinutes={avgStatsMap.get((item as RosterPlayer).players.id)?.avg_minutes_played}
-                    onPress={handleOpenRosterPlayer}
+                    onClick={handleOpenRosterPlayer}
                     onToggleTaxi={handleToggleTaxi}
                 />
             )
@@ -809,7 +809,7 @@ export default function RosterScreen() {
                     avgFpts={avgMap.get(rosterItem.players.id)}
                     stats={avgStatsMap.get(rosterItem.players.id)}
                     isBusy={togglingId === rosterItem.id || taxiingId === rosterItem.id || droppingId === rosterItem.id}
-                    onPress={handleOpenRosterPlayer}
+                    onClick={handleOpenRosterPlayer}
                     onLongPress={handleDropPrompt}
                     onToggleIR={handleToggleIR}
                     allowIR={currentLeague?.status !== 'offseason'}
@@ -826,7 +826,7 @@ export default function RosterScreen() {
                 droppingId={droppingId}
                 avgFpts={avgMap.get(rosterItem.players.id)}
                 avgMinutes={avgStatsMap.get(rosterItem.players.id)?.avg_minutes_played}
-                onPress={handleOpenRosterPlayer}
+                onClick={handleOpenRosterPlayer}
                 onLongPress={handleDropPrompt}
                 onToggleIR={handleToggleIR}
                 allowIR={currentLeague?.status !== 'offseason'}
@@ -893,8 +893,8 @@ export default function RosterScreen() {
                                     size="inline"
                                     variant="outline"
                                     title="Edit lineup"
-                                    onPress={() => push('/(modals)/lineup')}
-                                    accessibilityLabel="Edit lineup and pins"
+                                    onClick={() => push('/(modals)/lineup')}
+                                    aria-label="Edit lineup and pins"
                                 />
                             ) : null}
                             <ClaimsPill count={pendingClaimCount} />
@@ -926,8 +926,8 @@ export default function RosterScreen() {
                         <PageScrollView
                             ref={listRef}
                             onScroll={scrollRestoration.onScroll}
-                            onLayout={scrollRestoration.onLayout}
-                            onContentSizeChange={scrollRestoration.onContentSizeChange}
+                            onViewportResize={scrollRestoration.onViewportResize}
+                            onContentResize={scrollRestoration.onContentResize}
                             contentClassName={styles.listContent}
                             contentStyle={{ paddingInline: twoPane ? spacing.none : padX }}
                         >

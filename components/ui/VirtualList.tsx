@@ -2,10 +2,10 @@ import { forwardRef, Fragment, useCallback, useEffect, useImperativeHandle, useR
 import { cx } from '@/lib/cx'
 import styles from './VirtualList.module.css'
 
+/** Where a vertical scroller is: its scroll offset, visible height and content height, in pixels. */
+export type ScrollMetrics = { offset: number; viewportHeight: number; contentHeight: number }
 
-/** The event shapes FlashList passed, so scroll restoration and callers read them unchanged. */
-export type ListScrollEvent = { nativeEvent: { contentOffset: { x: number; y: number }; layoutMeasurement: { width: number; height: number }; contentSize: { width: number; height: number } } }
-export type ListLayoutEvent = { nativeEvent: { layout: { x: number; y: number; width: number; height: number } } }
+export const scrollMetrics = (node: HTMLElement): ScrollMetrics => ({ offset: node.scrollTop, viewportHeight: node.clientHeight, contentHeight: node.scrollHeight })
 
 export type VirtualListRef = {
     scrollToOffset: (options: { offset: number; animated?: boolean }) => void
@@ -22,28 +22,27 @@ type Props<T> = {
     ListHeaderComponent?: Slot
     ListFooterComponent?: Slot
     ListEmptyComponent?: Slot
-    /** Lays rows out in this many equal columns, like FlashList's numColumns. */
+    /** Lays rows out in this many equal columns. */
     numColumns?: number
-    /** Items that take a whole row of a multi-column list, as FlashList's overrideItemLayout span did. */
+    /** Items that take a whole row of a multi-column list. */
     fullSpan?: (item: T) => boolean
     /** Called once per data length when the end comes within `onEndReachedThreshold` viewports. */
     onEndReached?: () => void
     onEndReachedThreshold?: number
-    onScroll?: (event: ListScrollEvent) => void
-    onLayout?: (event: ListLayoutEvent) => void
-    onContentSizeChange?: (width: number, height: number) => void
+    onScroll?: (metrics: ScrollMetrics) => void
+    /** The scroller's visible height, whenever it changes. */
+    onViewportResize?: (height: number) => void
+    /** The content's height, whenever it changes. */
+    onContentResize?: (height: number) => void
     onTouchStart?: TouchEventHandler<HTMLDivElement>
     onTouchMove?: TouchEventHandler<HTMLDivElement>
     onTouchEnd?: TouchEventHandler<HTMLDivElement>
     onTouchCancel?: TouchEventHandler<HTMLDivElement>
-    /** FlashList tuning props with no DOM meaning. */
-    scrollEventThrottle?: number
-    extraData?: unknown
     className?: string
     contentClassName?: string
     style?: CSSProperties
     contentContainerStyle?: CSSProperties
-    testID?: string
+    'data-testid'?: string
 }
 
 function renderSlot(slot: Slot) {
@@ -69,14 +68,13 @@ function lastRowStart<T>(data: readonly T[], columns: number, fullSpan?: (item: 
 }
 
 /**
- * A vertical list in react-native-web's ScrollView box. It renders every row and lets the browser skip the work for
- * rows off screen (`content-visibility`), instead of FlashList's recycling.
+ * A vertical list. It renders every row and lets the browser skip the work for rows off screen (`content-visibility`).
  */
 function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
-    onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
+    onEndReached, onEndReachedThreshold = 0.5, onScroll, onViewportResize, onContentResize,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
-    className, contentClassName, style, contentContainerStyle, testID,
+    className, contentClassName, style, contentContainerStyle, 'data-testid': testId,
 }: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
     const scroller = useRef<HTMLDivElement>(null)
     const content = useRef<HTMLDivElement>(null)
@@ -103,32 +101,28 @@ function VirtualListInner<T>({
         if (!node || !inner || typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(entries => {
             for (const entry of entries) {
-                if (entry.target === node) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: node.clientWidth, height: node.clientHeight } } })
-                else onContentSizeChange?.(inner.scrollWidth, inner.offsetHeight)
+                if (entry.target === node) onViewportResize?.(node.clientHeight)
+                else onContentResize?.(inner.offsetHeight)
             }
             checkEnd()
         })
         observer.observe(node)
         observer.observe(inner)
         return () => observer.disconnect()
-    }, [checkEnd, onContentSizeChange, onLayout])
+    }, [checkEnd, onContentResize, onViewportResize])
 
     useEffect(checkEnd, [checkEnd])
 
     const handleScroll = (event: UIEvent<HTMLDivElement>) => {
         const node = event.currentTarget
-        onScroll?.({ nativeEvent: {
-            contentOffset: { x: node.scrollLeft, y: node.scrollTop },
-            layoutMeasurement: { width: node.clientWidth, height: node.clientHeight },
-            contentSize: { width: node.scrollWidth, height: node.scrollHeight },
-        } })
+        onScroll?.(scrollMetrics(node))
         checkEnd()
     }
 
     const Separator = ItemSeparatorComponent
     const separator = (index: number) => Separator && index < data.length - 1 ? <Separator /> : null
-    // FlashList's cells are exactly a share of the width; the last column takes the rounding remainder so full rows span it all.
-    // Columns keep each separator inside its item's cell, and like FlashList the last row has none.
+    // Cells are exactly a share of the width; the last column takes the rounding remainder so full rows span it all.
+    // Columns keep each separator inside its item's cell, and the last row has none.
     const lastRow = numColumns > 1 ? lastRowStart(data, numColumns, fullSpan) : data.length
     const rows = numColumns > 1
         ? <div className={styles.grid} style={{ gridTemplateColumns: `repeat(${numColumns - 1}, calc(100% / ${numColumns})) minmax(0, 1fr)` }}>
@@ -146,7 +140,7 @@ function VirtualListInner<T>({
             </Fragment>
         ))
     return (
-        <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testID}
+        <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testId}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
             <div ref={content} className={cx(styles.content, contentClassName)} style={contentContainerStyle}>
                 {renderSlot(ListHeaderComponent)}

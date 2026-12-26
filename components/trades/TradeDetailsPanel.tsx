@@ -85,7 +85,7 @@ export function TradeDetailsPanel({
             <SavedTradeEstimate trade={trade} myMemberId={context.myMemberId} />
             {trade.status === 'accepted' && trade.completionFailureReason && (trade.proposerMemberId === myMemberId || trade.recipientMemberId === myMemberId || trade.participants.some(participant => participant.memberId === myMemberId)) ? <>
                 <span className={styles.noteLabel}>Needs attention</span>
-                <Button title="Make it legal" onPress={() => setEditingTradeId(trade.id)} />
+                <Button title="Make it legal" onClick={() => setEditingTradeId(trade.id)} />
             </> : null}
             {editingTradeId === trade.id ? <PendingTradeRosterPlan key={`${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} onCancel={() => setEditingTradeId(null)}
                 onConfirmed={() => { setEditingTradeId(null); setConfirmedTradeId(trade.id) }} /> : null}
@@ -94,9 +94,9 @@ export function TradeDetailsPanel({
             <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} />
             <MotionPressable
                 className={styles.analyze}
-                onPress={onAnalyze}
+                onClick={onAnalyze}
                 disabled={analysisDisabled}
-                accessibilityLabel="Revalue this trade with current inputs"
+                aria-label="Revalue this trade with current inputs"
             >
                 <span className={styles.analyzeText}>Revalue with current inputs</span>
             </MotionPressable>

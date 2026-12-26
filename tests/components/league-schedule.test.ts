@@ -6,12 +6,12 @@ import snapshot from '@/tests/fixtures/league-schedule.json'
 import type { LeagueScheduleRow } from '@/lib/cache/view-types'
 import { labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
-vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'View' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
+vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'div' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 12 }) }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
+vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const cells = (row: ReturnType<typeof create>['root']) => textHosts(row).map(node => node.children.join(''))

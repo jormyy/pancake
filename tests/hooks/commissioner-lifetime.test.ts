@@ -206,7 +206,7 @@ describe('originating screen lifetime', () => {
         const action = latest.lifecycle.actions.find((item) => item.id === 'generate-schedule')
         expect(action).toBeDefined()
         let pending!: void | Promise<void>
-        await act(async () => { pending = action!.onPress() })
+        await act(async () => { pending = action!.onClick() })
         expect(mocks.apiPost).toHaveBeenCalledWith('/sync/matchups', { force: false, leagueId: 'league-a' })
         await act(async () => { renderer.unmount() })
         await act(async () => {
@@ -262,7 +262,7 @@ it('explains that reset rebuilds the schedule for every current member', async (
     let screen!: ReactTestRenderer
     try {
         await act(async () => { screen = create(React.createElement(Probe)) })
-        await act(async () => latest.lifecycle.actions.find(action => action.id === 'reset-schedule')!.onPress())
+        await act(async () => latest.lifecycle.actions.find(action => action.id === 'reset-schedule')!.onClick())
         expect(mocks.confirmAction.mock.calls[0][1]).toContain('every current member')
     } finally { await act(async () => screen.unmount()); vi.useRealTimers() }
 })
@@ -274,7 +274,7 @@ it('shows the schedule conflict from the server without a success notice', async
     let screen!: ReactTestRenderer
     try {
         await act(async () => { screen = create(React.createElement(Probe)) })
-        await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onPress())
+        await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onClick())
         expect(mocks.showAlert).toHaveBeenCalledWith('Error', 'The regular season has started. The schedule cannot be rebuilt.')
         expect(mocks.showSuccess).not.toHaveBeenCalled()
     } finally { await act(async () => screen.unmount()) }
@@ -288,7 +288,7 @@ it.each(['2026-10-25', '2026-10-24', null])('reports a skipped schedule without 
     let screen!: ReactTestRenderer
     try {
         await act(async () => { screen = create(React.createElement(Probe)) })
-        await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onPress())
+        await act(async () => latest.lifecycle.actions.find(action => action.id === 'generate-schedule')!.onClick())
         expect(mocks.showSuccess).not.toHaveBeenCalled()
         expect(mocks.showAlert).toHaveBeenCalledExactlyOnceWith('Schedule already exists', 'A schedule already exists.' + (scheduleStart === '2026-10-25' ? ' Use Reset & Regenerate Schedule to rebuild it.' : ''), 'info')
     } finally { await act(async () => screen.unmount()); vi.useRealTimers() }

@@ -29,7 +29,7 @@ const suite: ParitySuite<Module> = {
             <Badge label="Solid" variant="solid" color={colors.primary} />
             <Badge label="R" inline color={colors.primary} />
             <Badge label="Yr 4" size="inline" color={colors.primary} />
-            <Badge label="DTD" size="compact" variant="solid" color={colors.warning} accessibilityLabel="Day-To-Day" />
+            <Badge label="DTD" size="compact" variant="solid" color={colors.warning} aria-label="Day-To-Day" />
             <Badge label={12} size="count" variant="solid" color={colors.primary} />
             <Badge label={3} size="count" variant="solid" color={colors.bgCard} textColor={colors.textSecondary} />
             <Badge label="Accepted" size="status" variant="solid" color={colors.successLight} textColor={colors.successDark} />

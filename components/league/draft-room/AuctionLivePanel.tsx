@@ -81,25 +81,25 @@ export function AuctionLivePanel({
                     {!leading && (budget?.remaining ?? 0) >= 1 && !paused ? <div className={styles.bidInputRow}>
                         <div className={styles.bidStepGroup}>
                             <MotionPressable className={styles.bidStep}
-                                onPress={() => controller.setBidText((value) => String(Math.max(minimumBid, (parseInt(value, 10) || minimumBid) - 1)))}
-                                disabled={!bidReady} accessibilityLabel="Decrease bid">
+                                onClick={() => controller.setBidText((value) => String(Math.max(minimumBid, (parseInt(value, 10) || minimumBid) - 1)))}
+                                disabled={!bidReady} aria-label="Decrease bid">
                                 <span className={styles.bidStepText}>−</span>
                             </MotionPressable>
                             <TextField className={cx(styles.bidAmountInput, compact && styles.bidAmountInputCompact)}
-                                value={controller.bidText} onChangeText={(value) => controller.setBidText(value.replace(/[^0-9]/g, ''))}
-                                editable={bidReady} keyboardType="number-pad" selectTextOnFocus accessibilityLabel="Bid amount" />
+                                value={controller.bidText} onChange={(value) => controller.setBidText(value.replace(/[^0-9]/g, ''))}
+                                readOnly={!bidReady} inputMode="numeric" selectTextOnFocus aria-label="Bid amount" />
                             <MotionPressable className={styles.bidStep}
-                                onPress={() => controller.setBidText((value) => String(Math.min(
+                                onClick={() => controller.setBidText((value) => String(Math.min(
                                     remainingBudget, (parseInt(value, 10) || minimumBid - 1) + 1,
-                                )))} disabled={!bidReady} accessibilityLabel="Increase bid">
+                                )))} disabled={!bidReady} aria-label="Increase bid">
                                 <span className={styles.bidStepText}>+</span>
                             </MotionPressable>
                         </div>
                         <MotionPressable className={cx(styles.bidButton, compact && styles.bidButtonCompact,
                             (controller.bidding || !bidValid) && styles.bidButtonDisabled)}
-                            onPress={controller.handleBid}
-                            accessibilityLabel={`Bid $${(bidValid ? bidValue : minimumBid).toLocaleString()}`}
-                            accessibilityHint="Bidding requires a live draft connection."
+                            onClick={controller.handleBid}
+                            aria-label={`Bid $${(bidValid ? bidValue : minimumBid).toLocaleString()}`}
+                            aria-description="Bidding requires a live draft connection."
                             disabled={!bidReady || !bidValid || leading || controller.timeLeft === 0}>
                             <span className={styles.bidButtonText}>Bid ${(bidValid ? bidValue : minimumBid).toLocaleString()}</span>
                         </MotionPressable>
@@ -107,8 +107,8 @@ export function AuctionLivePanel({
                 </div>
             </div>
             {nomination.nominatingMemberId === memberId && !paused && nomination.currentBidderId == null ?
-                <MotionPressable className={styles.withdrawButton} onPress={controller.handleWithdraw}
-                    disabled={controller.withdrawing || !controller.actionsReady} accessibilityLabel="Withdraw nomination">
+                <MotionPressable className={styles.withdrawButton} onClick={controller.handleWithdraw}
+                    disabled={controller.withdrawing || !controller.actionsReady} aria-label="Withdraw nomination">
                     <span className={styles.withdrawButtonText}>Withdraw nomination</span>
                 </MotionPressable> : null}
         </div>

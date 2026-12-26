@@ -44,10 +44,10 @@ export function DaySelector({
                             isSelected && styles.cellSelected,
                             isToday && !isSelected && styles.cellToday,
                         )}
-                        onPress={() => onSelect(day.date)}
+                        onClick={() => onSelect(day.date)}
                         disabled={disabled}
-                        accessibilityLabel={accessibleDayLabel(day)}
-                        accessibilityState={{ selected: isSelected, disabled }}
+                        aria-label={accessibleDayLabel(day)}
+                        aria-selected={isSelected} aria-disabled={disabled}
                         aria-current={isSelected ? 'date' : undefined}
                     >
                         <span className={cx(styles.label, compact && styles.labelCompact, isSelected && styles.labelSelected, !day.hasGames && styles.labelFaint)}>

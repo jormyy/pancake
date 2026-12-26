@@ -167,7 +167,7 @@ vi.mock('@/components/trades/TradeRosterPlanEditor', () => ({ TradeRosterPlanEdi
 vi.mock('@/components/trades/MultiTeamTradeBuilder', () => ({ MultiTeamTradeBuilder: 'MultiTeamTradeBuilder' }))
 vi.mock('@/components/trades/TradeAnalysisSummary', () => ({ TradeAnalysisSummary: 'TradeAnalysisSummary' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
-vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: () => null, PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('View', null, actions) }))
+vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: () => null, PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: () => null }))
 
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: 'IRResolutionModal' }))

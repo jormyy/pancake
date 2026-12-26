@@ -5,11 +5,11 @@ import { Input } from '@/components/ui/Input'
 
 afterEach(cleanup)
 
-it('maps React Native text props to the same input attributes react-native-web wrote', () => {
+it('maps its props to input attributes', () => {
     render(<>
-        <Input label="Email" value="" onChangeText={() => {}} keyboardType="email-address" autoCapitalize="none" autoCorrect={false} autoComplete="email" returnKeyType="next" />
-        <Input label="Password" value="" onChangeText={() => {}} secureTextEntry />
-        <Input label="Bid" value="" onChangeText={() => {}} keyboardType="number-pad" editable={false} maxLength={4} />
+        <Input label="Email" value="" onChange={() => {}} type="email" autoCapitalize="none" autoCorrect={false} autoComplete="email" enterKeyHint="next" />
+        <Input label="Password" value="" onChange={() => {}} type="password" />
+        <Input label="Bid" value="" onChange={() => {}} inputMode="numeric" readOnly maxLength={4} />
     </>)
     const email = screen.getByLabelText('Email')
     expect([email.getAttribute('type'), email.getAttribute('autocapitalize'), email.getAttribute('autocorrect'), email.getAttribute('spellcheck'), email.getAttribute('autocomplete'), email.getAttribute('enterkeyhint')])
@@ -21,20 +21,20 @@ it('maps React Native text props to the same input attributes react-native-web w
 })
 
 it('reports text changes and submits on Enter without the form submitting', () => {
-    const onChangeText = vi.fn()
-    const onSubmitEditing = vi.fn()
-    render(<Input label="Invite code" value="" onChangeText={onChangeText} onSubmitEditing={onSubmitEditing} />)
+    const onChange = vi.fn()
+    const onSubmit = vi.fn()
+    render(<Input label="Invite code" value="" onChange={onChange} onSubmit={onSubmit} />)
     const input = screen.getByLabelText('Invite code')
     fireEvent.change(input, { target: { value: 'ABCD' } })
-    expect(onChangeText).toHaveBeenCalledWith('ABCD')
+    expect(onChange).toHaveBeenCalledWith('ABCD')
     const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
     input.dispatchEvent(enter)
-    expect(onSubmitEditing).toHaveBeenCalledOnce()
+    expect(onSubmit).toHaveBeenCalledOnce()
     expect(enter.defaultPrevented).toBe(true)
 })
 
 it('marks the field focused and announces errors, with the label wired to the native id', () => {
-    render(<Input label="New password" nativeID="new-password" value="" onChangeText={() => {}} error="Use at least 8 characters." />)
+    render(<Input label="New password" id="new-password" value="" onChange={() => {}} error="Use at least 8 characters." />)
     const input = screen.getByLabelText('New password')
     expect(input.id).toBe('new-password')
     expect(screen.getByText('New password').id).toBe('new-password-label')

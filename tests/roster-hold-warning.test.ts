@@ -73,8 +73,8 @@ it('shows each hold conflict inline and disables submit until it clears', async 
 it('undoes the acceptance, rechecks, and re-enables submit', async () => {
     mocks.checkRosterHold.mockResolvedValueOnce([conflict]).mockResolvedValue([])
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
-    const undo = screen!.root.findByProps({ accessibilityLabel: 'Undo acceptance of the trade with Team B' })
-    await act(async () => { undo.props.onPress() })
+    const undo = screen!.root.findByProps({ 'aria-label': 'Undo acceptance of the trade with Team B' })
+    await act(async () => { undo.props.onClick() })
     await flush()
     expect(mocks.confirm).toHaveBeenCalledWith('Undo acceptance',
         'Undo your acceptance of the trade with Team B? The offer stays open, other teams keep their answers, and you can accept again.',
@@ -90,7 +90,7 @@ it('names every trade partner in the confirmation and the notice', async () => {
     const many = { ...conflict, partnerTeamNames: ['jet lee', 'Justin', 'Castle'] }
     mocks.checkRosterHold.mockResolvedValueOnce([many]).mockResolvedValue([])
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
-    await act(async () => { screen!.root.findByProps({ accessibilityLabel: 'Undo acceptance of the trade with jet lee, Justin, Castle' }).props.onPress() })
+    await act(async () => { screen!.root.findByProps({ 'aria-label': 'Undo acceptance of the trade with jet lee, Justin, Castle' }).props.onClick() })
     await flush()
     expect(mocks.confirm).toHaveBeenCalledWith('Undo acceptance',
         'Undo your acceptance of the trade with jet lee, Justin and Castle? The offer stays open, other teams keep their answers, and you can accept again.',
@@ -102,7 +102,7 @@ it('shows the server message when the undo fails', async () => {
     mocks.checkRosterHold.mockResolvedValue([conflict])
     mocks.retract.mockRejectedValue(new RequestError('You have not accepted this trade.'))
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
-    await act(async () => { screen!.root.findByProps({ accessibilityLabel: 'Undo acceptance of the trade with Team B' }).props.onPress() })
+    await act(async () => { screen!.root.findByProps({ 'aria-label': 'Undo acceptance of the trade with Team B' }).props.onClick() })
     await flush()
     expect(mocks.alert).toHaveBeenCalledWith('Error', 'You have not accepted this trade.')
     expect(JSON.stringify(screen!.toJSON())).not.toContain('Acceptance undone')
@@ -111,16 +111,16 @@ it('shows the server message when the undo fails', async () => {
 it('offers the drop chooser as the other remedy', async () => {
     mocks.checkRosterHold.mockResolvedValue([conflict])
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
-    const pick = screen!.root.findByProps({ accessibilityLabel: 'Pick a drop for this pickup' })
-    await act(async () => { pick.props.onPress() })
+    const pick = screen!.root.findByProps({ 'aria-label': 'Pick a drop for this pickup' })
+    await act(async () => { pick.props.onClick() })
     expect(findAllByLabel(screen!.root, 'Select Player A to drop')).toHaveLength(1)
 })
 
 it('omits Undo acceptance when the server rule does not allow it', async () => {
     mocks.checkRosterHold.mockResolvedValue([{ ...conflict, canWithdraw: false, message: 'Your accepted trade with Team B needs this roster spot. Add a drop.' }])
     await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Undo acceptance of the trade with Team B' })).toHaveLength(0)
-    expect(screen!.root.findAllByProps({ accessibilityLabel: 'Pick a drop for this pickup' }).length).toBeGreaterThan(0)
+    expect(screen!.root.findAllByProps({ 'aria-label': 'Undo acceptance of the trade with Team B' })).toHaveLength(0)
+    expect(screen!.root.findAllByProps({ 'aria-label': 'Pick a drop for this pickup' }).length).toBeGreaterThan(0)
 })
 
 it('renders the warning component with its remedies', async () => {
@@ -129,8 +129,8 @@ it('renders the warning component with its remedies', async () => {
         screen = create(React.createElement(RosterHoldWarning, { conflicts: [conflict], onPickDrop, onUndoAcceptance }))
     })
     expect(JSON.stringify(screen!.toJSON())).toContain(conflict.message)
-    await act(async () => { screen!.root.findByProps({ accessibilityLabel: 'Pick a drop for this pickup' }).props.onPress() })
-    await act(async () => { screen!.root.findByProps({ accessibilityLabel: 'Undo acceptance of the trade with Team B' }).props.onPress() })
+    await act(async () => { screen!.root.findByProps({ 'aria-label': 'Pick a drop for this pickup' }).props.onClick() })
+    await act(async () => { screen!.root.findByProps({ 'aria-label': 'Undo acceptance of the trade with Team B' }).props.onClick() })
     expect(onPickDrop).toHaveBeenCalledOnce()
     expect(onUndoAcceptance).toHaveBeenCalledWith(conflict)
 })

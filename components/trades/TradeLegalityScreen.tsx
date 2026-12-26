@@ -46,8 +46,8 @@ export function TradeLegalityScreen({ trade, memberId, teams, loading, sendBlock
                 <span className={ready ? styles.submitText : styles.submitTextDisabled}>{saving ? `${mode === 'propose' ? 'Sending' : 'Accepting'}…` : action}</span>
             </button>} />
         <PageScrollView ref={scrollRef} contentClassName={styles.content}
-            onScroll={event => { if (scrollPosition) scrollPosition.current = event.nativeEvent.contentOffset.y }}
-            onContentSizeChange={() => { if (scrollPosition) scrollRef.current?.scrollTo({ y: scrollPosition.current, animated: false }) }}>
+            onScroll={({ offset }) => { if (scrollPosition) scrollPosition.current = offset }}
+            onContentResize={() => { if (scrollPosition) scrollRef.current?.scrollTo({ y: scrollPosition.current, animated: false }) }}>
             <TradeCard trade={trade} myMemberId={memberId} tab="offers" acting={saving} reviewMode={mode}
                 onAccept={onSubmit} onReject={onClose} onVeto={onClose} onWithdraw={onClose} onUndoAcceptance={onClose} onAnalyze={onClose} />
             {value}

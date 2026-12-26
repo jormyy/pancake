@@ -83,7 +83,7 @@ export function MultiTeamTradeBuilder({
     const { width } = useWindowDimensions()
     const [contentWidth, setContentWidth] = useState(Math.min(width, 900))
     const reviewRoot = useRef<HTMLDivElement>(null)
-    // The review's width decides its column layout, as its onLayout did.
+    // The review's width decides its column layout.
     useLayoutEffect(() => {
         const node = reviewRoot.current
         if (!node) return
@@ -224,20 +224,20 @@ export function MultiTeamTradeBuilder({
                     <TextField
                         className={cx(styles.notesInput, notesError && styles.notesInputInvalid)}
                         placeholder="Add a message to your trade offer..."
-                        placeholderTextColor={colors.inputPlaceholder}
+                        placeholderColor={colors.inputPlaceholder}
                         value={notes}
-                        onChangeText={(value) => {
+                        onChange={(value) => {
                             const nextBytes = utf8ByteLength(value)
                             if (nextBytes <= MAX_TRADE_NOTES_BYTES || nextBytes < notesBytes) onNotesChange?.(value)
                         }}
                         multiline
-                        numberOfLines={3}
-                        accessibilityLabel={notesError
+                        rows={3}
+                        aria-label={notesError
                             ? `Trade notes. ${notesError}`
                             : `Trade notes. ${notesBytes} of ${MAX_TRADE_NOTES_BYTES} UTF-8 bytes.`
                         }
                         aria-invalid={Boolean(notesError)}
-                        testID="trade-notes-input"
+                        data-testid="trade-notes-input"
                     />
                     <div className={styles.notesMeta}>
                         {notesError ? (
@@ -263,14 +263,14 @@ export function MultiTeamTradeBuilder({
                         <TextField
                             className={cx(styles.termInput, expirationError && styles.termInputInvalid)}
                             value={expirationDays}
-                            onChangeText={(value) => {
+                            onChange={(value) => {
                                 if (/^\d*$/.test(value) && value.length <= String(MAX_TRADE_EXPIRATION_DAYS).length) {
                                     onExpirationDaysChange?.(value)
                                 }
                             }}
                             maxLength={String(MAX_TRADE_EXPIRATION_DAYS).length}
-                            keyboardType="numeric"
-                            accessibilityLabel={expirationError
+                            inputMode="numeric"
+                            aria-label={expirationError
                                 ? `Trade offer expiration in days. ${expirationError}`
                                 : 'Trade offer expiration in days'
                             }

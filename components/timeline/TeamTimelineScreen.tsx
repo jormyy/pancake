@@ -63,13 +63,13 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
                 {showTitle ? <span role="heading" aria-level={1} className={styles.title}>Timeline</span> : null}
                 <span className={styles.body}>{teamName ? `${teamName} activity` : 'Your team activity'}</span>
             </div>
-            <SegmentedControl options={filters} value={filter} onChange={setFilter} accessibilityLabel="Timeline filter" scrollable />
-            {focusedEntity ? <Button variant="ghost" size="sm" title="Show all team activity" style={{ alignSelf: 'flex-start' }} onPress={() => setFocusedEntity(undefined)} /> : null}
+            <SegmentedControl options={filters} value={filter} onChange={setFilter} aria-label="Timeline filter" scrollable />
+            {focusedEntity ? <Button variant="ghost" size="sm" title="Show all team activity" style={{ alignSelf: 'flex-start' }} onClick={() => setFocusedEntity(undefined)} /> : null}
             {timeline.error ? <div role="alert" className={styles.error}>
                 <span className={styles.errorText}>{timeline.error}</span>
-                <Button variant="outline" size="sm" title="Try again" style={{ alignSelf: 'flex-start' }} onPress={() => { void timeline.retry() }} />
+                <Button variant="outline" size="sm" title="Try again" style={{ alignSelf: 'flex-start' }} onClick={() => { void timeline.retry() }} />
             </div> : null}
-            {timeline.loading && !timeline.events.length ? <Spinner accessibilityLabel="Loading timeline" color={colors.primary} /> : null}
+            {timeline.loading && !timeline.events.length ? <Spinner aria-label="Loading timeline" color={colors.primary} /> : null}
             {!timeline.loading && !timeline.error && !events.length ? <span className={styles.body}>
                 {timeline.hasMore ? 'No matching activity on this page. Load older activity to continue.' : 'No activity here yet. Team results appear here when they happen.'}
             </span> : null}
@@ -85,7 +85,7 @@ export function TeamTimelineScreen({ leagueId, memberId, teamName, entityId, fil
                 })}
             </div>
             {timeline.hasMore ? <Button variant="outline" size="sm" style={{ alignSelf: 'flex-start' }} disabled={timeline.loadingMore || timeline.loading}
-                title={timeline.loadingMore ? 'Loading older activity…' : 'Load older activity'} onPress={() => { void timeline.loadMore() }} /> : null}
+                title={timeline.loadingMore ? 'Loading older activity…' : 'Load older activity'} onClick={() => { void timeline.loadMore() }} /> : null}
         </ScrollArea>
     </ScreenFrame>
 }

@@ -53,7 +53,7 @@ const openAddSheet = async (renderer: ReactTestRenderer) => {
     await act(async () => { press(findByTestId(renderer.root, 'trade-add-assets-me')) })
 }
 
-const proposalText = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => ['Text', 'span'].includes(node.type as string))
+const proposalText = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.type === 'span')
     .map((node) => node.children.join(''))
 
 function fabricReplacement(
@@ -71,7 +71,7 @@ describe('trade FAAB input', () => {
     it('shows only the add action on an empty side and keeps zero FAAB out of the proposal', async () => {
         for (const value of ['', '0']) {
             const { renderer } = await renderPanel(value)
-            expect(renderer.root.findAll((node) => (node.type as unknown) === 'TextInput')).toHaveLength(0)
+            expect(renderer.root.findAll((node) => (node.type as unknown) === 'input')).toHaveLength(0)
             expect(proposalText(renderer)).toEqual(['You send', 'Add players, picks or FAAB'])
             await openAddSheet(renderer)
             expect(proposalText(renderer).slice(-2)).toEqual(['FAAB', 'To them'])
@@ -86,7 +86,7 @@ describe('trade FAAB input', () => {
         await act(async () => { press(findByTestId(renderer.root, 'trade-faab-edit-me-them')) })
         const input = fieldOf(renderer.root, 'trade-faab-me-them')
         expect(input.props.value).toBe('25')
-        await act(async () => { input.props.onChangeText('40') })
+        await act(async () => { input.props.onChange('40') })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '40')
         await act(async () => { press(findByTestId(renderer.root, 'trade-remove-me-faab-them')) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '')
@@ -100,9 +100,9 @@ describe('trade FAAB input', () => {
 
         expect(input.props['aria-invalid']).toBe(false)
         expect(input.props.maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
-        await act(async () => { input.props.onChangeText(String(MAX_TRADE_FAAB_AMOUNT + 1)) })
+        await act(async () => { input.props.onChange(String(MAX_TRADE_FAAB_AMOUNT + 1)) })
         expect(onFaabChange).not.toHaveBeenCalled()
-        await act(async () => { input.props.onChangeText('9'.repeat(100_000)) })
+        await act(async () => { input.props.onChange('9'.repeat(100_000)) })
         expect(onFaabChange).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
@@ -116,16 +116,16 @@ describe('trade FAAB input', () => {
 
         expect(input.props['aria-invalid']).toBe(true)
         expect(input.props.maxLength).toBe(historicalPrefill.length)
-        expect(input.props.accessibilityLabel).toContain('FAAB amount cannot exceed 1,000,000.')
+        expect(input.props['aria-label']).toContain('FAAB amount cannot exceed 1,000,000.')
         expect(error.props.role).toBe('alert')
         expect(fabricReplacement(input.props.maxLength, historicalPrefill, 1, '')).toBe('')
-        await act(async () => { input.props.onChangeText('214748364') })
+        await act(async () => { input.props.onChange('214748364') })
         expect(onFaabChange).toHaveBeenCalledWith('me', 'them', '214748364')
         onFaabChange.mockClear()
-        await act(async () => { input.props.onChangeText('3147483647') })
-        await act(async () => { input.props.onChangeText('9'.repeat(100_000)) })
+        await act(async () => { input.props.onChange('3147483647') })
+        await act(async () => { input.props.onChange('9'.repeat(100_000)) })
         expect(onFaabChange).not.toHaveBeenCalled()
-        await act(async () => { input.props.onChangeText(String(MAX_TRADE_FAAB_AMOUNT)) })
+        await act(async () => { input.props.onChange(String(MAX_TRADE_FAAB_AMOUNT)) })
         expect(onFaabChange).toHaveBeenCalledWith('me', 'them', String(MAX_TRADE_FAAB_AMOUNT))
         await act(async () => { renderer.unmount() })
     })

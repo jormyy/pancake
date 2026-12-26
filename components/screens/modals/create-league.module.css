@@ -24,7 +24,7 @@
     padding: var(--pancake-space-xl);
 }
 
-/* react-native-web's selectable Text. */
+/* Selectable text. */
 .codeText {
     composes: text from '../../ui/base.module.css';
     font-size: var(--pancake-type-heading-size);

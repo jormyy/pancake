@@ -100,5 +100,5 @@ it('keeps the player unsaved and shows the error when saving fails', async () =>
 
     await act(async () => { press(findByLabel(screen!.root, 'Save Player A to saved list')) })
     expect(a11yState(findByLabel(screen!.root, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: false })
-    expect(screen!.root.find(node => node.props.role === 'alert' || node.props.accessibilityRole === 'alert').props.children).toBe('Network failed')
+    expect(screen!.root.find(node => node.props.role === 'alert').props.children).toBe('Network failed')
 })

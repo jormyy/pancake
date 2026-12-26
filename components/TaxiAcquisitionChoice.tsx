@@ -8,7 +8,7 @@ export function TaxiAcquisitionChoice({ value, onChange, disabled = false, label
     label?: string
 }) {
     return <div className={styles.root}>
-        <SwitchRow accessibilityLabel={label} value={value} onValueChange={onChange} disabled={disabled}>
+        <SwitchRow aria-label={label} value={value} onValueChange={onChange} disabled={disabled}>
             <span className={styles.label}>{label}</span>
         </SwitchRow>
         <span className={styles.meta}>Once a player leaves your taxi, they cannot return.</span>

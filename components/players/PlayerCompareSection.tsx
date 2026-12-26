@@ -112,12 +112,12 @@ function CompareSlot({
                         ref={inputRef}
                         className={styles.slotInput}
                         placeholder={`Search player ${index}`}
-                        placeholderTextColor={colors.inputPlaceholder}
+                        placeholderColor={colors.inputPlaceholder}
                         value={query}
-                        onChangeText={onQuery}
+                        onChange={onQuery}
                         autoCorrect={false}
                         autoFocus
-                        accessibilityLabel={`Search players to compare as player ${index}`}
+                        aria-label={`Search players to compare as player ${index}`}
                     />
                     {player ? (
                         <button

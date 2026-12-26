@@ -218,13 +218,13 @@ export function FeedbackProvider({ children }: { children: ReactNode }) {
                             <Button
                                 title={confirmState.cancelText ?? 'Cancel'}
                                 variant="secondary"
-                                onPress={() => closeConfirm(false)}
+                                onClick={() => closeConfirm(false)}
                                 style={DIALOG_BUTTON}
                             />
                             <Button
                                 title={confirmState.confirmText ?? 'Confirm'}
                                 variant={confirmState.destructive ? 'danger' : 'primary'}
-                                onPress={() => closeConfirm(true)}
+                                onClick={() => closeConfirm(true)}
                                 style={DIALOG_BUTTON}
                             />
                         </div>

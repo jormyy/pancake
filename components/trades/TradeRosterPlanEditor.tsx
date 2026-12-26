@@ -66,7 +66,7 @@ export function TradeRosterPlanEditor({ incoming, roster, value, onChange, disab
                     birthdate: 'birthdate' in row.player ? row.player.birthdate : null, career_regular_season_games: row.player.careerGames },
             }
             const incomingStats = incoming.find(item => item.kind === 'player' && item.playerId === row.id)
-            return <RosterPlayerRow key={row.id} item={item} stackedActions onPress={() => openPlayer(row.player)}
+            return <RosterPlayerRow key={row.id} item={item} stackedActions onClick={() => openPlayer(row.player)}
                 avgFpts={avgMap?.get(row.id) ?? (incomingStats?.kind === 'player' ? incomingStats.avgFantasyPoints ?? undefined : undefined)}
                 avgMinutes={avgStatsMap?.get(row.id)?.avg_minutes_played ?? (incomingStats?.kind === 'player' ? incomingStats.avgMinutesPlayed : undefined)}
                 metadata={row.incoming ? <span className={styles.incoming}>Incoming</span> : undefined}

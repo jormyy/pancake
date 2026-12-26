@@ -1,4 +1,4 @@
-/* A screen chunk that failed to load, in react-native-web's View and Text defaults. */
+/* A screen chunk that failed to load. */
 .container {
     composes: view from '../components/ui/base.module.css';
     flex: 1;

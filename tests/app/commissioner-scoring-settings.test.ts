@@ -7,7 +7,7 @@ import { textHosts } from '../helpers/host-tree'
 import { TextField } from '@/components/ui/TextField'
 import type { ReactTestInstance } from 'react-test-renderer'
 
-const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props.accessibilityLabel === label)!
+const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props['aria-label'] === label)!
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))
 
@@ -46,7 +46,7 @@ describe('commissioner scoring bonus inputs', () => {
         try {
             const input = field(renderer.root, `${label} weight`)
             expect(input.props.value).toBe(value)
-            await act(async () => { input.props.onChangeText(changed) })
+            await act(async () => { input.props.onChange(changed) })
             expect(mocks.updateScoring).toHaveBeenCalledWith(key, changed)
         } finally {
             await act(async () => { renderer.unmount() })
@@ -75,8 +75,8 @@ it('shows the league timezone and explains its clock boundaries', async () => {
     try {
         const input = field(renderer.root, 'League timezone')
         expect(input.props.value).toBe('America/Chicago')
-        expect(input.props.editable).toBe(true)
-        await act(async () => input.props.onChangeText('Asia/Tokyo'))
+        expect(input.props.readOnly).toBeFalsy()
+        await act(async () => input.props.onChange('Asia/Tokyo'))
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
         const text = textHosts(renderer.root).map(node => node.props.children).join(' ')
         expect(text).toContain('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.')

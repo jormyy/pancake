@@ -75,8 +75,8 @@ export function LeagueTradeHistory({ trades, tradeCounts, tradeSeasons }: {
                     <SegmentedControl options={orderedSeasons.map(row => ({
                         value: row.id,
                         label: seasonLabel(row.year),
-                        accessibilityLabel: row.isCurrent ? `${seasonLabel(row.year)}, in progress` : seasonLabel(row.year),
-                    }))} value={seasonId} onChange={setSelectedSeasonId} accessibilityLabel="Trade season" idBase="trade-season" scrollable />
+                        'aria-label': row.isCurrent ? `${seasonLabel(row.year)}, in progress` : seasonLabel(row.year),
+                    }))} value={seasonId} onChange={setSelectedSeasonId} aria-label="Trade season" idBase="trade-season" scrollable />
                 </div>
             ) : null}
             <span role="heading" aria-level={1} className={styles.rowTitle}>Trades by manager</span>

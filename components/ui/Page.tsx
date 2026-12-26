@@ -41,9 +41,9 @@ export function Page({
     )
 }
 
-export function BackButton({ onPress, label = 'Back', icon = 'arrow-back' }: { onPress: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
+export function BackButton({ onClick, label = 'Back', icon = 'arrow-back' }: { onClick: () => void; label?: string; icon?: 'arrow-back' | 'close' }) {
     return (
-        <button type="button" className={styles.back} onClick={onPress} aria-label={label}>
+        <button type="button" className={styles.back} onClick={onClick} aria-label={label}>
             <MaterialIcons name={icon} size={controlSize.icon.lg} color={colors.textPrimary} />
         </button>
     )
@@ -86,7 +86,7 @@ export function PageHeader({
             className={cx(styles.header, small ? styles.compact : styles.standard, !divider && styles.borderless)}
             style={{ paddingLeft: padX, paddingRight: padX }}>
             {hideTitle && titleIsPageHeading ? <span className={styles.heading} {...headingProps}>{title}</span> : null}
-            {onBack ? <div className={styles.backSlot}><BackButton onPress={onBack} label={backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></div> : null}
+            {onBack ? <div className={styles.backSlot}><BackButton onClick={onBack} label={backLabel} icon={hideTitle ? 'close' : 'arrow-back'} /></div> : null}
             <div className={styles.main}>
                 {tabs ?? (title && !hideTitle ? (
                     <>

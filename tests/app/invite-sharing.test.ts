@@ -11,7 +11,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', invite_code: 'TEST-INVITE' }, refresh: mocks.refresh }) }))
 vi.mock('@/lib/league', () => ({ createLeague: async () => ({ invite_code: 'TEST-INVITE' }) }))
 vi.mock('@/components/ui', () => ({ Input: 'Input', Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
-vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('View', null, actions, children) }))
+vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('div', null, actions, children) }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => mocks.back }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success }))
 vi.mock('@/hooks/use-league-tab-resources', () => ({ useLeagueTabResources: () => ({ mockRooms: [], invalidateTab: vi.fn() }) }))
@@ -32,10 +32,10 @@ const mount = async (flow: string) => {
     }
     await act(async () => { screen = create(React.createElement(CreateLeagueScreen)) })
     for (const label of ['League name', 'Your team name']) {
-        await act(async () => { screen.root.findAllByType('Input' as React.ElementType).find((input) => input.props.accessibilityLabel === label)!.props.onChangeText('Test name') })
+        await act(async () => { screen.root.findAllByType('Input' as React.ElementType).find((input) => input.props['aria-label'] === label)!.props.onChange('Test name') })
     }
-    await act(async () => { await screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props.accessibilityLabel === 'Create league')!.props.onPress() })
-    share = screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props.accessibilityLabel === 'Share invite code')!.props.onPress
+    await act(async () => { await screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Create league')!.props.onClick() })
+    share = screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Share invite code')!.props.onClick
 }
 beforeEach(() => {
     vi.resetAllMocks()

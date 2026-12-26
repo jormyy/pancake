@@ -17,6 +17,6 @@ it.each([[0, '/players?section=players'], [1, '/players?section=waivers'], [2, '
     expect(button.props.title).toBe(`${count} ${count === 1 ? 'Waiver' : 'Waivers'}`)
     expect(button.props.style.minHeight).toBeGreaterThanOrEqual(44)
     expect(button.props.style.minWidth).toBeGreaterThanOrEqual(44)
-    await act(async () => button.props.onPress())
+    await act(async () => button.props.onClick())
     expect(push).toHaveBeenCalledExactlyOnceWith(route)
 })

@@ -12,14 +12,14 @@ export type SegmentOption<T extends string> = {
     value: T
     badge?: number
     reserveBadge?: boolean
-    accessibilityLabel?: string
+    'aria-label'?: string
 }
 
 type Props<T extends string> = {
     options: SegmentOption<T>[]
     value: T
     onChange: (value: T) => void
-    accessibilityLabel?: string
+    'aria-label'?: string
     idBase?: string
     controlledPanelId?: string
     equalWidth?: boolean
@@ -44,7 +44,7 @@ export function SegmentedControl<T extends string>({
     options,
     value,
     onChange,
-    accessibilityLabel = 'Filter options',
+    'aria-label': ariaLabel = 'Filter options',
     idBase,
     controlledPanelId,
     scrollable = false,
@@ -115,7 +115,7 @@ export function SegmentedControl<T extends string>({
 
     const segments = options.map((opt, index) => {
         const active = opt.value === value
-        const segmentLabel = opt.accessibilityLabel ?? (
+        const segmentLabel = opt['aria-label'] ?? (
             typeof opt.badge === 'number'
                 ? `${opt.label}, ${opt.badge}`
                 : opt.label
@@ -158,7 +158,7 @@ export function SegmentedControl<T extends string>({
                 style={fade}
                 onScroll={onScroll}
                 role="tablist"
-                aria-label={accessibilityLabel}
+                aria-label={ariaLabel}
                 aria-orientation="horizontal"
             >
                 <div className={trackClass}>{segments}</div>
@@ -167,7 +167,7 @@ export function SegmentedControl<T extends string>({
     }
 
     return (
-        <div className={trackClass} role="tablist" aria-label={accessibilityLabel} aria-orientation="horizontal">
+        <div className={trackClass} role="tablist" aria-label={ariaLabel} aria-orientation="horizontal">
             {segments}
         </div>
     )

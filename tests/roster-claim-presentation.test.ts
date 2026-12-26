@@ -52,7 +52,7 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
     try {
         await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim, cancellingId: null, waiverMode: 'faab', onCancel: vi.fn(), onReorder: vi.fn(), onEditBid })) })
         expect(isPwaUpdateHeld()).toBe(false)
-        await act(async () => renderer!.root.findAllByType(TextField).find(node => node.props.accessibilityLabel === 'Bid for Player A')!.props.onChangeText('0010'))
+        await act(async () => renderer!.root.findAllByType(TextField).find(node => node.props['aria-label'] === 'Bid for Player A')!.props.onChange('0010'))
         expect(isPwaUpdateHeld()).toBe(true)
         await act(async () => press(findByLabel(renderer!.root, 'Save bid for Player A')))
         expect(findByLabel(renderer!.root, 'Bid for Player A').props.value).toBe('0010')

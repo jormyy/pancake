@@ -9,7 +9,7 @@
 .tabTrack { gap: var(--pancake-space-xs); }
 .noWrap { flex-wrap: nowrap; }
 
-/* react-native-web's horizontal ScrollView without a scroll indicator. */
+/* A horizontal scroller without a scroll indicator. */
 .scroller {
     composes: view from './base.module.css';
     flex-direction: row;
@@ -44,7 +44,7 @@
     padding-right: var(--pancake-space-sm);
 }
 
-/* react-native-web reports hover only for a mouse, so a tap leaves no hover color. */
+/* Hover only for a mouse, so a tap leaves no hover color. */
 @media (hover: hover) {
     .segment:hover { background-color: var(--pancake-bg-subtle); }
 }

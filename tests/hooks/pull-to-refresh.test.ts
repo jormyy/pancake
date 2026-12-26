@@ -9,8 +9,8 @@ let latest: ReturnType<typeof usePullToRefresh>
 const refresh = vi.fn<() => Promise<void>>()
 const scrolled = vi.fn()
 const Probe = ({ refreshing = false }: { refreshing?: boolean }) => { latest = usePullToRefresh(refresh, refreshing, scrolled); return null }
-const touch = (x: number, y: number, fingers = 1) => ({ nativeEvent: { touches: Array.from({ length: fingers }, () => ({ pageX: x, pageY: y })) } })
-const scroll = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y } } }) as Parameters<typeof latest.onScroll>[0]
+const touch = (x: number, y: number, fingers = 1) => ({ touches: Array.from({ length: fingers }, () => ({ pageX: x, pageY: y })) })
+const scroll = (offset: number) => ({ offset })
 const pull = async (x = 100, y = 210, fingers = 1) => act(async () => {
     latest.onTouchStart(touch(100, 100))
     latest.onTouchMove(touch(x, y, fingers))

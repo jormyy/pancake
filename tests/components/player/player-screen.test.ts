@@ -195,7 +195,7 @@ it('dismisses the player page when viewing an existing claim', async () => {
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     const action = screen!.root.findByType(PlayerHeader).props.action
     expect(action.label).toBe('View claim')
-    await act(async () => action.onPress())
+    await act(async () => action.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/players?section=waivers')
     expect(state.push).not.toHaveBeenCalled()
 })

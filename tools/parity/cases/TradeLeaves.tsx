@@ -38,9 +38,9 @@ const suite: ParitySuite<Module> = {
         { name: 'saved-estimate', render: ({ SavedTradeEstimate }) => <SavedTradeEstimate trade={trade({ estimate })} myMemberId="member-b" /> },
         { name: 'remove-and-note', render: ({ TradeRemoveButton, TradeBlockNoteButton }) => <View style={row}>
             <View style={{ flex: 1 }} />
-            <TradeBlockNoteButton label="Player" disabled={false} onPress={noop} />
-            <TradeBlockNoteButton label="Player" disabled onPress={noop} />
-            <TradeRemoveButton label="Team B" testID="remove" onPress={noop} />
+            <TradeBlockNoteButton label="Player" disabled={false} onClick={noop} />
+            <TradeBlockNoteButton label="Player" disabled onClick={noop} />
+            <TradeRemoveButton label="Team B" data-testid="remove" onClick={noop} />
         </View> },
         { name: 'note-editor', render: ({ TradeBlockNoteEditor }) => <TradeBlockNoteEditor item={blockItem} label="Player" disabled={false} onSave={save} onClose={noop} /> },
         { name: 'note-editor-empty', render: ({ TradeBlockNoteEditor }) => <TradeBlockNoteEditor item={{ ...blockItem as object, note: null } as never} label="Player" disabled onSave={save} onClose={noop} /> },

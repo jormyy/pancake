@@ -9,7 +9,7 @@ const player = (id: string, name: string, extra: object = {}) => playerRow({ id,
     avg_points: 18.2, avg_rebounds: 6.1, avg_assists: 4.4, avg_steals: 1.2, avg_blocks: 0.8, avg_three_pointers_made: 2.1, avg_turnovers: 2.3, games_played: 41, ...extra } as never)
 const owned = new Map([['mine', { memberId: 'me', teamName: 'E2E Team 1' }], ['theirs', { memberId: 'b', teamName: 'A long other team name' }]]) as never
 // main's only caller turned the compact stat list off; the option is gone now.
-const base = { currentMemberId: 'me', ownedMap: owned, waiverIds: new Set(['wv']), waiverClearsAt: '2026-12-27T08:00:00Z', isAdding: false, animate: false, showCompactStats: false, onAdd: noop, onPress: noop, onToggleSave: noop }
+const base = { currentMemberId: 'me', ownedMap: owned, waiverIds: new Set(['wv']), waiverClearsAt: '2026-12-27T08:00:00Z', isAdding: false, animate: false, showCompactStats: false, onAdd: noop, onClick: noop, onToggleSave: noop }
 const rows = (Item: Module['PlayerSearchItem'], showStats: boolean) => <View>
     <Item {...base} item={player('fa', 'Free Agent Player')} showStats={showStats} />
     <Item {...base} item={player('wv', 'Waiver Wire Player', { playing_now: true })} showStats={showStats} saved />

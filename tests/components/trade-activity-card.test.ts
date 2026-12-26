@@ -13,7 +13,7 @@ import { findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
+vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))
@@ -63,7 +63,7 @@ async function renderRow(event = item, myMemberId?: string) {
 }
 
 function renderedAssets(tree: ReactTestRenderer) {
-    return tree.root.findAll(node => (node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType))
+    return tree.root.findAll(node => node.type === ('span' as React.ElementType)
         && (testIdOf(node) === 'player-name-line' || /^\d{4} Round /.test(String(labelOf(node) ?? ''))))
         .map(node => React.Children.toArray(node.props.children).join(''))
 }

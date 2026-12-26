@@ -78,16 +78,16 @@ export default function CommissionerSettingsScreen() {
     function renderAction(action: CommissionerAction, grid = false) {
 
         const color = action.intent === 'danger' ? colors.danger : colors.primaryDark
-        const accessibilityLabel = action.description ? `${action.label}. ${action.description}` : action.label
+        const ariaLabel = action.description ? `${action.label}. ${action.description}` : action.label
         const button = (
             <button
                 type="button"
                 key={`${action.id}:${action.label}`}
                 className={cx(styles.actionButton, grid && !action.description && styles.actionButtonGrid)}
                 style={{ borderColor: color }}
-                onClick={action.onPress}
+                onClick={action.onClick}
                 disabled={busyAction !== null || !authorityReady}
-                aria-label={accessibilityLabel}
+                aria-label={ariaLabel}
                 aria-disabled={busyAction !== null || !authorityReady}
             >
                 <span className={styles.actionButtonText} style={{ color }}>{action.label}</span>
@@ -126,13 +126,13 @@ export default function CommissionerSettingsScreen() {
                             <span className={styles.rowLabel}>League timezone</span>
                             <TextField
                                 className={cx(styles.scoreInput, styles.scoreInputWide)}
-                                accessibilityLabel="League timezone"
+                                aria-label="League timezone"
                                 value={timezone ?? 'America/Los_Angeles'}
                                 placeholder="America/Los_Angeles"
                                 autoCapitalize="none"
                                 autoCorrect={false}
-                                editable={authorityReady && !saving}
-                                onChangeText={value => updateField('timezone', value)}
+                                readOnly={!authorityReady || saving}
+                                onChange={value => updateField('timezone', value)}
                             />
                         </div>
                         <span className={styles.actionDescription}>Waiver runs occur at local midnight. All times and day boundaries follow this timezone.</span>
@@ -148,14 +148,13 @@ export default function CommissionerSettingsScreen() {
                                 <span className={styles.rowLabel}>{label}</span>
                                 <TextField
                                     className={styles.scoreInput}
-                                    accessibilityLabel={`${label} weight`}
+                                    aria-label={`${label} weight`}
                                     value={scoring[key] ?? ''}
-                                    onChangeText={(v) => {
+                                    onChange={(v) => {
                                         if (/^-?\d*\.?\d*$/.test(v) || v === '-') {
                                             updateScoring(key, v)
                                         }
                                     }}
-                                    keyboardType="default"
                                     selectTextOnFocus
                                 />
                             </div>
@@ -222,10 +221,10 @@ export default function CommissionerSettingsScreen() {
                                 <span className={styles.rowLabel}>{label}</span>
                                 <TextField
                                     className={styles.scoreInput}
-                                    accessibilityLabel={label}
+                                    aria-label={label}
                                     value={value}
-                                    onChangeText={set}
-                                    keyboardType="numeric"
+                                    onChange={set}
+                                    inputMode="numeric"
                                     selectTextOnFocus
                                 />
                             </div>
@@ -259,7 +258,7 @@ export default function CommissionerSettingsScreen() {
                             { label: 'Taxi Tenure (seasons)', value: draft.taxiMaxSeasons ?? '', set: (value: string) => updateField('taxiMaxSeasons', value) },
                         ].map(({ label, value, set }) => <div key={label} className={styles.row}>
                             <span className={styles.rowLabel}>{label}</span>
-                            <TextField className={styles.scoreInput} accessibilityLabel={label} value={value} onChangeText={set} keyboardType="numeric" />
+                            <TextField className={styles.scoreInput} aria-label={label} value={value} onChange={set} inputMode="numeric" />
                         </div>)}
 
                         <button type="button" role="checkbox" aria-checked={draft.allowInactiveTrades ?? false}
@@ -295,8 +294,8 @@ export default function CommissionerSettingsScreen() {
                         ].map(({ label, value, set }) => (
                             <div key={label} className={cx(styles.row, styles.rowBorder)}>
                                 <span className={styles.rowLabel}>{label}</span>
-                                <TextField className={styles.scoreInput} accessibilityLabel={label} value={value}
-                                    onChangeText={set} keyboardType="numeric" selectTextOnFocus />
+                                <TextField className={styles.scoreInput} aria-label={label} value={value}
+                                    onChange={set} inputMode="numeric" selectTextOnFocus />
                             </div>
                         ))}
                     </div>
@@ -321,10 +320,10 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeDeadline}
-                                onChangeText={(value) => updateField('tradeDeadline', value)}
+                                onChange={(value) => updateField('tradeDeadline', value)}
                                 placeholder="None"
-                                placeholderTextColor={colors.inputPlaceholder}
-                                accessibilityLabel="Trade deadline, month and day"
+                                placeholderColor={colors.inputPlaceholder}
+                                aria-label="Trade deadline, month and day"
                                 selectTextOnFocus
                             />
                         </div>
@@ -365,8 +364,8 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeVetoWindowHours}
-                                onChangeText={(value) => updateField('tradeVetoWindowHours', value)}
-                                keyboardType="numeric"
+                                onChange={(value) => updateField('tradeVetoWindowHours', value)}
+                                inputMode="numeric"
                                 selectTextOnFocus
                             />
                         </div>
@@ -375,8 +374,8 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.scoreInput}
                                 value={tradeVetoThresholdPercent}
-                                onChangeText={(value) => updateField('tradeVetoThresholdPercent', value)}
-                                keyboardType="numeric"
+                                onChange={(value) => updateField('tradeVetoThresholdPercent', value)}
+                                inputMode="numeric"
                                 selectTextOnFocus
                             />
                         </div>
@@ -405,10 +404,10 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.overrideInput}
                                 value={overrideFaab}
-                                onChangeText={setOverrideFaab}
-                                keyboardType="numeric"
+                                onChange={setOverrideFaab}
+                                inputMode="numeric"
                                 placeholder="FAAB balance"
-                                placeholderTextColor={colors.inputPlaceholder}
+                                placeholderColor={colors.inputPlaceholder}
                             />
                             <button type="button" className={styles.overrideButton} onClick={handleFaabOverride} disabled={overrideSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set FAAB</span>
@@ -418,10 +417,10 @@ export default function CommissionerSettingsScreen() {
                             <TextField
                                 className={styles.overrideInput}
                                 value={overrideAdds}
-                                onChangeText={setOverrideAdds}
-                                keyboardType="numeric"
+                                onChange={setOverrideAdds}
+                                inputMode="numeric"
                                 placeholder="Weekly adds used"
-                                placeholderTextColor={colors.inputPlaceholder}
+                                placeholderColor={colors.inputPlaceholder}
                             />
                             <button type="button" className={styles.overrideButton} onClick={handleAddCountOverride} disabled={overrideSaving || !authorityReady}>
                                 <span className={cx(styles.chipText, styles.chipTextActive)}>Set Adds</span>
@@ -439,7 +438,7 @@ export default function CommissionerSettingsScreen() {
                                 id: 'delete-league',
                                 label: 'Archive League',
                                 intent: 'danger',
-                                onPress: handleDeleteLeague,
+                                onClick: handleDeleteLeague,
                                 description: ARCHIVE_LEAGUE_DESCRIPTION,
                             })}
                         </>

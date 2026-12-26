@@ -97,9 +97,9 @@ it('opens the selected playoff matchup from its card', async () => {
     let view!: ReactTestRenderer
     await act(async () => { view = create(React.createElement(BracketScreen)) })
     try {
-        const button = view.root.findByProps({ accessibilityLabel: 'Open Owls versus Foxes' })
+        const button = view.root.findByProps({ 'aria-label': 'Open Owls versus Foxes' })
         expect(button.type).toBe('MotionPressable')
-        await act(async () => button.props.onPress())
+        await act(async () => button.props.onClick())
         expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=semifinal-1')
     } finally {
         await act(async () => view.unmount())
@@ -118,6 +118,6 @@ it('shows labeled projections inline and switches to actual cards after standing
     state.getBracket.mockResolvedValue({ quarterfinals: [], semifinals: [], final: { id: 'actual', round: 'final', weekNumber: 20, homeId: 'member', homeName: 'Owls', homePoints: 12, awayId: 'other', awayName: 'Foxes', awayPoints: 9, winnerId: null, isFinalized: false }, champion: null })
     await act(async () => view.update(render([...standings])))
     expect(view.root.findAllByProps({ children: 'Projected bracket — based on current standings' })).toHaveLength(0)
-    expect(view.root.findByProps({ accessibilityLabel: 'Open Owls versus Foxes' })).toBeTruthy()
+    expect(view.root.findByProps({ 'aria-label': 'Open Owls versus Foxes' })).toBeTruthy()
     await act(async () => view.unmount())
 })

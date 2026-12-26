@@ -245,7 +245,7 @@ export function DraftTimerControl({
                     <TextField
                         className={styles.customTimerInput}
                         value={customText}
-                        onChangeText={text => {
+                        onChange={text => {
                             setCustomText(text)
                             const seconds = Number(text) * unit
                             if (text.trim() && Number.isInteger(seconds) && seconds >= minimum && seconds <= maximum) {
@@ -257,12 +257,12 @@ export function DraftTimerControl({
                                 onValidityChange?.(false)
                             }
                         }}
-                        onEndEditing={() => commitCustom()}
-                        onSubmitEditing={() => commitCustom()}
-                        keyboardType="decimal-pad"
+                        onBlur={() => commitCustom()}
+                        onSubmit={() => commitCustom()}
+                        inputMode="decimal"
                         placeholder={rookie ? unit === 86400 ? 'days' : unit === 3600 ? 'hours' : 'min' : 'sec'}
-                        placeholderTextColor={colors.inputPlaceholder}
-                        accessibilityLabel={rookie ? 'Custom pick duration' : 'Custom timer seconds'}
+                        placeholderColor={colors.inputPlaceholder}
+                        aria-label={rookie ? 'Custom pick duration' : 'Custom timer seconds'}
                     />
                 </div>
                 {rookie ? <div className={styles.timerUnits}><DraftChips

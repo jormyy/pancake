@@ -84,7 +84,7 @@ it.each(['owner-b', 'owner-a'])('refreshes a mounted notification modal push con
     vi.mocked(enableWebPush).mockReturnValueOnce(pending.promise).mockResolvedValueOnce('on')
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(NotificationSettingsScreen)); mounted = renderer })
-    await act(async () => { button(renderer, 'Turn on').props.onPress() })
+    await act(async () => { button(renderer, 'Turn on').props.onClick() })
     expect(button(renderer, 'Turn on').props.loading).toBe(true)
     setSessionOwner(null)
     setSessionOwner(nextOwner)
@@ -94,7 +94,7 @@ it.each(['owner-b', 'owner-a'])('refreshes a mounted notification modal push con
     expect(button(renderer, 'Turn on').props.loading).toBe(false)
     await act(async () => { pending.reject(new Error('Previous session failed')) })
     expect(showAlert).not.toHaveBeenCalled()
-    await act(async () => { button(renderer, 'Turn on').props.onPress() })
+    await act(async () => { button(renderer, 'Turn on').props.onClick() })
     expect(button(renderer, 'Turn off')).toBeDefined()
     expect(preferencePanels(renderer)).toHaveLength(1)
     await act(async () => { renderer.unmount() })
@@ -130,7 +130,7 @@ it('does not show a failed old logout on the next owner screen', async () => {
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onPress() })
+    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onClick() })
     let action!: Promise<unknown>
     await act(async () => { action = Promise.resolve(vi.mocked(confirmAction).mock.calls.at(-1)![2]()) })
     setSessionOwner('owner-b')
@@ -144,7 +144,7 @@ it('does not confirm logout for an account that replaced the confirmation owner'
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onPress() })
+    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onClick() })
     setSessionOwner('owner-b')
     auth.user = { id: 'owner-b', email: 'synthetic-next@example.invalid' }
     await act(async () => { renderer.update(React.createElement(ProfileScreen)) })
@@ -157,7 +157,7 @@ it('keeps the local-only logout warning after the initiating account signs out',
     vi.mocked(getWebPushStatus).mockResolvedValue('off')
     let renderer!: ReactTestRenderer
     await act(async () => { renderer = create(React.createElement(ProfileScreen)); mounted = renderer })
-    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onPress() })
+    await act(async () => { renderer.root.findAllByType(SettingsRow).find(node => node.props.label === 'Sign out')!.props.onClick() })
     await act(async () => { await vi.mocked(confirmAction).mock.calls.at(-1)![2]() })
     expect(showAlert).toHaveBeenCalledWith('Signed out on this device', expect.stringContaining('Other sessions may still be signed in'))
 })

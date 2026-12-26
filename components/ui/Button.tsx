@@ -11,7 +11,7 @@ type ButtonSize = 'inline' | 'sm' | 'md' | 'lg'
 type Props = {
     title?: string
     children?: ReactNode
-    onPress?: () => void
+    onClick?: () => void
     variant?: ButtonVariant
     size?: ButtonSize
     icon?: IconName
@@ -21,9 +21,10 @@ type Props = {
     fullWidth?: boolean
     style?: CSSProperties
     labelStyle?: CSSProperties
-    accessibilityLabel?: string
-    accessibilityHint?: string
-    accessibilityState?: { disabled?: boolean; busy?: boolean }
+    'aria-label'?: string
+    'aria-description'?: string
+    'aria-disabled'?: boolean
+    'aria-busy'?: boolean
 }
 
 const FOREGROUND: Record<ButtonVariant, string> = {
@@ -37,7 +38,7 @@ const FOREGROUND: Record<ButtonVariant, string> = {
 export function Button({
     title,
     children,
-    onPress,
+    onClick,
     variant = 'primary',
     size = 'md',
     icon,
@@ -47,14 +48,15 @@ export function Button({
     fullWidth = false,
     style,
     labelStyle,
-    accessibilityLabel,
-    accessibilityHint,
-    accessibilityState,
+    'aria-label': ariaLabel,
+    'aria-description': ariaDescription,
+    'aria-disabled': ariaDisabled,
+    'aria-busy': ariaBusy,
 }: Props) {
     const iconSize = controlSize.button[size].icon
     const fg = FOREGROUND[variant]
     const isDisabled = disabled || loading
-    const busy = loading || accessibilityState?.busy === true
+    const busy = loading || ariaBusy === true
     const inline = size === 'inline'
     const extra = style
     const keepsSize = !fullWidth && extra?.flex == null && extra?.flexShrink == null && extra?.flexGrow == null
@@ -72,11 +74,11 @@ export function Button({
     return (
         <button
             type="button"
-            onClick={onPress}
+            onClick={onClick}
             disabled={isDisabled}
-            aria-label={accessibilityLabel ?? title}
-            aria-description={accessibilityHint}
-            aria-disabled={isDisabled || accessibilityState?.disabled === true}
+            aria-label={ariaLabel ?? title}
+            aria-description={ariaDescription}
+            aria-disabled={isDisabled || ariaDisabled === true}
             aria-busy={busy}
             className={cx(styles.button, inline ? styles.inlineTarget : surface, keepsSize && styles.keepSize, fullWidth && styles.fullWidth)}
             style={extra}

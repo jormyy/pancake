@@ -46,7 +46,7 @@ it('keeps FAAB bidding visible and blocks claims until the balance retry succeed
     state.waiverMode = 'faab'
     state.balance.mockResolvedValue(null)
     await act(async () => { screen = create(render()) })
-    const bid = () => screen.root.findByProps({ accessibilityLabel: 'FAAB bid amount' })
+    const bid = () => screen.root.findByProps({ 'aria-label': 'FAAB bid amount' })
     expect(bid()).toBeDefined()
     expect(submit().props.disabled).toBe(true)
     await act(async () => submit().props.onClick())
@@ -56,7 +56,7 @@ it('keeps FAAB bidding visible and blocks claims until the balance retry succeed
     state.balance.mockResolvedValue(memberTransactionState({ waiverMode: 'faab', faabBalance: 17 }))
     await act(async () => retry.props.onClick())
     expect(submit().props.disabled).toBe(false)
-    await act(async () => bid().props.onChangeText('8'))
+    await act(async () => bid().props.onChange('8'))
     await act(async () => submit().props.onClick())
     expect(state.claim).toHaveBeenCalledWith('member-a', 'league-a', 'target', undefined, { bidAmount: 8 })
 })

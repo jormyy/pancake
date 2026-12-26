@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { EmptyState, StatusEmptyState } from '@/components/EmptyState'
 
 vi.mock('@/components/ui', () => ({
-    Button: ({ title, onPress }: { title: string; onPress: () => void }) => React.createElement('button', { type: 'button', onClick: onPress }, title),
+    Button: ({ title, onClick }: { title: string; onClick: () => void }) => React.createElement('button', { type: 'button', onClick }, title),
 }))
 vi.mock('@/components/ui/PromptFrame', () => ({ PromptFrame: ({ children }: React.PropsWithChildren) => React.createElement('section', {}, children) }))
 afterEach(cleanup)
@@ -27,12 +27,12 @@ it('reserves space for longer copy while hiding the measuring text from assistiv
 })
 
 it('announces status and keeps its slot while loading', () => {
-    const { rerender } = render(<StatusEmptyState loading message="No activity" description="Activity shows here." accessibilityLabel="Activity status" nativeID="activity-status" />)
+    const { rerender } = render(<StatusEmptyState loading message="No activity" description="Activity shows here." aria-label="Activity status" id="activity-status" />)
     const status = screen.getByRole('status', { name: 'Activity status' })
     expect(status.id).toBe('activity-status')
     expect(status.getAttribute('aria-busy')).toBe('true')
     expect(screen.queryByText('No activity')).toBeNull()
-    rerender(<StatusEmptyState message="No activity" description="Activity shows here." accessibilityLabel="Activity status" />)
+    rerender(<StatusEmptyState message="No activity" description="Activity shows here." aria-label="Activity status" />)
     expect(screen.getByRole('status').getAttribute('aria-busy')).toBeNull()
     expect(screen.getByText('No activity')).toBeTruthy()
 })

@@ -52,7 +52,7 @@ export default function OtherMatchupScreen() {
     return (
         <Page title="Matchup" width="full">
             <PageHeader title="Matchup" showTitle onBack={back} />
-            <ScrollArea testID="other-matchup-page" className={styles.scroll} contentClassName={styles.content} contentStyle={{ paddingInline: padX }}>
+            <ScrollArea data-testid="other-matchup-page" className={styles.scroll} contentClassName={styles.content} contentStyle={{ paddingInline: padX }}>
                 <div className={styles.column} style={{ maxWidth: showColumns ? layout.statLineupMaxWidth : layout.lineupMaxWidth }}>
                     {data.error ? <ErrorBanner message={data.error} onRetry={data.refresh} /> : null}
                     {!matchupId ? <ErrorBanner message="Choose a matchup from Home." onRetry={back} /> : null}

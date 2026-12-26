@@ -59,7 +59,7 @@ function RosterPlayerContent({ item, avgFpts, avgMinutes, metadata }: { item: Ro
         stats={<PlayerStats avgFpts={avgFpts} avgMinutes={avgMinutes} />} />
 }
 
-export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, actions, stackedActions = false, onPress, onLongPress }: {
+export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, actions, stackedActions = false, onClick, onLongPress }: {
     item: RosterPlayer
     avgFpts?: number
     avgMinutes?: number | null
@@ -67,7 +67,7 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
     metadata?: ReactNode
     actions?: ReactNode
     stackedActions?: boolean
-    onPress?: () => void
+    onClick?: () => void
     onLongPress?: () => void
 }) {
     const player = item.players
@@ -76,8 +76,8 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
         <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} metadata={metadata} />
     </>
     return <div className={cx(styles.row, stackedActions && styles.stackedRow)}>
-        {onPress ? <MotionPressable className={styles.rowMain} onPress={onPress} onLongPress={onLongPress}
-            delayLongPress={400} accessibilityRole="button" accessibilityLabel={`Open ${player.display_name}`}>{content}</MotionPressable>
+        {onClick ? <MotionPressable className={styles.rowMain} onClick={onClick} onLongPress={onLongPress}
+            delayLongPress={400} role="button" aria-label={`Open ${player.display_name}`}>{content}</MotionPressable>
             : <div className={cx(styles.rowMain, stackedActions && styles.fullWidth)}>{content}</div>}
         {actions}
     </div>
@@ -142,10 +142,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                 {editable ? (
                     <MotionPressable
                         className={styles.actionButton}
-                        onPress={() => onCancel(claim.id)}
+                        onClick={() => onCancel(claim.id)}
                         disabled={disabled}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Cancel claim for ${claim.playerName}`}
+                        role="button"
+                        aria-label={`Cancel claim for ${claim.playerName}`}
                     >
                         <span className={styles.actionButtonText}>Cancel</span>
                     </MotionPressable>
@@ -155,10 +155,10 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                 onClick={() => openPlayer(dropPlayer)}>
                 <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span>
             </button> : null}
-            {onTimeline ? <MotionPressable onPress={onTimeline} accessibilityRole="button" accessibilityLabel="What happened?" className={styles.actionButton}>
+            {onTimeline ? <MotionPressable onClick={onTimeline} role="button" aria-label="What happened?" className={styles.actionButton}>
                 <span className={styles.actionButtonText}>What happened?</span>
             </MotionPressable> : null}
-            {editable && taxiEligible && onEditTaxi ? <SwitchRow accessibilityLabel={`Place ${claim.playerName} on taxi`} value={claim.toTaxi ?? false} disabled={disabled}
+            {editable && taxiEligible && onEditTaxi ? <SwitchRow aria-label={`Place ${claim.playerName} on taxi`} value={claim.toTaxi ?? false} disabled={disabled}
                 onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} style={{ gap: spacing.sm }}>
                 <span className={styles.meta}>Place on taxi</span>
             </SwitchRow> : null}
@@ -168,29 +168,29 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         <TextField
                             className={styles.claimBidInput}
                             value={bidText}
-                            editable={!disabled}
-                            onChangeText={(value) => {
+                            readOnly={disabled}
+                            onChange={(value) => {
                                 if (/^\d*$/.test(value)) setBidText(value)
                             }}
-                            keyboardType="numeric"
-                            accessibilityLabel={`Bid for ${claim.playerName}`}
+                            inputMode="numeric"
+                            aria-label={`Bid for ${claim.playerName}`}
                         />
                     ) : null}
                     <MotionPressable
                         className={styles.miniButton}
                         disabled={disabled}
-                        onPress={() => onReorder(claim.id, 'up')}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${claim.playerName} claim up`}
+                        onClick={() => onReorder(claim.id, 'up')}
+                        role="button"
+                        aria-label={`Move ${claim.playerName} claim up`}
                     >
                         <span className={styles.actionButtonText}>↑</span>
                     </MotionPressable>
                     <MotionPressable
                         className={styles.miniButton}
                         disabled={disabled}
-                        onPress={() => onReorder(claim.id, 'down')}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Move ${claim.playerName} claim down`}
+                        onClick={() => onReorder(claim.id, 'down')}
+                        role="button"
+                        aria-label={`Move ${claim.playerName} claim down`}
                     >
                         <span className={styles.actionButtonText}>↓</span>
                     </MotionPressable>
@@ -198,13 +198,13 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         <MotionPressable
                             className={styles.miniButton}
                         disabled={disabled}
-                            onPress={async () => {
+                            onClick={async () => {
                                 const submitted = bidText
                                 const amount = Math.max(0, parseInt(submitted || '0', 10) || 0)
                                 if (await onEditBid(claim, amount)) setBidText(value => value === submitted ? String(amount) : value)
                             }}
-                            accessibilityRole="button"
-                            accessibilityLabel={`Save bid for ${claim.playerName}`}
+                            role="button"
+                            aria-label={`Save bid for ${claim.playerName}`}
                         >
                             <span className={styles.actionButtonText}>Save</span>
                         </MotionPressable>
@@ -254,7 +254,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     droppingId,
     avgFpts,
     avgMinutes,
-    onPress,
+    onClick,
     onLongPress,
     onToggleIR,
     allowIR = true,
@@ -266,7 +266,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     droppingId: string | null
     avgFpts?: number
     avgMinutes?: number | null
-    onPress: (item: RosterPlayer) => void
+    onClick: (item: RosterPlayer) => void
     onLongPress: (item: RosterPlayer) => void
     onToggleIR: (item: RosterPlayer) => void
     allowIR?: boolean
@@ -279,15 +279,15 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
     return (
         <div className={styles.wrap}><RosterPlayerRow item={item} avgFpts={avgFpts} avgMinutes={avgMinutes}
             leading={<><RosterSlotTag slotType={slotType} /><PendingMutationBadge rowId={player.id} /></>}
-            onPress={() => onPress(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
+            onClick={() => onClick(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
                 <div className={styles.rowActions}>
                     <MotionPressable
                         className={styles.rosterActionTarget}
-                        onPress={() => onToggleIR(item)}
+                        onClick={() => onToggleIR(item)}
                         disabled={isBusy || locks.length > 0}
-                        accessibilityRole="button"
-                        accessibilityLabel={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
+                        role="button"
+                        aria-label={`${onIr ? 'Activate' : 'Move'} ${player.display_name}${onIr ? '' : ' to IR'}`}
                     >
                         <div className={cx(styles.rosterAction, onIr && styles.irButtonActive)}>
                             <span className={cx(styles.actionButtonText, onIr && styles.actionButtonTextActive)}>
@@ -305,21 +305,21 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     item,
     avgFpts,
     avgMinutes,
-    onPress,
+    onClick,
 }: {
     item: RosterPlayer
     avgFpts?: number
     avgMinutes?: number | null
-    onPress: () => void
+    onClick: () => void
 }) {
     const player = item.players
 
     return (
         <MotionPressable
             className={styles.row}
-            onPress={onPress}
-            accessibilityRole="button"
-            accessibilityLabel={`Open ${player.display_name}`}
+            onClick={onClick}
+            role="button"
+            aria-label={`Open ${player.display_name}`}
         >
             <PendingMutationBadge rowId={player.id} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
@@ -333,14 +333,14 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     taxiingId,
     avgFpts,
     avgMinutes,
-    onPress,
+    onClick,
     onToggleTaxi,
 }: {
     item: RosterPlayer
     taxiingId: string | null
     avgFpts?: number
     avgMinutes?: number | null
-    onPress: (item: RosterPlayer) => void
+    onClick: (item: RosterPlayer) => void
     onToggleTaxi: (item: RosterPlayer) => void
 }) {
     const player = item.players
@@ -350,9 +350,9 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
         <div className={styles.wrap}><div className={styles.row}>
             <MotionPressable
                 className={styles.rowMain}
-                onPress={() => onPress(item)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${player.display_name}`}
+                onClick={() => onClick(item)}
+                role="button"
+                aria-label={`Open ${player.display_name}`}
             >
                 <RosterSlotTag slotType="TX" />
                 <PendingMutationBadge rowId={player.id} />
@@ -361,11 +361,11 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
 
             <MotionPressable
                 className={styles.rosterActionTarget}
-                onPress={() => onToggleTaxi(item)}
+                onClick={() => onToggleTaxi(item)}
                 disabled={taxiingId === item.id || locks.length > 0}
-                accessibilityRole="button"
-                accessibilityLabel={`Activate ${player.display_name}`}
-                accessibilityState={{ disabled: taxiingId === item.id || locks.length > 0 }}
+                role="button"
+                aria-label={`Activate ${player.display_name}`}
+                aria-disabled={taxiingId === item.id || locks.length > 0}
             >
                 <div className={cx(styles.rosterAction, styles.taxiButtonActive)}>
                     <span className={cx(styles.actionButtonText, styles.actionButtonTextActive)}>Activate</span>

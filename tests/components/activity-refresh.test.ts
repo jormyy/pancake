@@ -41,8 +41,8 @@ it('refreshes Activity from a web pull at the top of its list', async () => {
         const list = screen.root.findByType('VirtualList' as React.ElementType)
         expect(list.props.onTouchStart).toEqual(expect.any(Function))
         await act(async () => {
-            list.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 }] } })
-            list.props.onTouchMove({ nativeEvent: { touches: [{ pageX: 100, pageY: 200 }] } })
+            list.props.onTouchStart({ touches: [{ pageX: 100, pageY: 100 }] })
+            list.props.onTouchMove({ touches: [{ pageX: 100, pageY: 200 }] })
             list.props.onTouchEnd()
         })
         expect(refresh).toHaveBeenCalledOnce()

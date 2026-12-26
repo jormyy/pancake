@@ -3,7 +3,7 @@ import { cx } from '@/lib/cx'
 import styles from './SwitchRow.module.css'
 
 type Props = {
-    accessibilityLabel: string
+    'aria-label': string
     value: boolean
     onValueChange: (value: boolean) => void
     disabled?: boolean
@@ -13,9 +13,9 @@ type Props = {
 }
 
 /** A full-row switch: the row is the control, and the drawn switch is decoration. */
-export function SwitchRow({ accessibilityLabel, value, onValueChange, disabled = false, children, style }: Props) {
+export function SwitchRow({ 'aria-label': ariaLabel, value, onValueChange, disabled = false, children, style }: Props) {
     return (
-        <button type="button" role="switch" aria-checked={value} aria-label={accessibilityLabel} disabled={disabled}
+        <button type="button" role="switch" aria-checked={value} aria-label={ariaLabel} disabled={disabled}
             className={styles.row} style={style?.gap != null ? { gap: style.gap } : undefined} onClick={() => onValueChange(!value)}>
             {children}
             <span className={cx(styles.switch, value && styles.on, disabled && styles.disabled)} aria-hidden>

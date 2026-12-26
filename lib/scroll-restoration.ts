@@ -2,9 +2,6 @@ import { useIsFocused } from '@/lib/navigation'
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 
-// The parts of a scroll or layout event this reads, which PageScrollView and VirtualList events both carry.
-type ScrollEvent = { nativeEvent: { contentOffset: { y: number } } }
-type LayoutEvent = { nativeEvent: { layout: { height: number } } }
 
 type ScrollTarget = {
     scrollTo?: (options: { y: number; animated: boolean }) => void
@@ -32,20 +29,20 @@ export function useScrollRestoration(key: string, target: RefObject<ScrollTarget
         restore()
     }, [key, focused, restore])
 
-    const onScroll = useCallback((event: ScrollEvent) => {
+    const onScroll = useCallback(({ offset }: { offset: number }) => {
         if (!focused || pending.current !== null) return
         positions.delete(key)
-        positions.set(key, event.nativeEvent.contentOffset.y)
+        positions.set(key, offset)
         if (positions.size > 40) positions.delete(positions.keys().next().value!)
     }, [focused, key])
-    const onLayout = useCallback((event: LayoutEvent) => {
-        viewportHeight.current = event.nativeEvent.layout.height
+    const onViewportResize = useCallback((height: number) => {
+        viewportHeight.current = height
         restore()
     }, [restore])
-    const onContentSizeChange = useCallback((_width: number, height: number) => {
+    const onContentResize = useCallback((height: number) => {
         contentHeight.current = height
         restore()
     }, [restore])
 
-    return { onScroll, onLayout, onContentSizeChange, scrollEventThrottle: 16 }
+    return { onScroll, onViewportResize, onContentResize }
 }

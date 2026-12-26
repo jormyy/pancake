@@ -10,7 +10,7 @@
 
 .icon:active { opacity: var(--pancake-pressed-opacity); }
 
-/* react-native-web's Pressable row. */
+/* A pressable row. */
 .row { composes: button from '../ui/base.module.css'; }
 .lockedRow { composes: view from '../ui/base.module.css'; }
 

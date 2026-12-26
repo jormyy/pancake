@@ -56,7 +56,7 @@ export function WeekOffNotice({ leagueId, onBrowse }: { leagueId: string | undef
                     {reason === 'Skipped' ? 'Skipped week' : reason === 'Bye' ? 'Bye week' : emptyCopy.message}
                 </span>
                 {reason ? <span className={styles.body}>This week does not change your record.</span> : null}
-                <Button title="Browse Players" onPress={onBrowse} />
+                <Button title="Browse Players" onClick={onBrowse} />
             </Card>
         </div>
     </DeferredContent>

@@ -36,7 +36,7 @@
 .body { composes: view from '../../ui/base.module.css'; flex: 1; min-height: 0; }
 .bodyTwoPane { composes: body; flex-direction: row; gap: var(--pancake-space-2xl); }
 .main { composes: view from '../../ui/base.module.css'; flex: 1; min-width: 0; min-height: 0; }
-/* react-native-web's ScrollView without a scroll indicator. */
+/* A scroller without a scroll indicator. */
 .rail { scrollbar-width: none; }
 .listContent { padding-bottom: var(--pancake-space-2xl); }
 

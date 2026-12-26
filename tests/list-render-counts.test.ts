@@ -14,7 +14,7 @@ const ROWS = 20
 const players = Array.from({ length: ROWS }, (_, index) => playerRow({ id: `player-${index}`, display_name: `Player ${index}` }))
 const stableProps = {
     currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(),
-    animate: false, onAdd: () => {}, onPress: () => {},
+    animate: false, onAdd: () => {}, onClick: () => {},
 }
 
 let renderer: ReactTestRenderer | null = null

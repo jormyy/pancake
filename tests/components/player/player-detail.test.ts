@@ -8,7 +8,7 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, isOneLine, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/ui', () => ({ Card: 'Card' }))
@@ -90,7 +90,7 @@ describe('player decision summary', () => {
         await render(React.createElement(PlayerHeader, {
             player: headerPlayer({ injury_status: 'IR' }), rosterStatus, leagueActive: true,
             compact: true,
-            action: labels[0] ? { label: 'Action', accessibilityLabel: labels[0], onPress: vi.fn(), disabled: false, busy: false } : null,
+            action: labels[0] ? { label: 'Action', 'aria-label': labels[0], onClick: vi.fn(), disabled: false, busy: false } : null,
             onDrop: rosterStatus.status === 'mine' ? vi.fn() : undefined,
         }))
         expect(text()).toContain('Player A')
@@ -110,8 +110,8 @@ describe('player decision summary', () => {
         expect(findAllByTestId(screen.root, 'player-summary-line')).toHaveLength(0)
         expect(findAllByTestId(screen.root, 'player-rank-control')).toHaveLength(0)
         expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
-        expect(screen.root.findAllByType(type('View')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
-        expect(findByLabel(screen.root, 'Player A').props.numberOfLines).toBeUndefined()
+        expect(screen.root.findAllByType(type('div')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
+        expect(isOneLine(findByLabel(screen.root, 'Player A'))).toBe(false)
     })
 
     it('reserves a fixed action slot from the first frame and takes its label from props', async () => {
@@ -121,10 +121,10 @@ describe('player decision summary', () => {
         const initialStyle = slot().props.style
         expect(slot().props['aria-busy']).toBe(true)
         expect(slot().findAllByType(type('div')).length).toBeGreaterThan(0)
-        const onPress = vi.fn()
+        const onClick = vi.fn()
         for (const busy of [false, true, false]) {
             await act(async () => screen.update(React.createElement(PlayerHeader, {
-                ...props, rosterStatus: { status: 'free_agent' }, action: { label: 'Add to IR', onPress, disabled: false, busy },
+                ...props, rosterStatus: { status: 'free_agent' }, action: { label: 'Add to IR', onClick, disabled: false, busy },
             })))
             expect(slot().props.style).toEqual(initialStyle)
             const buttons = pressables(screen.root)
@@ -133,7 +133,7 @@ describe('player decision summary', () => {
             expect(text()).toContain('Add to IR')
         }
         await act(async () => press(pressables(screen.root)[0]))
-        expect(onPress).toHaveBeenCalledOnce()
+        expect(onClick).toHaveBeenCalledOnce()
     })
 
     it.each([
@@ -147,7 +147,7 @@ describe('player decision summary', () => {
             player: headerPlayer({ injury_status: injury }), rosterStatus: status, leagueActive: true,
             compact: true, onDrop: status.status === 'mine' ? vi.fn() : undefined,
             action: { label: status.status === 'on_waivers' ? 'Claim' : status.status === 'mine' ? 'Lineup' : 'Add',
-                onPress: onAdd, disabled: false, busy: false, blockedReason: status.status === 'free_agent' ? 'Add limit reached' : null },
+                onClick: onAdd, disabled: false, busy: false, blockedReason: status.status === 'free_agent' ? 'Add limit reached' : null },
         }))
         expect(playerAvailability(status).label).toBe(label)
         const bar = findByTestId(screen.root, 'player-action-slot')

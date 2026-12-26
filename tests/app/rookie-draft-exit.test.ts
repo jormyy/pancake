@@ -93,11 +93,11 @@ it.each(['member', 'other'])('only offers a pick when the manager owns the turn:
     try {
         const action = row.root.findByType('MotionPressable' as React.ElementType)
         expect(action.props.disabled).toBe(nextMember !== 'member')
-        expect(action.props.accessibilityRole).toBe(nextMember === 'member' ? 'button' : 'text')
-        expect(action.props.accessibilityLabel).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
+        expect(action.props.role).toBe(nextMember === 'member' ? 'button' : 'text')
+        expect(action.props['aria-label']).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
         expect(row.root.findAll((node) => node.props.children === 'Select')).toHaveLength(nextMember === 'member' ? 1 : 0)
         if (nextMember === 'member') {
-            await act(async () => action.props.onPress())
+            await act(async () => action.props.onClick())
             expect(mocks.beginSelection).toHaveBeenCalledWith(expect.objectContaining({ id: 'prospect' }))
         }
     } finally { await act(async () => row.unmount()) }
@@ -126,8 +126,8 @@ it('previews a full roster, requires a drop, and confirms only a legal final ros
     expect(sheetText(sheet)).toContain('Your active roster is full. Choose who to drop:')
     const confirm = () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!
     expect(confirm().props.disabled).toBe(true)
-    const drop = sheet.findAllByType('MotionPressable' as React.ElementType).find((node) => node.props.accessibilityLabel === 'Drop Player a1')!
-    await act(async () => drop.props.onPress())
+    const drop = sheet.findAllByType('MotionPressable' as React.ElementType).find((node) => node.props['aria-label'] === 'Drop Player a1')!
+    await act(async () => drop.props.onClick())
     expect(mocks.toggleDrop).toHaveBeenCalledWith('a1')
     expect(sheet.findByType('SegmentedControl' as React.ElementType).props.options.map((option: { value: string }) => option.value)).toEqual(['active', 'taxi', 'drop'])
 
@@ -137,7 +137,7 @@ it('previews a full roster, requires a drop, and confirms only a legal final ros
     expect(sheetText(sheet)).toContain('Active roster 1 of 1')
     expect(sheetText(sheet)).toContain('Dropping Player a1')
     expect(confirm().props.disabled).toBe(false)
-    await act(async () => confirm().props.onPress())
+    await act(async () => confirm().props.onClick())
     expect(mocks.confirmSelection).toHaveBeenCalledTimes(1)
 })
 
@@ -149,7 +149,7 @@ it('drops the rookie without touching the roster, and cancel changes nothing', a
     expect(sheetText(sheet)).toContain('Released to waivers right away. The pick is still used.')
     expect(sheetText(sheet)).toContain('A rookie goes to waivers')
     expect(sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!.props.disabled).toBe(false)
-    await act(async () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Cancel')!.props.onPress())
+    await act(async () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Cancel')!.props.onClick())
     expect(mocks.cancelSelection).toHaveBeenCalledTimes(1)
     expect(mocks.confirmSelection).not.toHaveBeenCalled()
 })
@@ -195,9 +195,9 @@ it.each(['overflow', 'trim'] as const)('leaves the %s dialog without changing th
     await act(async () => { screen = create(React.createElement(RookieDraftRoomScreen)) })
     const dialog = screen.root.findAllByType('Sheet' as React.ElementType).find((node) => node.props.visible)
     expect(dialog).toBeDefined()
-    const exit = dialog!.findAllByType('Button' as React.ElementType).filter((node) => node.props.accessibilityLabel === 'Back to League')
+    const exit = dialog!.findAllByType('Button' as React.ElementType).filter((node) => node.props['aria-label'] === 'Back to League')
     expect(exit).toHaveLength(1)
-    await act(async () => exit[0].props.onPress())
+    await act(async () => exit[0].props.onClick())
     expect(mocks.dismissTo).toHaveBeenCalledWith('/league?tab=draft')
     await act(async () => dialog!.props.onClose())
     expect(mocks.dismissTo).toHaveBeenCalledTimes(2)
@@ -218,7 +218,7 @@ it.each([['rookie', RookieDraftRoomScreen], ['auction', DraftRoomScreen]] as con
     expect(screen.root.findAll((node) => node.props.children === 'This draft is no longer available.')).toHaveLength(1)
     const buttons = screen.root.findAllByType('Button' as React.ElementType)
     expect(buttons.map(button => button.props.title)).toEqual(['Back to League'])
-    await act(async () => buttons[0].props.onPress())
+    await act(async () => buttons[0].props.onClick())
     expect(mocks.dismissTo).toHaveBeenCalledWith('/league?tab=draft')
 })
 
@@ -275,7 +275,7 @@ it('keeps the trim dialog open with a loading notice and no drop choices while r
     expect(dialog!.findAll((node) => node.props.children === 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
     expect(dialog!.findAll((node) => node.props.children === 'Select a player to drop:')).toHaveLength(0)
     expect(dialog!.findAllByType('MotionPressable' as React.ElementType)).toHaveLength(0)
-    expect(dialog!.findAllByType('Button' as React.ElementType).map((node) => node.props.accessibilityLabel)).toEqual(['Back to League'])
+    expect(dialog!.findAllByType('Button' as React.ElementType).map((node) => node.props['aria-label'])).toEqual(['Back to League'])
 })
 
 it.each([

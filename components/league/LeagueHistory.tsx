@@ -49,7 +49,7 @@ export function LeagueHistory({ seasons, trades, tradeCounts, tradeSeasons }: {
         <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
             <div className={styles.column}>
                 <SegmentedControl variant="tabs" equalWidth options={VIEW_OPTIONS} value={view} onChange={setView}
-                    accessibilityLabel="History views" idBase="history-view" controlledPanelId="history-view-panel" />
+                    aria-label="History views" idBase="history-view" controlledPanelId="history-view-panel" />
                 <div id="history-view-panel" role="group" aria-label={view === 'winners' ? 'Winners' : 'Trade History'} className={styles.panel}>
                     {view === 'trades' ? (
                         <LeagueTradeHistory trades={trades} tradeCounts={tradeCounts} tradeSeasons={tradeSeasons} />
@@ -57,7 +57,7 @@ export function LeagueHistory({ seasons, trades, tradeCounts, tradeSeasons }: {
                         <EmptyState icon="emoji-events" message="No completed seasons yet." description="Your league's completed Pancake seasons appear here." />
                     ) : selected ? (
                         <>
-                            <Button title="All seasons" icon="arrow-back" variant="ghost" onPress={() => setSelectedId(null)} style={BACK} />
+                            <Button title="All seasons" icon="arrow-back" variant="ghost" onClick={() => setSelectedId(null)} style={BACK} />
                             <Card elevated="none" style={SUMMARY}>
                                 <span className={styles.sectionLabel}>Completed season</span>
                                 <span role="heading" aria-level={1} className={styles.pageTitle}>{seasonLabel(selected.year)}</span>
@@ -115,8 +115,8 @@ export function LeagueHistory({ seasons, trades, tradeCounts, tradeSeasons }: {
                                 <span className={styles.meta}>Completed Pancake seasons</span>
                             </div>
                             {ordered.map(season => (
-                                <Card key={season.id} elevated="none" onPress={() => setSelectedId(season.id)}
-                                    accessibilityLabel={`Open ${seasonLabel(season.year)} season${season.champion ? `, champion ${season.champion.teamName}` : ''}`}>
+                                <Card key={season.id} elevated="none" onClick={() => setSelectedId(season.id)}
+                                    aria-label={`Open ${seasonLabel(season.year)} season${season.champion ? `, champion ${season.champion.teamName}` : ''}`}>
                                     <div className={styles.seasonRow}>
                                         <div className={styles.seasonCopy}>
                                             <span className={styles.pageTitle}>{seasonLabel(season.year)}</span>

@@ -12,15 +12,15 @@ type Props = {
     labelStyle?: CSSProperties
     style?: CSSProperties
     decorative?: boolean
-    testID?: string
+    'data-testid'?: string
 }
 
-export function SectionBand({ label, detail, tone = 'default', variant = 'standard', labelStyle, decorative = false, style, testID }: Props) {
+export function SectionBand({ label, detail, tone = 'default', variant = 'standard', labelStyle, decorative = false, style, 'data-testid': testId }: Props) {
     const colors = componentTokens.sectionBand.tones[tone]
     const semantics = decorative
         ? { role: 'presentation' as const, 'aria-hidden': true }
         : { role: 'heading' as const, 'aria-level': 2, 'aria-label': label }
-    return <div {...semantics} data-testid={testID}
+    return <div {...semantics} data-testid={testId}
         className={cx(styles.band, (variant === 'matchup' || variant === 'action') && styles.matchup, variant === 'action' && styles.action, variant === 'plain' && styles.plain)}
         style={{ backgroundColor: variant === 'plain' ? palette.transparent : colors.backgroundColor, ...style }}>
         <span className={styles.label} style={{ color: colors.color, ...labelStyle }}>{label}</span>

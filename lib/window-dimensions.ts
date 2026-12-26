@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 
 export type WindowDimensions = { width: number; height: number; scale: number; fontScale: number }
 
-// react-native-web's Dimensions: the visual viewport (scaled back out of pinch zoom), falling back to the document
+// The visual viewport (scaled back out of pinch zoom), falling back to the document
 // element, so iOS keyboard changes are seen. The first render matches the prerendered document, which knows no size.
 const HYDRATION: WindowDimensions = { width: 0, height: 0, scale: 1, fontScale: 1 }
 let current: WindowDimensions | null = null

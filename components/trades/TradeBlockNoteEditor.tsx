@@ -7,13 +7,13 @@ import { colors, controlSize } from '@/constants/tokens'
 import type { TradeBlockItem } from '@/lib/trades'
 import styles from './TradeBlockNoteEditor.module.css'
 
-export function TradeBlockNoteButton({ label, disabled, onPress }: {
+export function TradeBlockNoteButton({ label, disabled, onClick }: {
     label: string
     disabled: boolean
-    onPress: () => void
+    onClick: () => void
 }) {
     return <button type="button" className={styles.noteButton} disabled={disabled}
-        aria-label={`Edit trade block note for ${label}`} onClick={onPress}>
+        aria-label={`Edit trade block note for ${label}`} onClick={onClick}>
         <MaterialIcons name="edit" size={controlSize.icon.sm} color={colors.primaryDark} />
         <span className={styles.noteButtonText}>Note</span>
     </button>
@@ -30,12 +30,12 @@ export function TradeBlockNoteEditor({ item, label, disabled, onSave, onClose }:
     const [saving, setSaving] = useState(false)
     useUnsentFormUpdate(note !== (item.note ?? ''), 'trade block note')
     return <div className={styles.editor}>
-        <TextField className={styles.input} value={note} onChangeText={setNote} maxLength={280} multiline
-            editable={!disabled && !saving} accessibilityLabel={`Trade block note for ${label}`}
-            placeholder="What do you want in return?" placeholderTextColor={colors.inputPlaceholder} />
+        <TextField className={styles.input} value={note} onChange={setNote} maxLength={280} multiline
+            readOnly={disabled || saving} aria-label={`Trade block note for ${label}`}
+            placeholder="What do you want in return?" placeholderColor={colors.inputPlaceholder} />
         <div className={styles.actions}>
-            <Button title="Cancel" variant="secondary" size="sm" disabled={saving} onPress={onClose} />
-            <Button title="Save note" size="sm" disabled={disabled || saving} onPress={async () => {
+            <Button title="Cancel" variant="secondary" size="sm" disabled={saving} onClick={onClose} />
+            <Button title="Save note" size="sm" disabled={disabled || saving} onClick={async () => {
                 setSaving(true)
                 try { if (await onSave(item, note)) onClose() } finally { setSaving(false) }
             }} />

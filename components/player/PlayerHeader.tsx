@@ -44,10 +44,10 @@ type PlayerHeaderPlayer = {
 
 export type PlayerHeaderAction = {
     label: string
-    onPress: () => void
+    onClick: () => void
     disabled: boolean
     busy: boolean
-    accessibilityLabel?: string
+    'aria-label'?: string
     blockedReason?: string | null
 }
 
@@ -217,15 +217,15 @@ export function PlayerHeader({ locks = [], player, rosterStatus, ownTeamName, ac
                             <Button size="sm" title={action.label}
                                 variant={action.blockedReason ? 'secondary' : 'primary'}
                                 labelStyle={action.blockedReason ? { color: colors.textPlaceholder } : undefined}
-                                onPress={action.onPress} disabled={action.disabled || action.busy}
-                                accessibilityLabel={action.accessibilityLabel ?? `${action.label} ${player.display_name}`}
+                                onClick={action.onClick} disabled={action.disabled || action.busy}
+                                aria-label={action['aria-label'] ?? `${action.label} ${player.display_name}`}
                                 {...blockedActionProps(action.blockedReason ?? null, action.disabled || action.busy)} />
                         ) : <div className={styles.placeholder} aria-label={busy ? 'Loading player action' : 'No player action'} />}
                         {showDrop ? (
                             <LockedActionExplanation locks={locks} label={`Drop ${player.display_name}`} busy={Boolean(action?.busy || dropDisabled || !actionsReady)}>
-                            <Button size="sm" title="Drop" variant="outline" onPress={onDrop}
+                            <Button size="sm" title="Drop" variant="outline" onClick={onDrop}
                                 disabled={action?.busy || dropDisabled || !actionsReady || locks.length > 0}
-                                accessibilityLabel={`Drop ${player.display_name}`} /></LockedActionExplanation>
+                                aria-label={`Drop ${player.display_name}`} /></LockedActionExplanation>
                         ) : null}
                     </div>
                 ) : null}

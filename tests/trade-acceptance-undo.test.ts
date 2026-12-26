@@ -53,7 +53,7 @@ const multi = (accepted: (string | null)[]) => trade({
     })),
 })
 const type = (value: string) => value as React.ElementType
-const labels = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('Pressable')).map(node => node.props.accessibilityLabel)
+const labels = (renderer: ReactTestRenderer) => renderer.root.findAllByType(type('button')).map(node => node.props['aria-label'])
 
 describe('canUndoAcceptance', () => {
     it('allows an accepted team to undo while another team is still deciding', () => {
@@ -99,8 +99,8 @@ describe('TradeActionButtons', () => {
                 },
             }))
         })
-        const button = renderer.root.findByProps({ accessibilityLabel: 'Undo your acceptance of the trade with 3-team trade' })
-        await act(async () => { button.props.onPress() })
+        const button = renderer.root.findByProps({ 'aria-label': 'Undo your acceptance of the trade with 3-team trade' })
+        await act(async () => { button.props.onClick() })
         expect(onUndoAcceptance).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
@@ -117,7 +117,7 @@ describe('TradeActionButtons', () => {
                 },
             }))
         })
-        expect(renderer.root.findAllByProps({ accessibilityLabel: 'Undo your acceptance of the trade with 3-team trade' })).toHaveLength(0)
+        expect(renderer.root.findAllByProps({ 'aria-label': 'Undo your acceptance of the trade with 3-team trade' })).toHaveLength(0)
         await act(async () => { renderer.unmount() })
     })
 

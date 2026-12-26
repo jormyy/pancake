@@ -9,7 +9,7 @@ import { a11yState, findByLabel, findByTestId, press } from './helpers/host-tree
 
 const mocks = vi.hoisted(() => ({ read: vi.fn(), roster: vi.fn(), accept: vi.fn(), withdraw: vi.fn(), confirm: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }) }))
-vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: 'ErrorBanner', PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('View', null, title, actions) }))
+vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: 'ErrorBanner', PageHeader: ({ title, actions }: { title: string; actions: React.ReactNode }) => React.createElement('div', null, title, actions) }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: mocks.read }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/trades')>(), acceptTrade: mocks.accept, withdrawTrade: mocks.withdraw }))
@@ -46,7 +46,7 @@ it('shows the SQL cancellation error and retains the trade', async () => {
         context: { trade: trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() }), myMemberId: 'member-a', tab: 'history' },
         actions: { acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    await act(async () => view.root.findByProps({ title: 'Cancel trade' }).props.onPress())
+    await act(async () => view.root.findByProps({ title: 'Cancel trade' }).props.onClick())
     expect(JSON.stringify(view.toJSON())).toContain('The review window has ended.')
     expect(view.root.findByProps({ title: 'Cancel trade' }).props.disabled).toBe(false)
     await act(async () => view.unmount())

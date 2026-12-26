@@ -23,7 +23,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'me' }, currentLeague: { id: 'league' } }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { lockedAssets: data.locks, tradeLockedAssets: data.locks } }) }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }) }))
@@ -54,13 +54,13 @@ it('keeps one muted lock on the second line after the player details', async () 
 
 it.each(['roster', 'taxi', 'roster pick', 'drop picker', 'review', 'player page', 'sheet'] as const)('renders one icon in the %s', async surface => {
     const nodes = {
-        roster: React.createElement(RosterPlayerItem, { item: locked, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null, onPress: noop, onLongPress: noop, onToggleIR: noop }),
-        taxi: React.createElement(TaxiPlayerItem, { item: locked, taxiingId: null, onPress: noop, onToggleTaxi: noop }),
+        roster: React.createElement(RosterPlayerItem, { item: locked, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop }),
+        taxi: React.createElement(TaxiPlayerItem, { item: locked, taxiingId: null, onClick: noop, onToggleTaxi: noop }),
         'roster pick': React.createElement(RosterPickItem, { pick, myTeamName: 'Team' }),
         'drop picker': React.createElement(DropPlayerPickerModal, { visible: true, title: 'Pick a drop', roster: [locked], dropping: null, onDrop: noop, onCancel: noop }),
         review: React.createElement(TradeRosterPlanEditor, { incoming: [], roster: [locked], value: { irPlayerIds: [], taxiPlayerIds: [], dropPlayerIds: [] }, onChange: noop, unavailableMoves: { 'player-a': trade.reason } }),
         'player page': React.createElement(PlayerHeader, { player: headerPlayer(), rosterStatus: { status: 'mine', rosterPlayerId: locked.id }, leagueActive: true, locks: locked.assetLocks, onDrop: noop }),
-        sheet: React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onPress: noop }], onClose: noop }),
+        sheet: React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onClick: noop }], onClose: noop }),
     }
     await render(nodes[surface])
     check()
@@ -70,11 +70,11 @@ it('preserves trade player and pick disabled states with independently pressable
     data.locks = [trade, pickLock]
     await render(React.createElement(TradeAssetColumn, { memberId: 'me', roster: [locked], picks: [pick], avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: noop, onTogglePick: noop, emptyText: '' }))
     check(2)
-    for (const row of pressables(screen.root).filter(row => /(?:for|to) trade$/.test(row.props.accessibilityLabel))) expect(row.props.disabled).toBe(true)
+    for (const row of pressables(screen.root).filter(row => /(?:for|to) trade$/.test(row.props['aria-label']))) expect(row.props.disabled).toBe(true)
     const icon = findAllByLabel(screen.root, 'Locked by a pending trade')[0]
     expect(a11yState(icon)?.disabled).toBe(false)
     for (let parent = icon.parent; parent; parent = parent.parent) {
-        if (parent.type === 'Pressable' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
+        if (parent.type === 'button' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
     }
     await act(async () => await icon.props.onClick({ stopPropagation: noop }))
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
@@ -89,7 +89,7 @@ it('shows the league pick lock after its label', async () => {
 })
 
 it('explains a disabled drop without invoking the destructive action', async () => {
-    await render(React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onPress: noop }], onClose: noop }))
+    await render(React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onClick: noop }], onClose: noop }))
     expect(findByLabel(screen.root, 'Drop').props.disabled).toBe(true)
     await act(async () => await press(findByLabel(screen.root, 'Explain unavailable Drop')))
     expect(noop).not.toHaveBeenCalled()
@@ -103,9 +103,9 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 it.each(['start', 'bench', null] as const)('shows the today pin on compact Roster rows: %s', async pin => {
     await render(React.createElement(RosterPlayerItem, {
         item: { ...rosterPlayer(), lineupPin: pin }, slotType: 'BE', togglingId: null, taxiingId: null,
-        droppingId: null, onPress: noop, onLongPress: noop, onToggleIR: noop,
+        droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop,
     }))
-    const labels = screen.root.findAllByType(Badge).map(node => node.props.accessibilityLabel)
+    const labels = screen.root.findAllByType(Badge).map(node => node.props['aria-label'])
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')
     expect(labels.includes('Pinned to bench')).toBe(pin === 'bench')
 })

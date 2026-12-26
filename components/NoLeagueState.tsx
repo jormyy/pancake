@@ -24,7 +24,7 @@ export function NoLeagueState() {
                 <span className={styles.sub}>
                     {online ? "We couldn't check your leagues. Try again." : "You're offline. Reconnect to check your leagues."}
                 </span>
-                <Button title="Retry league access" variant="outline" disabled={!online || loading} onPress={() => { void refresh() }} />
+                <Button title="Retry league access" variant="outline" disabled={!online || loading} onClick={() => { void refresh() }} />
             </PromptFrame>
         )
     }
@@ -48,8 +48,8 @@ export function NoLeagueState() {
             </div>
 
             <div className={styles.actions}>
-                <Button title="Create a League" size="lg" fullWidth icon="add" onPress={() => push('/(modals)/create-league')} />
-                <Button title="Join with Invite Code" size="lg" variant="outline" fullWidth icon="vpn-key" onPress={() => push('/(modals)/join-league')} />
+                <Button title="Create a League" size="lg" fullWidth icon="add" onClick={() => push('/(modals)/create-league')} />
+                <Button title="Join with Invite Code" size="lg" variant="outline" fullWidth icon="vpn-key" onClick={() => push('/(modals)/join-league')} />
             </div>
         </PromptFrame>
     )

@@ -98,8 +98,8 @@ export default function CreateLeagueScreen() {
                             </div>
                         </div>
                         <div className={isCompactLandscape ? styles.compactSuccessActions : styles.successActions}>
-                            <Button title="Share Invite Code" icon="ios-share" onPress={handleShare} fullWidth accessibilityLabel="Share invite code" />
-                            <Button title="Done" variant="secondary" onPress={dismiss} fullWidth accessibilityLabel="Done" />
+                            <Button title="Share Invite Code" icon="ios-share" onClick={handleShare} fullWidth aria-label="Share invite code" />
+                            <Button title="Done" variant="secondary" onClick={dismiss} fullWidth aria-label="Done" />
                         </div>
                     </div>
                 </ModalScreen>
@@ -112,8 +112,8 @@ export default function CreateLeagueScreen() {
             label="League name"
             placeholder="e.g. Hoops Dynasty"
             value={leagueName}
-            onChangeText={setLeagueName}
-            accessibilityLabel="League name"
+            onChange={setLeagueName}
+            aria-label="League name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
@@ -122,8 +122,8 @@ export default function CreateLeagueScreen() {
             label="Your team name"
             placeholder="e.g. Buckets BC"
             value={teamName}
-            onChangeText={setTeamName}
-            accessibilityLabel="Your team name"
+            onChange={setTeamName}
+            aria-label="Your team name"
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
@@ -131,16 +131,16 @@ export default function CreateLeagueScreen() {
         <Input
             label="Auction budget per team ($)"
             placeholder="200"
-            keyboardType="number-pad"
+            inputMode="numeric"
             value={auctionBudget}
-            onChangeText={setAuctionBudget}
-            accessibilityLabel="Auction budget per team"
+            onChange={setAuctionBudget}
+            aria-label="Auction budget per team"
             hint={isCompactLandscape ? undefined : 'Every manager gets the same budget.'}
             containerStyle={isCompactLandscape ? modalFormStyles.compactField : undefined}
         />
     )
     const createButton = (
-        <Button title="Create" size="sm" onPress={handleCreate} loading={loading} accessibilityLabel="Create league" />
+        <Button title="Create" size="sm" onClick={handleCreate} loading={loading} aria-label="Create league" />
     )
 
     return (

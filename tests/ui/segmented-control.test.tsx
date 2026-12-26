@@ -106,7 +106,7 @@ it.each(['tabs', 'pills'] as const)('marks only the selected %s control', varian
 
 it('keeps tab names, counts, and keyboard selection', () => {
     const onChange = vi.fn()
-    render(<SegmentedControl variant="tabs" accessibilityLabel="League sections" value="standings" onChange={onChange}
+    render(<SegmentedControl variant="tabs" aria-label="League sections" value="standings" onChange={onChange}
         options={[{ label: 'Standings', value: 'standings' }, { label: 'Activity', value: 'activity', badge: 12 }]} />)
     const tabs = screen.getAllByRole('tab')
     expect(screen.getByRole('tablist', { name: 'League sections' })).toBeTruthy()

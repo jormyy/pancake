@@ -7,7 +7,7 @@
     composes: button from './base.module.css';
 }
 
-/* react-native-web reports hover only for a mouse. */
+/* Hover only for a mouse. */
 @media (hover: hover) {
     .pressable:hover { border-color: var(--pancake-border); }
 }

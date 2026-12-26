@@ -1,28 +1,25 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, type ReactNode, type TouchEventHandler, type CSSProperties } from 'react'
 import { ScrollArea } from './ScrollArea'
-import type { ListLayoutEvent, ListScrollEvent, VirtualListRef } from './VirtualList'
+import { scrollMetrics, type ScrollMetrics, type VirtualListRef } from './VirtualList'
 
 type Props = {
     children?: ReactNode
     className?: string
     contentClassName?: string
     contentStyle?: CSSProperties
-    testID?: string
-    onScroll?: (event: ListScrollEvent) => void
-    onLayout?: (event: ListLayoutEvent) => void
-    onContentSizeChange?: (width: number, height: number) => void
+    'data-testid'?: string
+    onScroll?: (metrics: ScrollMetrics) => void
+    onViewportResize?: (height: number) => void
+    onContentResize?: (height: number) => void
     onTouchStart?: TouchEventHandler<HTMLDivElement>
     onTouchMove?: TouchEventHandler<HTMLDivElement>
     onTouchEnd?: TouchEventHandler<HTMLDivElement>
     onTouchCancel?: TouchEventHandler<HTMLDivElement>
 }
 
-/**
- * A page's vertical scroller that reports scroll, layout and content size the way react-native-web's ScrollView did,
- * so pull-to-refresh and scroll restoration read it like VirtualList.
- */
+/** A page's vertical scroller that reports its scroll metrics and sizes like VirtualList, for pull-to-refresh and scroll restoration. */
 export const PageScrollView = forwardRef<VirtualListRef, Props>(function PageScrollView({
-    children, className, contentClassName, contentStyle, testID, onScroll, onLayout, onContentSizeChange,
+    children, className, contentClassName, contentStyle, 'data-testid': testId, onScroll, onViewportResize, onContentResize,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
 }, ref) {
     const scroller = useRef<HTMLDivElement>(null)
@@ -37,26 +34,19 @@ export const PageScrollView = forwardRef<VirtualListRef, Props>(function PageScr
         if (!node || !inner || typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(entries => {
             for (const entry of entries) {
-                if (entry.target === node) onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, width: node.clientWidth, height: node.clientHeight } } })
-                else onContentSizeChange?.(inner.offsetWidth, inner.offsetHeight)
+                if (entry.target === node) onViewportResize?.(node.clientHeight)
+                else onContentResize?.(inner.offsetHeight)
             }
         })
         observer.observe(node)
         observer.observe(inner)
         return () => observer.disconnect()
-    }, [onContentSizeChange, onLayout])
+    }, [onContentResize, onViewportResize])
 
     return (
-        <ScrollArea ref={scroller} className={className} contentClassName={contentClassName} contentStyle={contentStyle} testID={testID}
+        <ScrollArea ref={scroller} className={className} contentClassName={contentClassName} contentStyle={contentStyle} data-testid={testId}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}
-            onScroll={onScroll ? event => {
-                const node = event.currentTarget
-                onScroll({ nativeEvent: {
-                    contentOffset: { x: node.scrollLeft, y: node.scrollTop },
-                    layoutMeasurement: { width: node.clientWidth, height: node.clientHeight },
-                    contentSize: { width: node.scrollWidth, height: node.scrollHeight },
-                } })
-            } : undefined}>
+            onScroll={onScroll ? event => onScroll(scrollMetrics(event.currentTarget)) : undefined}>
             {children}
         </ScrollArea>
     )

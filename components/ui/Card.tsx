@@ -12,9 +12,9 @@ type Props = {
     bordered?: boolean
     padding?: keyof typeof spacing | number
     radius?: keyof typeof radii
-    onPress?: () => void
+    onClick?: () => void
     style?: CSSProperties
-    accessibilityLabel?: string
+    'aria-label'?: string
 }
 
 const SURFACE_BG: Record<CardSurface, string> = {
@@ -49,18 +49,18 @@ export function Card({
     bordered = true,
     padding = 'xl',
     radius = 'xl',
-    onPress,
+    onClick,
     style,
-    accessibilityLabel,
+    'aria-label': ariaLabel,
 }: Props) {
     const pad = typeof padding === 'number' ? padding : spacing[padding]
     const cached = cachedCardBase(surface, elevated, bordered, pad, radius)
     const extra = style
     const base = extra ? { ...cached, ...extra } : cached
 
-    if (onPress) {
+    if (onClick) {
         return (
-            <button type="button" onClick={onPress} aria-label={accessibilityLabel} className={cx(styles.card, styles.pressable)} style={base}>
+            <button type="button" onClick={onClick} aria-label={ariaLabel} className={cx(styles.card, styles.pressable)} style={base}>
                 {children}
             </button>
         )

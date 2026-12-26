@@ -15,7 +15,7 @@ type Variant = 'solid' | 'soft'
 
 type Props = {
     label: string | number | undefined
-    accessibilityLabel?: string
+    'aria-label'?: string
     color?: string
     textColor?: string
     variant?: Variant
@@ -30,7 +30,7 @@ const compactText = { fontSize: compactBadgeTokens.fontSize, lineHeight: `${comp
 
 export function Badge({
     label,
-    accessibilityLabel,
+    'aria-label': ariaLabel,
     color = colors.bgMuted,
     textColor,
     variant = 'soft',
@@ -45,7 +45,7 @@ export function Badge({
 
     return (
         <div
-            aria-label={accessibilityLabel}
+            aria-label={ariaLabel}
             className={cx(
                 styles.badge,
                 inline && styles.inline,

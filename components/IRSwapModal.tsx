@@ -68,16 +68,16 @@ export function IRSwapModal({
                                 title="Swap"
                                 size="sm"
                                 variant="primary"
-                                onPress={() => onSwap(player.id)}
+                                onClick={() => onSwap(player.id)}
                                 disabled={disabled}
-                                accessibilityLabel={`Swap ${p.display_name} with ${injuredName}`}
-                                accessibilityHint={assetLockReason(locks)}
+                                aria-label={`Swap ${p.display_name} with ${injuredName}`}
+                                aria-description={assetLockReason(locks)}
                             />
                         </div>
                     )
                 })}
             </div>
-            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={CANCEL} />
+            <Button title="Cancel" variant="ghost" onClick={onCancel} disabled={saving} fullWidth style={CANCEL} />
         </Sheet>
     )
 }

@@ -26,7 +26,7 @@ async function renderSearchItem(props: Partial<React.ComponentProps<typeof Playe
     await act(async () => {
         renderer = create(React.createElement(PlayerSearchItem, {
             item: playerRow(), currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false,
-            animate: false, onAdd: vi.fn(), onPress: vi.fn(), ...props,
+            animate: false, onAdd: vi.fn(), onClick: vi.fn(), ...props,
         }))
     })
     return renderer!
@@ -36,20 +36,20 @@ describe('pickup entry points when the weekly add limit is reached', () => {
     it('search rows announce the block and still explain it on tap', async () => {
         const onAdd = vi.fn()
         const tree = await renderSearchItem({ addBlockedReason: REASON, onAdd })
-        const add = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
-        expect(add.props.accessibilityState).toEqual({ disabled: true })
-        expect(add.props.accessibilityHint).toBe(REASON)
+        const add = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
+        expect(add.props['aria-disabled']).toBe(true)
+        expect(add.props['aria-description']).toBe(REASON)
         expect(add.props.disabled).toBe(false)
-        await act(async () => { add.props.onPress() })
+        await act(async () => { add.props.onClick() })
         expect(onAdd).toHaveBeenCalledWith(playerRow())
     })
 
     it('shows the scheduled waiver day and keeps the scheduled claim action visible', async () => {
         const clearsAt = new Date(Date.now() + 48 * 60 * 60 * 1000).toISOString()
         const tree = await renderSearchItem({ waiverIds: new Set(['player-a']), waiverClearsAt: clearsAt })
-        const claim = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
+        const claim = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
         expect(claim.props.disabled).toBe(false)
-        expect(tree.root.findAll((node) => ['Text', 'span'].includes(String(node.type))).map((node) => node.props.children)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
+        expect(tree.root.findAll((node) => node.type === 'span').map((node) => node.props.children)).toContain(`W · ${claimProcessWeekdayLabel(clearsAt)}`)
         const button = claim.find((node) => node.type === 'div' && String(node.props.className).split(' ').includes('addBtn'))
         expect(String(button.props.className).split(' ')).toContain('addBtnWaiver')
     })
@@ -57,24 +57,24 @@ describe('pickup entry points when the weekly add limit is reached', () => {
     it('opens the claim list for an already pending claim', async () => {
         const onAdd = vi.fn()
         const tree = await renderSearchItem({ waiverIds: new Set(['player-a']), claimPending: true, onAdd })
-        const pending = tree.root.findByProps({ accessibilityLabel: 'View claim for Player A' })
+        const pending = tree.root.findByProps({ 'aria-label': 'View claim for Player A' })
         expect(pending.findByProps({ children: 'View' })).toBeDefined()
-        await act(async () => { pending.props.onPress() })
+        await act(async () => { pending.props.onClick() })
         expect(onAdd).toHaveBeenCalledWith(playerRow())
     })
 
     it('search rows disable pickup while the screen is offline', async () => {
         const tree = await renderSearchItem({ addDisabled: true })
-        const add = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
+        const add = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
         expect(add.props.disabled).toBe(true)
-        expect(add.props.accessibilityState).toEqual({ disabled: true })
+        expect(add.props['aria-disabled']).toBe(true)
     })
 
     it('search rows are claim buttons when claims are available', async () => {
         const tree = await renderSearchItem()
-        const add = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
-        expect(add.props.accessibilityState).toEqual({ disabled: false })
-        expect(add.props.accessibilityHint).toBeUndefined()
+        const add = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
+        expect(add.props['aria-disabled']).toBe(false)
+        expect(add.props['aria-description']).toBeUndefined()
     })
 
     async function renderHeader(status: ReturnType<typeof rosterStatus.freeAgent>, handlers: { onAdd: () => void; onClaim: () => void }) {
@@ -82,7 +82,7 @@ describe('pickup entry points when the weekly add limit is reached', () => {
             renderer = create(React.createElement(PlayerHeader, {
                 player: headerPlayer(), rosterStatus: status, leagueActive: true,
                 action: { label: 'Claim', disabled: false, busy: false,
-                    onPress: status.status === 'on_waivers' ? handlers.onClaim : handlers.onAdd,
+                    onClick: status.status === 'on_waivers' ? handlers.onClaim : handlers.onAdd,
                     blockedReason: status.status === 'free_agent' ? REASON : null },
             }))
         })
@@ -92,21 +92,21 @@ describe('pickup entry points when the weekly add limit is reached', () => {
     it('player header add action carries the supplied blocked reason', async () => {
         const onAdd = vi.fn()
         const tree = await renderHeader(rosterStatus.freeAgent(), { onAdd, onClaim: vi.fn() })
-        const action = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
-        expect(action.props.accessibilityState).toEqual({ disabled: true })
-        expect(action.props.accessibilityHint).toBe(REASON)
-        await act(async () => { action.props.onPress() })
+        const action = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
+        expect(action.props['aria-disabled']).toBe(true)
+        expect(action.props['aria-description']).toBe(REASON)
+        await act(async () => { action.props.onClick() })
         expect(onAdd).toHaveBeenCalled()
     })
 
     it('player header claim action stays plain; the claim modal owns that gate', async () => {
         const onClaim = vi.fn()
         const tree = await renderHeader(rosterStatus.onWaivers(), { onAdd: vi.fn(), onClaim })
-        const action = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
-        expect(action.props.accessibilityState).toEqual({ disabled: false })
-        expect(action.props.accessibilityHint).toBeUndefined()
+        const action = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
+        expect(action.props['aria-disabled']).toBe(false)
+        expect(action.props['aria-description']).toBeUndefined()
         expect(tree.root.findAllByProps({ children: CAPTION })).toHaveLength(0)
-        await act(async () => { action.props.onPress() })
+        await act(async () => { action.props.onClick() })
         expect(onClaim).toHaveBeenCalled()
     })
     it('shows a pending claim in the player header and opens the claims list', async () => {
@@ -114,23 +114,23 @@ describe('pickup entry points when the weekly add limit is reached', () => {
         await act(async () => {
             renderer = create(React.createElement(PlayerHeader, {
                 player: headerPlayer(), rosterStatus: rosterStatus.onWaivers(), leagueActive: true,
-                action: { label: 'View claim', accessibilityLabel: 'View claim for Player A', onPress: onClaim, disabled: false, busy: false },
+                action: { label: 'View claim', 'aria-label': 'View claim for Player A', onClick: onClaim, disabled: false, busy: false },
             }))
         })
-        const pending = renderer!.root.findByProps({ accessibilityLabel: 'View claim for Player A' })
+        const pending = renderer!.root.findByProps({ 'aria-label': 'View claim for Player A' })
         expect(pending.findByProps({ children: 'View claim' }).props.children).toBe('View claim')
-        await act(async () => { pending.props.onPress() })
+        await act(async () => { pending.props.onClick() })
         expect(onClaim).toHaveBeenCalledOnce()
     })
 
 })
 
 it('keeps the add button labeled and disables it during a pending write', async () => {
-    const props = { item: playerRow(), currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, animate: false, onAdd: vi.fn(), onPress: vi.fn() }
+    const props = { item: playerRow(), currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, animate: false, onAdd: vi.fn(), onClick: vi.fn() }
     const tree = await renderSearchItem(props)
-    const button = tree.root.findByProps({ accessibilityLabel: 'Claim Player A' })
+    const button = tree.root.findByProps({ 'aria-label': 'Claim Player A' })
     expect(button.findByProps({ children: 'Add' })).toBeDefined()
     await act(async () => tree.update(React.createElement(PlayerSearchItem, { ...props, isAdding: true })))
-    expect(tree.root.findByProps({ accessibilityLabel: 'Claim Player A' }).props.disabled).toBe(true)
+    expect(tree.root.findByProps({ 'aria-label': 'Claim Player A' }).props.disabled).toBe(true)
     expect(tree.root.findByProps({ children: 'Add' })).toBeDefined()
 })

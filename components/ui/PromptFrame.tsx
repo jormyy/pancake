@@ -12,7 +12,7 @@ type PromptFrameProps = {
     roomy?: boolean
 }
 
-// The scroller fills the frame from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills the frame from a zero basis.
 const SCROLLER = { flex: 1 }
 
 export function PromptFrame({

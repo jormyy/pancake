@@ -110,7 +110,7 @@ export const AuctionDraftSidePanel = memo(function AuctionDraftSidePanel({
                     { label: 'Budgets', value: 'budgets' },
                     { label: `History (${closedNominations.length})`, value: 'history' },
                 ]}
-                accessibilityLabel="Draft board"
+                aria-label="Draft board"
                 idBase="auction-side-panel"
             />
 

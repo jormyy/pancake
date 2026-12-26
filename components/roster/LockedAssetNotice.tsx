@@ -38,50 +38,46 @@ export function LockedAssetNotice({ locks }: { locks: readonly AssetLock[] }) {
     </button>
 }
 
-type AccessibilityState = { selected?: boolean; disabled?: boolean; checked?: boolean; expanded?: boolean; busy?: boolean }
-
 type AssetSelectionRowProps = {
     locks: readonly AssetLock[]
     label: string
     children: ReactNode
-    onPress?: () => void
+    onClick?: () => void
     disabled?: boolean
-    /** MotionPressable rows dim when disabled; a plain row keeps its look, as the Pressable it replaces did. */
+    /** MotionPressable rows dim when disabled; a plain row keeps its look. */
     component?: typeof MotionPressable
     disabledOpacity?: number
     className?: string
     style?: CSSProperties
-    accessibilityRole?: string
-    accessibilityHint?: string
-    accessibilityState?: AccessibilityState
+    'aria-description'?: string
+    'aria-disabled'?: boolean
+    'aria-selected'?: boolean
     'aria-pressed'?: boolean
-    testID?: string
+    'data-testid'?: string
     id?: string
-    nativeID?: string
 }
 
 /** A pressable asset row. A locked, disabled row keeps its lock icon pressable above an inert, labelled target. */
-export function AssetSelectionRow({ locks, label, children, onPress, disabled, component, disabledOpacity, className, style, accessibilityHint,
-    accessibilityState, 'aria-pressed': ariaPressed, testID, id, nativeID }: AssetSelectionRowProps) {
-    const elementId = id ?? nativeID
+export function AssetSelectionRow({ locks, label, children, onClick, disabled, component, disabledOpacity, className, style, 'aria-description': ariaDescription,
+    'aria-disabled': ariaDisabled, 'aria-selected': ariaSelected, 'aria-pressed': ariaPressed, 'data-testid': testId, id }: AssetSelectionRowProps) {
     const a11y = {
         'aria-label': label,
-        'aria-description': accessibilityHint,
-        'aria-selected': accessibilityState?.selected,
-        'aria-disabled': accessibilityState?.disabled ?? disabled,
+        'aria-description': ariaDescription,
+        'aria-selected': ariaSelected,
+        'aria-disabled': ariaDisabled ?? disabled,
         'aria-pressed': ariaPressed,
     }
     if (!disabled || !locks.length) {
         if (component) {
             const Row = component
-            return <Row className={className} style={style} onPress={onPress} disabled={disabled} disabledOpacity={disabledOpacity}
-                accessibilityLabel={label} accessibilityHint={accessibilityHint} accessibilityState={accessibilityState} testID={testID} id={elementId}>{children}</Row>
+            return <Row className={className} style={style} onClick={onClick} disabled={disabled} disabledOpacity={disabledOpacity}
+                aria-label={label} aria-description={ariaDescription} aria-disabled={ariaDisabled} aria-selected={ariaSelected} data-testid={testId} id={id}>{children}</Row>
         }
-        return <button type="button" {...a11y} className={cx(noticeStyles.row, className)} style={style} onClick={onPress} disabled={disabled}
-            data-testid={testID} id={elementId}>{children}</button>
+        return <button type="button" {...a11y} className={cx(noticeStyles.row, className)} style={style} onClick={onClick} disabled={disabled}
+            data-testid={testId} id={id}>{children}</button>
     }
     return <div className={cx(noticeStyles.lockedRow, className)} style={{ ...style, ...component ? { opacity: disabledOpacity ?? 0.58 } : null }}>
-        <button type="button" {...a11y} className={noticeStyles.target} disabled data-testid={testID} id={elementId} />
+        <button type="button" {...a11y} className={noticeStyles.target} disabled data-testid={testId} id={id} />
         {children}
     </div>
 }

@@ -16,17 +16,17 @@ function FilterTrigger({
     label,
     summary,
     active,
-    onPress,
+    onClick,
 }: {
     variant: Variant
     label: string
     summary: string
     active: boolean
-    onPress: () => void
+    onClick: () => void
 }) {
     if (variant === 'chip') {
         return (
-            <button type="button" className={cx(styles.chip, active && styles.chipActive)} onClick={onPress} aria-label={`${label}: ${summary}`}>
+            <button type="button" className={cx(styles.chip, active && styles.chipActive)} onClick={onClick} aria-label={`${label}: ${summary}`}>
                 <span className={cx(styles.chipText, styles.oneLine, active && styles.chipTextActive)}>
                     {active ? summary : label}
                 </span>
@@ -37,7 +37,7 @@ function FilterTrigger({
     return (
         <div className={styles.fieldWrap}>
             <span className={styles.fieldLabel}>{label}</span>
-            <button type="button" className={styles.fieldButton} onClick={onPress} aria-label={`${label}: ${summary}`}>
+            <button type="button" className={styles.fieldButton} onClick={onClick} aria-label={`${label}: ${summary}`}>
                 <span className={styles.fieldValue}>{summary}</span>
                 <MaterialIcons name="expand-more" size={controlSize.icon.md} color={colors.textMuted} style={caretStyle} aria-hidden />
             </button>
@@ -68,7 +68,7 @@ export function FilterSelect<T extends string>({
                 label={label}
                 summary={current.label}
                 active={current.key !== options[0].key}
-                onPress={() => setOpen(true)}
+                onClick={() => setOpen(true)}
             />
             <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
                 <div className={styles.optionList}>
@@ -133,7 +133,7 @@ export function MultiSelect<T extends string>({
                 label={label}
                 summary={summary}
                 active={selected.length > 0}
-                onPress={() => setOpen(true)}
+                onClick={() => setOpen(true)}
             />
             <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
                 <div className={styles.multiGrid}>

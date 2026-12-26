@@ -1,4 +1,4 @@
-/* react-native-web drew Image as a flex box, so never sit on a text baseline. */
+/* A flex box, so the logo never sits on a text baseline. */
 .logo {
     display: block;
     flex-shrink: 0;

@@ -90,7 +90,7 @@ function StandingsRow({
     item,
     index,
     isMe,
-    onPress,
+    onClick,
     showMaxPf,
     showPa,
     showTies,
@@ -99,7 +99,7 @@ function StandingsRow({
     item: StandingRow
     index: number
     isMe: boolean
-    onPress: () => void
+    onClick: () => void
     showMaxPf: boolean
     showPa: boolean
     showTies: boolean
@@ -109,7 +109,7 @@ function StandingsRow({
     const cell = cx(isMe ? styles.cellMe : styles.cell, narrow && styles.colNarrow)
 
     return (
-        <button type="button" className={cx(styles.row, isMe ? tableStyles.rowMe : styles.rowHoverable)} onClick={onPress} aria-label={label}>
+        <button type="button" className={cx(styles.row, isMe ? tableStyles.rowMe : styles.rowHoverable)} onClick={onClick} aria-label={label}>
             <span className={isMe ? styles.rankMe : styles.rank}>{index + 1}</span>
             <div className={styles.fixed} aria-hidden>
                 <Avatar name={item.teamName} size={controlSize.avatar.sm} />
@@ -273,12 +273,12 @@ export function StandingsTable({
         ? {
               message: '',
               description: '',
-              accessibilityLabel: 'Loading standings. Fetching teams, records, and point totals.',
+              'aria-label': 'Loading standings. Fetching teams, records, and point totals.',
           }
         : {
               message: 'No league members yet.',
               description: 'Invite managers to fill the standings table before the draft.',
-              accessibilityLabel: 'No league members yet. Invite managers to fill the standings table before the draft.',
+              'aria-label': 'No league members yet. Invite managers to fill the standings table before the draft.',
           }
 
     const header = <StandingsHeader sortBy={sortBy} sortDir={sortDir} onSort={handleSort} showMaxPf={showMaxPf} showPa={showPa} narrow={narrow} />
@@ -304,7 +304,7 @@ export function StandingsTable({
                             item={item}
                             index={index}
                             isMe={item.memberId === myMemberId}
-                            onPress={() => onSelectTeam(item.memberId, item.teamName)}
+                            onClick={() => onSelectTeam(item.memberId, item.teamName)}
                             showMaxPf={showMaxPf}
                             showPa={showPa}
                             showTies={showTies}
@@ -315,7 +315,7 @@ export function StandingsTable({
             ))}
         </div>
     ) : (
-        <StatusEmptyState nativeID={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
+        <StatusEmptyState id={STANDINGS_LIST_ID} loading={loading} {...emptyState} />
     )
 
     return (

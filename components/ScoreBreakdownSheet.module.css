@@ -3,7 +3,7 @@
 .headRight { composes: head; align-items: flex-end; }
 .oneLine { composes: oneLine from './ui/base.module.css'; }
 
-/* React Native's numberOfLines={1} ellipsizeMode="clip"; useFittedText shrinks the name to fit. */
+/* One line, clipped without an ellipsis; useFittedText shrinks the name to fit. */
 .name { composes: rowTitle from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; max-width: 100%; text-overflow: clip; }
 .status { composes: meta from './ui/text.module.css'; composes: oneLine from './ui/base.module.css'; }
 .total { composes: compactScore from './ui/text.module.css'; color: var(--pancake-text-primary); margin-top: var(--pancake-space-xs); }

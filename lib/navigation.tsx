@@ -155,28 +155,28 @@ type LinkProps = {
     replace?: boolean
     dismissTo?: boolean
     asChild?: boolean
-    onPress?: (event: PressEvent) => void
+    onClick?: (event: PressEvent) => void
     style?: CSSProperties
     children?: ReactNode
 }
 
-export function Link({ href, replace, dismissTo, asChild, onPress, style, children }: LinkProps) {
+export function Link({ href, replace, dismissTo, asChild, onClick, style, children }: LinkProps) {
     const router = useRouter()
     const target = resolveHref(href)
     const handlePress = useCallback((event: PressEvent) => {
-        onPress?.(event)
+        onClick?.(event)
         const press = event?.nativeEvent ?? event
         if (event?.defaultPrevented || press?.defaultPrevented || isModifiedPress(event)) return
         event?.preventDefault?.()
         if (dismissTo) router.dismissTo(target)
         else if (replace) router.replace(target)
         else router.push(target)
-    }, [dismissTo, onPress, replace, router, target])
+    }, [dismissTo, onClick, replace, router, target])
 
     if (asChild) {
         const child = Children.only(children)
         if (!isValidElement(child)) return null
-        return cloneElement(child as ReactElement<{ href?: string; onPress?: (event: PressEvent) => void }>, { href: target, onPress: handlePress })
+        return cloneElement(child as ReactElement<{ href?: string; onClick?: (event: PressEvent) => void }>, { href: target, onClick: handlePress })
     }
     return <a href={target} className={linkStyles.link} style={style} onClick={handlePress}>{children}</a>
 }

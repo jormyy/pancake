@@ -29,7 +29,7 @@ vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'ListHeader' }))
 vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({
-    ScreenStatusScrollView: 'ScrollView', ScreenStatusOverlay: 'ScreenStatusOverlay', ScreenStatusProvider: 'ScreenStatusProvider',
+    ScreenStatusScrollView: 'div', ScreenStatusOverlay: 'ScreenStatusOverlay', ScreenStatusProvider: 'ScreenStatusProvider',
 }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ ready, children }: { ready: boolean; children: React.ReactNode }) => ready ? children : null }))
 vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => ({ ...mocks.state, retryCurrentTab: mocks.refresh, handleTabChange: mocks.change }) }))
@@ -114,11 +114,11 @@ describe('League History', () => {
     it('lists newest seasons first, opens final standings, and returns to all seasons', async () => {
         await act(async () => { screen = create(React.createElement(LeagueHistory, { seasons, trades: [], tradeCounts: [], tradeSeasons: []})) })
         const cards = screen!.root.findAllByType(host('Card'))
-        expect(cards.map(card => card.props.accessibilityLabel)).toEqual([
+        expect(cards.map(card => card.props['aria-label'])).toEqual([
             'Open 2025–26 season, champion Champion 2026',
             'Open 2024–25 season, champion Champion 2025',
         ])
-        await act(async () => cards[0].props.onPress())
+        await act(async () => cards[0].props.onClick())
         expect(text()).toContain('Final standings')
         expect(text()).toContain('8-1-1')
         expect(text()).toContain('9-1')
@@ -133,13 +133,13 @@ describe('League History', () => {
             'Place 1, Champion 2026, Champion, record 8-1-1, 2346 points for, 2222 points against',
             'Place 2, Runner-up team, Runner-up, record 9-1-0, 2222 points for, 2346 points against',
         ])
-        await act(async () => screen!.root.findByType(host('Button')).props.onPress())
+        await act(async () => screen!.root.findByType(host('Button')).props.onClick())
         expect(screen!.root.findAllByType(host('Card'))).toHaveLength(2)
     })
 
     it('keeps the selected season on refreshed data', async () => {
         await act(async () => { screen = create(React.createElement(LeagueHistory, { seasons, trades: [], tradeCounts: [], tradeSeasons: []})) })
-        await act(async () => screen!.root.findAllByType(host('Card'))[0].props.onPress())
+        await act(async () => screen!.root.findAllByType(host('Card'))[0].props.onClick())
         await act(async () => { screen!.update(React.createElement(LeagueHistory, { seasons: [...seasons], trades: [], tradeCounts: [], tradeSeasons: []})) })
         expect(text()).toContain('Final standings')
     })
@@ -151,7 +151,7 @@ describe('League History', () => {
         expect(view.props.value).toBe('winners')
         expect(screen!.root.findByProps({ id: 'history-view-panel' }).props['aria-label']).toBe('Winners')
         expect(text()).toContain('Completed Pancake seasons')
-        expect(screen!.root.findAllByType(host('Card')).map(card => card.props.accessibilityLabel)).toEqual([
+        expect(screen!.root.findAllByType(host('Card')).map(card => card.props['aria-label'])).toEqual([
             'Open 2025–26 season, champion Champion 2026',
             'Open 2024–25 season, champion Champion 2025',
         ])
@@ -170,11 +170,11 @@ describe('League History', () => {
         const headerText = (value: string) => textHosts(screen!.root).find(node => node.props.children === value)
         expect(linesOf(headerText('2025–26')!)).toBeUndefined()
         expect(linesOf(headerText('All seasons')!)).toBeUndefined()
-        const season = screen!.root.findByProps({ accessibilityLabel: 'Trade season' })
+        const season = screen!.root.findByProps({ 'aria-label': 'Trade season' })
         expect(season.props.value).toBe('2026')
         expect(season.props.options).toEqual([
-            { value: '2026', label: '2025–26', accessibilityLabel: '2025–26, in progress' },
-            { value: '2025', label: '2024–25', accessibilityLabel: '2024–25' },
+            { value: '2026', label: '2025–26', 'aria-label': '2025–26, in progress' },
+            { value: '2025', label: '2024–25', 'aria-label': '2024–25' },
         ])
         expect(managerCells()).toEqual([
             ['Champion team', '1', '2'],
@@ -195,7 +195,7 @@ describe('League History', () => {
     it('changes the season column and trade list with one tap on an earlier season', async () => {
         await act(async () => { screen = create(React.createElement(LeagueHistory, { seasons, trades, tradeCounts, tradeSeasons })) })
         await act(async () => screen!.root.findByType(host('SegmentedControl')).props.onChange('trades'))
-        await act(async () => screen!.root.findByProps({ accessibilityLabel: 'Trade season' }).props.onChange('2025'))
+        await act(async () => screen!.root.findByProps({ 'aria-label': 'Trade season' }).props.onChange('2025'))
         expect(text()).toContain('2024–25')
         expect(text()).not.toContain('In progress')
         expect(managerCells()).toEqual([
@@ -239,7 +239,7 @@ describe('League History', () => {
         ]
         await act(async () => { screen = create(React.createElement(LeagueHistory, { seasons, trades: savedTrades, tradeCounts: savedCounts })) })
         await act(async () => screen!.root.findByType(host('SegmentedControl')).props.onChange('trades'))
-        expect(screen!.root.findAll(node => node.props.accessibilityLabel === 'Trade season')).toHaveLength(0)
+        expect(screen!.root.findAll(node => node.props['aria-label'] === 'Trade season')).toHaveLength(0)
         expect(screen!.root.findByType(host('ListHeader')).findAll(node => node.type === host('span')).map(node => node.children.join(''))).toEqual(['Manager', 'All seasons'])
         expect(managerCells()).toEqual([
             ['Champion team', '3'],
@@ -269,7 +269,7 @@ describe('League History', () => {
                 trades: [], tradeCounts: [{ memberId: 'zero', teamName: 'Zero trades', count: 0 }], tradeSeasons: manyTradeSeasons,
             }))
         })
-        const season = screen!.root.findByProps({ accessibilityLabel: 'Trade season' })
+        const season = screen!.root.findByProps({ 'aria-label': 'Trade season' })
         expect(season.props.scrollable).toBe(true)
         expect(season.props.options).toHaveLength(8)
         expect(season.props.value).toBe('season-0')

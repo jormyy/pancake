@@ -28,7 +28,7 @@ function PlayerRow({
     locks,
     checking,
     onToggle,
-    testID,
+    'data-testid': testId,
 }: {
     player: RosterPlayer
     avgFpts?: number
@@ -38,7 +38,7 @@ function PlayerRow({
     locks: AssetLock[]
     checking: boolean
     onToggle: () => void
-    testID?: string
+    'data-testid'?: string
 }) {
     const p = player.players
     const positions = getEligiblePositions(p)
@@ -56,10 +56,10 @@ function PlayerRow({
                 stats={<span className={cx(styles.playerContext, styles.oneLine)}>{blocked && !selected ? 'Already routed' : statText}</span>} />
             <LockedAssetNotice locks={locks} />
             <AssetSelectionRow locks={locks} className={cx(styles.playerAction, disabled && styles.playerActionDisabled)}
-                onPress={onToggle} disabled={disabled}
-                accessibilityState={{ selected, disabled }} aria-pressed={selected}
+                onClick={onToggle} disabled={disabled}
+                aria-selected={selected} aria-disabled={disabled} aria-pressed={selected}
                 label={`${selected ? 'Remove' : 'Add'} ${p.display_name} ${selected ? 'from' : 'to'} trade`}
-                testID={testID} id={testID}>
+                data-testid={testId} id={testId}>
                 <span className={styles.playerActionText}>{selected ? 'Remove' : 'Add'}</span>
             </AssetSelectionRow>
         </div>
@@ -73,7 +73,7 @@ function PickRow({
     locks,
     checking,
     onToggle,
-    testID,
+    'data-testid': testId,
 }: {
     pick: TradePickItem
     selected: boolean
@@ -81,18 +81,18 @@ function PickRow({
     locks: AssetLock[]
     checking: boolean
     onToggle: () => void
-    testID?: string
+    'data-testid'?: string
 }) {
     const action = selected ? 'Remove' : 'Select'
     return (
         <div className={styles.pickRowFrame}><AssetSelectionRow locks={locks}
             className={cx(styles.playerRow, selected && styles.playerRowSelected)}
-            onPress={onToggle}
+            onClick={onToggle}
             disabled={checking || locks.length > 0 || blocked && !selected}
-            accessibilityState={{ disabled: checking || locks.length > 0 || blocked && !selected }}
+            aria-disabled={checking || locks.length > 0 || blocked && !selected}
             label={`${action} ${pickSpokenLabel(pick)} pick via ${pick.originalTeamName} for trade`}
-            testID={testID}
-            id={testID}
+            data-testid={testId}
+            id={testId}
         >
             <div className={cx(styles.pickCircle, selected && styles.pickCircleSelected)}>
                 <span className={styles.pickCircleText}>{yearShort(pick.seasonYear)}</span>
@@ -168,7 +168,7 @@ export function TradeAssetColumn({
                         selected={selectedPlayerIds.has(rp.players.id)}
                         blocked={blockedPlayerIds?.has(rp.players.id) ?? false}
                         onToggle={() => onTogglePlayer(rp.players.id)}
-                        testID={testIdPrefix ? `${testIdPrefix}-player-${rp.players.id}` : undefined}
+                        data-testid={testIdPrefix ? `${testIdPrefix}-player-${rp.players.id}` : undefined}
                     />
                 ))
             )}
@@ -185,7 +185,7 @@ export function TradeAssetColumn({
                             selected={selectedPickIds.has(pick.pickId)}
                             blocked={blockedPickIds?.has(pick.pickId) ?? false}
                             onToggle={() => onTogglePick(pick.pickId)}
-                            testID={testIdPrefix ? `${testIdPrefix}-pick-${pick.pickId}` : undefined}
+                            data-testid={testIdPrefix ? `${testIdPrefix}-pick-${pick.pickId}` : undefined}
                         />
                     ))}
                 </>

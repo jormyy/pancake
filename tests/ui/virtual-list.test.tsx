@@ -27,21 +27,21 @@ it('renders header, rows with separators between them, and footer, or the empty 
     expect(screen.getByText('Empty')).toBeTruthy()
 })
 
-it('reports scrolls in the FlashList event shape and scrolls to an offset from its ref', () => {
+it('reports scroll metrics and scrolls to an offset from its ref', () => {
     const onScroll = vi.fn()
     const ref = createRef<VirtualListRef>()
-    render(<VirtualList ref={ref} testID="list" data={rows(2)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>} onScroll={onScroll} />)
+    render(<VirtualList ref={ref} data-testid="list" data={rows(2)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>} onScroll={onScroll} />)
     const list = screen.getByTestId('list')
     geometry(list, { scrollTop: 120, scrollHeight: 2000, clientHeight: 800 })
     fireEvent.scroll(list)
-    expect(onScroll.mock.calls[0][0].nativeEvent).toMatchObject({ contentOffset: { y: 120 }, layoutMeasurement: { height: 800 }, contentSize: { height: 2000 } })
+    expect(onScroll.mock.calls[0][0]).toEqual({ offset: 120, viewportHeight: 800, contentHeight: 2000 })
     ref.current!.scrollToOffset({ offset: 40, animated: false })
     expect(list.scrollTop).toBe(40)
 })
 
 it('asks for more once per page when the end comes within the threshold', () => {
     const onEndReached = vi.fn()
-    const view = (count: number) => <VirtualList testID="list" data={rows(count)} keyExtractor={item => item.id}
+    const view = (count: number) => <VirtualList data-testid="list" data={rows(count)} keyExtractor={item => item.id}
         renderItem={({ item }) => <span>{item.label}</span>} onEndReached={onEndReached} onEndReachedThreshold={0.5} />
     const { rerender } = render(view(20))
     const list = screen.getByTestId('list')
@@ -60,9 +60,9 @@ it('asks for more once per page when the end comes within the threshold', () => 
 
 it('passes touches through for pull to refresh', () => {
     const touches: number[] = []
-    const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.nativeEvent.touches[0].pageY) })
+    const onTouchStart = vi.fn((event: React.TouchEvent) => { touches.push(event.touches[0].pageY) })
     const onTouchEnd = vi.fn()
-    render(<VirtualList testID="list" data={rows(1)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
+    render(<VirtualList data-testid="list" data={rows(1)} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
         onTouchStart={onTouchStart} onTouchEnd={onTouchEnd} />)
     const list = screen.getByTestId('list')
     fireEvent.touchStart(list, { touches: [{ pageX: 10, pageY: 20 }] })
@@ -73,12 +73,12 @@ it('passes touches through for pull to refresh', () => {
 
 it('lays out columns with full-row items and keeps separators inside their cells, none on the last row', () => {
     const items = [{ id: 'head', label: 'Header', wide: true }, ...rows(5).map(row => ({ ...row, wide: false }))]
-    render(<VirtualList testID="list" data={items} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
+    render(<VirtualList data-testid="list" data={items} keyExtractor={item => item.id} renderItem={({ item }) => <span>{item.label}</span>}
         numColumns={3} fullSpan={item => item.wide} ItemSeparatorComponent={Separator} />)
     const grid = screen.getByTestId('list').firstElementChild!.firstElementChild as HTMLElement
     expect(grid.style.gridTemplateColumns).toBe('repeat(2, calc(100% / 3)) minmax(0, 1fr)')
     const cells = [...grid.children] as HTMLElement[]
     expect(cells.map(cell => cell.style.gridColumn)).toEqual(['1 / -1', '', '', '', '', ''])
-    // FlashList draws no separator under any cell of the last row.
+    // No separator under any cell of the last row.
     expect(cells.map(cell => cell.querySelectorAll('[data-testid="separator"]').length)).toEqual([1, 1, 1, 1, 0, 0])
 })

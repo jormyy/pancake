@@ -22,13 +22,13 @@ import { sessionGeneration, sessionOwner } from '@/lib/session-cache-registry'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { DEFAULT_THEME, readThemePreference, setThemePreference, type ThemePreference } from '@/lib/theme-preference'
 
-// The scroller fills its frame from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills its frame from a zero basis.
 const FILL = { flex: 1 }
 
-const THEME_OPTIONS: { label: string; value: ThemePreference; accessibilityLabel?: string }[] = [
+const THEME_OPTIONS: { label: string; value: ThemePreference; 'aria-label'?: string }[] = [
     { label: 'Light', value: 'light' },
     { label: 'Dark', value: 'dark' },
-    { label: 'Auto', value: 'system', accessibilityLabel: 'Match device' },
+    { label: 'Auto', value: 'system', 'aria-label': 'Match device' },
 ]
 
 export default function ProfileScreen() {
@@ -196,11 +196,11 @@ export default function ProfileScreen() {
                 onBack={goBack}
                 actions={editing ? (
                     <>
-                        <Button title="Cancel" variant="ghost" size="sm" onPress={handleCancel} />
-                        <Button title="Save" size="sm" onPress={handleSave} loading={saving} />
+                        <Button title="Cancel" variant="ghost" size="sm" onClick={handleCancel} />
+                        <Button title="Save" size="sm" onClick={handleSave} loading={saving} />
                     </>
                 ) : (
-                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving} onPress={() => {
+                    <Button title="Edit" variant="outline" size="sm" icon="edit" disabled={!profileLoaded || !user || saving} onClick={() => {
                         setDisplayName(profile?.display_name ?? '')
                         setTeamName(current?.team_name ?? '')
                         setEditing(true)
@@ -252,8 +252,8 @@ export default function ProfileScreen() {
                                 <TextField
                                     className={styles.input}
                                     value={displayName}
-                                    onChangeText={setDisplayName}
-                                    accessibilityLabel="Display name"
+                                    onChange={setDisplayName}
+                                    aria-label="Display name"
                                 />
                             )}
                         />
@@ -272,11 +272,11 @@ export default function ProfileScreen() {
                                     className={styles.input}
                                     value={teamName}
                                     maxLength={40}
-                                    onChangeText={setTeamName}
-                                    onSubmitEditing={handleSave}
+                                    onChange={setTeamName}
+                                    onSubmit={handleSave}
                                     placeholder="Your team name"
-                                    placeholderTextColor={colors.inputPlaceholder}
-                                    accessibilityLabel="Team name"
+                                    placeholderColor={colors.inputPlaceholder}
+                                    aria-label="Team name"
                                 />
                             ) : undefined}
                         />
@@ -284,7 +284,7 @@ export default function ProfileScreen() {
                 ) : null}
 
                 <SettingsGroup title="Notifications">
-                    <SettingsRow label="Notification settings" onPress={() => router.push('/(modals)/notification-settings')} />
+                    <SettingsRow label="Notification settings" onClick={() => router.push('/(modals)/notification-settings')} />
                 </SettingsGroup>
 
                 <SettingsGroup title="Appearance">
@@ -293,19 +293,19 @@ export default function ProfileScreen() {
                             options={THEME_OPTIONS}
                             value={theme}
                             onChange={changeTheme}
-                            accessibilityLabel="Theme"
+                            aria-label="Theme"
                         />
                     </div>
                 </SettingsGroup>
 
                 <SettingsGroup title="Leagues">
-                    <SettingsRow label="Create a league" onPress={() => router.push('/(modals)/create-league')} />
-                    <SettingsRow label="Join a league" onPress={() => router.push('/(modals)/join-league')} />
+                    <SettingsRow label="Create a league" onClick={() => router.push('/(modals)/create-league')} />
+                    <SettingsRow label="Join a league" onClick={() => router.push('/(modals)/join-league')} />
                 </SettingsGroup>
 
                 <SettingsGroup>
-                    <SettingsRow label="Change password" onPress={() => router.push('/(modals)/change-password')} />
-                    <SettingsRow label="Sign out" tone="danger" chevron={false} onPress={handleSignOut} />
+                    <SettingsRow label="Change password" onClick={() => router.push('/(modals)/change-password')} />
+                    <SettingsRow label="Sign out" tone="danger" chevron={false} onClick={handleSignOut} />
                 </SettingsGroup>
             </ScrollArea>
             </div>

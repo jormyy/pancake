@@ -12,14 +12,14 @@ export function Sheet({
     visible,
     suspended = false,
     title,
-    accessibilityLabel,
+    'aria-label': ariaLabel,
     onClose,
     children,
 }: {
     visible: boolean
     suspended?: boolean
     title?: string
-    accessibilityLabel?: string
+    'aria-label'?: string
     onClose: () => void
     children: ReactNode
 }) {
@@ -64,7 +64,7 @@ export function Sheet({
     }, [shown])
 
     return (
-        <ModalLayer visible={shown} onRequestClose={onClose} {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': accessibilityLabel })}>
+        <ModalLayer visible={shown} onRequestClose={onClose} {...(title ? { 'aria-labelledby': titleId } : { 'aria-label': ariaLabel })}>
             <div className={cx(styles.scrim, bottomSheet ? styles.scrimBottom : styles.scrimCenter)}>
                 <button type="button" className={styles.backdrop} onClick={onClose} aria-label="Close" />
                 <div

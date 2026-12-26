@@ -35,10 +35,10 @@ export function NotificationSettings({ preferences, disabled, onChange }: {
         <div className={styles.content}>
             <SettingsGroup>
                 <SettingsRow label="All notifications" role="switch" checked={master} disabled={disabled}
-                    onPress={() => onChange(current => ({ ...current, masterEnabled: current.masterEnabled === false }))}
+                    onClick={() => onChange(current => ({ ...current, masterEnabled: current.masterEnabled === false }))}
                     accessory={<SettingsToggle on={master} />} />
                 <SettingsRow label={anyExpanded ? 'Collapse all' : 'Expand all'} disabled={disabled}
-                    onPress={() => setExpanded(Object.fromEntries(Object.keys(notificationCategories).map(key => [key, !anyExpanded])))} />
+                    onClick={() => setExpanded(Object.fromEntries(Object.keys(notificationCategories).map(key => [key, !anyExpanded])))} />
             </SettingsGroup>
             {(Object.keys(notificationCategories) as NotificationCategory[]).map(category => (
                 <div key={category} className={styles.card}>

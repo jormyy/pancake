@@ -2,6 +2,7 @@ import { createContext, forwardRef, useCallback, useContext, useLayoutEffect, us
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, layout, spacing } from '@/constants/tokens'
 import { ScrollArea } from '@/components/ui/ScrollArea'
+import { scrollMetrics, type ScrollMetrics } from '@/components/ui/VirtualList'
 import styles from './ScreenStatusOverlay.module.css'
 
 type StatusValue = { inset: number, bottom: number, setVisible: (visible: boolean) => void, setHeight: (height: number) => void }
@@ -25,7 +26,7 @@ export function ScreenStatusOverlay({ children }: { children?: ReactNode }) {
         setVisible(visible)
         return () => setVisible(false)
     }, [visible, setVisible])
-    // The notice's height reserves room at the bottom of the screen's scroller, as its onLayout did.
+    // The notice's height reserves room at the bottom of the screen's scroller.
     useLayoutEffect(() => {
         const node = notice.current
         if (!visible || !node) return
@@ -43,9 +44,6 @@ export function ScreenStatusOverlay({ children }: { children?: ReactNode }) {
     )
 }
 
-/** A React Native or VirtualList scroll event. */
-type StatusScrollEvent = { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }
-
 export function useScreenStatusScroll() {
     const { inset } = useContext(StatusContext)
     const [paddingBottom, setPaddingBottom] = useState(inset)
@@ -57,9 +55,8 @@ export function useScreenStatusScroll() {
     useLayoutEffect(() => {
         setPaddingBottom(previous => inset >= previous || canReduce(previous, inset) ? inset : previous)
     }, [inset, canReduce])
-    const onScroll = useCallback((event: StatusScrollEvent) => {
-        const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent
-        metrics.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }
+    const onScroll = useCallback(({ offset, contentHeight, viewportHeight }: ScrollMetrics) => {
+        metrics.current = { offset, content: contentHeight, viewport: viewportHeight }
         setPaddingBottom(previous => inset < previous && canReduce(previous, inset) ? inset : previous)
     }, [inset, canReduce])
     const contentStyle = useCallback((style?: CSSProperties): CSSProperties | undefined => {
@@ -74,21 +71,16 @@ type ScrollViewProps = {
     children?: ReactNode
     style?: CSSProperties
     contentContainerStyle?: CSSProperties
-    onScroll?: (event: StatusScrollEvent) => void
-    testID?: string
+    onScroll?: (metrics: ScrollMetrics) => void
+    'data-testid'?: string
 }
 
-/** A screen's vertical scroller that leaves room for the status notice, in react-native-web's ScrollView box. */
-export const ScreenStatusScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function ScreenStatusScrollView({ children, style, contentContainerStyle, onScroll, testID }, ref) {
+/** A screen's vertical scroller that leaves room for the status notice. */
+export const ScreenStatusScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function ScreenStatusScrollView({ children, style, contentContainerStyle, onScroll, 'data-testid': testId }, ref) {
     const status = useScreenStatusScroll()
     return (
-        <ScrollArea ref={ref} style={style} contentStyle={status.contentStyle(contentContainerStyle)} testID={testID} onScroll={event => {
-            const node = event.currentTarget
-            const scroll = { nativeEvent: {
-                contentOffset: { x: node.scrollLeft, y: node.scrollTop },
-                contentSize: { width: node.scrollWidth, height: node.scrollHeight },
-                layoutMeasurement: { width: node.clientWidth, height: node.clientHeight },
-            } }
+        <ScrollArea ref={ref} style={style} contentStyle={status.contentStyle(contentContainerStyle)} data-testid={testId} onScroll={event => {
+            const scroll = scrollMetrics(event.currentTarget)
             status.onScroll(scroll)
             onScroll?.(scroll)
         }}>{children}</ScrollArea>

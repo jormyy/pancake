@@ -83,7 +83,7 @@
     border-radius: var(--pancake-radius-md);
 }
 
-/* react-native-web's vertical ScrollView, with the sheet's own sizing. */
+/* The sheet's vertical scroller, with its own sizing. */
 .body {
     composes: view from './base.module.css';
     flex-grow: 0;

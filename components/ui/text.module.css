@@ -1,5 +1,5 @@
 /*
- * The textStyles tokens as composable classes, each a react-native-web Text:
+ * The textStyles tokens as composable text classes:
  * `composes: meta from '../ui/text.module.css';`
  */
 /*

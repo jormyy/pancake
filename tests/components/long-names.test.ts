@@ -17,7 +17,7 @@ vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'Americ
 vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
 vi.mock('@/lib/projections', () => ({ formatProjectionGame: () => null }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16, usableWidth: 343 }) }))
-vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
+vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
 
 const TEAM = 'Every kingdom needs its Castle and moat!'
@@ -30,7 +30,7 @@ afterEach(async () => {
 })
 
 const textNode = (root: ReactTestInstance, text: string) =>
-    root.findAll(node => (node.type === ('Text' as React.ElementType) || node.type === ('span' as React.ElementType)) && React.Children.toArray(node.props.children).join('') === text)[0]
+    root.findAll(node => node.type === ('span' as React.ElementType) && React.Children.toArray(node.props.children).join('') === text)[0]
 
 async function render(element: React.ReactElement) {
     await act(async () => { screen = create(element) })
@@ -74,12 +74,12 @@ it('keeps a standings team name on one line and its scores whole', async () => {
 it('keeps a player search name on one line beside a fixed Add button', async () => {
     const root = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ display_name: PLAYER }), currentMemberId: 'me', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false,
-        animate: false, onAdd: vi.fn(), onPress: vi.fn(),
+        animate: false, onAdd: vi.fn(), onClick: vi.fn(),
     }))
     const name = findByTestId(root, 'player-name-line')
     expect(name.props.children).toBe(PLAYER)
     expect(isOneLine(name)).toBe(true)
-    const add = root.findAllByProps({ accessibilityLabel: `Claim ${PLAYER}` })[0]
+    const add = root.findAllByProps({ 'aria-label': `Claim ${PLAYER}` })[0]
     // PlayerSearchItem.module.css keeps the action column from shrinking.
     expect(String(hostParent(add)!.props.className).split(' ')).toContain('actionCol')
 })

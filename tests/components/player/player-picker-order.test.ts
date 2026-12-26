@@ -20,7 +20,7 @@ it('keeps drop and IR choices in the same order when roster rows arrive in anoth
     const adams = make('a', 'Adams'), baker = make('b', 'Baker')
     const roster = [baker, adams]
     const props = { visible: true, title: 'Add a player', roster, irMoveCandidates: roster, dropping: null, onDrop: vi.fn(), onMoveToIR: vi.fn(), onCancel: vi.fn() }
-    const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props.accessibilityLabel)
+    const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
     const expected = ['Move Adams to IR and add player', 'Move Baker to IR and add player', 'Drop Adams', 'Drop Baker']
     await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
     expect(labels()).toEqual(expected)
@@ -36,7 +36,7 @@ it('separates drop choices into Roster, IR and Taxi and hides empty sections', a
     const roster = [make('t', 'Taxi Tim', { is_on_taxi: true }), make('i', 'Injured Ian', { is_on_ir: true }), make('a', 'Active Amy', {})]
     const props = { visible: true, title: 'Add a player', roster, dropping: null, onDrop: vi.fn(), onCancel: vi.fn() }
     const sections = () => headingHosts(screen.root).map(node => node.props.children)
-    const drops = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props.accessibilityLabel)
+    const drops = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
     await act(async () => { screen = create(React.createElement(DropPlayerPickerModal, props)) })
     expect(sections()).toEqual(['Roster', 'IR', 'Taxi'])
     expect(drops()).toEqual(['Drop Active Amy', 'Drop Injured Ian', 'Drop Taxi Tim'])

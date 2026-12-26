@@ -23,7 +23,7 @@ vi.mock('@/components/ui/VirtualList', async () => {
     }
 })
 vi.mock('@/components/ui', () => ({
-    Button: () => null, Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
+    Button: () => null, Card: 'div', ErrorBanner: () => null, Input: 'input',
     SegmentedControl: () => null, FilterSelect: 'FilterSelect',
 }))
 vi.mock('@/components/ui/SectionBand', () => ({ SectionBand: () => null }))

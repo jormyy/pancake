@@ -164,14 +164,14 @@ export default function RookieDraftRoomScreen() {
                         <span className={styles.bold}>{rosterOverflow?.newPlayerName}</span>
                         {' '}but your active roster is over capacity. Drop a player before setting lineups or adding players.
                     </span>
-                    <Button variant="secondary" title="Back to League" accessibilityLabel="Back to League"
-                        disabled={resolvingOverflow} onPress={() => navigateBackToDraftList()} />
+                    <Button variant="secondary" title="Back to League" aria-label="Back to League"
+                        disabled={resolvingOverflow} onClick={() => navigateBackToDraftList()} />
                     {rosterForDrop.length > 0 && (
                         <>
                             <span className={styles.overflowDropLabel}>Drop a player:</span>
                             <div className={styles.list}>
                                 {rosterForDrop.map((rp) => (
-                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onPress={() => resolveByDrop(rp.id)} />
+                                    <DropChoice key={rp.id} player={rp} disabled={resolvingOverflow || !actionsReady} onClick={() => resolveByDrop(rp.id)} />
                                 ))}
                             </div>
                         </>
@@ -193,12 +193,12 @@ export default function RookieDraftRoomScreen() {
                             Roster settings are loading. Drop choices return once the league limit is known.
                         </span>
                     )}
-                    <Button variant="secondary" title="Back to League" accessibilityLabel="Back to League"
-                        disabled={!!trimmingId} onPress={() => navigateBackToDraftList()} />
+                    <Button variant="secondary" title="Back to League" aria-label="Back to League"
+                        disabled={!!trimmingId} onClick={() => navigateBackToDraftList()} />
                     {trimOverflow ? <span className={styles.overflowDropLabel}>Select a player to drop:</span> : null}
                     <div className={styles.list}>
                         {trimOverflow?.dropList.map((rp) => (
-                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onPress={() => handleTrimDrop(rp.id)} />
+                            <DropChoice key={rp.id} player={rp} disabled={!!trimmingId || !actionsReady} onClick={() => handleTrimDrop(rp.id)} />
                         ))}
                     </div>
                 </div>
@@ -241,8 +241,8 @@ export default function RookieDraftRoomScreen() {
                         role="switch"
                         checked={draftToTaxi}
                         disabled={picking || !actionsReady}
-                        accessibilityLabel="Draft this pick directly into taxi"
-                        onPress={() => setDraftToTaxi(!draftToTaxi)}
+                        aria-label="Draft this pick directly into taxi"
+                        onClick={() => setDraftToTaxi(!draftToTaxi)}
                         accessory={<SettingsToggle on={draftToTaxi} />}
                     />
                 ) : null}
@@ -331,8 +331,8 @@ export default function RookieDraftRoomScreen() {
                     <div className={styles.tabs}>
                         <MotionPressable
                             className={cx(styles.tab, activeTab === 'prospects' && styles.tabActive)}
-                            onPress={() => setActiveTab('prospects')}
-                            accessibilityLabel="Show prospects"
+                            onClick={() => setActiveTab('prospects')}
+                            aria-label="Show prospects"
                         >
                             <span className={cx(styles.tabText, activeTab === 'prospects' && styles.tabTextActive)}>
                                 Prospects
@@ -340,8 +340,8 @@ export default function RookieDraftRoomScreen() {
                         </MotionPressable>
                         <MotionPressable
                             className={cx(styles.tab, activeTab === 'board' && styles.tabActive)}
-                            onPress={() => setActiveTab('board')}
-                            accessibilityLabel="Show pick board"
+                            onClick={() => setActiveTab('board')}
+                            aria-label="Show pick board"
                         >
                             <span className={cx(styles.tabText, activeTab === 'board' && styles.tabTextActive)}>
                                 Pick Board
@@ -355,11 +355,11 @@ export default function RookieDraftRoomScreen() {
                                 <TextField
                                     className={styles.searchInput}
                                     placeholder="Search prospects…"
-                                    placeholderTextColor={colors.inputPlaceholder}
+                                    placeholderColor={colors.inputPlaceholder}
                                     value={query}
-                                    onChangeText={setQuery}
+                                    onChange={setQuery}
                                     autoCorrect={false}
-                                    accessibilityLabel="Search prospects"
+                                    aria-label="Search prospects"
                                 />
                             </div>
 
@@ -421,13 +421,13 @@ export default function RookieDraftRoomScreen() {
 }
 
 
-function DropChoice({ player, disabled, onPress }: { player: RosterPlayer; disabled: boolean; onPress: () => void }) {
+function DropChoice({ player, disabled, onClick }: { player: RosterPlayer; disabled: boolean; onClick: () => void }) {
     const info = player.players
     return (
         <MotionPressable
-            accessibilityLabel={`Drop ${info?.display_name ?? 'Player'}`}
+            aria-label={`Drop ${info?.display_name ?? 'Player'}`}
             className={styles.overflowDropRow}
-            onPress={onPress}
+            onClick={onClick}
             disabled={disabled}
         >
             <PlayerRowContent name={info?.display_name ?? 'Player'} nbaId={info?.nba_id} team={info?.nba_team}
@@ -453,10 +453,10 @@ function ProspectRow({
     return (
         <MotionPressable
             className={styles.resultRow}
-            onPress={!canPick || picking ? undefined : () => onPick(player)}
+            onClick={!canPick || picking ? undefined : () => onPick(player)}
             disabled={!canPick || picking}
-            accessibilityRole={canPick ? 'button' : 'text'}
-            accessibilityLabel={canPick ? `${actionLabel} ${player.display_name}` : player.display_name}
+            role={canPick ? 'button' : 'text'}
+            aria-label={canPick ? `${actionLabel} ${player.display_name}` : player.display_name}
         >
             <PlayerRowContent name={player.display_name} nbaId={player.nba_id} team={player.nba_team}
                 positions={player.position ? [player.position] : []} playerId={player.id} yearsExp={player.years_exp} careerGames={player.career_regular_season_games} injuryStatus={player.injury_status}
@@ -569,7 +569,7 @@ function RookieSelectionSheet({
                         options={options}
                         value={selection.destination}
                         onChange={onDestination}
-                        accessibilityLabel="Where the rookie goes"
+                        aria-label="Where the rookie goes"
                         equalWidth
                     />
                     <span className={styles.overflowBody}>{DESTINATION_COPY[selection.destination]}</span>
@@ -589,10 +589,10 @@ function RookieSelectionSheet({
                                             key={row.id}
                                             role="checkbox"
                                             aria-checked={chosen}
-                                            accessibilityState={{ checked: chosen, disabled: picking }}
-                                            accessibilityLabel={`Drop ${row.players?.display_name ?? 'Player'}`}
+                                            aria-disabled={picking}
+                                            aria-label={`Drop ${row.players?.display_name ?? 'Player'}`}
                                             className={cx(styles.overflowDropRow, chosen && styles.dropRowChosen)}
-                                            onPress={() => onToggleDrop(row.id)}
+                                            onClick={() => onToggleDrop(row.id)}
                                             disabled={picking}
                                         >
                                             <PlayerRowContent name={row.players?.display_name ?? 'Player'} nbaId={row.players?.nba_id} team={row.players?.nba_team}
@@ -621,9 +621,9 @@ function RookieSelectionSheet({
                     {stale ? <span className={styles.pickErrorText}>This pick is no longer yours to make. Cancel and check the board.</span> : null}
                     {selection.error ? <span className={styles.pickErrorText} aria-live="assertive">{selection.error}</span> : null}
                     <div className={styles.sheetActions}>
-                        <Button variant="secondary" title="Cancel" accessibilityLabel="Cancel this pick" disabled={picking} onPress={onCancel} style={SHEET_ACTION} />
-                        <Button title={picking ? 'Drafting…' : 'Confirm pick'} accessibilityLabel={`Confirm drafting ${player.display_name}`}
-                            disabled={!canConfirm} onPress={onConfirm} style={SHEET_ACTION} />
+                        <Button variant="secondary" title="Cancel" aria-label="Cancel this pick" disabled={picking} onClick={onCancel} style={SHEET_ACTION} />
+                        <Button title={picking ? 'Drafting…' : 'Confirm pick'} aria-label={`Confirm drafting ${player.display_name}`}
+                            disabled={!canConfirm} onClick={onConfirm} style={SHEET_ACTION} />
                     </div>
                 </div>
             ) : null}

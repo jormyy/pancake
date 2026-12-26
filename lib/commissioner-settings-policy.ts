@@ -13,7 +13,7 @@ export type CommissionerActionId =
 export type CommissionerAction = {
     id: CommissionerActionId
     label: string
-    onPress: () => void | Promise<void>
+    onClick: () => void | Promise<void>
     intent?: 'primary' | 'danger'
     description?: string
 }

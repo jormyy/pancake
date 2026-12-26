@@ -6,12 +6,11 @@ type Props = {
     children?: ReactNode
     interactive?: boolean
     style?: CSSProperties
-    testID?: string
+    'data-testid'?: string
     role?: string
     'aria-label'?: string
-    accessibilityLabel?: string
 }
 
-export function ListHeader({ children, interactive = false, style, testID, role, accessibilityLabel, 'aria-label': ariaLabel }: Props) {
-    return <div data-testid={testID} role={role} aria-label={ariaLabel ?? accessibilityLabel} className={cx(styles.row, interactive && styles.interactive)} style={style}>{children}</div>
+export function ListHeader({ children, interactive = false, style, 'data-testid': testId, role, 'aria-label': ariaLabel }: Props) {
+    return <div data-testid={testId} role={role} aria-label={ariaLabel} className={cx(styles.row, interactive && styles.interactive)} style={style}>{children}</div>
 }

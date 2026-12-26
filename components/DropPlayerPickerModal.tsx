@@ -43,8 +43,8 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
             <span className={styles.sub}>{onAdd ? 'Choose where to add this player.' : 'Roster full'}</span>
             <RosterHoldWarning conflicts={holdConflicts} onUndoAcceptance={onUndoHold} undoingTradeId={undoingHoldTradeId} notice={holdNotice} />
             {onAdd || onAddToTaxi ? <div className={sheetList.row}>
-                {onAdd ? <Button title="Add" onPress={onAdd} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
-                {onAddToTaxi ? <Button title="Add to taxi" onPress={onAddToTaxi} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
+                {onAdd ? <Button title="Add" onClick={onAdd} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
+                {onAddToTaxi ? <Button title="Add to taxi" onClick={onAddToTaxi} disabled={dropping !== null || holdConflicts.length > 0} /> : null}
             </div> : null}
             {irMoveCandidates.length > 0 && onMoveToIR ? (
                 <div className={sheetList.list}>
@@ -52,9 +52,9 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
                         <div key={rp.id} className={sheetList.row}>
                             <PlayerRowContent locks={readAssetLocks(rp)} name={rp.players.display_name} nbaId={rp.players.nba_id} team={rp.players.nba_team} positions={rp.players.eligible_positions ?? []}
                                 birthdate={rp.players.birthdate} yearsExp={rp.players.years_exp} careerGames={rp.players.career_regular_season_games} injuryStatus={rp.players.injury_status} />
-                            <Button title="Move to IR" size="sm" onPress={() => onMoveToIR(rp)}
+                            <Button title="Move to IR" size="sm" onClick={() => onMoveToIR(rp)}
                                 disabled={dropping !== null} loading={dropping === rp.id}
-                                accessibilityLabel={`Move ${rp.players.display_name} to IR and add player`} />
+                                aria-label={`Move ${rp.players.display_name} to IR and add player`} />
                         </div>
                     ))}
                 </div>
@@ -75,15 +75,15 @@ export function DropPlayerPickerModal({ visible, title, roster, dropping, onDrop
                                 title="Drop"
                                 size="sm"
                                 variant="outline"
-                                onPress={() => onDrop(rp)}
+                                onClick={() => onDrop(rp)}
                                 disabled={dropping !== null || available?.active === false}
                                 loading={dropping === rp.id}
-                                accessibilityLabel={`Drop ${p.display_name}`}
+                                aria-label={`Drop ${p.display_name}`}
                             />
-                            {rosterLocation(rp) === 'taxi' && available?.taxi ? <Button title="Replace in Taxi" size="sm" onPress={() => onDrop(rp,'taxi')}
-                                disabled={dropping !== null} accessibilityLabel={`Drop ${p.display_name} and add to Taxi`} /> : null}
-                            {rosterLocation(rp) === 'ir' && available?.ir ? <Button title="Replace in IR" size="sm" onPress={() => onDrop(rp,'ir')}
-                                disabled={dropping !== null} accessibilityLabel={`Drop ${p.display_name} and add to IR`} /> : null}
+                            {rosterLocation(rp) === 'taxi' && available?.taxi ? <Button title="Replace in Taxi" size="sm" onClick={() => onDrop(rp,'taxi')}
+                                disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to Taxi`} /> : null}
+                            {rosterLocation(rp) === 'ir' && available?.ir ? <Button title="Replace in IR" size="sm" onClick={() => onDrop(rp,'ir')}
+                                disabled={dropping !== null} aria-label={`Drop ${p.display_name} and add to IR`} /> : null}
                         </div>
                     )
                 })}

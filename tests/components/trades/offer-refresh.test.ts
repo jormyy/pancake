@@ -13,8 +13,8 @@ vi.mock('@/lib/roster', () => ({ getRoster: reads.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: reads.preview }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<object>(), acceptTrade: reads.accept }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', ir_slots: 2, taxi_slots: 3 } }) }))
-vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('Modal', props, children) }))
-vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: 'ErrorBanner', PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('View', null, actions) }))
+vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('dialog', props, children) }))
+vi.mock('@/components/ui', () => ({ Button: 'Button', ErrorBanner: 'ErrorBanner', PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
 vi.mock('@/components/trades/TradeRosterPlanEditor', () => ({ TradeRosterPlanEditor: 'TradeRosterPlanEditor' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -86,10 +86,10 @@ it('hides review while stats has focus and restores the chosen plan', async () =
     await act(async () => screen.root.findByType('TradeRosterPlanEditor' as React.ElementType).props.onChange(plan))
     reads.focused = false
     await act(async () => screen.update(render(offer)))
-    expect(screen.root.findByType('Modal' as React.ElementType).props.visible).toBe(false)
+    expect(screen.root.findByType('dialog' as React.ElementType).props.visible).toBe(false)
     reads.focused = true
     await act(async () => screen.update(render(offer)))
-    expect(screen.root.findByType('Modal' as React.ElementType).props.visible).toBe(true)
+    expect(screen.root.findByType('dialog' as React.ElementType).props.visible).toBe(true)
     expect(screen.root.findByType('TradeRosterPlanEditor' as React.ElementType).props.value).toEqual(plan)
 })
 

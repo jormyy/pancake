@@ -100,26 +100,26 @@ export function SettingsPanel({
                                     title={copied ? 'Copied' : 'Copy'}
                                     size="sm"
                                     variant="outline"
-                                    onPress={() => { void handleCopyInviteCode() }}
-                                    accessibilityLabel="Copy invite code"
+                                    onClick={() => { void handleCopyInviteCode() }}
+                                    aria-label="Copy invite code"
                                 />
                             ) : null}
                             <Button
                                 title="Share"
                                 size="sm"
                                 variant="outline"
-                                onPress={onShareInviteCode}
-                                accessibilityLabel={shareInviteAccessibilityLabel}
+                                onClick={onShareInviteCode}
+                                aria-label={shareInviteAccessibilityLabel}
                             />
                         </div>
                     )}
                 />
                 <div className={styles.divider} />
-                <SettingsRow label="Playoff bracket" onPress={onOpenBracket} accessibilityLabel="Open playoff bracket" />
+                <SettingsRow label="Playoff bracket" onClick={onOpenBracket} aria-label="Open playoff bracket" />
                 {isCommissioner ? (
                     <>
                         <div className={styles.divider} />
-                        <SettingsRow label="Commissioner settings" onPress={onOpenCommissionerSettings} accessibilityLabel="Open commissioner settings" />
+                        <SettingsRow label="Commissioner settings" onClick={onOpenCommissionerSettings} aria-label="Open commissioner settings" />
                     </>
                 ) : null}
             </Card>

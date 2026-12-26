@@ -25,7 +25,7 @@ import styles from './team-roster.module.css'
 import { useGoBack } from '@/components/ui/useGoBack'
 import { partitionRoster, rosterLimits } from '@/lib/roster-capacity'
 
-// The scroller fills its frame from a zero basis, as its React Native `flex: 1` did.
+// The scroller fills its frame from a zero basis.
 const FILL = { flex: 1 }
 
 const EMPTY_ROSTER: RosterPlayer[] = []
@@ -170,7 +170,7 @@ export default function TeamRosterScreen() {
                             item={item}
                             avgFpts={avgMap.get(item.players.id)}
                             avgMinutes={avgStatsMap.get(item.players.id)?.avg_minutes_played}
-                            onPress={() => push({ pathname: '/player/[id]', params: { id: item.players.id } })}
+                            onClick={() => push({ pathname: '/player/[id]', params: { id: item.players.id } })}
                         />
                     </div>
                 ))}
@@ -218,8 +218,8 @@ export default function TeamRosterScreen() {
                     <Button
                         title={compact ? 'Trade' : 'Propose trade'}
                         size="sm"
-                        onPress={() => push({ pathname: '/(modals)/propose-trade', params: { recipientMemberId: memberId } })}
-                        accessibilityLabel={`Propose trade with ${teamName ?? 'this team'}`}
+                        onClick={() => push({ pathname: '/(modals)/propose-trade', params: { recipientMemberId: memberId } })}
+                        aria-label={`Propose trade with ${teamName ?? 'this team'}`}
                     />
                 ) : null}
             />

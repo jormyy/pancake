@@ -101,13 +101,13 @@ export function useCommissionerAdminActions({
             { force, leagueId: league.id },
         ) : undefined
         const scheduleActions: CommissionerAction[] = [
-            { id: 'generate-schedule', label: 'Generate Season Schedule', onPress: () => generateSchedule(false) },
+            { id: 'generate-schedule', label: 'Generate Season Schedule', onClick: () => generateSchedule(false) },
             ...(scheduleStart && scheduleStart > todayLeague(league?.timezone) ? [{
                 id: 'reset-schedule' as const,
                 label: 'Reset & Regenerate Schedule',
                 intent: 'danger' as const,
                 description: 'Rebuilds the season schedule for every current member before the first week starts.',
-                onPress: () => confirmAction(
+                onClick: () => confirmAction(
                     'Reset Schedule',
                     'This rebuilds the schedule for every current member. Continue?',
                     () => generateSchedule(true),
@@ -119,11 +119,11 @@ export function useCommissionerAdminActions({
         const playoffActions: CommissionerAction[] = [
             {
                 id: 'generate-playoffs', label: 'Generate Playoff Bracket',
-                onPress: () => league ? runAdmin('/playoffs/generate', 'Playoff bracket is ready.', 'generate-playoffs', { leagueId: league.id }) : undefined,
+                onClick: () => league ? runAdmin('/playoffs/generate', 'Playoff bracket is ready.', 'generate-playoffs', { leagueId: league.id }) : undefined,
             },
             {
                 id: 'advance-playoffs', label: 'Advance Playoff Round',
-                onPress: () => league ? runAdmin('/playoffs/advance', 'Next playoff round is ready.', 'advance-playoffs', { leagueId: league.id }) : undefined,
+                onClick: () => league ? runAdmin('/playoffs/advance', 'Next playoff round is ready.', 'advance-playoffs', { leagueId: league.id }) : undefined,
                 description: 'Uses completed round results to create the next round. Those results cannot change after advancing.',
             },
         ]
@@ -132,7 +132,7 @@ export function useCommissionerAdminActions({
             label: 'Advance to Next Season',
             intent: 'primary',
             description: 'Closes the current season and rolls all teams into the next league year. The finished season becomes read-only history.',
-            onPress: () => league ? confirmAction(
+            onClick: () => league ? confirmAction(
                 'Advance Season',
                 'This will create a new season, carry rosters forward, and set the league to offseason. Continue?',
                 async () => {

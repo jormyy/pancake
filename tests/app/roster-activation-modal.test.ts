@@ -39,8 +39,8 @@ it.each([1, 2])('promotes Out/IR players into a top Swap with an injured player 
     const bands = screen.root.findAllByType('SectionBand' as React.ElementType).map(b => b.props.label)
     expect(bands).toEqual(['Swap with an injured player', 'Or drop a player'])
     const button = screen.root.findByProps({ title: 'Swap to IR' })
-    expect(button.props.accessibilityLabel).toBe('Move Active to IR')
-    await act(async () => button.props.onPress())
+    expect(button.props['aria-label']).toBe('Move Active to IR')
+    await act(async () => button.props.onClick())
     expect(onMoveToIR).toHaveBeenCalledExactlyOnceWith('active')
 })
 
@@ -75,11 +75,11 @@ it('disables both Swap to IR and Drop on asset-locked rows', async () => {
         myLineup: { starters: [], bench: [lockedInjured, healthyPlayer], ir: [player], taxi: [] },
         saving: false, irSlots: 1, rosterSize: 2, onMoveToIR: vi.fn(), onDrop: vi.fn(), onCancel: vi.fn(),
     })) })
-    const swapBtn = screen.root.findByProps({ accessibilityLabel: 'Move Active to IR' })
+    const swapBtn = screen.root.findByProps({ 'aria-label': 'Move Active to IR' })
     expect(swapBtn.props.disabled).toBe(true)
-    expect(swapBtn.props.accessibilityHint).toContain('pending trade')
-    const dropLockedBtn = screen.root.findByProps({ accessibilityLabel: 'Drop Active' })
+    expect(swapBtn.props['aria-description']).toContain('pending trade')
+    const dropLockedBtn = screen.root.findByProps({ 'aria-label': 'Drop Active' })
     expect(dropLockedBtn.props.disabled).toBe(true)
-    const dropOpenBtn = screen.root.findByProps({ accessibilityLabel: 'Drop Healthy' })
+    const dropOpenBtn = screen.root.findByProps({ 'aria-label': 'Drop Healthy' })
     expect(dropOpenBtn.props.disabled).toBe(false)
 })

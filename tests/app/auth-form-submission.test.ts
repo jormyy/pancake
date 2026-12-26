@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({ signIn: vi.fn(), signUp: vi.fn(), changePasswo
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Link: 'Link', Stack: { Screen: () => null } }))
 vi.mock('@/components/ui', () => ({ Input: 'Input', Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/ui/ModalScreen', () => ({
-    ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('View', null, actions, children),
+    ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('div', null, actions, children),
 }))
 vi.mock('@/components/auth/AuthScaffold', () => ({ AuthScaffold: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => mocks.back }))
@@ -39,9 +39,9 @@ describe('auth form submission', () => {
     afterEach(async () => { await act(async () => screen?.unmount()); screen = null; vi.unstubAllGlobals() })
 
     const fill = async (label: string, value: string) => {
-        await act(async () => screen!.root.findAllByType('Input' as never).find((node) => node.props.label === label)!.props.onChangeText(value))
+        await act(async () => screen!.root.findAllByType('Input' as never).find((node) => node.props.label === label)!.props.onChange(value))
     }
-    const submit = () => screen!.root.findAllByType('Input' as never).find((node) => node.props.onSubmitEditing)!.props.onSubmitEditing() as Promise<void>
+    const submit = () => screen!.root.findAllByType('Input' as never).find((node) => node.props.onSubmit)!.props.onSubmit() as Promise<void>
     const button = () => screen!.root.findByType('Button' as never)
 
     it.each(forms)('admits one $name request across keyboard and button submissions', async ({ Screen, request, values }) => {
@@ -50,7 +50,7 @@ describe('auth form submission', () => {
         await act(async () => { screen = create(React.createElement(Screen)) })
         for (const [label, value] of Object.entries(values)) await fill(label, value)
         let first!: Promise<void>
-        await act(async () => { first = submit(); void button().props.onPress() })
+        await act(async () => { first = submit(); void button().props.onClick() })
         expect(button().props.loading).toBe(true)
         expect(isPwaUpdateHeld()).toBe(true)
         await act(async () => { void submit() })

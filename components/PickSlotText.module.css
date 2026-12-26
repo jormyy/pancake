@@ -1,4 +1,4 @@
-/* Nested in a label, so it inherits the label's font like a nested React Native Text. */
+/* Nested in a label, so it inherits the label's font. */
 .slot {
     color: var(--pancake-text-muted);
     font-weight: var(--pancake-weight-regular);

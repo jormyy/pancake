@@ -11,7 +11,7 @@ const content = () => screen.getByTestId('scroller').firstElementChild as HTMLEl
 
 it('reserves room under a scroller while a notice shows and lets the pointer through while none does', () => {
     const view = (notice?: string) => <ScreenStatusProvider>
-        <ScreenStatusScrollView testID="scroller" contentContainerStyle={{ paddingBottom: spacing.md }}><span>Rows</span></ScreenStatusScrollView>
+        <ScreenStatusScrollView data-testid="scroller" contentContainerStyle={{ paddingBottom: spacing.md }}><span>Rows</span></ScreenStatusScrollView>
         <ScreenStatusOverlay>{notice}</ScreenStatusOverlay>
     </ScreenStatusProvider>
     const { rerender } = render(view())
@@ -26,13 +26,13 @@ it('reserves room under a scroller while a notice shows and lets the pointer thr
     expect(content().style.paddingBottom).toBe(`${spacing.md + layout.shell.statusNoticeBottom.compact + spacing.sm}px`)
 })
 
-it('reports scrolls in the React Native event shape', () => {
+it('reports scroll metrics', () => {
     const onScroll = vi.fn()
-    render(<ScreenStatusProvider><ScreenStatusScrollView testID="scroller" onScroll={onScroll}><span>Rows</span></ScreenStatusScrollView></ScreenStatusProvider>)
+    render(<ScreenStatusProvider><ScreenStatusScrollView data-testid="scroller" onScroll={onScroll}><span>Rows</span></ScreenStatusScrollView></ScreenStatusProvider>)
     const scroller = screen.getByTestId('scroller')
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1600 })
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 700 })
     scroller.scrollTop = 250
     fireEvent.scroll(scroller)
-    expect(onScroll.mock.calls[0][0].nativeEvent).toMatchObject({ contentOffset: { y: 250 }, contentSize: { height: 1600 }, layoutMeasurement: { height: 700 } })
+    expect(onScroll.mock.calls[0][0]).toEqual({ offset: 250, contentHeight: 1600, viewportHeight: 700 })
 })

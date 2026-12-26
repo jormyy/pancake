@@ -80,13 +80,13 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => screen!.root.find(node => node.props.accessibilityLabel === label || typeof node.type === 'string' && labelOf(node) === label)
+    const control = (label: string) => screen!.root.find(node => node.props['aria-label'] === label || typeof node.type === 'string' && labelOf(node) === label)
     const rendered = () => JSON.stringify(screen!.toJSON())
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {
         await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
-            control('FAAB bid amount').props.onChangeText('37')
+            control('FAAB bid amount').props.onChange('37')
             press(control('Select Drop candidate to drop'))
         })
         state.member = { ...state.member }
@@ -105,7 +105,7 @@ describe('mounted route resource ownership', () => {
     it('keeps the unsent waiver form through one offline resume read', async () => {
         await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
-            control('FAAB bid amount').props.onChangeText('37')
+            control('FAAB bid amount').props.onChange('37')
             press(control('Select Drop candidate to drop'))
             state.online = false
             window.dispatchEvent(new Event('offline'))

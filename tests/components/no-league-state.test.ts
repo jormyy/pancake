@@ -38,7 +38,7 @@ it('shows a retry only after league access fails', async () => {
     expect(screen.root.findAllByProps({ children: 'League access is unavailable' })).toHaveLength(1)
     const button = screen.root.findByProps({ title: 'Retry league access' })
     expect(button.props.disabled).toBe(false)
-    await act(async () => button.props.onPress())
+    await act(async () => button.props.onClick())
     expect(state.refresh).toHaveBeenCalledOnce()
 })
 
@@ -48,7 +48,7 @@ it('offers league creation only after a confirmed empty membership read', async 
     await mount()
     expect(screen.root.findAllByType('LoadingState' as React.ElementType)).toHaveLength(0)
     expect(screen.root.findAllByProps({ children: 'Welcome to Pancake' })).toHaveLength(1)
-    await act(async () => screen.root.findByProps({ title: 'Create a League' }).props.onPress())
+    await act(async () => screen.root.findByProps({ title: 'Create a League' }).props.onClick())
     expect(state.push).toHaveBeenCalledWith('/(modals)/create-league')
 })
 
