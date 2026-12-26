@@ -30,7 +30,7 @@ import { cancelWaiverClaim, claimEditChangesRosterCapacity, editWaiverClaim, reo
 import { EMPTY_AVG_MAP, EMPTY_STATS_MAP, RosterAverage } from '@/lib/roster-stats'
 import { colors, controlSize, layout, spacing, table, textStyles } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { PageScrollView } from '@/components/ui/PageScrollView'
 import { ScrollArea } from '@/components/ui/ScrollArea'
 import type { VirtualListRef } from '@/components/ui/VirtualList'
@@ -155,7 +155,7 @@ function RosterTablePlayerItem({
 
     return (
         <div className={styles.view}><div className={styles.rosterTableRow}>
-            <MotionPressable
+            <PressButton
                 className={styles.rosterTableOpen}
                 onClick={() => onClick(item)}
                 onLongPress={onLongPress && !locks.length ? () => onLongPress(item) : undefined}
@@ -180,7 +180,7 @@ function RosterTablePlayerItem({
                 <StatCell style={TABLE_STAT} value={stats?.avg_three_pointers_made} />
                 <StatCell style={TABLE_STAT} value={stats?.avg_turnovers} />
                 <StatCell style={TABLE_STAT} value={stats?.games_played} integer />
-            </MotionPressable>
+            </PressButton>
             <div className={styles.rosterTableActions}>
                 {section === 'taxi' ? (
                     <button type="button" className={styles.tableActionButton} onClick={() => onToggleTaxi(item)} disabled={actionDisabled}

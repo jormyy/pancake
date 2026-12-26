@@ -9,7 +9,7 @@ import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
 import { findAllByTestId, findByTestId, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
-vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
+vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', PressButton: 'PressButton', MotionView: 'MotionView' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))

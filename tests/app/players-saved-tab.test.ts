@@ -57,7 +57,7 @@ vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
 vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
 vi.mock('@/components/Motion', () => ({
-    MotionPressable: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
+    PressButton: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('div', props, children),
 }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))

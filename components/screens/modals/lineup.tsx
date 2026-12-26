@@ -40,7 +40,7 @@ import { showAlert } from '@/lib/alert'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { useLocalSearchParams } from '@/lib/navigation'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MotionPressable, MotionView } from '@/components/Motion'
+import { PressButton, MotionView } from '@/components/Motion'
 import { Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { useGoBack } from '@/components/ui/useGoBack'
 
@@ -101,7 +101,7 @@ const StarterRow = memo(function StarterRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><AssetSelectionRow locks={locks} component={MotionPressable}
+        )}><AssetSelectionRow locks={locks} component={PressButton}
             className={styles.slotRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
@@ -164,7 +164,7 @@ const BenchRow = memo(function BenchRow({
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={MotionPressable}
+        )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={PressButton}
             className={styles.benchRow}
             onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
@@ -588,13 +588,13 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                     <span className={styles.emptyText}>{emptyMessage}</span>
                     {lineupError ? <span className={styles.emptySubtext}>{lineupError}</span> : null}
                     {lineupError ? (
-                        <MotionPressable
+                        <PressButton
                             className={styles.retryButton}
                             onClick={() => { if (!snapshotScope) void refreshLeague(); else void load() }}
                             aria-label="Retry lineup load"
                         >
                             <span className={styles.retryButtonText}>Try again</span>
-                        </MotionPressable>
+                        </PressButton>
                     ) : null}
                 </div>
             </LineupFrame>
@@ -634,13 +634,13 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             {lineupError && online ? (
                 <div className={styles.errorBanner}>
                     <span className={styles.errorBannerText}>{lineupError}</span>
-                    <MotionPressable
+                    <PressButton
                         className={styles.errorRetryButton}
                         onClick={() => { void load(selectedDate) }}
                         aria-label="Retry selected lineup day"
                     >
                         <span className={styles.errorRetryButtonText}>Retry</span>
-                    </MotionPressable>
+                    </PressButton>
                 </div>
             ) : null}
 
@@ -710,7 +710,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                         const state = targetState({ kind: 'bench', index })
                         const disabled = readOnly || saving || pinSaving || lineupRefreshing || lineupLoading || state === 'invalid'
                         return (
-                            <MotionPressable
+                            <PressButton
                                 key={`empty-${i}`}
                                 className={cx(styles.benchRow, index > 0 && styles.divider, state === 'valid' && styles.validTargetRow)}
                                 onClick={() => handleTap({ kind: 'bench', index })}
@@ -721,7 +721,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                                 aria-disabled={disabled}
                             >
                                 <span className={styles.benchEmpty}>Empty bench slot</span>
-                            </MotionPressable>
+                            </PressButton>
                         )
                     })}
                 </MotionView>

@@ -2,13 +2,13 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import React from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 
 afterEach(() => { cleanup(); vi.useRealTimers() })
 
 it('presses, keeps its place, and lets the caller style it except for opacity', () => {
     const onClick = vi.fn()
-    render(<MotionPressable onClick={onClick} role="button" aria-label="Add" style={{ paddingInline: 8, opacity: 0.2 }}>Add</MotionPressable>)
+    render(<PressButton onClick={onClick} role="button" aria-label="Add" style={{ paddingInline: 8, opacity: 0.2 }}>Add</PressButton>)
     const control = screen.getByRole('button', { name: 'Add' })
     fireEvent.click(control)
     expect(onClick).toHaveBeenCalledOnce()
@@ -19,7 +19,7 @@ it('presses, keeps its place, and lets the caller style it except for opacity', 
 
 it('dims and ignores presses while disabled', () => {
     const onClick = vi.fn()
-    render(<MotionPressable onClick={onClick} disabled disabledOpacity={0.4} aria-label="Drop">Drop</MotionPressable>)
+    render(<PressButton onClick={onClick} disabled disabledOpacity={0.4} aria-label="Drop">Drop</PressButton>)
     const control = screen.getByRole('button', { name: 'Drop' })
     fireEvent.click(control)
     expect(onClick).not.toHaveBeenCalled()
@@ -30,7 +30,7 @@ it('dims and ignores presses while disabled', () => {
 it('fires a long press after the hold and swallows the click that ends it', () => {
     vi.useFakeTimers()
     const onClick = vi.fn(), onLongPress = vi.fn()
-    render(<MotionPressable onClick={onClick} onLongPress={onLongPress} delayLongPress={400} aria-label="Open player">Row</MotionPressable>)
+    render(<PressButton onClick={onClick} onLongPress={onLongPress} delayLongPress={400} aria-label="Open player">Row</PressButton>)
     const control = screen.getByRole('button', { name: 'Open player' })
     fireEvent.pointerDown(control)
     act(() => { vi.advanceTimersByTime(399) })
@@ -49,7 +49,7 @@ it('fires a long press after the hold and swallows the click that ends it', () =
 })
 
 it('maps the role and accessibility state onto the button', () => {
-    render(<MotionPressable role="checkbox" aria-checked aria-label="Pick" aria-selected={true} aria-description="Adds the pick">Pick</MotionPressable>)
+    render(<PressButton role="checkbox" aria-checked aria-label="Pick" aria-selected={true} aria-description="Adds the pick">Pick</PressButton>)
     const control = screen.getByRole('checkbox', { name: 'Pick' })
     expect(control.getAttribute('aria-checked')).toBe('true')
     expect(control.getAttribute('aria-selected')).toBe('true')

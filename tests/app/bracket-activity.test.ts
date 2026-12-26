@@ -17,7 +17,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => {
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
 vi.mock('@/lib/navigation', () => ({ Redirect: 'Redirect', Stack: { Screen: () => null }, useRouter: () => ({ replace: state.replace, dismissTo: state.dismissTo, push: state.push }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' } }) }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'PressButton' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 vi.mock('@/lib/bracket', () => ({ getPlayoffBracket: state.getBracket }))
 vi.mock('@/lib/format', () => ({ formatAvgPoints: String, formatPoints: String }))
@@ -98,7 +98,7 @@ it('opens the selected playoff matchup from its card', async () => {
     await act(async () => { view = create(React.createElement(BracketScreen)) })
     try {
         const button = view.root.findByProps({ 'aria-label': 'Open Owls versus Foxes' })
-        expect(button.type).toBe('MotionPressable')
+        expect(button.type).toBe('PressButton')
         await act(async () => button.props.onClick())
         expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=semifinal-1')
     } finally {
@@ -114,7 +114,7 @@ it('shows labeled projections inline and switches to actual cards after standing
     expect(view.root.findAllByProps({ children: 'Projected bracket — based on current standings' })).toHaveLength(1)
     expect(view.root.findAllByProps({ children: '4 playoff teams · 0 first-round byes' })).toHaveLength(1)
     expect(view.root.findAllByType('ModalScreen' as React.ElementType)).toHaveLength(0)
-    expect(view.root.findAllByType('MotionPressable' as React.ElementType)).toHaveLength(0)
+    expect(view.root.findAllByType('PressButton' as React.ElementType)).toHaveLength(0)
     state.getBracket.mockResolvedValue({ quarterfinals: [], semifinals: [], final: { id: 'actual', round: 'final', weekNumber: 20, homeId: 'member', homeName: 'Owls', homePoints: 12, awayId: 'other', awayName: 'Foxes', awayPoints: 9, winnerId: null, isFinalized: false }, champion: null })
     await act(async () => view.update(render([...standings])))
     expect(view.root.findAllByProps({ children: 'Projected bracket — based on current standings' })).toHaveLength(0)

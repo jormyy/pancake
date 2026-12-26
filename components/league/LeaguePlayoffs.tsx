@@ -1,5 +1,5 @@
 import { Badge } from '@/components/ui/Badge'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { useDraftActivity } from '@/components/league/draft-room/useDraftActivity'
 import { useRouter } from '@/lib/navigation'
 import { useEffect, useRef, useState } from 'react'
@@ -192,7 +192,7 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
     const played = matchup.homePoints != null && matchup.awayPoints != null
     const label = `Open ${matchup.homeName} versus ${matchup.awayName}`
     return (
-        <MotionPressable
+        <PressButton
             className={styles.matchupRow}
             onClick={() => router.push(`/matchup?matchupId=${matchup.id}`)}
             aria-label={label}
@@ -201,7 +201,7 @@ function ActualMatchupRow({ matchup, myMemberId }: { matchup: BracketMatchup; my
             <span className={styles.versus}>vs</span>
             <span className={cx(styles.awayName, awayWon && styles.won, homeWon && styles.lost, matchup.awayId === myMemberId && !homeWon && !awayWon && styles.me)}>{matchup.awayName}</span>
             {played ? <span className={cx(styles.score, homeWon && styles.scoreWon)}>{`${formatPoints(matchup.homePoints ?? 0)} – ${formatPoints(matchup.awayPoints ?? 0)}`}</span> : null}
-        </MotionPressable>
+        </PressButton>
     )
 }
 

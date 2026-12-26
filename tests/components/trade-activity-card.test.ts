@@ -13,7 +13,7 @@ import { findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))

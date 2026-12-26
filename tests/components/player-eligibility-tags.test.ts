@@ -19,7 +19,7 @@ vi.mock('@/components/trades/PendingTradeRosterPlan', () => ({ PendingTradeRoste
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/Motion', () => ({ MotionView: 'div', MotionPressable: 'button' }))
+vi.mock('@/components/Motion', () => ({ MotionView: 'div', PressButton: 'button' }))
 const jerseyQueries = vi.hoisted(() => ({ read: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ select: () => ({ in: jerseyQueries.read }) }) } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

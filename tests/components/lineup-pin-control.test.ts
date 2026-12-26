@@ -3,7 +3,7 @@ import { act, create } from 'react-test-renderer'
 import { expect, it, vi } from 'vitest'
 import { LineupPinControl } from '@/components/LineupPinControl'
 
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, title, children }: { visible: boolean; title: string; children: React.ReactNode }) => visible ? React.createElement('Sheet', { title }, children) : null }))
 

@@ -10,7 +10,7 @@ vi.mock('@/components/ui/ListHeader', () => ({ ListHeader: 'div' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 12 }) }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'button' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

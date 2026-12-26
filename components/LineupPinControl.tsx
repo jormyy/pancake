@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import MaterialIcons from '@/components/ui/MaterialIcons'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { Sheet } from '@/components/ui/Sheet'
 import { colors, controlSize } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -19,7 +19,7 @@ export function LineupPinControl({ name, pin, disabled, onChange, compact = fals
     const [open, setOpen] = useState(false)
     const current = choices.find(choice => choice.pin === pin) ?? choices[1]
     const radios = (list: boolean) => <div className={list ? styles.list : styles.control} role="radiogroup" aria-label={`Lineup pin for ${name}`}>
-        {choices.map(choice => <MotionPressable key={choice.label}
+        {choices.map(choice => <PressButton key={choice.label}
             className={cx(list ? styles.option : styles.segment, choice.pin === pin && (list ? styles.optionSelected : styles.selected))}
             disabled={disabled} role="radio"
             aria-checked={choice.pin === pin}
@@ -31,17 +31,17 @@ export function LineupPinControl({ name, pin, disabled, onChange, compact = fals
                 if (!disabled && choice.pin !== pin) onChange(choice.pin)
             }}>
             <span className={cx(list ? styles.optionLabel : styles.label, choice.pin === pin && styles.selectedLabel)}>{choice.label}</span>
-        </MotionPressable>)}
+        </PressButton>)}
     </div>
     if (!compact) return radios(false)
     return <>
-        <MotionPressable className={cx(styles.trigger, pin != null && styles.triggerPinned)} disabled={disabled}
+        <PressButton className={cx(styles.trigger, pin != null && styles.triggerPinned)} disabled={disabled}
             role="button" aria-label={`Lineup pin for ${name}: ${current.label}`}
             aria-disabled={disabled} aria-expanded={open}
             onClick={event => { event.stopPropagation(); setOpen(true) }}>
             <span className={cx(styles.label, pin != null && styles.selectedLabel)}>{current.label}</span>
             {disabled ? null : <MaterialIcons name="expand-more" size={controlSize.icon.sm} color={pin != null ? colors.primaryDark : colors.textMuted} aria-hidden />}
-        </MotionPressable>
+        </PressButton>
         <Sheet visible={open} title={`Pin ${name}`} onClose={() => setOpen(false)}>
             {radios(true)}
         </Sheet>

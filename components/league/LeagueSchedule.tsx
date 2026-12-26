@@ -6,7 +6,7 @@ import { EmptyState } from '@/components/EmptyState'
 import { usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { colors, layout, spacing } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
 import tableStyles from '@/components/league/leagueTable.module.css'
@@ -75,7 +75,7 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
                     return (
                         <div key={row.weekNumber} ref={row.isCurrent ? currentRow : undefined} role="listitem" aria-label={label}
                             className={cx(styles.row, row.isCurrent && tableStyles.rowMe)}>
-                            {row.matchupId && onOpenMatchup ? <MotionPressable aria-label={`Open ${label}`} className={styles.action} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</MotionPressable> : content}
+                            {row.matchupId && onOpenMatchup ? <PressButton aria-label={`Open ${label}`} className={styles.action} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</PressButton> : content}
                         </div>
                     )
                 })}

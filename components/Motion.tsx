@@ -38,7 +38,7 @@ export function MotionView({
     return <div className={cx(styles.view, className)} style={style}>{children}</div>
 }
 
-type MotionPressableProps = {
+type PressButtonProps = {
     children: ReactNode
     onClick?: (event: MouseEvent<HTMLButtonElement>) => void
     onLongPress?: () => void
@@ -62,7 +62,7 @@ type MotionPressableProps = {
 }
 
 /** A pressable surface: a native button that dims while pressed and when disabled. */
-export function MotionPressable({
+export function PressButton({
     children,
     onClick,
     onLongPress,
@@ -82,7 +82,7 @@ export function MotionPressable({
     'aria-current': ariaCurrent,
     'data-testid': testId,
     id,
-}: MotionPressableProps) {
+}: PressButtonProps) {
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
     const longPressed = useRef(false)
     useEffect(() => () => { if (timer.current) clearTimeout(timer.current) }, [])

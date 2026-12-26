@@ -14,7 +14,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => {
 })
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' } }) }))
 vi.mock('@/lib/bracket', () => ({ getPlayoffBracket: state.getBracket }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'PressButton' }))
 vi.mock('@/components/ui/Badge', () => ({ Badge: 'Badge' }))
 vi.mock('@/components/ui', () => ({ ErrorBanner: 'ErrorBanner', LoadingState: 'LoadingState', usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
@@ -66,7 +66,7 @@ it('names projected rounds once without matchup week headers or actions', async 
         expect(all.filter(text => text === 'Semifinals')).toHaveLength(1)
         expect(all.filter(text => text === 'Championship')).toHaveLength(1)
         expect(all).toContain('Projected bracket — based on current standings')
-        expect(screen.root.findAllByType('MotionPressable' as React.ElementType)).toHaveLength(0)
+        expect(screen.root.findAllByType('PressButton' as React.ElementType)).toHaveLength(0)
         expect(all).not.toContain('—')
     } finally {
         await act(async () => screen.unmount())

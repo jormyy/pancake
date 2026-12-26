@@ -3,7 +3,7 @@ import { useLeagueTimezone } from '@/hooks/use-league-timezone'
 import { PlayerRowContent } from '@/components/player/PlayerRowContent'
 import { useRef } from 'react'
 
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { TextField } from '@/components/ui/TextField'
 import { textStyles } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
@@ -64,26 +64,26 @@ export function AuctionIdlePanel({
                     autoFocus readOnly={!controller.actionsReady || !controller.realtimeConnected} aria-label="Search player name" />
                 <div className={styles.results}>
                     {controller.searchResults.length > 0 ? controller.searchResults.map(item => (
-                        <MotionPressable key={item.id} className={styles.playerResult}
+                        <PressButton key={item.id} className={styles.playerResult}
                             onClick={() => controller.handleNominate(item.id)} disabled={controller.submittingNom || !controller.actionsReady || !controller.realtimeConnected}
                             aria-label={`Nominate ${item.display_name ?? 'player'}`}>
                             <PlayerRowContent name={item.display_name ?? 'Player'} nbaId={item.nba_id} team={item.nba_team}
                                 positions={item.position ? [item.position] : []} age={item.age} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status}
                                 stats={draftPlayerMeta([item.dynasty_rank != null ? `#${item.dynasty_rank}` : null])} />
                             <span className={styles.nominateLabel}>Nominate</span>
-                        </MotionPressable>
+                        </PressButton>
                     )) : controller.searchError
                         ? <span className={styles.emptySearch}>Search failed. Keep typing or try again.</span>
                         : controller.searchQuery.length > 0 && !controller.searchLoading
                             ? <span className={styles.emptySearch}>No players found</span> : null}
                 </div>
-                <MotionPressable className={styles.cancelButton} onClick={controller.cancelNominating} aria-label="Cancel nomination search">
+                <PressButton className={styles.cancelButton} onClick={controller.cancelNominating} aria-label="Cancel nomination search">
                     <span className={styles.cancelText}>Cancel</span>
-                </MotionPressable>
-            </> : <MotionPressable className={styles.nominateButton} onClick={() => controller.setNominating(true)}
+                </PressButton>
+            </> : <PressButton className={styles.nominateButton} onClick={() => controller.setNominating(true)}
                 disabled={!controller.actionsReady || !controller.realtimeConnected} aria-label="Search and nominate a player">
                 <span className={styles.nominateButtonText}>Search & Nominate a Player</span>
-            </MotionPressable>}
+            </PressButton>}
         </>
     }
 

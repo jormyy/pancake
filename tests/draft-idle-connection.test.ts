@@ -6,7 +6,7 @@ import { textHosts } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'PressButton' }))
 vi.mock('@/lib/draft', () => ({ NOMINATION_ORDER_MODE_LABELS: { user_nominated: "Manager's choice" } }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => undefined }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true

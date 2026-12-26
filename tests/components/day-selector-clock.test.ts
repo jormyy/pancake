@@ -5,7 +5,7 @@ import { DaySelector } from '@/components/DaySelector'
 import { getWeekDays } from '@/lib/lineup/read'
 
 const fixture = vi.hoisted(() => ({ dates: [] as string[] }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'Cell' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'Cell' }))
 vi.mock('@/lib/shared/week', () => ({ getSeasonWeekDates: async () => fixture.dates }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => {
     const result = () => ({ data: fixture.dates.map(date => ({ game_date: date, home_team: 'BOS', away_team: 'NYK' })), error: null })

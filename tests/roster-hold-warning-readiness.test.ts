@@ -17,7 +17,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: mocks.apiPost, apiReadPost: mocks.apiReadPost }))
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirm, showAlert: mocks.alert, showSuccess: vi.fn() }))
 vi.mock('@/components/Motion', () => ({
-    MotionPressable: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
+    PressButton: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('div', props, children),
 }))
 vi.mock('@/components/Avatar', () => ({ Avatar: (props: Record<string, unknown>) => React.createElement('Avatar', props) }))

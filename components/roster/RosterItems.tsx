@@ -24,7 +24,7 @@ import { claimResultDateLabel, scheduledClaimLabel, scheduledClaimRunAt, WaiverC
 import { formatAvgPoints, formatStat } from '@/lib/format'
 import { rosterLocation } from '@/lib/roster-capacity'
 
-import { MotionPressable, MotionView } from '@/components/Motion'
+import { PressButton, MotionView } from '@/components/Motion'
 
 export const ROSTER_SLOT_TAG_WIDTH = controlSize.minTouch
 
@@ -76,8 +76,8 @@ export function RosterPlayerRow({ item, avgFpts, avgMinutes, leading, metadata, 
         <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} metadata={metadata} />
     </>
     return <div className={cx(styles.row, stackedActions && styles.stackedRow)}>
-        {onClick ? <MotionPressable className={styles.rowMain} onClick={onClick} onLongPress={onLongPress}
-            delayLongPress={400} role="button" aria-label={`Open ${player.display_name}`}>{content}</MotionPressable>
+        {onClick ? <PressButton className={styles.rowMain} onClick={onClick} onLongPress={onLongPress}
+            delayLongPress={400} role="button" aria-label={`Open ${player.display_name}`}>{content}</PressButton>
             : <div className={cx(styles.rowMain, stackedActions && styles.fullWidth)}>{content}</div>}
         {actions}
     </div>
@@ -140,7 +140,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                     </div>} />
                 <LockedAssetNotice locks={readAssetLocks(claim)} />
                 {editable ? (
-                    <MotionPressable
+                    <PressButton
                         className={styles.actionButton}
                         onClick={() => onCancel(claim.id)}
                         disabled={disabled}
@@ -148,16 +148,16 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         aria-label={`Cancel claim for ${claim.playerName}`}
                     >
                         <span className={styles.actionButtonText}>Cancel</span>
-                    </MotionPressable>
+                    </PressButton>
                 ) : null}
             </div>
             {dropPlayer ? <button type="button" className={styles.claimDropLink} aria-label={`View ${dropPlayer.name} stats`}
                 onClick={() => openPlayer(dropPlayer)}>
                 <span className={styles.metaOneLine}>Drop <span className={styles.claimDropName}>{dropPlayer.name}</span></span>
             </button> : null}
-            {onTimeline ? <MotionPressable onClick={onTimeline} role="button" aria-label="What happened?" className={styles.actionButton}>
+            {onTimeline ? <PressButton onClick={onTimeline} role="button" aria-label="What happened?" className={styles.actionButton}>
                 <span className={styles.actionButtonText}>What happened?</span>
-            </MotionPressable> : null}
+            </PressButton> : null}
             {editable && taxiEligible && onEditTaxi ? <SwitchRow aria-label={`Place ${claim.playerName} on taxi`} value={claim.toTaxi ?? false} disabled={disabled}
                 onValueChange={value => { if (value !== Boolean(claim.toTaxi)) onEditTaxi(claim, value) }} style={{ gap: spacing.sm }}>
                 <span className={styles.meta}>Place on taxi</span>
@@ -176,7 +176,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                             aria-label={`Bid for ${claim.playerName}`}
                         />
                     ) : null}
-                    <MotionPressable
+                    <PressButton
                         className={styles.miniButton}
                         disabled={disabled}
                         onClick={() => onReorder(claim.id, 'up')}
@@ -184,8 +184,8 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         aria-label={`Move ${claim.playerName} claim up`}
                     >
                         <span className={styles.actionButtonText}>↑</span>
-                    </MotionPressable>
-                    <MotionPressable
+                    </PressButton>
+                    <PressButton
                         className={styles.miniButton}
                         disabled={disabled}
                         onClick={() => onReorder(claim.id, 'down')}
@@ -193,9 +193,9 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                         aria-label={`Move ${claim.playerName} claim down`}
                     >
                         <span className={styles.actionButtonText}>↓</span>
-                    </MotionPressable>
+                    </PressButton>
                     {usesFaab ? (
-                        <MotionPressable
+                        <PressButton
                             className={styles.miniButton}
                         disabled={disabled}
                             onClick={async () => {
@@ -207,7 +207,7 @@ export const RosterClaimItem = memo(function RosterClaimItem({
                             aria-label={`Save bid for ${claim.playerName}`}
                         >
                             <span className={styles.actionButtonText}>Save</span>
-                        </MotionPressable>
+                        </PressButton>
                     ) : null}
                 </div>
             ) : null}
@@ -282,7 +282,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
             onClick={() => onClick(item)} onLongPress={locks.length ? undefined : () => onLongPress(item)} actions={<>
             {(onIr || allowIR && isIREligible(player.injury_status)) ? (
                 <div className={styles.rowActions}>
-                    <MotionPressable
+                    <PressButton
                         className={styles.rosterActionTarget}
                         onClick={() => onToggleIR(item)}
                         disabled={isBusy || locks.length > 0}
@@ -294,7 +294,7 @@ export const RosterPlayerItem = memo(function RosterPlayerItem({
                                 {onIr ? 'Activate' : 'IR'}
                             </span>
                         </div>
-                    </MotionPressable>
+                    </PressButton>
                 </div>
             ) : null}
         </>} /></div>
@@ -315,7 +315,7 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
     const player = item.players
 
     return (
-        <MotionPressable
+        <PressButton
             className={styles.row}
             onClick={onClick}
             role="button"
@@ -324,7 +324,7 @@ export const ReadOnlyRosterPlayerItem = memo(function ReadOnlyRosterPlayerItem({
             <PendingMutationBadge rowId={player.id} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
             <span className={styles.chevron} aria-hidden>›</span>
-        </MotionPressable>
+        </PressButton>
     )
 })
 
@@ -348,7 +348,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
     const locks = readAssetLocks(item)
     return (
         <div className={styles.wrap}><div className={styles.row}>
-            <MotionPressable
+            <PressButton
                 className={styles.rowMain}
                 onClick={() => onClick(item)}
                 role="button"
@@ -357,9 +357,9 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
                 <RosterSlotTag slotType="TX" />
                 <PendingMutationBadge rowId={player.id} />
                 <RosterPlayerContent item={item} avgFpts={avgFpts} avgMinutes={avgMinutes} />
-            </MotionPressable>
+            </PressButton>
 
-            <MotionPressable
+            <PressButton
                 className={styles.rosterActionTarget}
                 onClick={() => onToggleTaxi(item)}
                 disabled={taxiingId === item.id || locks.length > 0}
@@ -370,7 +370,7 @@ export const TaxiPlayerItem = memo(function TaxiPlayerItem({
                 <div className={cx(styles.rosterAction, styles.taxiButtonActive)}>
                     <span className={cx(styles.actionButtonText, styles.actionButtonTextActive)}>Activate</span>
                 </div>
-            </MotionPressable>
+            </PressButton>
         </div></div>
     )
 })

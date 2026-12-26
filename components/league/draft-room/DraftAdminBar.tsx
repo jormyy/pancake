@@ -1,4 +1,4 @@
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { cx } from '@/lib/cx'
 import styles from './DraftAdminBar.module.css'
 
@@ -31,31 +31,31 @@ export function DraftAdminBar({
             {showLabel ? <span className={styles.adminBarLabel}>Commissioner</span> : null}
             <div className={styles.adminBarBtns}>
                 {showPause ? (
-                    <MotionPressable
+                    <PressButton
                         className={cx(styles.adminBtn, styles.adminBtnPause)}
                         disabled={disabled}
                         onClick={isPaused ? onResume : onPause}
                         aria-label={isPaused ? 'Resume draft' : 'Pause draft'}
                     >
                         <span className={cx(styles.adminBtnText, styles.adminBtnPauseText)}>{isPaused ? 'Resume' : 'Pause'}</span>
-                    </MotionPressable>
+                    </PressButton>
                 ) : null}
-                <MotionPressable
+                <PressButton
                     className={cx(styles.adminBtn, styles.adminBtnReset)}
                     disabled={disabled}
                     onClick={onReset}
                     aria-label="Reset draft"
                 >
                     <span className={cx(styles.adminBtnText, styles.adminBtnResetText)}>Reset</span>
-                </MotionPressable>
-                <MotionPressable
+                </PressButton>
+                <PressButton
                     className={cx(styles.adminBtn, styles.adminBtnStop)}
                     disabled={disabled}
                     onClick={onStop}
                     aria-label="Stop draft"
                 >
                     <span className={cx(styles.adminBtnText, styles.adminBtnStopText)}>Stop</span>
-                </MotionPressable>
+                </PressButton>
             </div>
         </div>
     )

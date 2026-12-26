@@ -12,7 +12,7 @@
     gap: var(--pancake-day-selector-compact-gap);
 }
 
-/* MotionPressable keeps its own opacity, so a day without games is drawn by its faint text, as in production. */
+/* PressButton keeps its own opacity, so a day without games is drawn by its faint text, as in production. */
 .cell {
     width: var(--pancake-day-selector-target);
     min-height: var(--pancake-day-selector-target);

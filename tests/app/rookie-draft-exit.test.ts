@@ -44,7 +44,7 @@ vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'Segmente
 vi.mock('@/lib/draft', () => ({ pauseDraft: vi.fn(), resetDraft: vi.fn(), resumeDraft: vi.fn(), stopDraft: vi.fn() }))
 vi.mock('@/components/league/draft-room/DraftAdminBar', () => ({ DraftAdminBar: 'DraftAdminBar' }))
 vi.mock('@/components/league/draft-room/DraftScreenHeader', () => ({ DraftScreenHeader: 'DraftScreenHeader' }))
-vi.mock('@/components/Motion', () => ({ MotionPressable: 'MotionPressable' }))
+vi.mock('@/components/Motion', () => ({ PressButton: 'PressButton' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/settings/SettingsGroup', () => ({ SettingsRow: 'SettingsRow', SettingsToggle: 'SettingsToggle' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
@@ -91,7 +91,7 @@ it.each(['member', 'other'])('only offers a pick when the manager owns the turn:
     let row!: ReactTestRenderer
     await act(async () => { row = create(prospect) })
     try {
-        const action = row.root.findByType('MotionPressable' as React.ElementType)
+        const action = row.root.findByType('PressButton' as React.ElementType)
         expect(action.props.disabled).toBe(nextMember !== 'member')
         expect(action.props.role).toBe(nextMember === 'member' ? 'button' : 'text')
         expect(action.props['aria-label']).toBe(nextMember === 'member' ? 'Select A rookie' : 'A rookie')
@@ -126,7 +126,7 @@ it('previews a full roster, requires a drop, and confirms only a legal final ros
     expect(sheetText(sheet)).toContain('Your active roster is full. Choose who to drop:')
     const confirm = () => sheet.findAllByType('Button' as React.ElementType).find((node) => node.props.title === 'Confirm pick')!
     expect(confirm().props.disabled).toBe(true)
-    const drop = sheet.findAllByType('MotionPressable' as React.ElementType).find((node) => node.props['aria-label'] === 'Drop Player a1')!
+    const drop = sheet.findAllByType('PressButton' as React.ElementType).find((node) => node.props['aria-label'] === 'Drop Player a1')!
     await act(async () => drop.props.onClick())
     expect(mocks.toggleDrop).toHaveBeenCalledWith('a1')
     expect(sheet.findByType('SegmentedControl' as React.ElementType).props.options.map((option: { value: string }) => option.value)).toEqual(['active', 'taxi', 'drop'])
@@ -274,7 +274,7 @@ it('keeps the trim dialog open with a loading notice and no drop choices while r
     expect(dialog).toBeDefined()
     expect(dialog!.findAll((node) => node.props.children === 'Roster settings are loading. Drop choices return once the league limit is known.')).toHaveLength(1)
     expect(dialog!.findAll((node) => node.props.children === 'Select a player to drop:')).toHaveLength(0)
-    expect(dialog!.findAllByType('MotionPressable' as React.ElementType)).toHaveLength(0)
+    expect(dialog!.findAllByType('PressButton' as React.ElementType)).toHaveLength(0)
     expect(dialog!.findAllByType('Button' as React.ElementType).map((node) => node.props['aria-label'])).toEqual(['Back to League'])
 })
 

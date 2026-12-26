@@ -7,7 +7,7 @@ import { tradePickContext } from '@/lib/trade-pick-label'
 import { TradeReviewCancellation } from './TradeReviewCancellation'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { MotionPressable } from '@/components/Motion'
+import { PressButton } from '@/components/Motion'
 import { MultiTeamTradeOverview } from '@/components/trades/MultiTeamTradeOverview'
 import {
     AssetList,
@@ -92,14 +92,14 @@ export function TradeDetailsPanel({
             {confirmed ? <span className={styles.noteText}>Roster choices saved. Waiting for review and execution.</span>
                 : <TradeActionButtons trade={trade} model={model} actions={previewActions} />}
             <TradeReviewCancellation key={`cancel:${trade.id}:${myMemberId}`} trade={trade} memberId={myMemberId} />
-            <MotionPressable
+            <PressButton
                 className={styles.analyze}
                 onClick={onAnalyze}
                 disabled={analysisDisabled}
                 aria-label="Revalue this trade with current inputs"
             >
                 <span className={styles.analyzeText}>Revalue with current inputs</span>
-            </MotionPressable>
+            </PressButton>
         </Card>
     )
 }
