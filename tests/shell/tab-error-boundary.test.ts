@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import * as TabsLayout from '@/app/(tabs)/_layout'
 
 vi.mock('@/components/navigation/WebTabShell', () => ({ default: () => null }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
+let screen: RenderResult
 
 afterEach(async () => { await act(async () => screen?.unmount()); vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
@@ -16,8 +17,8 @@ it('offers a document reload when a lazy tab cannot load', async () => {
     vi.stubGlobal('window', Object.assign(new EventTarget(), { location: { reload } }))
     const Boundary = (TabsLayout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
-    await act(async () => { screen = create(React.createElement(Boundary!, { error: new Error('Loading module 42 failed'), retry })) })
-    const fallback = screen.root.findByType('EmptyState' as React.ElementType)
+    await act(async () => { screen = render(React.createElement(Boundary!, { error: new Error('Loading module 42 failed'), retry })) })
+    const fallback = findMock(screen.baseElement, 'EmptyState')
     expect(fallback.props.actionLabel).toBe('Reload')
     await act(async () => fallback.props.onAction())
     expect(reload).toHaveBeenCalledOnce()
@@ -29,7 +30,7 @@ it('retries the route when a document reload is unavailable', async () => {
     const retry = vi.fn(async () => {})
     const Boundary = (TabsLayout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
-    await act(async () => { screen = create(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
-    await act(async () => screen.root.findByType('EmptyState' as React.ElementType).props.onAction())
+    await act(async () => { screen = render(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
+    await act(async () => findMock(screen.baseElement, 'EmptyState').props.onAction())
     expect(retry).toHaveBeenCalledOnce()
 })

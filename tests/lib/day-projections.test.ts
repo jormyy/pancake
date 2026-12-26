@@ -1,5 +1,6 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { getDayProjections, sleeperProjectionPoints, type SleeperProjectionRow } from '@/lib/projections'
 import { useDayProjections } from '@/hooks/use-day-projections'
@@ -15,7 +16,6 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: (table: string) => {
     return query
 } } }))
 vi.mock('@/lib/league-daily-cache', () => ({ readLeagueDaily: (_league: string, _key: string, read: () => Promise<unknown>) => read() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const settings = { points: 1, rebounds: 1.2, assists: 1.5, steals: 3, blocks: 3, turnovers: -1, three_pointers_made: 0.5, double_double: 2, triple_double: 5 }
 const line = (overrides: Partial<SleeperProjectionRow> = {}): SleeperProjectionRow => ({
@@ -26,7 +26,7 @@ const line = (overrides: Partial<SleeperProjectionRow> = {}): SleeperProjectionR
 })
 const player = (playerId: string, nbaTeam: string | null = 'LAL') => ({ rosterPlayerId: playerId, playerId, displayName: playerId, position: 'PG', eligiblePositions: ['PG'], nbaTeam, injuryStatus: null, nbaId: null })
 
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 beforeEach(() => { for (const mock of Object.values(db)) mock.mockReset() })
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
@@ -59,11 +59,11 @@ function Probe({ date }: { date: string }) {
 
 it('never shows another day\'s projections while the selected day loads', async () => {
     db.rows.mockResolvedValueOnce({ data: [line({ player_id: 'a' })], error: null })
-    await act(async () => { screen = create(React.createElement(Probe, { date: '2026-11-24' })) })
-    const value = () => screen!.root.findByType('probe' as React.ElementType).props.value
+    await act(async () => { screen = render(React.createElement(Probe, { date: '2026-11-24' })) })
+    const value = () => (screen!.baseElement.querySelector<HTMLElement>('probe')! as HTMLInputElement).value
     expect(value()).toEqual([['a', 41.85]])
     expect(db.in.mock.calls[0][1]).toEqual(['a', 'b'])
     db.rows.mockReturnValueOnce(new Promise(() => {}))
-    await act(async () => screen!.update(React.createElement(Probe, { date: '2026-11-25' })))
+    await act(async () => screen!.rerender(React.createElement(Probe, { date: '2026-11-25' })))
     expect(value()).toEqual([])
 })

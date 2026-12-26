@@ -1,15 +1,15 @@
 // @vitest-environment happy-dom
 import { boundary } from '../helpers/screen-view-boundary'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useScreenView } from '@/hooks/use-screen-view'
 import { screenScope } from '@/lib/cache/screen-scope'
 import { rememberLeagueTimezone } from '@/lib/league-timezones'
 import type { ScreenName } from '@/lib/cache/screen-cache'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 function Surface({ name, section }: { name: ScreenName; section: string }) {
     const scope = screenScope(name, 'league', 'member', { section }, 'account')
     const view = useScreenView<{ day: string }>(scope)
@@ -25,11 +25,11 @@ it.each([
     vi.setSystemTime(new Date('2026-10-28T04:21:00Z'))
     rememberLeagueTimezone('league', 'America/Los_Angeles')
     boundary.read.mockImplementation(async scope => ({ day: scope.params.date }))
-    await act(async () => { screen = create(React.createElement(Surface, { name, section })) })
-    expect(screen!.root.findByType('Result' as React.ElementType).props).toMatchObject({ day: '2026-10-27', loadedDay: '2026-10-27' })
+    await act(async () => { screen = render(React.createElement(Surface, { name, section })) })
+    expect(findMock(screen!.baseElement, 'Result').props).toMatchObject({ day: '2026-10-27', loadedDay: '2026-10-27' })
     await act(async () => { await vi.advanceTimersByTimeAsync(160 * 60_000) })
     expect(new Date().toISOString()).toBe('2026-10-28T07:01:00.000Z')
-    expect(screen!.root.findByType('Result' as React.ElementType).props).toMatchObject({ day: '2026-10-28', loadedDay: '2026-10-28' })
+    expect(findMock(screen!.baseElement, 'Result').props).toMatchObject({ day: '2026-10-28', loadedDay: '2026-10-28' })
     expect(boundary.read).toHaveBeenLastCalledWith(expect.objectContaining({ params: expect.objectContaining({ date: '2026-10-28' }) }))
 })
 

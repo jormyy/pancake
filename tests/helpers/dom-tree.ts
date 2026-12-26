@@ -64,3 +64,14 @@ export function a11yState(node: Element): Record<string, unknown> {
 
 /** Every element under `root`, in document order, for predicate queries. */
 export const elements = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('*')]
+
+/** The element's parent. */
+export const hostParent = (node: Element) => node.parentElement
+
+/** Elements whose own text is exactly `text`, the way a host whose only child is that string matched before. */
+export const findAllByText = (root: ParentNode, text: string) => elements(root).filter(node => node.children.length === 0 && node.textContent === text)
+export function findByText(root: ParentNode, text: string) {
+    const found = findAllByText(root, text)
+    if (found.length !== 1) throw new Error(`Expected one element with the text "${text}", found ${found.length}`)
+    return found[0]
+}

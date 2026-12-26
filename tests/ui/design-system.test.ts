@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import { EXCEPTIONS, composesViolations, designSystemViolations, scanDesignSystem } from '../../scripts/check-design-system.mjs'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { findByTestId, isOneLine } from '@/tests/helpers/dom-tree'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { componentTokens, controlSize } from '@/constants/tokens'
 import { PlayerRow } from '@/components/ui/PlayerRow'
@@ -8,17 +11,15 @@ import { Badge } from '@/components/ui/Badge'
 import { SectionBand } from '@/components/ui/SectionBand'
 import { ListHeader } from '@/components/ui/ListHeader'
 import { StatCell } from '@/components/ui/StatCell'
-import { findByTestId, isOneLine } from '../helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'Avatar' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/player/PlayerAvatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerAvatar: mockHost('Avatar') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
 
-let screen: ReactTestRenderer
-const render = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }); return screen }
+let screen: RenderResult
+const render = async (element: React.ReactElement) => { await act(async () => { screen = mount(element) }); return screen }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.doUnmock('@/constants/tokens') })
 
 
@@ -32,11 +33,11 @@ it('preserves the shipped phone and lineup measurements', () => {
 
 it.each([false, true])('keeps long player names on one line with metadata at compact=%s', async compact => {
     await render(React.createElement(PlayerRow, { name: 'A Very Long Player Name That Must Remain Visible', team: 'LAL', compact }))
-    const name = findByTestId(screen.root, 'player-name-line')
+    const name = findByTestId(screen.baseElement, 'player-name-line')
     expect(isOneLine(name)).toBe(true)
-    expect(name.props.children).toBe('A Very Long Player Name That Must Remain Visible')
-    expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(compact ? 28 : 32)
-    expect(findByTestId(screen.root, 'player-meta-line').props.className).toContain('metadata')
+    expect(name.textContent).toBe('A Very Long Player Name That Must Remain Visible')
+    expect(findMock(screen.baseElement, 'Avatar').props.size).toBe(compact ? 28 : 32)
+    expect(findByTestId(screen.baseElement, 'player-meta-line').className).toContain('metadata')
 })
 
 it('keeps action bands and sortable headers at the minimum target size', async () => {
@@ -44,26 +45,26 @@ it('keeps action bands and sortable headers at the minimum target size', async (
         React.createElement(SectionBand, { label: 'Starters', variant: 'action', detail: 'Auto-set' }),
         React.createElement(ListHeader, { interactive: true }, 'Sort by points'),
     ))
-    const [band, header] = screen.root.findAllByType('div' as React.ElementType).filter(node => /\b(band|row)\b/.test(node.props.className))
-    expect(band.props.className).toContain('action')
-    expect(header.props.className).toContain('interactive')
+    const [band, header] = [...screen.baseElement.querySelectorAll<HTMLElement>('div')].filter(node => /\b(band|row)\b/.test(node.className))
+    expect(band.className).toContain('action')
+    expect(header.className).toContain('interactive')
     expect(componentTokens.sectionBand.actionHeight).toBeGreaterThanOrEqual(44)
     expect(controlSize.minTouch).toBeGreaterThanOrEqual(44)
-    expect(band.props['aria-label']).toBe('Starters')
+    expect(band.getAttribute('aria-label')).toBe('Starters')
 })
 
 it('retains badge labels and allows enlarged text to increase its height', async () => {
     await render(React.createElement(Badge, { label: 'DTD', 'aria-label': 'Day-To-Day', inline: true }))
-    const badge = screen.root.findByType('div' as React.ElementType)
-    expect(badge.props['aria-label']).toBe('Day-To-Day')
-    expect(badge.props.className).toContain('inline')
+    const badge = screen.baseElement.querySelector<HTMLElement>('div')!
+    expect(badge.getAttribute('aria-label')).toBe('Day-To-Day')
+    expect(badge.className).toContain('inline')
     expect(badge.props.style.height).toBeUndefined()
     expect(componentTokens.badge.inline.minHeight).toBe(16)
 })
 
 it.each([[null, false, '—'], [0, false, '0.0'], [12.6, true, '13']])('formats %s with integer=%s as %s', async (value, integer, expected) => {
     await render(React.createElement(StatCell, { value, integer }))
-    expect(screen.root.findByType('span' as React.ElementType).props.children).toBe(expected)
+    expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe(expected)
 })
 
 it('requires shared design tokens throughout app and feature components', () => {

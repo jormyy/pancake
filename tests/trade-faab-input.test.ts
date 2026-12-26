@@ -1,19 +1,20 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { elements, fieldOf, findByTestId, press } from '@/tests/helpers/dom-tree'
+import { findMock } from '@/tests/helpers/mock-host'
 import { describe, expect, it, vi } from 'vitest'
 import { ParticipantTradePanel } from '@/components/trades/ParticipantTradePanel'
 import { MAX_TRADE_FAAB_DIGITS } from '@/lib/multi-team-trade-state'
 import { MAX_TRADE_FAAB_AMOUNT } from '@pancake/core'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
-import { fieldOf, findByTestId, press } from './helpers/host-tree'
 
 const navigation = vi.hoisted(() => ({ focused: true }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), useIsFocused: () => navigation.focused }))
-vi.mock('@/components/trades/TradeAssetColumn', () => ({ TradeAssetColumn: 'TradeAssetColumn' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/trades/TradeAssetColumn', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeAssetColumn: mockHost('TradeAssetColumn') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const renderPanel = async (value: string, onFaabChange = vi.fn(), selectedPlayerIds = new Set<string>(), onTogglePlayer = vi.fn(), onTogglePick = vi.fn()) => {
     const participant: TradeParticipantView = {
@@ -28,7 +29,7 @@ const renderPanel = async (value: string, onFaabChange = vi.fn(), selectedPlayer
         pickDestinationIds: {},
         faabInputs: { them: value },
     }
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const element = () => React.createElement(ParticipantTradePanel, {
         participant,
         myMemberId: 'me',
@@ -44,16 +45,16 @@ const renderPanel = async (value: string, onFaabChange = vi.fn(), selectedPlayer
         onPickDestinationChange: vi.fn(),
         onFaabChange,
     })
-    await act(async () => { renderer = create(element()) })
-    const rerender = () => act(async () => { renderer.update(element()) })
+    await act(async () => { renderer = render(element()) })
+    const rerender = () => act(async () => { renderer.rerender(element()) })
     return { renderer, onFaabChange, rerender }
 }
 
-const openAddSheet = async (renderer: ReactTestRenderer) => {
-    await act(async () => { press(findByTestId(renderer.root, 'trade-add-assets-me')) })
+const openAddSheet = async (renderer: RenderResult) => {
+    await act(async () => { press(findByTestId(renderer.baseElement, 'trade-add-assets-me')) })
 }
 
-const proposalText = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => node.type === 'span')
+const proposalText = (renderer: RenderResult) => elements(renderer.baseElement).filter((node) => node.tagName === 'SPAN')
     .map((node) => node.children.join(''))
 
 function fabricReplacement(
@@ -71,11 +72,11 @@ describe('trade FAAB input', () => {
     it('shows only the add action on an empty side and keeps zero FAAB out of the proposal', async () => {
         for (const value of ['', '0']) {
             const { renderer } = await renderPanel(value)
-            expect(renderer.root.findAll((node) => (node.type as unknown) === 'input')).toHaveLength(0)
+            expect(elements(renderer.baseElement).filter((node) => (node.type as unknown) === 'input')).toHaveLength(0)
             expect(proposalText(renderer)).toEqual(['You send', 'Add players, picks or FAAB'])
             await openAddSheet(renderer)
             expect(proposalText(renderer).slice(-2)).toEqual(['FAAB', 'To them'])
-            expect(fieldOf(renderer.root, 'trade-faab-me-them').props.value).toBe(value)
+            expect((fieldOf(renderer.baseElement, 'trade-faab-me-them') as HTMLInputElement).value).toBe(value)
             await act(async () => { renderer.unmount() })
         }
     })
@@ -83,12 +84,12 @@ describe('trade FAAB input', () => {
     it('lists positive FAAB in the proposal, edits it in Add and removes it back to empty', async () => {
         const { renderer, onFaabChange } = await renderPanel('25')
         expect(proposalText(renderer)).toEqual(['You send', '$', '$25 FAAB', 'to them', 'Remove', 'Add players, picks or FAAB'])
-        await act(async () => { press(findByTestId(renderer.root, 'trade-faab-edit-me-them')) })
-        const input = fieldOf(renderer.root, 'trade-faab-me-them')
-        expect(input.props.value).toBe('25')
-        await act(async () => { input.props.onChange('40') })
+        await act(async () => { press(findByTestId(renderer.baseElement, 'trade-faab-edit-me-them')) })
+        const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
+        expect((input as HTMLInputElement).value).toBe('25')
+        await act(async () => { fireEvent.change(input, { target: { value: '40' } }) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '40')
-        await act(async () => { press(findByTestId(renderer.root, 'trade-remove-me-faab-them')) })
+        await act(async () => { press(findByTestId(renderer.baseElement, 'trade-remove-me-faab-them')) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '')
         await act(async () => { renderer.unmount() })
     })
@@ -96,13 +97,13 @@ describe('trade FAAB input', () => {
     it('accepts 1,000,000 and prevents increasing to 1,000,001', async () => {
         const { renderer, onFaabChange } = await renderPanel(String(MAX_TRADE_FAAB_AMOUNT))
         await openAddSheet(renderer)
-        const input = fieldOf(renderer.root, 'trade-faab-me-them')
+        const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
 
-        expect(input.props['aria-invalid']).toBe(false)
+        expect(input.getAttribute('aria-invalid')).toBe('false')
         expect(input.props.maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
-        await act(async () => { input.props.onChange(String(MAX_TRADE_FAAB_AMOUNT + 1)) })
+        await act(async () => { fireEvent.change(input, { target: { value: String(MAX_TRADE_FAAB_AMOUNT + 1) } }) })
         expect(onFaabChange).not.toHaveBeenCalled()
-        await act(async () => { input.props.onChange('9'.repeat(100_000)) })
+        await act(async () => { fireEvent.change(input, { target: { value: '9'.repeat(100_000) } }) })
         expect(onFaabChange).not.toHaveBeenCalled()
         await act(async () => { renderer.unmount() })
     })
@@ -111,21 +112,21 @@ describe('trade FAAB input', () => {
         const historicalPrefill = '2147483647'
         const { renderer, onFaabChange } = await renderPanel(historicalPrefill)
         await openAddSheet(renderer)
-        const input = fieldOf(renderer.root, 'trade-faab-me-them')
-        const error = findByTestId(renderer.root, 'trade-faab-error-me-them')
+        const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
+        const error = findByTestId(renderer.baseElement, 'trade-faab-error-me-them')
 
-        expect(input.props['aria-invalid']).toBe(true)
+        expect(input.getAttribute('aria-invalid')).toBe('true')
         expect(input.props.maxLength).toBe(historicalPrefill.length)
-        expect(input.props['aria-label']).toContain('FAAB amount cannot exceed 1,000,000.')
-        expect(error.props.role).toBe('alert')
+        expect(input.getAttribute('aria-label')).toContain('FAAB amount cannot exceed 1,000,000.')
+        expect(error.getAttribute('role')).toBe('alert')
         expect(fabricReplacement(input.props.maxLength, historicalPrefill, 1, '')).toBe('')
-        await act(async () => { input.props.onChange('214748364') })
+        await act(async () => { fireEvent.change(input, { target: { value: '214748364' } }) })
         expect(onFaabChange).toHaveBeenCalledWith('me', 'them', '214748364')
         onFaabChange.mockClear()
-        await act(async () => { input.props.onChange('3147483647') })
-        await act(async () => { input.props.onChange('9'.repeat(100_000)) })
+        await act(async () => { fireEvent.change(input, { target: { value: '3147483647' } }) })
+        await act(async () => { fireEvent.change(input, { target: { value: '9'.repeat(100_000) } }) })
         expect(onFaabChange).not.toHaveBeenCalled()
-        await act(async () => { input.props.onChange(String(MAX_TRADE_FAAB_AMOUNT)) })
+        await act(async () => { fireEvent.change(input, { target: { value: String(MAX_TRADE_FAAB_AMOUNT) } }) })
         expect(onFaabChange).toHaveBeenCalledWith('me', 'them', String(MAX_TRADE_FAAB_AMOUNT))
         await act(async () => { renderer.unmount() })
     })
@@ -133,7 +134,7 @@ describe('trade FAAB input', () => {
     it('keeps the native paste cap at the canonical digit count for normal values', async () => {
         const { renderer } = await renderPanel('')
         await openAddSheet(renderer)
-        const input = fieldOf(renderer.root, 'trade-faab-me-them')
+        const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
 
         expect(input.props.maxLength).toBe(MAX_TRADE_FAAB_DIGITS)
         expect(fabricReplacement(input.props.maxLength, '', 0, '99999999')).toBe('9999999')
@@ -142,8 +143,8 @@ describe('trade FAAB input', () => {
 })
 
 describe('trade asset picker', () => {
-    const sheet = (renderer: ReactTestRenderer) => renderer.root.findAll((node) => (node.type as unknown) === 'Sheet')[0]
-    const column = (renderer: ReactTestRenderer) => renderer.root.findByType('TradeAssetColumn' as React.ElementType)
+    const sheet = (renderer: RenderResult) => elements(renderer.baseElement).filter((node) => (node.type as unknown) === 'Sheet')[0]
+    const column = (renderer: RenderResult) => findMock(renderer.baseElement, 'TradeAssetColumn')
 
     it('keeps the picker open while adding multiple players, removing a player, or choosing a pick until closed', async () => {
         const onTogglePlayer = vi.fn()

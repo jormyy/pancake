@@ -1,25 +1,26 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { expect, it, vi } from 'vitest'
 import { LineupPinControl } from '@/components/LineupPinControl'
 
 vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, title, children }: { visible: boolean; title: string; children: React.ReactNode }) => visible ? React.createElement('Sheet', { title }, children) : null }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 it('announces one selected pin and sends the chosen role', async () => {
     const onChange = vi.fn()
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(LineupPinControl, { name: 'Player', pin: null, disabled: false, onChange })) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(LineupPinControl, { name: 'Player', pin: null, disabled: false, onChange })) })
     try {
-        const radios = screen.root.findAllByProps({ role: 'radio' })
-        expect(radios.map(radio => radio.props['aria-checked'])).toEqual([false, true, false])
+        const radios = [...screen.baseElement.querySelectorAll<HTMLElement>('[role="radio"]')]
+        expect(radios.map(radio => radio.getAttribute('aria-checked'))).toEqual([false, true, false])
         await act(async () => { radios[0].props.onClick({ stopPropagation: vi.fn() }) })
         expect(onChange).toHaveBeenCalledWith('start')
-        await act(async () => { screen.update(React.createElement(LineupPinControl, { name: 'Player', pin: 'start', disabled: true, onChange })) })
-        expect(radios.map(radio => radio.props['aria-checked'])).toEqual([true, false, false])
+        await act(async () => { screen.rerender(React.createElement(LineupPinControl, { name: 'Player', pin: 'start', disabled: true, onChange })) })
+        expect(radios.map(radio => radio.getAttribute('aria-checked'))).toEqual([true, false, false])
         onChange.mockClear()
         await act(async () => { radios[2].props.onClick({ stopPropagation: vi.fn() }) })
         expect(onChange).not.toHaveBeenCalled()
@@ -30,18 +31,18 @@ it('announces one selected pin and sends the chosen role', async () => {
 
 it('shows the current pin as one compact control and opens every choice in a sheet', async () => {
     const onChange = vi.fn()
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(LineupPinControl, { name: 'Player', pin: 'bench', disabled: false, onChange, compact: true })) })
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(LineupPinControl, { name: 'Player', pin: 'bench', disabled: false, onChange, compact: true })) })
     try {
-        expect(screen.root.findAllByProps({ role: 'radio' })).toHaveLength(0)
-        const trigger = screen.root.findByProps({ 'aria-label': 'Lineup pin for Player: Bench' })
+        expect([...screen.baseElement.querySelectorAll<HTMLElement>('[role="radio"]')]).toHaveLength(0)
+        const trigger = screen.baseElement.querySelector<HTMLElement>('[aria-label="Lineup pin for Player: Bench"]')!
         await act(async () => { trigger.props.onClick({ stopPropagation: vi.fn() }) })
-        expect(screen.root.findByType('Sheet' as React.ElementType).props.title).toBe('Pin Player')
-        const radios = screen.root.findAllByProps({ role: 'radio' })
-        expect(radios.map(radio => radio.props['aria-checked'])).toEqual([false, false, true])
+        expect(findMock(screen.baseElement, 'Sheet').props.title).toBe('Pin Player')
+        const radios = [...screen.baseElement.querySelectorAll<HTMLElement>('[role="radio"]')]
+        expect(radios.map(radio => radio.getAttribute('aria-checked'))).toEqual([false, false, true])
         await act(async () => { radios[1].props.onClick({ stopPropagation: vi.fn() }) })
         expect(onChange).toHaveBeenCalledExactlyOnceWith(null)
-        expect(screen.root.findAllByType('Sheet' as React.ElementType)).toHaveLength(0)
+        expect(findAllMocks(screen.baseElement, 'Sheet')).toHaveLength(0)
     } finally {
         await act(async () => screen.unmount())
     }

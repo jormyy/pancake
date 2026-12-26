@@ -1,16 +1,16 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { RosterSlotTag } from '@/components/roster/RosterItems'
 
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
 it.each(['PG', 'UTIL', 'BE', 'IR', 'TX'])('labels the %s player slot with its short code', async slotType => {
-    await act(async () => { screen = create(React.createElement(RosterSlotTag, { slotType })) })
-    expect(screen!.root.findByType('span' as React.ElementType).props.children).toBe(slotType)
+    await act(async () => { screen = render(React.createElement(RosterSlotTag, { slotType })) })
+    expect(screen!.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe(slotType)
 })

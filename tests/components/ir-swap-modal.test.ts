@@ -1,17 +1,19 @@
+// @vitest-environment happy-dom
 import '../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { IRSwapModal } from '@/components/IRSwapModal'
 import { rosterPlayer } from '../helpers/fixtures'
 
-vi.mock('@/components/player/PlayerRowContent', () => ({ PlayerRowContent: 'PlayerRowContent' }))
+vi.mock('@/components/player/PlayerRowContent', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerRowContent: mockHost('PlayerRowContent') }) })
 vi.mock('@/components/ui/Sheet', () => ({
     Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) =>
         visible ? React.createElement('Sheet', props, children) : null,
 }))
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
 function makePlayer(id: string, name: string, injuryStatus: string | null, isOnIr = false, locked = false) {
@@ -38,7 +40,7 @@ describe('IRSwapModal', () => {
         const onSwap = vi.fn()
 
         await act(async () => {
-            screen = create(React.createElement(IRSwapModal, {
+            screen = render(React.createElement(IRSwapModal, {
                 injuredPlayer: injured,
                 irPlayers: [irOutA, irHealthyZ, irHealthyA],
                 irSlots: 3,
@@ -48,13 +50,13 @@ describe('IRSwapModal', () => {
             }))
         })
 
-        const rows = screen.root.findAllByType('PlayerRowContent' as React.ElementType)
+        const rows = findAllMocks(screen.baseElement, 'PlayerRowContent')
         expect(rows.map((r) => r.props.name)).toEqual(['Alex Caruso', 'Zach LaVine', 'Aaron Gordon'])
 
-        const swapBtn = screen.root.findByProps({ 'aria-label': 'Swap Alex Caruso with Jimmy Butler' })
-        expect(swapBtn.props.title).toBe('Swap')
-        expect(swapBtn.props.disabled).toBe(false)
-        await act(async () => swapBtn.props.onClick())
+        const swapBtn = screen.baseElement.querySelector<HTMLElement>('[aria-label="Swap Alex Caruso with Jimmy Butler"]')!
+        expect(swapBtn.getAttribute('title')).toBe('Swap')
+        expect((swapBtn as HTMLButtonElement).disabled).toBe(false)
+        await act(async () => fireEvent.click(swapBtn))
         expect(onSwap).toHaveBeenCalledExactlyOnceWith('ir-healthy-a')
     })
 
@@ -64,7 +66,7 @@ describe('IRSwapModal', () => {
         const openIr = makePlayer('ir-open', 'Alex Caruso', null, true, false)
 
         await act(async () => {
-            screen = create(React.createElement(IRSwapModal, {
+            screen = render(React.createElement(IRSwapModal, {
                 injuredPlayer: injured,
                 irPlayers: [lockedIr, openIr],
                 irSlots: 2,
@@ -74,21 +76,21 @@ describe('IRSwapModal', () => {
             }))
         })
 
-        const rows = screen.root.findAllByType('PlayerRowContent' as React.ElementType)
+        const rows = findAllMocks(screen.baseElement, 'PlayerRowContent')
         const lockedRow = rows.find((r) => r.props.name === 'Paolo Banchero')!
         expect(lockedRow.props.locks).toHaveLength(1)
 
-        const lockedBtn = screen.root.findByProps({ 'aria-label': 'Swap Paolo Banchero with Jimmy Butler' })
-        expect(lockedBtn.props.disabled).toBe(true)
-        expect(lockedBtn.props['aria-description']).toContain('pending trade')
+        const lockedBtn = screen.baseElement.querySelector<HTMLElement>('[aria-label="Swap Paolo Banchero with Jimmy Butler"]')!
+        expect((lockedBtn as HTMLButtonElement).disabled).toBe(true)
+        expect(lockedBtn.getAttribute('aria-description')).toContain('pending trade')
 
-        const openBtn = screen.root.findByProps({ 'aria-label': 'Swap Alex Caruso with Jimmy Butler' })
-        expect(openBtn.props.disabled).toBe(false)
+        const openBtn = screen.baseElement.querySelector<HTMLElement>('[aria-label="Swap Alex Caruso with Jimmy Butler"]')!
+        expect((openBtn as HTMLButtonElement).disabled).toBe(false)
     })
 
     it('returns null when injuredPlayer is null', async () => {
         await act(async () => {
-            screen = create(React.createElement(IRSwapModal, {
+            screen = render(React.createElement(IRSwapModal, {
                 injuredPlayer: null,
                 irPlayers: [],
                 irSlots: 2,

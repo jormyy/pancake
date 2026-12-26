@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findDismissDelta, resolveHref, RouteBoundary, useLocalSearchParams, useRouter, type Router } from '@/lib/navigation'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); screen = undefined })
 
 describe('resolveHref', () => {
@@ -50,7 +51,7 @@ describe('router hooks', () => {
             return null
         }
         const router = createMemoryRouter([{ path: '*', element: React.createElement(Probe) }, { path: '/player/:id', element: React.createElement(Probe) }], { initialEntries: [path] })
-        await act(async () => { screen = create(React.createElement(RouterProvider, { router })) })
+        await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
         return { captured, router }
     }
 
@@ -85,11 +86,11 @@ describe('RouteBoundary', () => {
         const router = createMemoryRouter([{ path: '/', element: React.createElement(RouteBoundary, { fallback }, React.createElement(Screen)) }])
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         try {
-            await act(async () => { screen = create(React.createElement(RouterProvider, { router })) })
-            expect(screen!.root.findByType('Fallback' as React.ElementType).props.message).toBe('boom')
+            await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
+            expect(findMock(screen!.baseElement, 'Fallback').props.message).toBe('boom')
             fail = false
             await act(async () => retry())
-            expect(screen!.root.findAllByType('Screen' as React.ElementType)).toHaveLength(1)
+            expect(findAllMocks(screen!.baseElement, 'Screen')).toHaveLength(1)
         } finally { consoleError.mockRestore() }
     })
 })

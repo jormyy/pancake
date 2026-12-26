@@ -1,7 +1,8 @@
+// @vitest-environment happy-dom
 // Intent (user's report): "after applying a filter then clicking on a player to look at their player
 // profile, it removes the filter". Opening a profile unmounts the Players screen; Back mounts it again.
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/components/screens/tabs/players'
 import { useDynastyRankings } from '@/hooks/use-dynasty-rankings'
@@ -18,24 +19,23 @@ vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, ad
 vi.mock('@/lib/supabase', () => ({ supabase: { rpc: vi.fn(), from: vi.fn() } }))
 vi.mock('@/lib/shared/season', () => ({ currentSeasonYear: () => 2027, getCurrentSeason: vi.fn() }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
-vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
-vi.mock('@/components/PlayerSearchItem', () => ({ PlayerSearchItem: 'PlayerSearchItem' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState') }) })
+vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
+vi.mock('@/components/PlayerSearchItem', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerSearchItem: mockHost('PlayerSearchItem') }) })
 vi.mock('@/components/waivers/WaiversSection', () => ({ WaiversSection: () => null }))
 vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/players/PlayerCompareSection', () => ({ PlayerCompareSection: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/RetainedPanel', () => ({ RetainedPanel: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: () => null, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
-vi.mock('@/components/ui', () => ({ Card: 'div', FilterSelect: 'FilterSelect', MultiSelect: 'MultiSelect', Page: 'Page', PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16 }) }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Card: 'div', FilterSelect: mockHost('FilterSelect'), MultiSelect: mockHost('MultiSelect'), Page: mockHost('Page'), PageHeader: () => null, SegmentedControl: () => null, usePageMetrics: () => ({ padX: 16 }) }) })
 
-let screen: ReactTestRenderer | undefined
-const mount = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }) }
+let screen: RenderResult | undefined
+const mount = async (element: React.ReactElement) => { await act(async () => { screen = render(element) }) }
 const unmount = async () => { await act(async () => screen?.unmount()); screen = undefined }
-const searchInput = () => screen!.root.findByProps({ 'aria-label': 'Search players' })
-const filter = (label: string) => screen!.root.findByProps({ label })
-const shown = () => ({ search: searchInput().props.value, position: filter('Position').props.value, teams: screen!.root.findByProps({ label: 'Team' }).props.selected, health: filter('Health').props.value })
+const searchInput = () => screen!.baseElement.querySelector<HTMLElement>('[aria-label="Search players"]')!
+const filter = (label: string) => screen!.baseElement.findByProps({ label })
+const shown = () => ({ search: (searchInput() as HTMLInputElement).value, position: (filter('Position') as HTMLInputElement).value, teams: screen!.baseElement.findByProps({ label: 'Team' }).props.selected, health: (filter('Health') as HTMLInputElement).value })
 
 beforeEach(() => { clearSessionCaches(); state.leagueId = 'league-a' })
 afterEach(unmount)
@@ -43,10 +43,10 @@ afterEach(unmount)
 it('keeps the Players search and filters when the screen is left and mounted again', async () => {
     await mount(React.createElement(PlayersScreen))
     await act(async () => {
-        searchInput().props.onChange('James')
-        filter('Position').props.onChange('C')
-        filter('Team').props.onChange(['LAL'])
-        filter('Health').props.onChange('healthy')
+        fireEvent.change(searchInput(), { target: { value: 'James' } })
+        fireEvent.change(filter('Position'), { target: { value: 'C' } })
+        fireEvent.change(filter('Team'), { target: { value: ['LAL'] } })
+        fireEvent.change(filter('Health'), { target: { value: 'healthy' } })
     })
     await unmount()
     await mount(React.createElement(PlayersScreen))
@@ -58,11 +58,11 @@ it.each([
     ['a new signed-in session', () => clearSessionCaches()],
 ])('starts unfiltered in %s', async (_name, change) => {
     await mount(React.createElement(PlayersScreen))
-    await act(async () => { filter('Position').props.onChange('C') })
+    await act(async () => { fireEvent.change(filter('Position'), { target: { value: 'C' } }) })
     await unmount()
     change()
     await mount(React.createElement(PlayersScreen))
-    expect(filter('Position').props.value).toBe('ALL')
+    expect((filter('Position') as HTMLInputElement).value).toBe('ALL')
 })
 
 it('keeps the rankings view and search across a remount', async () => {

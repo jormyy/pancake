@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { elements, findAllByLabel, textHosts } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RosterScreen from '@/components/screens/tabs/roster'
 import type { RosterPlayer } from '@/lib/roster'
@@ -8,7 +11,6 @@ import { setLeagueChangesConnected } from '@/lib/league-changes'
 import { activateRosterPlayerWithOverflow, toggleIR, toggleTaxi } from '@/lib/roster'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 import { confirmAction, showAlert } from '@/lib/alert'
-import { findAllByLabel, textHosts } from '@/tests/helpers/host-tree'
 
 
 const mocks = vi.hoisted(() => ({
@@ -24,19 +26,19 @@ const mocks = vi.hoisted(() => ({
     league: { id: 'league-a', roster_size: 20, ir_slots: 2, taxi_slots: 2, status: 'active', waiver_mode: 'rolling' },
 }))
 
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: mocks.push, setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
-vi.mock('expo-haptics', () => ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: 'Medium' } }))
+vi.mock('expo-haptics', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ impactAsync: vi.fn(), ImpactFeedbackStyle: { Medium: mockHost('Medium') } }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }))
-vi.mock('@/contexts/league-context', () => ({
+vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     useLeagueContext: () => ({
-        current: { id: mocks.memberId, team_name: 'Team A' },
+        current: { id: mocks.memberId, team_name: mockHost('Team A') },
         currentLeague: mocks.league,
         loading: false,
         membershipStatus: 'available',
     }),
-}))
+}) })
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => mocks.online }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ ...mocks.focusData,
     data: mocks.focusData.data ? { ...mocks.focusData.data, avgMap: {}, avgStatsMap: {} } : undefined,
@@ -68,25 +70,24 @@ vi.mock('@/lib/format', () => ({
     formatAvgPoints: String, formatPoints: String, formatStat: String,
     playerHeadshotUrl: () => null,
 }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
-vi.mock('@/components/ui', () => ({
-    Button: 'Button', ErrorBanner: 'ErrorBanner', LoadingState: 'LoadingState', Page: 'Page', PageHeader: 'PageHeader',
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
+vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+    Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), LoadingState: mockHost('LoadingState'), Page: mockHost('Page'), PageHeader: mockHost('PageHeader'),
     usePageMetrics: () => ({ padX: 16, usableWidth: mocks.usableWidth }),
-}))
-vi.mock('@/components/roster/RosterItems', () => ({
-    ROSTER_SLOT_TAG_WIDTH: 52, RosterClaimItem: 'RosterClaimItem', RosterPickItem: 'RosterPickItem',
-    RosterPlayerItem: 'RosterPlayerItem', RosterSectionBand: 'RosterSectionBand', RosterSlotTag: 'RosterSlotTag',
-    TaxiPlayerItem: 'TaxiPlayerItem',
-}))
-vi.mock('@/components/roster/RosterPlayerSheet', () => ({ RosterPlayerSheet: 'RosterPlayerSheet' }))
-vi.mock('@/components/roster/RosterTrimBanner', () => ({ RosterTrimBanner: 'RosterTrimBanner' }))
-vi.mock('@/components/ActivationOverflowModal', () => ({ ActivationOverflowModal: 'ActivationOverflowModal' }))
-vi.mock('@/components/IRSwapModal', () => ({ IRSwapModal: 'IRSwapModal' }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
+}) })
+vi.mock('@/components/roster/RosterItems', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+    ROSTER_SLOT_TAG_WIDTH: 52, RosterClaimItem: mockHost('RosterClaimItem'), RosterPickItem: mockHost('RosterPickItem'),
+    RosterPlayerItem: mockHost('RosterPlayerItem'), RosterSectionBand: mockHost('RosterSectionBand'), RosterSlotTag: mockHost('RosterSlotTag'),
+    TaxiPlayerItem: mockHost('TaxiPlayerItem'),
+}) })
+vi.mock('@/components/roster/RosterPlayerSheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ RosterPlayerSheet: mockHost('RosterPlayerSheet') }) })
+vi.mock('@/components/roster/RosterTrimBanner', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ RosterTrimBanner: mockHost('RosterTrimBanner') }) })
+vi.mock('@/components/ActivationOverflowModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ActivationOverflowModal: mockHost('ActivationOverflowModal') }) })
+vi.mock('@/components/IRSwapModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRSwapModal: mockHost('IRSwapModal') }) })
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 
-vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: 'IRResolutionModal' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
 
 const SLOT_PLAN = { slots: [{ slotType: 'UTIL', slotCount: 2 }, { slotType: 'PG', slotCount: 1 }, { slotType: 'BE', slotCount: 17 }], assignments: {} as Record<string, string> }
 
@@ -94,21 +95,21 @@ function rosterData(roster: RosterPlayer[], assignments: Record<string, string> 
     return { roster, picks: [], claims: [], avgMap: new Map(), avgStatsMap: new Map(), waiverPriority: null, slotPlan: { ...SLOT_PLAN, assignments } }
 }
 
-function slotTags(screen: ReactTestRenderer) {
-    return screen.root.findAllByType('RosterSlotTag' as never).map((node) => node.props.slotType)
+function slotTags(screen: RenderResult) {
+    return findAllMocks(screen.baseElement, 'RosterSlotTag').map((node) => node.props.slotType)
 }
 
-function emptySlotCounts(screen: ReactTestRenderer) {
+function emptySlotCounts(screen: RenderResult) {
     const counts: Record<string, number> = {}
-    for (const node of textHosts(screen.root)) {
-        const text = node.props.children
+    for (const node of textHosts(screen.baseElement)) {
+        const text = node.textContent
         if (typeof text === 'string' && /^Empty \w+ slot$/.test(text)) counts[text] = (counts[text] ?? 0) + 1
     }
     return counts
 }
 
 describe('roster empty slots', () => {
-    let screen: ReactTestRenderer
+    let screen: RenderResult
 
     beforeEach(() => {
         vi.clearAllMocks()
@@ -140,33 +141,33 @@ describe('roster empty slots', () => {
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'], injury_status: 'Out' } } as RosterPlayer
         const reserve = { ...active, id: 'reserve', is_on_ir: true, players: { ...active.players, id: 'reserve-player', display_name: 'Reserve' } }
         mocks.focusData.data = rosterData([active, { ...active, id: 'extra' }, reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        expect(screen.root.findByType('RosterTrimBanner' as React.ElementType).props.irAvailable).toBe(true)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        expect(findMock(screen.baseElement, 'RosterTrimBanner').props.irAvailable).toBe(true)
         if (width === 358) {
-            const rows = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+            const rows = findAllMocks(screen.baseElement, 'RosterPlayerItem')
             expect(rows.find(row => row.props.item.id === 'active')!.props.allowIR).toBe(false)
             await act(async () => rows.find(row => row.props.item.id === 'active')!.props.onClick(active))
         } else {
-            expect(findAllByLabel(screen.root, 'Move to IR Active')).toHaveLength(0)
-            expect(findAllByLabel(screen.root, 'Activate Reserve')).toHaveLength(1)
-            await act(async () => screen.root.findAllByProps({ 'aria-label': 'Open Active' })[0].props.onClick())
+            expect(findAllByLabel(screen.baseElement, 'Move to IR Active')).toHaveLength(0)
+            expect(findAllByLabel(screen.baseElement, 'Activate Reserve')).toHaveLength(1)
+            await act(async () => fireEvent.click([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Open Active"]')][0]))
         }
-        expect(screen.root.findByType('RosterPlayerSheet' as React.ElementType).props.actions.some((action: { label: string }) => action.label === 'Move to IR')).toBe(false)
+        expect(findMock(screen.baseElement, 'RosterPlayerSheet').props.actions.some((action: { label: string }) => action.label === 'Move to IR')).toBe(false)
     })
 
     const summaryActions = () => {
-        const summary = React.Children.toArray(screen.root.findByType('PageHeader' as React.ElementType).props.tabs.props.children)
-        return React.Children.toArray((summary[1] as React.ReactElement<{ children: React.ReactNode }>).props.children)
+        const summary = React.Children.toArray(findMock(screen.baseElement, 'PageHeader').props.tabs.props.children)
+        return React.Children.toArray((summary[1] as React.ReactElement<{ children: React.ReactNode }>).textContent)
     }
 
     it('keeps the pending claims jump target at least 44px high', async () => {
         mocks.focusData.data = { ...rosterData([]), claims: [{ id: 'claim', status: 'pending' }] }
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         const pill = summaryActions()[0] as React.ReactElement<{ count: number }>
         expect(pill.props.count).toBe(1)
-        let pillScreen!: ReactTestRenderer
-        await act(async () => { pillScreen = create(pill) })
-        const target = pillScreen.root.findByProps({ 'aria-label': '1 pending claims, open Waivers' })
+        let pillScreen!: RenderResult
+        await act(async () => { pillScreen = render(pill) })
+        const target = pillScreen.baseElement.querySelector<HTMLElement>('[aria-label="1 pending claims, open Waivers"]')!
         expect([target.props.style].flat().some((style: { minHeight?: number }) => (style?.minHeight ?? 0) >= 44)).toBe(true)
         await act(async () => pillScreen.unmount())
     })
@@ -177,30 +178,30 @@ describe('roster empty slots', () => {
     })
     it('opens the lineup editor, where pins are set, from the lineup row', async () => {
         mocks.focusData.data = ownRoster()
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         const edit = summaryActions()[0] as React.ReactElement<{ title: string; onClick: () => void }>
         expect(edit.props).toMatchObject({ title: 'Edit lineup', 'aria-label': 'Edit lineup and pins' })
-        await act(async () => edit.props.onClick())
+        await act(async () => fireEvent.click(edit))
         expect(mocks.push).toHaveBeenCalledWith('/(modals)/lineup')
     })
 
     it('puts Edit lineup just left of Waivers in the summary row', async () => {
         mocks.focusData.data = ownRoster()
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        expect(screen.root.findByType('PageHeader' as React.ElementType).props.actions).toBeUndefined()
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        expect(findMock(screen.baseElement, 'PageHeader').props.actions).toBeUndefined()
         const labels = summaryActions().map(child => React.isValidElement<{ 'aria-label'?: string; count?: number }>(child) ? child.props['aria-label'] ?? `pill:${child.props.count}` : null)
         expect(labels).toEqual(['Edit lineup and pins', 'pill:0'])
-        expect(screen.root.findAll(node => node.props['aria-label'] === 'Auto-set lineup')).toHaveLength(0)
+        expect(elements(screen.baseElement).filter(node => node.getAttribute('aria-label') === 'Auto-set lineup')).toHaveLength(0)
     })
 
     it('keeps every active, IR and taxi slot visible when the roster is completely empty', () => {
-        act(() => { screen = create(React.createElement(RosterScreen)) })
+        act(() => { screen = render(React.createElement(RosterScreen)) })
 
         expect(emptySlotCounts(screen)).toEqual({
             'Empty PG slot': 1, 'Empty UTIL slot': 2, 'Empty bench slot': 17, 'Empty IR slot': 2, 'Empty taxi slot': 2,
         })
         expect(slotTags(screen)).toEqual(['PG', 'UTIL', 'UTIL', ...Array(17).fill('BE'), 'IR', 'IR', 'TX', 'TX'])
-        const prompt = screen.root.findByType('EmptyState' as never)
+        const prompt = findMock(screen.baseElement, 'EmptyState')
         expect(prompt.props).toMatchObject({ message: 'Your roster is empty', actionLabel: 'Browse Players' })
         act(() => prompt.props.onAction())
         expect(mocks.push).toHaveBeenCalledWith('/players')
@@ -215,11 +216,11 @@ describe('roster empty slots', () => {
         const active = { id: 'active', is_on_ir: false, is_on_taxi: false,
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = screen.baseElement.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
             .find(node => node.props.item.id === 'reserve')!
         await act(async () => row.props[source === 'ir' ? 'onToggleIR' : 'onToggleTaxi'](reserve))
-        const picker = () => screen.root.findByType('ActivationOverflowModal' as React.ElementType)
+        const picker = () => findMock(screen.baseElement, 'ActivationOverflowModal')
         expect(picker().props.pending).toMatchObject({ rosterPlayerId: 'reserve', source })
         expect(picker().props.myLineup.bench.map((player: { rosterPlayerId: string }) => player.rosterPlayerId)).toEqual(['active'])
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
@@ -244,8 +245,8 @@ describe('roster empty slots', () => {
         const player = { id: 'active', is_on_ir: false, is_on_taxi: false,
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([player])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        await act(async () => screen.root.findByType('RosterPlayerItem' as React.ElementType).props.onLongPress(player))
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        await act(async () => findMock(screen.baseElement, 'RosterPlayerItem').props.onLongPress(player))
         expect(confirmAction).toHaveBeenCalledWith('Drop Active?', 'They will stay on waivers until the first league-local midnight after 48 hours.', expect.any(Function), 'Drop')
     })
 
@@ -255,8 +256,8 @@ describe('roster empty slots', () => {
         const reserve = { id: 'injured', is_on_ir: true, is_on_taxi: false,
             players: { id: 'injured-player', display_name: 'Injured', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const picker = screen.root.findByType('ActivationOverflowModal' as React.ElementType)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const picker = findMock(screen.baseElement, 'ActivationOverflowModal')
         expect.soft(picker.props.myLineup.ir.map((player: { rosterPlayerId: string }) => player.rosterPlayerId)).toEqual(['injured'])
         expect(picker.props.irSlots).toBe(1)
         expect(picker.props.allowIR).toBe(status !== 'offseason')
@@ -269,11 +270,11 @@ describe('roster empty slots', () => {
         const active = { id: 'active', is_on_ir: false, is_on_taxi: false,
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType).find(node => node.props.item.id === 'reserve')!
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem').find(node => node.props.item.id === 'reserve')!
         await act(async () => row.props.onToggleIR(reserve))
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(async item => item?.id === 'active' ? 'The game has started.' : null)
-        const picker = () => screen.root.findByType('ActivationOverflowModal' as React.ElementType)
+        const picker = () => findMock(screen.baseElement, 'ActivationOverflowModal')
         await act(async () => picker().props.onDrop('active'))
         await act(async () => vi.mocked(confirmAction).mock.calls[0]?.[2]())
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
@@ -290,13 +291,13 @@ describe('roster empty slots', () => {
         const active = { id: 'active', is_on_ir: false, is_on_taxi: false,
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType).find(node => node.props.item.id === 'reserve')!
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem').find(node => node.props.item.id === 'reserve')!
         await act(async () => row.props.onToggleIR(reserve))
         let release!: (value: null) => void
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(async item => item?.id === 'active'
             ? new Promise<null>(resolve => { release = resolve }) : null)
-        const picker = screen.root.findByType('ActivationOverflowModal' as React.ElementType)
+        const picker = findMock(screen.baseElement, 'ActivationOverflowModal')
         await act(async () => picker.props.onDrop('active'))
         await act(async () => { void vi.mocked(confirmAction).mock.calls[0]?.[2]() })
         await act(async () => screen.unmount())
@@ -306,12 +307,12 @@ describe('roster empty slots', () => {
 
     const reserveOn = (source: 'ir' | 'taxi') => ({ id: 'reserve', is_on_ir: source === 'ir', is_on_taxi: source === 'taxi',
         players: { id: 'reserve-player', display_name: 'Reserve', eligible_positions: ['PG'] } }) as RosterPlayer
-    const reserveRow = (source: 'ir' | 'taxi') => screen.root.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
+    const reserveRow = (source: 'ir' | 'taxi') => screen.baseElement.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
         .find(node => node.props.item.id === 'reserve')!
     const toggle = (source: 'ir' | 'taxi') => reserveRow(source).props[source === 'ir' ? 'onToggleIR' : 'onToggleTaxi'](reserveOn(source))
     const changeLimits = async (rosterSize: number | undefined) => {
         mocks.league = { ...mocks.league, roster_size: rosterSize as number }
-        await act(async () => screen.update(React.createElement(RosterScreen)))
+        await act(async () => screen.rerender(React.createElement(RosterScreen)))
     }
 
     it.each([
@@ -319,7 +320,7 @@ describe('roster empty slots', () => {
         ['taxi', undefined, 'Roster settings loading'], ['taxi', 21, 'Roster settings changed'],
     ] as const)('does not activate from %s when limits become %s before confirmation', async (source, rosterSize, title) => {
         mocks.focusData.data = rosterData([reserveOn(source)])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         expect(confirmAction).toHaveBeenCalledOnce()
         await changeLimits(rosterSize)
@@ -331,9 +332,9 @@ describe('roster empty slots', () => {
 
     it.each(['ir', 'taxi'] as const)('activates from %s when confirmed with unchanged limits', async source => {
         mocks.focusData.data = rosterData([reserveOn(source)])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
-        await act(async () => screen.update(React.createElement(RosterScreen)))
+        await act(async () => screen.rerender(React.createElement(RosterScreen)))
         await act(async () => vi.mocked(confirmAction).mock.calls[0][2]())
         if (source === 'ir') expect(toggleIR).toHaveBeenCalledExactlyOnceWith('reserve', false)
         else expect(toggleTaxi).toHaveBeenCalledExactlyOnceWith('reserve', false)
@@ -342,7 +343,7 @@ describe('roster empty slots', () => {
 
     it.each(['ir', 'taxi'] as const)('does not ask to activate from %s when limits disappear during the lock check', async source => {
         mocks.focusData.data = rosterData([reserveOn(source)])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         let release!: (value: null) => void
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(() => new Promise<null>(resolve => { release = resolve }))
         let pending!: Promise<unknown>
@@ -359,14 +360,14 @@ describe('roster empty slots', () => {
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserveOn(source)])
     }
-    const overflowPicker = () => screen.root.findByType('ActivationOverflowModal' as React.ElementType)
+    const overflowPicker = () => findMock(screen.baseElement, 'ActivationOverflowModal')
 
     it.each([
         ['ir', 2, 'Roster settings changed'], ['ir', undefined, 'Roster settings loading'],
         ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
     ] as const)('does not activate from %s when limits become %s at the overflow chooser', async (source, rosterSize, title) => {
         overflowSetup(source)
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         await changeLimits(rosterSize)
         await act(async () => overflowPicker().props.onDrop('active'))
@@ -381,7 +382,7 @@ describe('roster empty slots', () => {
         ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
     ] as const)('does not activate from %s when limits become %s at the overflow confirmation', async (source, rosterSize, title) => {
         overflowSetup(source)
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         await act(async () => overflowPicker().props.onDrop('active'))
         expect(confirmAction).toHaveBeenCalledOnce()
@@ -397,7 +398,7 @@ describe('roster empty slots', () => {
         ['taxi', 2, 'Roster settings changed'], ['taxi', undefined, 'Roster settings loading'],
     ] as const)('does not activate from %s when limits become %s during the overflow lock check', async (source, rosterSize, title) => {
         overflowSetup(source)
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle(source))
         let release!: (value: null) => void
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(() => new Promise<null>(resolve => { release = resolve }))
@@ -414,7 +415,7 @@ describe('roster empty slots', () => {
 
     it('does not activate after an owner switch during the overflow lock check', async () => {
         overflowSetup('ir')
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
         await act(async () => toggle('ir'))
         let release!: (value: null) => void
         vi.mocked(getRosterStatusChangeLockMessage).mockImplementation(() => new Promise<null>(resolve => { release = resolve }))
@@ -423,7 +424,7 @@ describe('roster empty slots', () => {
         let pending!: Promise<unknown>
         await act(async () => { pending = confirm() })
         mocks.memberId = 'member-b'
-        await act(async () => screen.update(React.createElement(RosterScreen)))
+        await act(async () => screen.rerender(React.createElement(RosterScreen)))
         await act(async () => { release(null); await pending })
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
     })
@@ -435,12 +436,12 @@ describe('roster empty slots', () => {
         const active = { id: 'active', is_on_ir: false, is_on_taxi: false,
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserve])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType).find(node => node.props.item.id === 'reserve')!
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem').find(node => node.props.item.id === 'reserve')!
         await act(async () => row.props.onToggleIR(reserve))
         mocks.online = false
-        await act(async () => screen.update(React.createElement(RosterScreen)))
-        await act(async () => screen.root.findByType('ActivationOverflowModal' as React.ElementType).props.onDrop('active'))
+        await act(async () => screen.rerender(React.createElement(RosterScreen)))
+        await act(async () => findMock(screen.baseElement, 'ActivationOverflowModal').props.onDrop('active'))
         expect(showAlert).toHaveBeenCalledWith('Offline', expect.stringContaining('connection'))
         expect(confirmAction).not.toHaveBeenCalled()
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
@@ -453,22 +454,22 @@ describe('roster empty slots', () => {
                 nba_team: 'BOS', injury_status: null, nba_id: null, nba_draft_number: null, years_exp: 1 },
         }) as RosterPlayer
         mocks.focusData.data = rosterData([player('one'), player('two')], { one: 'UTIL' })
-        act(() => { screen = create(React.createElement(RosterScreen)) })
+        act(() => { screen = render(React.createElement(RosterScreen)) })
 
-        const rows = screen.root.findAllByType('RosterPlayerItem' as never).map((node) => [node.props.item.players.id, node.props.slotType])
+        const rows = findAllMocks(screen.baseElement, 'RosterPlayerItem').map((node) => [node.props.item.players.id, node.props.slotType])
         expect(rows).toEqual([['one', 'UTIL'], ['two', 'BE']])
         expect(emptySlotCounts(screen)).toEqual({
             'Empty PG slot': 1, 'Empty UTIL slot': 1, 'Empty bench slot': 16, 'Empty IR slot': 2, 'Empty taxi slot': 2,
         })
-        const bands = screen.root.findAllByType('RosterSectionBand' as React.ElementType).map((node) => node.props.label)
+        const bands = findAllMocks(screen.baseElement, 'RosterSectionBand').map((node) => node.props.label)
         expect(bands.slice(0, 2)).toEqual(['Starters', 'Bench'])
-        expect(screen.root.findAllByType('EmptyState' as never)).toHaveLength(0)
+        expect(findAllMocks(screen.baseElement, 'EmptyState')).toHaveLength(0)
     })
 
     it('does not flash empty slots while the first roster load is pending', () => {
         mocks.focusData.loading = true
         mocks.focusData.data = null
-        act(() => { screen = create(React.createElement(RosterScreen)) })
+        act(() => { screen = render(React.createElement(RosterScreen)) })
 
         expect(emptySlotCounts(screen)).toEqual({})
     })
@@ -477,9 +478,9 @@ describe('roster empty slots', () => {
         mocks.league.ir_slots = 0
         mocks.league.taxi_slots = 0
         mocks.focusData.data = { ...rosterData([]), slotPlan: { slots: [], assignments: {} } }
-        act(() => { screen = create(React.createElement(RosterScreen)) })
+        act(() => { screen = render(React.createElement(RosterScreen)) })
         expect(emptySlotCounts(screen)).toEqual({})
-        expect(screen.root.findAllByType('RosterSectionBand' as React.ElementType).filter((node) => ['Starters', 'Bench', 'Injured reserve', 'Taxi squad'].includes(node.props.label))).toHaveLength(0)
+        expect(findAllMocks(screen.baseElement, 'RosterSectionBand').filter((node) => ['Starters', 'Bench', 'Injured reserve', 'Taxi squad'].includes(node.props.label))).toHaveLength(0)
     })
 
     it('opens IRSwapModal when moving an injured active player to a full IR and swaps atomically', async () => {
@@ -491,13 +492,13 @@ describe('roster empty slots', () => {
         const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
             players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
         mocks.focusData.data = rosterData([injured, irOccupant])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
 
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem')
             .find(node => node.props.item.id === 'injured')!
         await act(async () => row.props.onToggleIR(injured))
 
-        const swapModal = () => screen.root.findByType('IRSwapModal' as React.ElementType)
+        const swapModal = () => findMock(screen.baseElement, 'IRSwapModal')
         expect(swapModal().props.injuredPlayer?.id).toBe('injured')
         expect(swapModal().props.irPlayers.map((p: RosterPlayer) => p.id)).toEqual(['ir-1'])
         expect(showAlert).not.toHaveBeenCalled()
@@ -526,13 +527,13 @@ describe('roster empty slots', () => {
         const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
             players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
         mocks.focusData.data = rosterData([injured, extra, irOccupant])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
 
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem')
             .find(node => node.props.item.id === 'injured')!
         await act(async () => row.props.onToggleIR(injured))
         expect(showAlert).toHaveBeenCalledWith('Active roster over limit', expect.stringContaining('Drop a player'))
-        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
+        expect(findMock(screen.baseElement, 'IRSwapModal').props.injuredPlayer).toBeNull()
     })
 
     it('keeps IR Full alert when irSlots is 0 or IR is over limit', async () => {
@@ -542,12 +543,12 @@ describe('roster empty slots', () => {
         const injured = { id: 'injured', is_on_ir: false, is_on_taxi: false,
             players: { id: 'injured-p', display_name: 'Jimmy Butler', eligible_positions: ['SF'], injury_status: 'Out' } } as RosterPlayer
         mocks.focusData.data = rosterData([injured])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem')
             .find(node => node.props.item.id === 'injured')!
         await act(async () => row.props.onToggleIR(injured))
         expect(showAlert).toHaveBeenCalledWith('IR Full', expect.any(String))
-        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
+        expect(findMock(screen.baseElement, 'IRSwapModal').props.injuredPlayer).toBeNull()
     })
 
     it('aborts bench-to-IR swap when roster limits change before picking an IR player', async () => {
@@ -559,16 +560,16 @@ describe('roster empty slots', () => {
         const irOccupant = { id: 'ir-1', is_on_ir: true, is_on_taxi: false,
             players: { id: 'ir-p', display_name: 'Alex Caruso', eligible_positions: ['PG'], injury_status: null } } as RosterPlayer
         mocks.focusData.data = rosterData([injured, irOccupant])
-        await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const row = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
+        await act(async () => { screen = render(React.createElement(RosterScreen)) })
+        const row = findAllMocks(screen.baseElement, 'RosterPlayerItem')
             .find(node => node.props.item.id === 'injured')!
         await act(async () => row.props.onToggleIR(injured))
         await changeLimits(2)
-        await act(async () => screen.root.findByType('IRSwapModal' as React.ElementType).props.onSwap('ir-1'))
+        await act(async () => findMock(screen.baseElement, 'IRSwapModal').props.onSwap('ir-1'))
         expect(showAlert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
         expect(confirmAction).not.toHaveBeenCalled()
         expect(activateRosterPlayerWithOverflow).not.toHaveBeenCalled()
-        expect(screen.root.findByType('IRSwapModal' as React.ElementType).props.injuredPlayer).toBeNull()
+        expect(findMock(screen.baseElement, 'IRSwapModal').props.injuredPlayer).toBeNull()
     })
 
 })

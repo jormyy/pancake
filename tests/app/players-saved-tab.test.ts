@@ -1,9 +1,11 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { findAllByLabel } from '@/tests/helpers/dom-tree'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import PlayersScreen from '@/components/screens/tabs/players'
 import { playerRow } from '../helpers/fixtures'
-import { findAllByLabel } from '../helpers/host-tree'
 
 const router = vi.hoisted(() => ({ push: vi.fn(), setParams: vi.fn() }))
 const searchCalls = vi.hoisted(() => [] as { includePlayerIds?: string[]; defaultAvailability?: string; enabled?: boolean }[])
@@ -15,7 +17,7 @@ const savedApi = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => router, useLocalSearchParams: () => ({}) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-1' }, loading: false }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [{}], current: { id: 'member-1' }, currentLeague: { id: 'league-1' }, loading: false, online: true, membershipValidated: true }) }))
@@ -25,7 +27,7 @@ vi.mock('@/lib/saved-players', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@/lib/saved-players')>()
     return { ...actual, fetchSavedPlayerIds: savedApi.fetchSavedPlayerIds, setPlayerSaved: savedApi.setPlayerSaved }
 })
-vi.mock('@/hooks/use-player-search', () => ({
+vi.mock('@/hooks/use-player-search', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     usePlayerSearch: (_leagueId: string | null, _owned: unknown, _waivers: unknown, _memberId?: string, options?: { includePlayerIds?: string[]; defaultAvailability?: string; enabled?: boolean }) => {
         searchCalls.push({ includePlayerIds: options?.includePlayerIds, defaultAvailability: options?.defaultAvailability, enabled: options?.enabled })
         const players = options?.includePlayerIds
@@ -37,7 +39,7 @@ vi.mock('@/hooks/use-player-search', () => ({
             results: { players, loading: false, refreshing: false, loadingMore: false, isSnapshot: false, error: null, retry: vi.fn(), refreshIfChanged: vi.fn() },
             search: { query: '', setQuery: vi.fn() },
             availabilityFilter: { value: options?.defaultAvailability ?? 'free_agents', setValue: vi.fn() },
-            position: { value: 'ALL', setValue: vi.fn() },
+            position: { value: mockHost('ALL'), setValue: vi.fn() },
             teamPicker: { selectedTeams: [], setSelectedTeams: vi.fn() },
             playing: { value: 'all', setValue: vi.fn() },
             health: { value: 'all', setValue: vi.fn() },
@@ -51,29 +53,29 @@ vi.mock('@/hooks/use-player-search', () => ({
     },
     useVisiblePlayerRows: (rows: unknown[]) => ({ rows }),
     SORT_OPTIONS: [],
-}))
+}) })
 vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: () => ({ adding: null, addBlockedReason: null, handleAdd: quickAdd.handleAdd, handleClaim: quickAdd.handleClaim, dropPickerPlayer: null, irModal: null }) }))
 vi.mock('@/components/QuickAddModals', () => ({ QuickAddModals: () => null }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState' }))
-vi.mock('@/components/NoLeagueState', () => ({ NoLeagueState: 'NoLeagueState' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState') }) })
+vi.mock('@/components/NoLeagueState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ NoLeagueState: mockHost('NoLeagueState') }) })
 vi.mock('@/components/Motion', () => ({
     PressButton: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('div', props, children),
 }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/Badge', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Badge: mockHost('Badge'), InjuryBadge: mockHost('InjuryBadge') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
 vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
 vi.mock('@/components/ui/RetainedPanel', () => ({
     RetainedPanel: ({ active, children }: React.PropsWithChildren<{ active: boolean }>) => active ? React.createElement('div', { 'data-testid': 'active-panel' }, children) : null,
 }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: ({ children }: React.PropsWithChildren) => children, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
-vi.mock('@/components/ui', () => ({
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     Card: 'div',
-    FilterSelect: 'FilterSelect',
-    LoadingState: 'LoadingState',
-    MultiSelect: 'MultiSelect',
+    FilterSelect: mockHost('FilterSelect'),
+    LoadingState: mockHost('LoadingState'),
+    MultiSelect: mockHost('MultiSelect'),
     Page: ({ children }: React.PropsWithChildren) => React.createElement('div', null, children),
     PageHeader: ({ tabs }: { tabs?: React.ReactNode }) => React.createElement('div', null, tabs),
     SegmentedControl: ({ options, value, onChange }: { options: { label: string; value: string; badge?: number }[]; value: string; onChange: (next: string) => void }) =>
@@ -87,11 +89,10 @@ vi.mock('@/components/ui', () => ({
                 onClick: () => onChange(opt.value),
             }, React.createElement('span', null, opt.label)))),
     usePageMetrics: () => ({ padX: 16, compact: true }),
-}))
+}) })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer | null = null
+let screen: RenderResult | null = null
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -123,47 +124,47 @@ afterEach(async () => {
 
 describe('Players Saved tab', () => {
     it('shows the empty state in Saved tab and navigates back to Players on Browse players', async () => {
-        await act(async () => { screen = create(React.createElement(PlayersScreen)) })
+        await act(async () => { screen = render(React.createElement(PlayersScreen)) })
 
-        const savedTab = screen!.root.findByProps({ 'data-testid': 'tab-saved' })
-        await act(async () => { savedTab.props.onClick() })
+        const savedTab = screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!
+        await act(async () => { fireEvent.click(savedTab) })
 
-        const empty = screen!.root.findByType('EmptyState' as React.ElementType)
+        const empty = findMock(screen!.baseElement, 'EmptyState')
         expect(empty.props.message).toBe('No saved players yet.')
         expect(empty.props.actionLabel).toBe('Browse players')
 
         await act(async () => { empty.props.onAction() })
-        expect(screen!.root.findByProps({ 'data-testid': 'tab-players' }).props['aria-selected']).toBe(true)
+        expect(screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-players"]')!.getAttribute('aria-selected')).toBe('true')
     })
 
     it('saves a player from Players tab, displays them in Saved tab, supports add and unsave', async () => {
-        await act(async () => { screen = create(React.createElement(PlayersScreen)) })
+        await act(async () => { screen = render(React.createElement(PlayersScreen)) })
 
-        const saveAlpha = screen!.root.findByProps({ 'aria-label': 'Save Alpha Guard to saved list' })
-        expect([saveAlpha.props['aria-selected'], saveAlpha.props['aria-disabled']]).toEqual([false, false])
+        const saveAlpha = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Save Alpha Guard to saved list"]')!
+        expect([saveAlpha.getAttribute('aria-selected'), saveAlpha.getAttribute('aria-disabled')]).toEqual([false, false])
 
-        await act(async () => { saveAlpha.props.onClick() })
+        await act(async () => { fireEvent.click(saveAlpha) })
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', true)
-        expect(screen!.root.findByProps({ 'data-testid': 'tab-saved' }).props.badge).toBe(1)
+        expect(screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!.props.badge).toBe(1)
 
-        const savedTab = screen!.root.findByProps({ 'data-testid': 'tab-saved' })
-        await act(async () => { savedTab.props.onClick() })
+        const savedTab = screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!
+        await act(async () => { fireEvent.click(savedTab) })
 
         const savedSearchCall = searchCalls.find((call) => call.includePlayerIds !== undefined)
         expect(savedSearchCall).toEqual({ includePlayerIds: ['p-1'], defaultAvailability: 'all', enabled: true })
 
-        expect(findAllByLabel(screen!.root, 'Open Alpha Guard')).toHaveLength(1)
-        expect(findAllByLabel(screen!.root, 'Open Beta Wing')).toHaveLength(0)
+        expect(findAllByLabel(screen!.baseElement, 'Open Alpha Guard')).toHaveLength(1)
+        expect(findAllByLabel(screen!.baseElement, 'Open Beta Wing')).toHaveLength(0)
 
-        const claimAlpha = screen!.root.findByProps({ 'aria-label': 'Claim Alpha Guard' })
-        await act(async () => { claimAlpha.props.onClick() })
+        const claimAlpha = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Claim Alpha Guard"]')!
+        await act(async () => { fireEvent.click(claimAlpha) })
         expect(quickAdd.handleAdd).toHaveBeenCalledWith(testState.allPlayers[0])
 
-        const unsaveAlpha = screen!.root.findByProps({ 'aria-label': 'Remove Alpha Guard from saved list' })
-        expect([unsaveAlpha.props['aria-selected'], unsaveAlpha.props['aria-disabled']]).toEqual([true, false])
-        await act(async () => { unsaveAlpha.props.onClick() })
+        const unsaveAlpha = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Remove Alpha Guard from saved list"]')!
+        expect([unsaveAlpha.getAttribute('aria-selected'), unsaveAlpha.getAttribute('aria-disabled')]).toEqual([true, false])
+        await act(async () => { fireEvent.click(unsaveAlpha) })
 
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', false)
-        expect(screen!.root.findByType('EmptyState' as React.ElementType).props.message).toBe('No saved players yet.')
+        expect(findMock(screen!.baseElement, 'EmptyState').props.message).toBe('No saved players yet.')
     })
 })

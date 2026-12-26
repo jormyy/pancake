@@ -1,22 +1,23 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { jsx } from 'react/jsx-runtime'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 
 const environment = vi.hoisted(() => ({ reduced: false }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
 vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('dialog', props, children) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('Icon') }) })
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => environment.reduced }))
-vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
-const modal = () => renderer!.root.findAllByType('dialog' as React.ElementType)[0]
-const press = (title: string) => renderer!.root.findAllByType('Button' as React.ElementType)
+vi.mock('@/components/ui/Button', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
+let renderer: RenderResult | undefined
+const modal = () => [...renderer!.baseElement.querySelectorAll<HTMLElement>('dialog')][0]
+const press = (title: string) => findAllMocks(renderer!.baseElement, 'Button')
     .find(button => button.props.title === title)!.props.onClick()
-const firstText = () => renderer!.root.findAllByType('span' as React.ElementType)[0].props.children
-const mount = async () => { await act(async () => { renderer = create(jsx(FeedbackProvider, { children: null })) }) }
+const firstText = () => [...renderer!.baseElement.querySelectorAll<HTMLElement>('span')][0].textContent
+const mount = async () => { await act(async () => { renderer = render(jsx(FeedbackProvider, { children: null })) }) }
 const request = async (title = 'First') => {
     let promise!: Promise<boolean>
     await act(async () => { promise = feedbackBridge.api!.confirm({ title }) })

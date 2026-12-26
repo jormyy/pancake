@@ -1,11 +1,14 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
+import { a11yState, labelOf, press } from '@/tests/helpers/dom-tree'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { LeaguePlayoffs } from '@/components/league/LeaguePlayoffs'
 import type { StandingRow } from '@/lib/scoring'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { a11yState, labelOf, press } from './helpers/host-tree'
 
 vi.mock('@/lib/cache/screen-cache', () => ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
     readScreenView: async () => ({ context: { seasonId: 'season' }, player: await state.player(), roster: await state.roster(), priority: 1, clearsAt: null,
@@ -22,19 +25,19 @@ const state = vi.hoisted(() => ({
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: 'target' }),
     useRouter: () => ({ replace: state.replace }) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('Icon') }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.user }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: state.member, currentLeague: state.league }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => state.back }))
-vi.mock('@/components/ui', () => ({
-    LoadingState: 'LoadingState', usePageMetrics: () => ({ padX: 16, usableWidth: 1200 }),
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
+    LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 1200 }),
     PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('Header', null, actions),
-}))
-vi.mock('@/components/ui/ScreenFrame', () => ({ ScreenFrame: 'ScreenFrame' }))
-vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: 'ModalScreen' }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
+}) })
+vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
+vi.mock('@/components/ui/ModalScreen', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ModalScreen: mockHost('ModalScreen') }) })
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))
 vi.mock('@/lib/league', () => ({ getLeagueMembers: state.members }))
 vi.mock('@/lib/roster', () => ({ getRoster: state.roster }))
@@ -50,10 +53,9 @@ vi.mock('@/lib/pickup', async importOriginal => ({ ...await importOriginal<typeo
 vi.mock('@/hooks/use-add-limit-gate', () => ({ useAddLimitGate: () => ({ addBlockedReason: null, explainBlock: () => false }) }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), showSuccess: vi.fn() }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 describe('mounted route resource ownership', () => {
-    let screen: ReactTestRenderer | undefined
+    let screen: RenderResult | undefined
     beforeEach(() => {
         vi.clearAllMocks()
         setSessionOwner('actor')
@@ -80,43 +82,43 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => screen!.root.find(node => node.props['aria-label'] === label || typeof node.type === 'string' && labelOf(node) === label)
-    const rendered = () => JSON.stringify(screen!.toJSON())
+    const control = (label: string) => screen!.baseElement.find(node => node.getAttribute('aria-label') === label || labelOf(node) === label)
+    const rendered = () => screen!.baseElement.textContent
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {
-        await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
+        await act(async () => { screen = renderDetached(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
-            control('FAAB bid amount').props.onChange('37')
+            fireEvent.change(control('FAAB bid amount'), { target: { value: '37' } })
             press(control('Select Drop candidate to drop'))
         })
         state.member = { ...state.member }
         state.user = { ...state.user }
         state.league = { ...state.league }
-        await act(async () => { screen!.update(React.createElement(ClaimPlayerScreen)) })
+        await act(async () => { screen!.rerender(React.createElement(ClaimPlayerScreen)) })
         expect(state.player).toHaveBeenCalledOnce()
-        expect(control('FAAB bid amount').props.value).toBe('37')
+        expect((control('FAAB bid amount') as HTMLInputElement).value).toBe('37')
         expect(a11yState(control('Select Drop candidate to drop')).selected).toBe(true)
-        expect(control('Submit waiver claim').props.disabled).toBe(false)
+        expect((control('Submit waiver claim') as HTMLButtonElement).disabled).toBe(false)
         expect(state.claim).not.toHaveBeenCalled()
-        await act(async () => { await control('Submit waiver claim').props.onClick() })
+        await act(async () => { await fireEvent.click(control('Submit waiver claim')) })
         expect(state.claim).toHaveBeenCalledWith('member', 'league', 'target', 'drop', { bidAmount: 37 })
     })
 
     it('keeps the unsent waiver form through one offline resume read', async () => {
-        await act(async () => { screen = create(React.createElement(ClaimPlayerScreen)) })
+        await act(async () => { screen = renderDetached(React.createElement(ClaimPlayerScreen)) })
         await act(async () => {
-            control('FAAB bid amount').props.onChange('37')
+            fireEvent.change(control('FAAB bid amount'), { target: { value: '37' } })
             press(control('Select Drop candidate to drop'))
             state.online = false
             window.dispatchEvent(new Event('offline'))
         })
         expect(state.player).toHaveBeenCalledOnce()
-        expect(control('Submit waiver claim').props.disabled).toBe(true)
+        expect((control('Submit waiver claim') as HTMLButtonElement).disabled).toBe(true)
         await act(async () => { state.online = true; window.dispatchEvent(new Event('online')) })
         expect(state.player).toHaveBeenCalledTimes(2)
-        expect(control('FAAB bid amount').props.value).toBe('37')
+        expect((control('FAAB bid amount') as HTMLInputElement).value).toBe('37')
         expect(a11yState(control('Select Drop candidate to drop')).selected).toBe(true)
-        expect(control('Submit waiver claim').props.disabled).toBe(false)
+        expect((control('Submit waiver claim') as HTMLButtonElement).disabled).toBe(false)
         expect(state.claim).not.toHaveBeenCalled()
     })
 
@@ -134,11 +136,11 @@ describe('mounted route resource ownership', () => {
     it.each(['member', 'league'] as const)('rejects late playoff bracket data after the selected %s changes', async changed => {
         let resolveOld!: (value: ReturnType<typeof bracket>) => void
         state.bracket.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-        await act(async () => { screen = create(renderBracket()) })
+        await act(async () => { screen = render(renderBracket()) })
         if (changed === 'member') state.member = { id: 'replacement' }
         else state.league = { ...state.league, id: 'replacement' }
         state.bracket.mockResolvedValue(bracket('Current team'))
-        await act(async () => { screen!.update(renderBracket()) })
+        await act(async () => { screen!.rerender(renderBracket()) })
         expect(state.bracket).toHaveBeenCalledTimes(2)
         expect(state.bracket).toHaveBeenLastCalledWith(state.league.id)
         expect(rendered()).toContain('Current team')
@@ -149,15 +151,15 @@ describe('mounted route resource ownership', () => {
         if (changed === 'member') state.member = { id: 'third' }
         else state.league = { ...state.league, id: 'third' }
         state.bracket.mockReturnValue(new Promise(() => {}))
-        await act(async () => { screen!.update(renderBracket()) })
+        await act(async () => { screen!.rerender(renderBracket()) })
         expect(rendered()).not.toContain('Current team')
-        expect(screen!.root.findAllByType('LoadingState' as React.ElementType)).toHaveLength(1)
+        expect(findAllMocks(screen!.baseElement, 'LoadingState')).toHaveLength(1)
     })
 
     it('rejects a hidden bracket reply and reads once when visible again', async () => {
         let resolveOld!: (value: ReturnType<typeof bracket>) => void
         state.bracket.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
-        await act(async () => { screen = create(renderBracket()) })
+        await act(async () => { screen = render(renderBracket()) })
         await act(async () => { state.visible = false; document.dispatchEvent(new Event('visibilitychange')) })
         await act(async () => { resolveOld(bracket('Hidden reply')) })
         expect(rendered()).not.toContain('Hidden reply')

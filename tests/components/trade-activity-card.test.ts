@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { elements, findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeCard } from '@/components/trades/TradeCard'
 import { trade } from '../helpers/fixtures'
@@ -8,21 +11,19 @@ import { tradePlayerDetailRoute } from '@/components/player/navigation'
 import { playerHeadshotUrl } from '@/lib/format'
 import type { TransactionRow } from '@/lib/transactions'
 import { storedDraftYear } from '@/lib/picks'
-import { findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from '../helpers/host-tree'
 
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation }))
 vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/Badge', () => ({ Badge: 'Badge', InjuryBadge: 'InjuryBadge' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/Badge', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Badge: mockHost('Badge'), InjuryBadge: mockHost('InjuryBadge') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
 
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn(), API_URL: 'http://127.0.0.1:54321/functions/v1/api' }))
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
-vi.mock('@/components/ui/VirtualList', () => ({ VirtualList: 'VirtualList' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
+vi.mock('@/components/ui/VirtualList', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ VirtualList: mockHost('VirtualList') }) })
 vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'UTC' }))
 vi.mock('@/hooks/use-jersey-number', () => ({ useJerseyNumber: () => null }))
@@ -46,47 +47,47 @@ const item: TransactionRow = {
         { kind: 'pick', pickId: 'other', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Owls', fromMemberId: 'a', toMemberId: 'b', fromTeamName: 'Owls', toTeamName: 'Foxes' },
     ],
 }
-const trees: ReactTestRenderer[] = []
+const trees: RenderResult[] = []
 afterEach(async () => {
     await act(async () => trees.splice(0).forEach(tree => tree.unmount()))
     navigation.push.mockClear()
 })
 async function renderRow(event = item, myMemberId?: string) {
-    let feed!: ReactTestRenderer
-    let row!: ReactTestRenderer
-    await act(async () => { feed = create(React.createElement(ActivityFeed, { transactions: [event], myMemberId })) })
+    let feed!: RenderResult
+    let row!: RenderResult
+    await act(async () => { feed = render(React.createElement(ActivityFeed, { transactions: [event], myMemberId })) })
     trees.push(feed)
-    const renderItem = feed.root.findByType('VirtualList' as React.ElementType).props.renderItem
-    await act(async () => { row = create(renderItem({ item: event })) })
+    const renderItem = findMock(feed.baseElement, 'VirtualList').props.renderItem
+    await act(async () => { row = render(renderItem({ item: event })) })
     trees.push(row)
     return row
 }
 
-function renderedAssets(tree: ReactTestRenderer) {
-    return tree.root.findAll(node => node.type === ('span' as React.ElementType)
+function renderedAssets(tree: RenderResult) {
+    return elements(tree.baseElement).filter(node => node.tagName === 'SPAN'
         && (testIdOf(node) === 'player-name-line' || /^\d{4} Round /.test(String(labelOf(node) ?? ''))))
-        .map(node => React.Children.toArray(node.props.children).join(''))
+        .map(node => React.Children.toArray(node.textContent).join(''))
 }
 
 it('shows a two-team trade with players first and picks ordered by year then round', async () => {
     const row = await renderRow()
-    expect(findAllByTestId(row.root, 'trade-activity-completed')).toHaveLength(1)
-    const texts = textHosts(row.root).map(node => node.props.children)
+    expect(findAllByTestId(row.baseElement, 'trade-activity-completed')).toHaveLength(1)
+    const texts = textHosts(row.baseElement).map(node => node.textContent)
     expect(texts).toContain('Owls receives')
     expect(texts).toContain('Foxes receives')
     expect(texts).not.toContain(item.body)
-    const avatars = row.root.findAllByType('Avatar' as React.ElementType)
+    const avatars = findAllMocks(row.baseElement, 'Avatar')
     expect(avatars.map(node => node.props.uri)).toEqual([playerHeadshotUrl('456'), playerHeadshotUrl('123')])
-    const links = pressables(row.root)
+    const links = pressables(row.baseElement)
     expect(links.map(node => labelOf(node))).toEqual(['View High stats', 'View Low stats'])
-    const assetText = JSON.stringify(row.toJSON())
+    const assetText = row.baseElement.textContent
     expect(assetText).not.toContain(' — from ')
     expect(assetText).toContain('2028 Round 1 (orig. Foxes)')
     expect(renderedAssets(row)).toEqual([
         'High', 'Low', '2027 Round 1 (orig. Foxes)', '2027 Round 2 (orig. Foxes)',
         '2028 Round 1 (orig. Foxes)', '2029 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
     ])
-    expect(textHosts(row.root).map(node => React.Children.toArray(node.props.children).join(''))).toContain('R1')
+    expect(textHosts(row.baseElement).map(node => React.Children.toArray(node.textContent).join(''))).toContain('R1')
     await act(async () => press(links[0]))
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'high', name: 'High', nbaId: '456', team: 'DEN', positions: ['C'] }))
 })
@@ -99,7 +100,7 @@ it('shows a three-team trade with players first and picks ordered by year then r
         ...item.tradePicks!,
         { kind: 'pick', pickId: 'bears-pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Bears', fromMemberId: 'c', toMemberId: 'a', fromTeamName: 'Bears', toTeamName: 'Owls' },
     ] }, 'a')
-    const labels = textHosts(row.root).map(node => labelOf(node)).filter((label): label is string => typeof label === 'string')
+    const labels = textHosts(row.baseElement).map(node => labelOf(node)).filter((label): label is string => typeof label === 'string')
     expect(labels).toContain('2028 Round 1 (orig. Bears)')
     expect(labels.every(label => !label.includes(' — from '))).toBe(true)
     expect(renderedAssets(row)).toEqual([
@@ -107,10 +108,10 @@ it('shows a three-team trade with players first and picks ordered by year then r
         '2028 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Bears)', '2029 Round 1 (orig. Foxes)',
         '2028 Round 1 (orig. Owls)', 'Third',
     ])
-    const text = JSON.stringify(row.toJSON())
+    const text = row.baseElement.textContent
     for (const team of ['Owls', 'Foxes', 'Bears']) expect(text).toContain(team)
-    expect(textHosts(row.root).filter(node => typeof node.props.children === 'string' && node.props.children.endsWith(' gets'))).toHaveLength(3)
-    expect(pressables(row.root)).toHaveLength(3)
+    expect(textHosts(row.baseElement).filter(node => typeof node.textContent === 'string' && node.textContent.endsWith(' gets'))).toHaveLength(3)
+    expect(pressables(row.baseElement)).toHaveLength(3)
 })
 
 
@@ -119,7 +120,7 @@ it('shows the exchanged amounts for a FAAB-only trade', async () => {
         { kind: 'faab', amount: 12, fromMemberId: 'a', toMemberId: 'b', fromTeamName: 'Owls', toTeamName: 'Foxes' },
         { kind: 'faab', amount: 8, fromMemberId: 'b', toMemberId: 'a', fromTeamName: 'Foxes', toTeamName: 'Owls' },
     ] })
-    const text = JSON.stringify(row.toJSON())
+    const text = row.baseElement.textContent
     expect(text).toContain('FAAB')
     expect(text).toContain('12')
     expect(text).toContain('8')
@@ -129,7 +130,7 @@ it('shows the exchanged amounts for a FAAB-only trade', async () => {
 
 it('keeps legacy trades honest when asset details are missing', async () => {
     const row = await renderRow({ ...item, body: null, tradePlayers: [], tradePicks: [] })
-    const text = JSON.stringify(row.toJSON())
+    const text = row.baseElement.textContent
     expect(text).toContain('Owls')
     expect(text).toContain('Foxes')
     expect(text).toContain('Trade asset details are unavailable.')
@@ -145,8 +146,8 @@ it('keeps Trades tab cards ordered by year then round', async () => {
             ...item.tradePicks!.map(pick => ({ ...pick, fromMemberId: pick.fromMemberId!, toMemberId: pick.toMemberId! })),
         ],
     })
-    let card!: ReactTestRenderer
-    await act(async () => { card = create(React.createElement(TradeCard, {
+    let card!: RenderResult
+    await act(async () => { card = render(React.createElement(TradeCard, {
         trade: offer, myMemberId: 'a', tab: 'history', acting: false,
         onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn(), onAnalyze: vi.fn(),
     })) })

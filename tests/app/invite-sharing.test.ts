@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import CreateLeagueScreen from '@/components/screens/modals/create-league'
 import { useLeagueScreenState } from '@/hooks/use-league-screen-state'
@@ -8,9 +10,9 @@ const mocks = vi.hoisted(() => ({ copy: vi.fn(), share: vi.fn(), alert: vi.fn(),
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Stack: { Screen: () => null }, useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useLocalSearchParams: () => ({}) }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1440, height: 900 }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
-vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', invite_code: 'TEST-INVITE' }, refresh: mocks.refresh }) }))
-vi.mock('@/lib/league', () => ({ createLeague: async () => ({ invite_code: 'TEST-INVITE' }) }))
-vi.mock('@/components/ui', () => ({ Input: 'Input', Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
+vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', invite_code: mockHost('TEST-INVITE') }, refresh: mocks.refresh }) }) })
+vi.mock('@/lib/league', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ createLeague: async () => ({ invite_code: mockHost('TEST-INVITE') }) }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Input: mockHost('Input'), Button: mockHost('Button'), usePageMetrics: () => ({ padX: 16 }) }) })
 vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('div', null, actions, children) }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => mocks.back }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: mocks.success }))
@@ -21,21 +23,20 @@ vi.mock('@/lib/realtime', () => ({
     debounceRealtimeRefresh: () => ({ trigger: vi.fn(), cancel: vi.fn() }), subscribeToTableChanges: vi.fn(),
     disposeTableChangeSubscription: vi.fn(), reportRealtimeCleanup: vi.fn(),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 let share: () => Promise<void>
 const mount = async (flow: string) => {
     if (flow === 'settings') {
         const Probe = () => { share = useLeagueScreenState().shareInviteCode; return null }
-        await act(async () => { screen = create(React.createElement(Probe)) })
+        await act(async () => { screen = render(React.createElement(Probe)) })
         return
     }
-    await act(async () => { screen = create(React.createElement(CreateLeagueScreen)) })
+    await act(async () => { screen = render(React.createElement(CreateLeagueScreen)) })
     for (const label of ['League name', 'Your team name']) {
-        await act(async () => { screen.root.findAllByType('Input' as React.ElementType).find((input) => input.props['aria-label'] === label)!.props.onChange('Test name') })
+        await act(async () => { findAllMocks(screen.baseElement, 'Input').find((input) => input.props['aria-label'] === label)!.props.onChange('Test name') })
     }
-    await act(async () => { await screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Create league')!.props.onClick() })
-    share = screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Share invite code')!.props.onClick
+    await act(async () => { await findAllMocks(screen.baseElement, 'Button').find((button) => button.props['aria-label'] === 'Create league')!.props.onClick() })
+    share = findAllMocks(screen.baseElement, 'Button').find((button) => button.props['aria-label'] === 'Share invite code')!.props.onClick
 }
 beforeEach(() => {
     vi.resetAllMocks()

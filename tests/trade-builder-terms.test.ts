@@ -1,16 +1,16 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MultiTeamTradeBuilder } from '@/components/trades/MultiTeamTradeBuilder'
 import type { TradeParticipantView } from '@/lib/trade-ui-model'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
-vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
-vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: 'MultiTeamTradeOverview' }))
-vi.mock('@/components/trades/ParticipantTradePanel', () => ({ ParticipantTradePanel: 'ParticipantTradePanel' }))
+vi.mock('@/components/ui/MaterialIcons', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ default: mockHost('MaterialIcons') }) })
+vi.mock('@/components/trades/MultiTeamTradeOverview', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ MultiTeamTradeOverview: mockHost('MultiTeamTradeOverview') }) })
+vi.mock('@/components/trades/ParticipantTradePanel', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ParticipantTradePanel: mockHost('ParticipantTradePanel') }) })
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const participant = (memberId: string, destinationId: string): TradeParticipantView => ({
     memberId,
@@ -38,21 +38,21 @@ const props = {
 afterEach(() => { vi.useRealTimers() })
 
 const render = async (extra: Record<string, unknown>) => {
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(MultiTeamTradeBuilder, { ...props, ...extra })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = mount(React.createElement(MultiTeamTradeBuilder, { ...props, ...extra })) })
     return renderer
 }
 
 it('hides offer terms when building an analysis', async () => {
     const renderer = await render({ showTerms: false })
-    expect(renderer.root.findAllByType('input' as React.ElementType)).toHaveLength(0)
+    expect([...renderer.baseElement.querySelectorAll<HTMLElement>('input')]).toHaveLength(0)
     await act(async () => { renderer.unmount() })
 })
 
 it('reviews a blank expiration as no expiry', async () => {
     const renderer = await render({ reviewOnly: true, expirationDays: '' })
-    expect(JSON.stringify(renderer.toJSON())).toContain('No expiry')
-    expect(JSON.stringify(renderer.toJSON())).not.toContain('Expires in')
+    expect(renderer.baseElement.textContent).toContain('No expiry')
+    expect(renderer.baseElement.textContent).not.toContain('Expires in')
     await act(async () => { renderer.unmount() })
 })
 
@@ -61,7 +61,7 @@ it('reviews the expiry capped at the trade deadline', async () => {
     vi.setSystemTime(new Date('2026-01-01T12:00:00Z'))
     const renderer = await render({ reviewOnly: true, expirationDays: '7', leagueStatus: 'active', tradeDeadline: '2026-01-02' })
     const capped = 'Jan 2, 2026, 8:59 PM PT'
-    expect(JSON.stringify(renderer.toJSON())).toContain(capped)
+    expect(renderer.baseElement.textContent).toContain(capped)
     await act(async () => { renderer.unmount() })
 })
 
