@@ -8,7 +8,7 @@ import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { rosterPlayer } from './helpers/fixtures'
 
 vi.mock('@/lib/cache/screen-cache', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
-    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: mockHost('IR target'), injury_status: mocks.injury, years_exp: mocks.years, career_regular_season_games: mocks.games },
+    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'IR target', injury_status: mocks.injury, years_exp: mocks.years, career_regular_season_games: mocks.games },
         roster: await mocks.read(), priority: 1, clearsAt: null, transactionState: null, members: [{ id: 'member', user_id: 'user' }], claims: [], taxiExitIds: [...mocks.exits] }),
 }) })
 vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season' }))
@@ -27,14 +27,14 @@ vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'member', user_id: 'user' }] }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read, getTaxiExitPlayerIds: async () => mocks.exits }))
-vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: mockHost('IR target'), injury_status: mocks.injury, years_exp: mocks.years, career_regular_season_games: mocks.games }) }) })
+vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: 'IR target', injury_status: mocks.injury, years_exp: mocks.years, career_regular_season_games: mocks.games }) }) })
 vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadAddLimitState: async () => null }))
 vi.mock('@/lib/format', () => ({ isIneligibleIR: () => false, playerHeadshotUrl: () => null }))
 vi.mock('@/lib/alert', () => ({ showAlert: mocks.alert, showSuccess: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/lib/persistent-cache', () => ({ readPersistentCache: () => null, writePersistentCache: vi.fn() }))
 vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = { canRead: () => true, canAct: () => true, capture: () => 0, isCurrent: () => true, markReady: vi.fn(), blockActions: vi.fn() }; return { useDraftActivity: () => ({ ...gate, epoch: mocks.epoch }) } })
-vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: (props: Record<string, unknown>) => React.createElement('IRResolutionModal', props) }))
+vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
 let screen: RenderResult
 const toggle = () => screen.baseElement.querySelector<HTMLElement>('[aria-label="Place on taxi"]')!
 const submit = () => elements(screen.baseElement).filter(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Submit waiver claim')[0]

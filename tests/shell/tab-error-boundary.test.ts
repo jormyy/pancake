@@ -26,11 +26,13 @@ it('offers a document reload when a lazy tab cannot load', async () => {
 })
 
 it('retries the route when a document reload is unavailable', async () => {
-    vi.stubGlobal('window', undefined)
     const retry = vi.fn(async () => {})
     const Boundary = (TabsLayout as { ErrorBoundary?: React.ComponentType<{ error: Error; retry: () => Promise<void> }> }).ErrorBoundary
     expect(Boundary).toEqual(expect.any(Function))
     await act(async () => { screen = render(React.createElement(Boundary!, { error: new Error('Unavailable module'), retry })) })
-    await act(async () => findMock(screen.baseElement, 'EmptyState').props.onAction())
+    const { onAction } = findMock(screen.baseElement, 'EmptyState').props
+    // The action checks for a window only when it runs, as it would outside a browser.
+    vi.stubGlobal('window', undefined)
+    try { await onAction() } finally { vi.unstubAllGlobals() }
     expect(retry).toHaveBeenCalledOnce()
 })

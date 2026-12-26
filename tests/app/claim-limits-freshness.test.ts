@@ -8,7 +8,7 @@ import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
 import { rosterPlayer } from '@/tests/helpers/fixtures'
 
 vi.mock('@/lib/cache/screen-cache', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
-    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: mockHost('IR target'), injury_status: mocks.injury },
+    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'IR target', injury_status: mocks.injury },
         roster: await mocks.read(), priority: 1, clearsAt: null, transactionState: null, members: [{ id: 'member', user_id: 'user' }], claims: [], taxiExitIds: [] }),
 }) })
 vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season' }))
@@ -27,7 +27,7 @@ vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/lib/league', () => ({ getLeagueMembers: mocks.members }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read }))
-vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: mockHost('IR target'), injury_status: mocks.injury }) }) })
+vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: 'IR target', injury_status: mocks.injury }) }) })
 vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim }))
 vi.mock('@/lib/roster-add-flow', () => ({ loadAddLimitState: async () => null }))
 vi.mock('@/lib/format', () => ({ isIneligibleIR: () => false, playerHeadshotUrl: () => null }))
@@ -37,11 +37,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = 
 vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
 let screen: RenderResult
 const type = (value: string) => value as React.ElementType
-const toggle = () => {
-    const row = screen.baseElement.find(node => node.tagName === 'BUTTON' && node.getAttribute('role') === 'switch')
-    const value = row.getAttribute('aria-checked') as boolean
-    return { props: { value, onValueChange: (next: boolean) => { if (next !== value) fireEvent.click(row) } } }
-}
+const toggle = () => elements(screen.baseElement).find(node => node.tagName === 'BUTTON' && node.getAttribute('role') === 'switch')!
 const submit = () => elements(screen.baseElement).filter(node => node.tagName === 'BUTTON' && node.getAttribute('aria-label') === 'Submit waiver claim')[0]
 const fullLimits = { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 0, status: 'active' }
 const setLeague = (league: Record<string, unknown>) => { mocks.league = league }
@@ -78,7 +74,7 @@ it.each([
     ['limits go missing', { id: 'league', roster_size: 1, taxi_slots: 0, status: 'active' }, 'Roster settings loading'],
 ] as const)('synthetic league: no IR claim is written when %s during the membership read', async (_label, changed, title) => {
     await mount()
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
     let release!: (value: typeof member) => void
     mocks.members.mockReturnValueOnce(new Promise(resolve => { release = resolve }))
     let pending!: Promise<void>

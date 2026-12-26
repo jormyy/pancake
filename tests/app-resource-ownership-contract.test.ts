@@ -2,7 +2,7 @@
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { renderDetached } from '@/tests/helpers/detached-render'
-import { a11yState, labelOf, press } from '@/tests/helpers/dom-tree'
+import { a11yState, labelOf, press, elements } from '@/tests/helpers/dom-tree'
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
@@ -82,7 +82,7 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => screen!.baseElement.find(node => node.getAttribute('aria-label') === label || labelOf(node) === label)
+    const control = (label: string) => elements(screen!.baseElement).find(node => node.getAttribute('aria-label') === label || labelOf(node) === label)
     const rendered = () => screen!.baseElement.textContent
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {

@@ -10,7 +10,7 @@ import { RequestError } from '@/lib/shared/errors'
 import { rosterPlayer } from './helpers/fixtures'
 
 vi.mock('@/lib/cache/screen-cache', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ cachedScreenView: () => undefined, subscribeScreenView: () => () => {},
-    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: mockHost('Target'), injury_status: null },
+    readScreenView: async () => ({ context: { seasonId: 'season' }, player: { id: 'target', display_name: 'Target', injury_status: null },
         roster: await mocks.read(), priority: 1, clearsAt: null, transactionState: null, members: [{ id: 'member', user_id: 'user' }], claims: [], taxiExitIds: [] }),
 }) })
 vi.mock('@/lib/shared/season', () => ({ getCurrentSeasonId: async () => 'season' }))
@@ -29,7 +29,7 @@ vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/lib/league', () => ({ getLeagueMembers: async () => [{ id: 'member', user_id: 'user' }] }))
 vi.mock('@/lib/roster', () => ({ getRoster: mocks.read }))
-vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: mockHost('Target'), injury_status: null }) }) })
+vi.mock('@/lib/players', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ getPlayer: async () => ({ id: 'target', display_name: 'Target', injury_status: null }) }) })
 vi.mock('@/lib/waivers', () => ({ claimProcessDateLabel: () => 'Tomorrow', claimProcessTimeLabel: () => 'tomorrow', getMyWaiverPriority: async () => 1, scheduledClaimLabel: () => 'Tomorrow', getWaiverClearsAt: async () => null, submitWaiverClaim: mocks.claim, checkRosterHold: mocks.checkRosterHold,
     rosterHoldPartnerLabel: (names: string[]) => names.length === 0 ? '' : names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` }))
 vi.mock('@/lib/trades', () => ({ undoTradeAcceptance: mocks.retract }))

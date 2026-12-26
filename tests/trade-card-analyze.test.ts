@@ -17,7 +17,7 @@ vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null, yearShort: Strin
 vi.mock('@/lib/player-context', () => ({ playerEligiblePositions: () => [], playerSeasonContextText: () => '' }))
 vi.mock('@/lib/trade-perspective', async (importOriginal) => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     ...await importOriginal<typeof import('@/lib/trade-perspective')>(),
-    tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: mockHost('You receive'), giveLabel: mockHost('You give') }),
+    tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: 'You receive', giveLabel: 'You give' }),
 }) })
 
 const completed = trade()
@@ -80,9 +80,9 @@ describe('TradeCard analyze action', () => {
         })
         const controls = findAllByLabel(renderer!.baseElement, ANALYZE)
         expect(controls).toHaveLength(1)
-        const rootJson = renderer!.toJSON()
-        expect(Array.isArray(rootJson)).toBe(false)
-        const cardChildren = (rootJson as { children?: { props?: { 'aria-label'?: string } }[] }).children ?? []
+        // The card renders one root, and the analyze control sits inside it rather than beside it.
+        expect(renderer!.container.children).toHaveLength(1)
+        const cardChildren = [...renderer!.container.firstElementChild!.children]
         expect(cardChildren.some((child) => child.getAttribute('aria-label') === ANALYZE)).toBe(false)
         await act(async () => { press(controls[0]) })
         expect(onAnalyze).toHaveBeenCalledWith(completed)

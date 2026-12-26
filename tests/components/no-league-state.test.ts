@@ -58,5 +58,5 @@ it('renders no league prompt after sign-out', async () => {
     state.membershipStatus = 'signed-out'
     state.loading = false
     await mount()
-    expect(screen.toJSON()).toBeNull()
+    expect(screen.container.innerHTML).toBe('')
 })

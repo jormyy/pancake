@@ -55,7 +55,7 @@ const openAddSheet = async (renderer: RenderResult) => {
 }
 
 const proposalText = (renderer: RenderResult) => elements(renderer.baseElement).filter((node) => node.tagName === 'SPAN')
-    .map((node) => node.children.join(''))
+    .map((node) => node.textContent ?? '')
 
 function fabricReplacement(
     maxLength: number,

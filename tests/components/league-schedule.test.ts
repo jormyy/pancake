@@ -15,7 +15,7 @@ vi.mock('@/components/ui', () => ({ usePageMetrics: () => ({ padX: 12 }) }))
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 
-const cells = (row: RenderResult['root']) => textHosts(row).map(node => node.children.join(''))
+const cells = (row: RenderResult['root']) => textHosts(row).map(node => node.textContent ?? '')
 
 it('renders ordered weeks, skipped weeks, scores, current state, and undecided playoffs from the SQL snapshot', async () => {
     let screen!: RenderResult
@@ -54,7 +54,7 @@ it('announces a current skipped week without a matchup or score', async () => {
     const rows: LeagueScheduleRow[] = [{ weekNumber: 5, opponentTeamName: null, isCurrent: true, status: 'skipped', myPoints: null, opponentPoints: null }]
     let screen!: RenderResult
     await act(async () => { screen = render(React.createElement(LeagueSchedule, { rows })) })
-    const row = screen.baseElement.find(node => node.getAttribute('role') === 'listitem')
+    const row = elements(screen.baseElement).find(node => node.getAttribute('role') === 'listitem')
     expect(row.getAttribute('aria-label')).toBe('Week 5, skipped')
     expect(cells(row)).toEqual(['5', 'No matchup', 'Skipped'])
     expect(findMock(row, 'Badge').props.label).toBe('Now')

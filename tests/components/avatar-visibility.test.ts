@@ -35,7 +35,7 @@ it('keeps initials and dimensions until the image enters the viewport margin', a
     await act(async () => { screen = mount(render('near.png'), { createNodeMock: () => node }) })
     expect(images()).toHaveLength(0)
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe('TP')
-    expect(screen.baseElement.querySelector<HTMLElement>('div')!.props.style).toMatchObject({ width: 44, height: 44 })
+    expect(screen.container.querySelector<HTMLElement>('div')!.props.style).toMatchObject({ width: 44, height: 44 })
     expect(observe).toHaveBeenCalledWith(node)
     await enter()
     expect(images()[0].getAttribute('src')).toBe('near.png')
@@ -93,8 +93,8 @@ it('ignores a previous image load after the URI changes', async () => {
 it('reserves the profile circle until real initials are known', async () => {
     await act(async () => { screen = mount(React.createElement(Avatar, { name: '?', size: 64 })) })
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('span')]).toHaveLength(0)
-    const dimensions = screen.baseElement.querySelector<HTMLElement>('div')!.props.style
+    const dimensions = screen.container.querySelector<HTMLElement>('div')!.props.style
     await act(async () => { screen.rerender(React.createElement(Avatar, { name: 'Test Owner', size: 64 })) })
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe('TO')
-    expect(screen.baseElement.querySelector<HTMLElement>('div')!.props.style).toEqual(dimensions)
+    expect(screen.container.querySelector<HTMLElement>('div')!.props.style).toEqual(dimensions)
 })

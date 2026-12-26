@@ -54,7 +54,7 @@ describe('IRSwapModal', () => {
         expect(rows.map((r) => r.props.name)).toEqual(['Alex Caruso', 'Zach LaVine', 'Aaron Gordon'])
 
         const swapBtn = screen.baseElement.querySelector<HTMLElement>('[aria-label="Swap Alex Caruso with Jimmy Butler"]')!
-        expect(swapBtn.getAttribute('title')).toBe('Swap')
+        expect(swapBtn.textContent).toBe('Swap')
         expect((swapBtn as HTMLButtonElement).disabled).toBe(false)
         await act(async () => fireEvent.click(swapBtn))
         expect(onSwap).toHaveBeenCalledExactlyOnceWith('ir-healthy-a')
@@ -99,6 +99,6 @@ describe('IRSwapModal', () => {
                 onCancel: vi.fn(),
             }))
         })
-        expect(screen.toJSON()).toBeNull()
+        expect(screen.container.innerHTML).toBe('')
     })
 })

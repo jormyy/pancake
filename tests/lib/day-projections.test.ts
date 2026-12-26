@@ -52,15 +52,17 @@ it('reads one day for the lineup players and keeps only rows for their current t
     expect(db.in).toHaveBeenCalledOnce()
 })
 
+let projected: [string, number][] = []
 function Probe({ date }: { date: string }) {
     const lineups = React.useMemo(() => [{ starters: [{ player: player('a') }, { player: null }], bench: [player('b')] }], [])
-    return React.createElement('probe', { value: [...useDayProjections('league', date, lineups, settings)] })
+    projected = [...useDayProjections('league', date, lineups, settings)]
+    return null
 }
 
 it('never shows another day\'s projections while the selected day loads', async () => {
     db.rows.mockResolvedValueOnce({ data: [line({ player_id: 'a' })], error: null })
     await act(async () => { screen = render(React.createElement(Probe, { date: '2026-11-24' })) })
-    const value = () => (screen!.baseElement.querySelector<HTMLElement>('probe')! as HTMLInputElement).value
+    const value = () => projected
     expect(value()).toEqual([['a', 41.85]])
     expect(db.in.mock.calls[0][1]).toEqual(['a', 'b'])
     db.rows.mockReturnValueOnce(new Promise(() => {}))

@@ -78,10 +78,10 @@ vi.mock('@/hooks/use-multi-team-trade-composer', async () => { const { mockHost 
         participantIds: mocks.participantIds,
         participantName: (id: string) => id,
         participantRosters: {
-            'member-a': ['player-a', 'drop', 'keep-drop'].map(id => ({ players: { id, display_name: id, injury_status: mockHost('Out') } })),
-            'member-b': ['player-b', 'incoming-taxi', 'incoming-ir'].map(id => ({ players: { id, display_name: id, injury_status: mockHost('Out') } })),
+            'member-a': ['player-a', 'drop', 'keep-drop'].map(id => ({ players: { id, display_name: id, injury_status: 'Out' } })),
+            'member-b': ['player-b', 'incoming-taxi', 'incoming-ir'].map(id => ({ players: { id, display_name: id, injury_status: 'Out' } })),
         },
-        participantViews: mocks.participantIds.map((memberId) => ({ memberId, picks: [], roster: (memberId === 'member-a' ? ['player-a', 'drop', 'keep-drop'] : ['player-b', 'incoming-taxi', 'incoming-ir']).map(id => ({ players: { id, display_name: id, eligible_positions: [], injury_status: mockHost('Out') } })) })),
+        participantViews: mocks.participantIds.map((memberId) => ({ memberId, picks: [], roster: (memberId === 'member-a' ? ['player-a', 'drop', 'keep-drop'] : ['player-b', 'incoming-taxi', 'incoming-ir']).map(id => ({ players: { id, display_name: id, eligible_positions: [], injury_status: 'Out' } })) })),
         prefillFromTrade: mocks.prefillFromTrade,
         prefillFromItems: mocks.prefillFromItems,
         reset: vi.fn(),
@@ -133,7 +133,7 @@ vi.mock('@/lib/trade-composer', async importOriginal => { const { mockHost } = a
     }),
     submitMultiTeamTradeComposer: mocks.submitMultiTeamTradeComposer,
     submitTradeComposer: mocks.submitTradeComposer,
-    tradeComposerSuccessCopy: () => ({ title: mockHost('Sent'), message: mockHost('Trade sent.') }),
+    tradeComposerSuccessCopy: () => ({ title: 'Sent', message: 'Trade sent.' }),
     tradeComposerTitle: () => 'Propose Trade',
     validateTradeExpirationDays: (value: string) => ({
         days: value === '' ? null : Number(value),
@@ -512,7 +512,7 @@ describe('propose trade async ownership', () => {
         await act(async () => { renderer = render(React.createElement(ProposeTradeScreen)); await Promise.resolve() })
 
         const banner = findByTestId(renderer.baseElement, 'trade-item-limit')
-        expect(banner.props.children.textContent).toBe('Trade item limit reached. Remove an item before selecting another.')
+        expect(banner.textContent.textContent).toBe('Trade item limit reached. Remove an item before selecting another.')
         expect((findByTestId(renderer.baseElement, 'trade-submit') as HTMLButtonElement).disabled).toBe(false)
         await act(async () => { renderer.unmount() })
     })
@@ -529,7 +529,7 @@ describe('propose trade async ownership', () => {
 
         const banner = findByTestId(renderer.baseElement, 'trade-item-limit')
         expect(banner.getAttribute('role')).toBe('alert')
-        expect(banner.props.children.textContent).toBe('This trade has 101 items. Remove 1 to meet the 100-item limit.')
+        expect(banner.textContent.textContent).toBe('This trade has 101 items. Remove 1 to meet the 100-item limit.')
         expect((findByTestId(renderer.baseElement, 'trade-submit') as HTMLButtonElement).disabled).toBe(true)
         await act(async () => { renderer.unmount() })
     })

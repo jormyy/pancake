@@ -21,7 +21,7 @@ vi.mock('@/lib/trades', () => ({
 vi.mock('@/lib/alert', () => ({ confirmAction: mocks.confirmAction, showAlert: mocks.showAlert }))
 vi.mock('@/lib/trade-perspective', async (importOriginal) => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     ...await importOriginal<typeof import('@/lib/trade-perspective')>(),
-    tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: mockHost('You receive'), giveLabel: mockHost('You give') }),
+    tradeDisplayPerspective: () => ({ receives: [], gives: [], receiveLabel: 'You receive', giveLabel: 'You give' }),
 }) })
 
 const mocks = vi.hoisted(() => ({

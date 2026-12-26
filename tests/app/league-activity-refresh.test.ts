@@ -12,7 +12,7 @@ vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width:
 vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => ({ current: { id: 'member' }, tab: 'history', isTabLoaded: true, isTabRefreshing: true, transactions: [], retryCurrentTab: refresh }) }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), PageHeader: mockHost('PageHeader'), SegmentedControl: mockHost('SegmentedControl'), ErrorBanner: mockHost('ErrorBanner'), LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16 }) }) })
 vi.mock('@/components/league/LeaguePlayoffs', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeaguePlayoffs: mockHost('LeaguePlayoffs') }) })
-vi.mock('@/components/league/LeagueActivityFeed', () => ({ ActivityFeed: (props: Record<string, unknown>) => React.createElement('ActivityFeed', props) }))
+vi.mock('@/components/league/LeagueActivityFeed', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ActivityFeed: mockHost('ActivityFeed') }) })
 vi.mock('@/components/league/LeagueHistory', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeagueHistory: mockHost('LeagueHistory') }) })
 vi.mock('@/components/league/LeagueStandings', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ StandingsTable: mockHost('StandingsTable') }) })
 vi.mock('@/components/league/LeagueSchedule', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeagueSchedule: mockHost('LeagueSchedule') }) })

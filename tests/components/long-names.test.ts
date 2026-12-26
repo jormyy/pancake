@@ -2,7 +2,7 @@
 import '../helpers/native-component-mocks'
 import React from 'react'
 import { act, render as mount, type RenderResult } from '@testing-library/react'
-import { elements, findByLabel, findByTestId, hostParent, isOneLine } from '@/tests/helpers/dom-tree'
+import { elements, findByLabel, findByTestId, hostParent, isOneLine, findAllByLabel } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeBlockListingRow } from '@/components/trades/TradeListRow'
 import { StandingsTable } from '@/components/league/LeagueStandings'
@@ -49,10 +49,10 @@ it('keeps the trade block name on one line beside Note and Remove', async () => 
     expect(isOneLine(textNode(root, PLAYER))).toBe(true)
     const note = findByLabel(root, `Edit trade block note for ${PLAYER}`)
     // A native button whose noteButton class keeps it from shrinking (tools/parity/cases/TradeLeaves.tsx shows the row).
-    expect(note.type).toBe('button')
+    expect(note.tagName).toBe('BUTTON')
     expect(String(note.className).split(' ')).toContain('noteButton')
     const remove = findByLabel(root, `Remove ${PLAYER} from trade block`)
-    expect(remove.type).toBe('button')
+    expect(remove.tagName).toBe('BUTTON')
     expect(String(remove.className).split(' ')).toContain('blockAction')
 })
 

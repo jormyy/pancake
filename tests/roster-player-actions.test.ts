@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
+import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
 import { findAllByLabel, findByLabel, hostParent, press, textHosts } from '@/tests/helpers/dom-tree'
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { describe, expect, it, vi } from 'vitest'
@@ -106,12 +106,12 @@ it('shows one icon for several reservations and explains taps and long presses',
     expect(findAllMocks(renderer.baseElement, 'MaterialIcons')).toHaveLength(1)
     expect(textHosts(renderer.baseElement)).toHaveLength(0)
     const stopPropagation = vi.fn()
-    await act(async () => { icon.props.onClick({ stopPropagation }) })
+    await act(async () => { fireEvent.click(icon) })
     vi.useFakeTimers()
     try {
         // A hold explains the lock too, and the click that ends it neither presses the row nor explains twice.
         await act(async () => { icon.props.onPointerDown({ stopPropagation }); vi.advanceTimersByTime(500) })
-        await act(async () => { icon.props.onPointerUp(); icon.props.onClick({ stopPropagation }) })
+        await act(async () => { icon.props.onPointerUp(); fireEvent.click(icon) })
     } finally {
         vi.useRealTimers()
     }

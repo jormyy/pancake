@@ -32,7 +32,7 @@ it('keeps a section band and its empty row inside one card', async () => {
             React.createElement(TradeSectionRow, { item: { _type: 'header', label: 'Incoming' } }),
             React.createElement(TradeEmptyRow, { item: { _type: 'empty', key: 'incoming-offers', message: 'No incoming offers.' } })))
     })
-    const card = screen!.baseElement.findByType(TradeCardFrame)
+    const card = screen!.container.firstElementChild as HTMLElement
     const texts = textHosts(card).map(node => node.textContent)
     expect(texts).toContain('Incoming')
     expect(texts).toContain('No incoming offers.')

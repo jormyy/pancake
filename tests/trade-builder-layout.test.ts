@@ -42,8 +42,8 @@ it('stacks one card per team, you first, then the offer terms', async () => {
     expect(panels.map(panel => panel.props.participant.memberId)).toEqual(['me', 'them', 'other'])
     const terms = findByLabel(renderer.baseElement, 'Offer terms')
     const stack = panels[0].parentElement!
-    const children = stack.children.filter(child => typeof child !== 'string')
-    expect(children.indexOf(panels[2])).toBeLessThan(children.findIndex(child => typeof child !== 'string' && elements(child).filter(node => node === terms).length > 0))
+    const children = [...stack.children]
+    expect(children.indexOf(panels[2])).toBeLessThan(children.findIndex(child => child === terms || child.contains(terms)))
     await act(async () => renderer.unmount())
 })
 

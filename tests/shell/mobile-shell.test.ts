@@ -80,7 +80,7 @@ it.each([
     await render()
     expect(controls('Open menu')).toHaveLength(1)
     expect(elements(screen.baseElement).filter(node => node.getAttribute('role') === 'link')).toHaveLength(5)
-    const main = screen.baseElement.find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')
+    const main = elements(screen.baseElement).find(node => node.tagName === 'DIV' && node.getAttribute('role') === 'main')
     // contentCompact pads the content below the top bar and above the bottom navigation.
     expect(String(main.className).split(' ')).toContain('contentCompact')
 })
@@ -94,7 +94,7 @@ it.each(['/', '/roster', '/players', '/trades', '/league', '/bracket'])('keeps t
 it.each(['/', '/roster', '/players', '/trades', '/league'])('ignores the active bottom tab at %s', async pathname => {
     state.pathname = pathname
     await render()
-    const active = screen.baseElement.find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected'))
+    const active = elements(screen.baseElement).find(node => node.getAttribute('role') === 'link' && node.getAttribute('aria-selected'))
     await act(async () => fireEvent.click(active))
     expect(state.push).not.toHaveBeenCalled()
     expect(state.navigate).not.toHaveBeenCalled()

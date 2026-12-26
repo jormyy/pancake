@@ -18,7 +18,7 @@ vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOve
 vi.mock('@/components/trades/TradeCard', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     AssetList: () => null, StatusChip: () => null, TradeActionButtons: mockHost('TradeActionButtons'),
     tradeFlowItem: () => null,
-    tradeCardModel: () => ({ opponentName: mockHost('Team B'), meta: [], receives: [], gives: [] }),
+    tradeCardModel: () => ({ opponentName: 'Team B', meta: [], receives: [], gives: [] }),
 }) })
 
 const incoming = { kind: 'player', playerId: 'incoming', playerName: 'Incoming', position: 'PG', nbaTeam: 'BOS', fromMemberId: 'member-b', toMemberId: 'member-a' } as const

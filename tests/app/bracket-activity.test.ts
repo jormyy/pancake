@@ -62,7 +62,7 @@ it('keeps settled empty content visible through revalidation and a failed refres
     await act(async () => view.rerender(React.createElement(BracketScreen)))
     expect(findAllMocks(view.baseElement, 'LoadingState')).toHaveLength(0)
     expect(findAllByText(view.baseElement, 'Playoff projection unavailable')[0].textContent).toBe('Playoff projection unavailable')
-    expect(elements(view.baseElement).filter(node => node.getAttribute('aria-busy') === true)).toHaveLength(1)
+    expect(elements(view.baseElement).filter(node => node.getAttribute('aria-busy') === 'true')).toHaveLength(1)
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     await act(async () => fail(new Error('offline')))
     expect(findAllByText(view.baseElement, 'Playoff projection unavailable')[0].textContent).toBe('Playoff projection unavailable')
@@ -100,7 +100,7 @@ it('opens the selected playoff matchup from its card', async () => {
     await act(async () => { view = mount(React.createElement(BracketScreen)) })
     try {
         const button = view.baseElement.querySelector<HTMLElement>('[aria-label="Open Owls versus Foxes"]')!
-        expect(button.type).toBe('PressButton')
+        expect(button.getAttribute('data-mock')).toBe('PressButton')
         await act(async () => fireEvent.click(button))
         expect(state.push).toHaveBeenCalledExactlyOnceWith('/matchup?matchupId=semifinal-1')
     } finally {

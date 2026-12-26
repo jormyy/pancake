@@ -23,7 +23,7 @@ vi.mock('@/hooks/use-league-screen-state', () => ({ useLeagueScreenState: () => 
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: undefined }) }))
 vi.mock('@/components/league/prefetchLeagueViews', () => ({ prefetchLeagueViews: mocks.prefetch }))
 vi.mock('@/components/league/LeaguePlayoffs', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeaguePlayoffs: mockHost('LeaguePlayoffs') }) })
-vi.mock('@/components/league/LeagueActivityFeed', () => ({ ActivityFeed: (props: Record<string, unknown>) => React.createElement('ActivityFeed', props) }))
+vi.mock('@/components/league/LeagueActivityFeed', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ActivityFeed: mockHost('ActivityFeed') }) })
 vi.mock('@/components/league/LeagueHistory', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeagueHistory: mockHost('LeagueHistory') }) })
 vi.mock('@/components/league/LeagueStandings', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ StandingsTable: mockHost('StandingsTable') }) })
 vi.mock('@/components/league/LeagueSchedule', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LeagueSchedule: mockHost('LeagueSchedule') }) })

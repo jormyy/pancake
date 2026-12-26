@@ -33,7 +33,7 @@ vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user-a' } }) }))
 vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     useLeagueContext: () => ({
-        current: { id: mocks.memberId, team_name: mockHost('Team A') },
+        current: { id: mocks.memberId, team_name: 'Team A' },
         currentLeague: mocks.league,
         loading: false,
         membershipStatus: 'available',

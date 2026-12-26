@@ -38,7 +38,7 @@ describe('createDeferredScreen', () => {
         await act(async () => {
             screen = render(React.createElement(Screen, { label: 'cold' }))
         })
-        expect(screen!.toJSON()).toBeNull()
+        expect(screen!.container.innerHTML).toBe('')
         expect(load).toHaveBeenCalledTimes(1)
         await act(async () => {
             resolve({ default: Marker })

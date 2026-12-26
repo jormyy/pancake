@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
-import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findDismissDelta, resolveHref, RouteBoundary, useLocalSearchParams, useRouter, type Router } from '@/lib/navigation'
@@ -76,21 +75,21 @@ describe('RouteBoundary', () => {
         let fail = true
         const Screen = () => {
             if (fail) throw new Error('boom')
-            return React.createElement('Screen')
+            return React.createElement('span', null, 'Screen')
         }
         let retry!: () => Promise<void>
         const fallback = ({ error, retry: next }: { error: Error; retry: () => Promise<void> }) => {
             retry = next
-            return React.createElement('Fallback', { message: error.message })
+            return React.createElement('span', { role: 'alert' }, error.message)
         }
         const router = createMemoryRouter([{ path: '/', element: React.createElement(RouteBoundary, { fallback }, React.createElement(Screen)) }])
         const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
         try {
             await act(async () => { screen = render(React.createElement(RouterProvider, { router })) })
-            expect(findMock(screen!.baseElement, 'Fallback').props.message).toBe('boom')
+            expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('boom')
             fail = false
             await act(async () => retry())
-            expect(findAllMocks(screen!.baseElement, 'Screen')).toHaveLength(1)
+            expect(screen!.baseElement.textContent).toContain('Screen')
         } finally { consoleError.mockRestore() }
     })
 })

@@ -135,7 +135,7 @@ it('keeps the saved claim visible while a remount revalidates', async () => {
     await act(async () => { screen = mount(render()) })
     expect(findAllMocks(screen.baseElement, 'LoadingState')).toHaveLength(0)
     expect(textHosts(screen.baseElement).some(node => node.textContent === 'Claim target')).toBe(true)
-    expect(elements(screen.baseElement).filter(node => node.getAttribute('aria-busy') === true)).toHaveLength(1)
+    expect(elements(screen.baseElement).filter(node => node.getAttribute('aria-busy') === 'true')).toHaveLength(1)
 })
 it('shows a retry after the first claim read fails and recovers without leaving the page', async () => {
     await act(async () => screen.unmount())

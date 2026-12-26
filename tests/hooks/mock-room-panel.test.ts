@@ -48,7 +48,7 @@ it('shows Start when each scheduled room reaches its time without another fetch'
 it('shows the creator and joined count without listing every team', async () => {
     await act(async () => { renderer = render(React.createElement(MockRoomsPanel, props([room('Mock', -1000)]))) })
     const text = textHosts(renderer!.baseElement)
-        .map(node => node.children.join('')).find(value => value.startsWith('Creator:'))
+        .map(node => node.textContent ?? '').find(value => value.startsWith('Creator:'))
     expect(text).toBe('Creator: Creator Team · 10 joined')
     const card = [...renderer!.baseElement.querySelectorAll<HTMLElement>('[role="listitem"]')][0]
     expect(labelOf(card)).toContain('10 joined')

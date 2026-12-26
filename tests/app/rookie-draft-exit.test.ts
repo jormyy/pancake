@@ -30,7 +30,7 @@ vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({
 }) }))
 vi.mock('@/hooks/useRookieDraftRoomController', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useRookieDraftRoomController: () => ({
     state: mocks.hasState ? { draft: { id: 'draft', leagueId: 'league', status: mocks.status ?? (mocks.overflow || mocks.nextMember ? 'in_progress' : 'completed'), isMock: mocks.isMock, seasonYear: mocks.seasonYear }, picks: mocks.picks, orders: [],
-        nextPick: mocks.nextMember ? { memberId: mocks.nextMember, teamName: mockHost('Team on the clock'), round: 1, overallPick: 1 } : null } : null,
+        nextPick: mocks.nextMember ? { memberId: mocks.nextMember, teamName: 'Team on the clock', round: 1, overallPick: 1 } : null } : null,
     actionsReady: true,
     loading: mocks.loading, loadError: mocks.loadError, prospectsLoadError: mocks.prospectsLoadError,
     query: '', setQuery: vi.fn(), prospects: [], prospectsLoading: false, picking: false,

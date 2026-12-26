@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
+import { findByLabel } from '@/tests/helpers/dom-tree'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { IRResolutionModal } from '@/components/IRResolutionModal'

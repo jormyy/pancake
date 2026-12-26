@@ -66,8 +66,8 @@ vi.mock('@/lib/dynasty', () => ({
 }))
 vi.mock('@/lib/league', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     getLeagueMembers: async () => [
-        { id: 'm-rival', team_name: mockHost('Alpine Dunkers') },
-        { id: 'm-mine', team_name: mockHost('Brooklyn Bricks') },
+        { id: 'm-rival', team_name: 'Alpine Dunkers' },
+        { id: 'm-mine', team_name: 'Brooklyn Bricks' },
     ],
 }) })
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://local' }))

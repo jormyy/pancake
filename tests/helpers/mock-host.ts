@@ -7,6 +7,8 @@ export type MockElement = HTMLElement & { props: Record<string, any> }
  * A stand-in component for `vi.mock` factories. It renders a marker element tagged with the component's name and
  * attaches its latest props to that element, so a test can read what the screen passed and call its callbacks.
  */
+const BUTTONS = new Set(['Button', 'PressButton'])
+
 export function mockHost(name: string) {
     function MockHost(props: Record<string, unknown> & { children?: React.ReactNode }) {
         const attach = (node: HTMLElement | null) => {
@@ -20,6 +22,8 @@ export function mockHost(name: string) {
                 if (['string', 'number', 'boolean'].includes(typeof value)) attributes[key] = value
             }
         }
+        // Button stand-ins render a real button, so disabled and clicks behave as they would.
+        if (BUTTONS.has(name)) return React.createElement('button', { ...attributes, type: 'button', className: props.className, disabled: props.disabled, 'data-mock': name, ref: attach, onClick: props.onClick }, children)
         return React.createElement('mock-host', { ...attributes, className: props.className, 'data-mock': name, ref: attach, onClick: props.onClick }, children)
     }
     MockHost.displayName = name

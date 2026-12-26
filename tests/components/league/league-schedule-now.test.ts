@@ -16,7 +16,7 @@ vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 
 
 const classes = (node: { props: { className?: string } }) => String(node.className ?? '').split(' ')
-const cells = (node: Parameters<typeof textHosts>[0]) => textHosts(node).map(text => text.children.join(''))
+const cells = (node: Parameters<typeof textHosts>[0]) => textHosts(node).map(text => (text.textContent ?? ''))
 
 const rows = [
     { weekNumber: 3, matchupId: 'matchup-3', opponentTeamName: 'Cedar Owls', isCurrent: true, status: 'live', myPoints: 123, opponentPoints: 117 },
@@ -48,7 +48,7 @@ it('truncates a 30-character opponent name on one row at phone width', async () 
         const row = elements(screen.baseElement).filter(node => node.getAttribute('role') === 'listitem')[0]
         // The opponentName class shrinks the name beside the Now badge.
         const name = textHosts(row)[1]
-        expect(name.children.join('')).toBe('Dickenballs Dynasty Squad XXIV')
+        expect((name.textContent ?? '')).toBe('Dickenballs Dynasty Squad XXIV')
         expect(isOneLine(name)).toBe(true)
         expect(classes(name)).toContain('opponentName')
         expect(findAllMocks(row, 'Badge')).toHaveLength(1)

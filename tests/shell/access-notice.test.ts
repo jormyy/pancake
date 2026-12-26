@@ -23,7 +23,7 @@ it('announces offline access without entering document flow', async () => {
     expect(screen.baseElement.querySelector<HTMLElement>('span')!.textContent).toBe('Offline · showing saved data')
     state.online = true
     await act(async () => screen.rerender(React.createElement(LeagueAccessNotice)))
-    expect(screen.toJSON()).toBeNull()
+    expect(screen.container.innerHTML).toBe('')
 })
 
 it('keeps the access error visible and retryable in the same overlay', async () => {
@@ -40,5 +40,5 @@ it('does not announce league access when there is no membership', async () => {
     state.memberships = []
     state.online = false
     await render()
-    expect(screen.toJSON()).toBeNull()
+    expect(screen.container.innerHTML).toBe('')
 })

@@ -15,7 +15,7 @@ vi.mock('@/lib/roster', () => ({ getRoster: reads.roster }))
 vi.mock('@/lib/trade-legality', () => ({ previewTradeLegality: reads.preview }))
 vi.mock('@/lib/trades', async importOriginal => ({ ...await importOriginal<object>(), acceptTrade: reads.accept }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ currentLeague: { id: 'league', ir_slots: 2, taxi_slots: 3 } }) }))
-vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('dialog', props, children) }))
+vi.mock('@/components/ui/ModalLayer', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return { ModalLayer: mockHost('ModalLayer') } })
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button'), ErrorBanner: mockHost('ErrorBanner'), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('div', null, actions) }) })
 vi.mock('@/components/trades/TradeCard', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeCard: mockHost('TradeCard') }) })
 vi.mock('@/components/trades/TradeRosterPlanEditor', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeRosterPlanEditor: mockHost('TradeRosterPlanEditor') }) })
@@ -87,10 +87,10 @@ it('hides review while stats has focus and restores the chosen plan', async () =
     await act(async () => findMock(screen.baseElement, 'TradeRosterPlanEditor').props.onChange(plan))
     reads.focused = false
     await act(async () => screen.rerender(render(offer)))
-    expect(screen.baseElement.querySelector<HTMLElement>('dialog')!.props.visible).toBe(false)
+    expect(findMock(screen.baseElement, 'ModalLayer').props.visible).toBe(false)
     reads.focused = true
     await act(async () => screen.rerender(render(offer)))
-    expect(screen.baseElement.querySelector<HTMLElement>('dialog')!.props.visible).toBe(true)
+    expect(findMock(screen.baseElement, 'ModalLayer').props.visible).toBe(true)
     expect(findMock(screen.baseElement, 'TradeRosterPlanEditor').props.value).toEqual(plan)
 })
 

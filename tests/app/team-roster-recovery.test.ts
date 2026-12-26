@@ -286,7 +286,7 @@ it('paints a saved team roster throughout a pending remount refresh', async () =
     await act(async () => { view = render(React.createElement(TeamRosterScreen)) })
     expect(findAllMocks(view.baseElement, 'LoadingState')).toHaveLength(0)
     expect(elements(view.baseElement).filter(node => node.props.item?.id === 'roster-one')).toHaveLength(1)
-    expect(elements(view.baseElement).filter(node => node.getAttribute('aria-busy') === true)).toHaveLength(1)
+    expect(elements(view.baseElement).filter(node => node.getAttribute('aria-busy') === 'true')).toHaveLength(1)
     await act(async () => view.unmount())
 })
 

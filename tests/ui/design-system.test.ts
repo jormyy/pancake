@@ -45,7 +45,7 @@ it('keeps action bands and sortable headers at the minimum target size', async (
         React.createElement(SectionBand, { label: 'Starters', variant: 'action', detail: 'Auto-set' }),
         React.createElement(ListHeader, { interactive: true }, 'Sort by points'),
     ))
-    const [band, header] = [...screen.baseElement.querySelectorAll<HTMLElement>('div')].filter(node => /\b(band|row)\b/.test(node.className))
+    const [band, header] = [...screen.container.querySelectorAll<HTMLElement>('div')].filter(node => /\b(band|row)\b/.test(node.className))
     expect(band.className).toContain('action')
     expect(header.className).toContain('interactive')
     expect(componentTokens.sectionBand.actionHeight).toBeGreaterThanOrEqual(44)
@@ -55,10 +55,10 @@ it('keeps action bands and sortable headers at the minimum target size', async (
 
 it('retains badge labels and allows enlarged text to increase its height', async () => {
     await render(React.createElement(Badge, { label: 'DTD', 'aria-label': 'Day-To-Day', inline: true }))
-    const badge = screen.baseElement.querySelector<HTMLElement>('div')!
+    const badge = screen.container.querySelector<HTMLElement>('div')!
     expect(badge.getAttribute('aria-label')).toBe('Day-To-Day')
     expect(badge.className).toContain('inline')
-    expect(badge.props.style.height).toBeUndefined()
+    expect(badge.style.height).toBe('')
     expect(componentTokens.badge.inline.minHeight).toBe(16)
 })
 

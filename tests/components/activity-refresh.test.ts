@@ -72,7 +72,7 @@ it.each(['trade_completed', 'commissioner_announcement'])('links grouped players
             expect(findAllMocks(row.baseElement, 'PlayerRowContent')).toHaveLength(2)
             expect(links.map(link => findMock(link, 'PlayerRowContent').props.name)).toEqual(['High', 'Low'])
             // A native button; TradePlayerLink.module.css gives it the touch height and focus outline.
-            expect(links[0].type).toBe('button')
+            expect(links[0].tagName).toBe('BUTTON')
             expect(links[0].className).toContain('link')
             await act(async () => press(links[0]))
             expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/player/[id]', params: expect.objectContaining({ id: 'high' }) }))

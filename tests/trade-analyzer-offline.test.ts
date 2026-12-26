@@ -19,7 +19,7 @@ vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 12, usableWidth: 402 }) }))
 vi.mock('@/components/trades/TradeAnalysisSummary', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TradeAnalysisSummary: mockHost('TradeAnalysisSummary') }) })
-vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useLeagueContext: () => ({ current: { id: 'me', team_name: mockHost('My team') }, currentLeague: { id: 'league' } }) }) })
+vi.mock('@/contexts/league-context', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useLeagueContext: () => ({ current: { id: 'me', team_name: 'My team' }, currentLeague: { id: 'league' } }) }) })
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.online }))
 vi.mock('@/hooks/use-multi-team-trade-composer', () => ({ useMultiTeamTradeComposer: () => composer }))
@@ -31,7 +31,7 @@ vi.mock('@/lib/dynasty-decisions', () => ({
 }))
 vi.mock('@/lib/persistent-cache', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     readPersistentCache: (key: string) => key === 'scope' ? { seasonYear: 2027 }
-        : key === 'snapshot' && modelVersion ? { modelVersion, analysis: saved, leagueId: 'league', memberId: 'me', participantNames: { me: mockHost('My team') } } : null,
+        : key === 'snapshot' && modelVersion ? { modelVersion, analysis: saved, leagueId: 'league', memberId: 'me', participantNames: { me: 'My team' } } : null,
     writePersistentCache: vi.fn(),
 }) })
 

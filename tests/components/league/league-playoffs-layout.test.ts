@@ -29,7 +29,7 @@ const matchup = (id: string, homeName: string, awayName: string, week: number, e
     homeId: 'member', homeName, homePoints, awayId: 'other', awayName, awayPoints, winnerId: null, isFinalized,
 })
 
-const texts = (screen: RenderResult) => textHosts(screen.baseElement).map(node => (node.children as unknown[]).join(''))
+const texts = (screen: RenderResult) => textHosts(screen.baseElement).map(node => (node.textContent ?? ''))
 
 it('shows each round once and one single-line row per matchup', async () => {
     state.getBracket.mockResolvedValue({

@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     profile: { display_name: 'Manager', username: 'manager', avatar_url: null },
     preferences: { tradeEnabled: true, waiverEnabled: true, draftEnabled: true, activityEnabled: true },
 }))
-vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: mockHost('Stack.Screen') } }) })
+vi.mock('@/lib/navigation', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }) })
 vi.mock('@/components/ui/TextField', () => ({
     TextField: (props: Record<string, unknown>) => {
         if (props['aria-label'] === 'Team name') mocks.teamRenders.push({ memberId: mocks.memberId, value: props.value })

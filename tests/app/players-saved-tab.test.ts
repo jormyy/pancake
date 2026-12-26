@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-player-search', async () => { const { mockHost } = await im
             results: { players, loading: false, refreshing: false, loadingMore: false, isSnapshot: false, error: null, retry: vi.fn(), refreshIfChanged: vi.fn() },
             search: { query: '', setQuery: vi.fn() },
             availabilityFilter: { value: options?.defaultAvailability ?? 'free_agents', setValue: vi.fn() },
-            position: { value: mockHost('ALL'), setValue: vi.fn() },
+            position: { value: 'ALL', setValue: vi.fn() },
             teamPicker: { selectedTeams: [], setSelectedTeams: vi.fn() },
             playing: { value: 'all', setValue: vi.fn() },
             health: { value: 'all', setValue: vi.fn() },
@@ -85,7 +85,7 @@ vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/te
                 'data-testid': `tab-${opt.value}`,
                 role: 'tab',
                 'aria-selected': opt.value === value,
-                badge: opt.badge,
+                'data-badge': opt.badge,
                 onClick: () => onChange(opt.value),
             }, React.createElement('span', null, opt.label)))),
     usePageMetrics: () => ({ padX: 16, compact: true }),
@@ -141,11 +141,11 @@ describe('Players Saved tab', () => {
         await act(async () => { screen = render(React.createElement(PlayersScreen)) })
 
         const saveAlpha = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Save Alpha Guard to saved list"]')!
-        expect([saveAlpha.getAttribute('aria-selected'), saveAlpha.getAttribute('aria-disabled')]).toEqual([false, false])
+        expect([saveAlpha.getAttribute('aria-selected'), saveAlpha.getAttribute('aria-disabled')]).toEqual(['false', 'false'])
 
         await act(async () => { fireEvent.click(saveAlpha) })
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', true)
-        expect(screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!.props.badge).toBe(1)
+        expect(screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!.getAttribute('data-badge')).toBe('1')
 
         const savedTab = screen!.baseElement.querySelector<HTMLElement>('[data-testid="tab-saved"]')!
         await act(async () => { fireEvent.click(savedTab) })
@@ -161,7 +161,7 @@ describe('Players Saved tab', () => {
         expect(quickAdd.handleAdd).toHaveBeenCalledWith(testState.allPlayers[0])
 
         const unsaveAlpha = screen!.baseElement.querySelector<HTMLElement>('[aria-label="Remove Alpha Guard from saved list"]')!
-        expect([unsaveAlpha.getAttribute('aria-selected'), unsaveAlpha.getAttribute('aria-disabled')]).toEqual([true, false])
+        expect([unsaveAlpha.getAttribute('aria-selected'), unsaveAlpha.getAttribute('aria-disabled')]).toEqual(['true', 'false'])
         await act(async () => { fireEvent.click(unsaveAlpha) })
 
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', false)
