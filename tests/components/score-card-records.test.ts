@@ -28,7 +28,7 @@ it('places accessible 44px navigation targets outside the team identity blocks',
     // The navigation class makes each a 44px square target.
     expect(buttons.every(button => String(button.className).split(' ').includes('navigation'))).toBe(true)
     expect([...buttons[0].parentElement!.children].map(child => testIdOf(child) ?? labelOf(child))).toEqual(['Previous matchup', 'matchup-team-left', 'matchup-team-right', 'Next matchup'])
-    await act(async () => { press(buttons[0]); press(buttons[1]) })
+    await act(async () => { await press(buttons[0]); press(buttons[1]) })
     expect(previous).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledOnce()
     await act(async () => screen.unmount())

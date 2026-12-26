@@ -49,7 +49,7 @@ it('offers one large propose action when nothing needs the manager', async () =>
     expect(button().props.size).toBe('lg')
     expect(button().props.fullWidth).toBe(true)
     expect(button().props.disabled).toBe(false)
-    await act(async () => { press(button()) })
+    await act(async () => { await press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
 })
 
@@ -66,6 +66,6 @@ it('keeps the one-tap propose action under the needs rows', async () => {
     expect(button().props.title).toBe('Locked')
     expect(button().props.fullWidth).toBe(true)
     expect(button().props['aria-label']).toBe('Propose trade')
-    await act(async () => { press(button()) })
+    await act(async () => { await press(button()) })
     expect(onPropose).toHaveBeenCalledTimes(1)
 })

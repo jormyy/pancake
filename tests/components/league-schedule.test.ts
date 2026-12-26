@@ -81,7 +81,7 @@ it('opens the selected matchup and leaves placeholders without an action', async
         expect(actions).toHaveLength(1)
         expect(labelOf(actions[0])).toContain('Week 3')
         expect(labelOf(actions[0])).toContain('Cedar Owls')
-        await act(async () => press(actions[0]))
+        await act(async () => await press(actions[0]))
         expect(onOpenMatchup).toHaveBeenCalledExactlyOnceWith('matchup-3')
     } finally {
         await act(async () => screen.unmount())

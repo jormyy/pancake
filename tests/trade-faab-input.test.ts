@@ -51,7 +51,7 @@ const renderPanel = async (value: string, onFaabChange = vi.fn(), selectedPlayer
 }
 
 const openAddSheet = async (renderer: RenderResult) => {
-    await act(async () => { press(findByTestId(renderer.baseElement, 'trade-add-assets-me')) })
+    await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-add-assets-me')) })
 }
 
 const proposalText = (renderer: RenderResult) => elements(renderer.baseElement).filter((node) => node.tagName === 'SPAN')
@@ -84,12 +84,12 @@ describe('trade FAAB input', () => {
     it('lists positive FAAB in the proposal, edits it in Add and removes it back to empty', async () => {
         const { renderer, onFaabChange } = await renderPanel('25')
         expect(proposalText(renderer)).toEqual(['You send', '$', '$25 FAAB', 'to them', 'Remove', 'Add players, picks or FAAB'])
-        await act(async () => { press(findByTestId(renderer.baseElement, 'trade-faab-edit-me-them')) })
+        await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-faab-edit-me-them')) })
         const input = fieldOf(renderer.baseElement, 'trade-faab-me-them')
         expect((input as HTMLInputElement).value).toBe('25')
         await act(async () => { fireEvent.change(input, { target: { value: '40' } }) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '40')
-        await act(async () => { press(findByTestId(renderer.baseElement, 'trade-remove-me-faab-them')) })
+        await act(async () => { await press(findByTestId(renderer.baseElement, 'trade-remove-me-faab-them')) })
         expect(onFaabChange).toHaveBeenLastCalledWith('me', 'them', '')
         await act(async () => { renderer.unmount() })
     })

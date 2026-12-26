@@ -226,7 +226,7 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     expect(mocks.readView).toHaveBeenCalledTimes(reads + 1)
     expect(a11yState(pinButton('Pin Player to start')).checked).toBe(true)
     expect(mocks.handleTap).not.toHaveBeenCalled()
-    await act(async () => press(findByLabel(screen.baseElement, 'Bench Player')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Bench Player')))
     expect(mocks.handleTap).toHaveBeenCalledExactlyOnceWith({ kind: 'bench', index: 0 })
 })
 
@@ -391,7 +391,7 @@ it.each(['trade', 'claim'] as const)('allows starter and bench placement with a 
         const row = findByLabel(screen.baseElement, label)
         expect((row as HTMLButtonElement).disabled).toBe(false)
         expect(a11yState(row).disabled).toBe(false)
-        await act(async () => press(row))
+        await act(async () => await press(row))
         expect(mocks.handleTap).toHaveBeenLastCalledWith(selection)
         mocks.selection = selection
         await act(async () => screen.rerender(React.createElement(Component)))
@@ -547,7 +547,7 @@ it('retries a failed view through the visible retry control', async () => {
         await vi.advanceTimersByTimeAsync(200)
     })
     mocks.lineup.benchSlots = 4
-    await act(async () => press(findByLabel(screen.baseElement, 'Retry selected lineup day')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Retry selected lineup day')))
     expect(emptyRows()).toHaveLength(4)
     expect(mocks.readView).toHaveBeenCalledTimes(3)
 })

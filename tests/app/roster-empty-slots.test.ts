@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, findAllByLabel, textHosts } from '@/tests/helpers/dom-tree'
+import { elements, findAllByLabel, textHosts, inlineStyle } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import RosterScreen from '@/components/screens/tabs/roster'
@@ -157,7 +157,7 @@ describe('roster empty slots', () => {
 
     const summaryActions = () => {
         const summary = React.Children.toArray(findMock(screen.baseElement, 'PageHeader').props.tabs.props.children)
-        return React.Children.toArray((summary[1] as React.ReactElement<{ children: React.ReactNode }>).textContent)
+        return React.Children.toArray((summary[1] as React.ReactElement<{ children: React.ReactNode }>).props.children)
     }
 
     it('keeps the pending claims jump target at least 44px high', async () => {
@@ -168,7 +168,7 @@ describe('roster empty slots', () => {
         let pillScreen!: RenderResult
         await act(async () => { pillScreen = render(pill) })
         const target = pillScreen.baseElement.querySelector<HTMLElement>('[aria-label="1 pending claims, open Waivers"]')!
-        expect([target.props.style].flat().some((style: { minHeight?: number }) => (style?.minHeight ?? 0) >= 44)).toBe(true)
+        expect(Number(inlineStyle(target).minHeight ?? 0)).toBeGreaterThanOrEqual(44)
         await act(async () => pillScreen.unmount())
     })
 
@@ -181,7 +181,7 @@ describe('roster empty slots', () => {
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
         const edit = summaryActions()[0] as React.ReactElement<{ title: string; onClick: () => void }>
         expect(edit.props).toMatchObject({ title: 'Edit lineup', 'aria-label': 'Edit lineup and pins' })
-        await act(async () => fireEvent.click(edit))
+        await act(async () => edit.props.onClick())
         expect(mocks.push).toHaveBeenCalledWith('/(modals)/lineup')
     })
 
@@ -217,7 +217,7 @@ describe('roster empty slots', () => {
             players: { id: 'active-player', display_name: 'Active', eligible_positions: ['PG'] } } as RosterPlayer
         mocks.focusData.data = rosterData([active, reserve])
         await act(async () => { screen = render(React.createElement(RosterScreen)) })
-        const row = screen.baseElement.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
+        const row = findAllMocks(screen.baseElement, source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem')
             .find(node => node.props.item.id === 'reserve')!
         await act(async () => row.props[source === 'ir' ? 'onToggleIR' : 'onToggleTaxi'](reserve))
         const picker = () => findMock(screen.baseElement, 'ActivationOverflowModal')
@@ -307,7 +307,7 @@ describe('roster empty slots', () => {
 
     const reserveOn = (source: 'ir' | 'taxi') => ({ id: 'reserve', is_on_ir: source === 'ir', is_on_taxi: source === 'taxi',
         players: { id: 'reserve-player', display_name: 'Reserve', eligible_positions: ['PG'] } }) as RosterPlayer
-    const reserveRow = (source: 'ir' | 'taxi') => screen.baseElement.findAllByType((source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem') as React.ElementType)
+    const reserveRow = (source: 'ir' | 'taxi') => findAllMocks(screen.baseElement, source === 'ir' ? 'RosterPlayerItem' : 'TaxiPlayerItem')
         .find(node => node.props.item.id === 'reserve')!
     const toggle = (source: 'ir' | 'taxi') => reserveRow(source).props[source === 'ir' ? 'onToggleIR' : 'onToggleTaxi'](reserveOn(source))
     const changeLimits = async (rosterSize: number | undefined) => {

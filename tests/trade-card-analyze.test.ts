@@ -53,7 +53,7 @@ describe('TradeCard analyze action', () => {
         expect(findAllByText(controls, 'Completed').length).toBeGreaterThan(0)
         expect(findAllByText(hostParent(controls)!, 'Team B').length).toBeGreaterThan(0)
 
-        await act(async () => { press(analyze) })
+        await act(async () => { await press(analyze) })
         expect(onAnalyze).toHaveBeenCalledTimes(1)
     })
 
@@ -84,7 +84,7 @@ describe('TradeCard analyze action', () => {
         expect(renderer!.container.children).toHaveLength(1)
         const cardChildren = [...renderer!.container.firstElementChild!.children]
         expect(cardChildren.some((child) => child.getAttribute('aria-label') === ANALYZE)).toBe(false)
-        await act(async () => { press(controls[0]) })
+        await act(async () => { await press(controls[0]) })
         expect(onAnalyze).toHaveBeenCalledWith(completed)
     })
 })

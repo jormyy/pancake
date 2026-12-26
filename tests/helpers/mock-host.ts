@@ -54,3 +54,6 @@ export function findMockByProps(root: ParentNode, props: Record<string, unknown>
     if (found.length !== 1) throw new Error(`Expected one mocked component with ${JSON.stringify(props)}, found ${found.length}`)
     return found[0]
 }
+
+/** Every mocked component under `root`, in document order, for predicate queries over their props. */
+export const allMocks = (root: ParentNode) => [...root.querySelectorAll('[data-mock]')] as MockElement[]

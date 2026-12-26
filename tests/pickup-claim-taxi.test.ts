@@ -111,7 +111,7 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     const drop = findByLabel(screen.baseElement, 'Select Taxi Drop to drop')
     expect(drop).toBeDefined()
     expect(screen.baseElement.textContent).toContain('Taxi')
-    await act(async () => press(drop))
+    await act(async () => await press(drop))
     expect(isSwitchOn(toggle())).toBe(true)
     expect(findAllByLabel(screen.baseElement, 'Select Taxi Drop to drop').length).toBeGreaterThan(0)
     await act(async () => fireEvent.click(submit()))
@@ -125,7 +125,7 @@ it('blocks an ineligible Taxi replacement drop, leaving a claim without a drop',
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
     const drop = findByLabel(screen.baseElement, 'Select Taxi Drop to drop')
     expect(hintOf(drop)).toBe('Dropping Taxi Drop does not make room for IR target.')
-    await act(async () => press(drop))
+    await act(async () => await press(drop))
     expect(mocks.alert).toHaveBeenCalledWith('No room', 'Dropping Taxi Drop does not make room for IR target.')
     expect(a11yState(findByLabel(screen.baseElement, 'Select Taxi Drop to drop')).selected).toBe(false)
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('[aria-label="Place on taxi"]')]).toHaveLength(0)
@@ -152,7 +152,7 @@ it('keeps the selected Taxi replacement after older SQL rejects the inactive dro
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
     const drop = () => findByLabel(screen.baseElement, 'Select Taxi Drop to drop')
-    await act(async () => press(drop()))
+    await act(async () => await press(drop()))
     mocks.claim.mockRejectedValueOnce({ code: 'P0001', message: 'Drop player must be on your active roster.' })
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim).toHaveBeenCalledTimes(1)
@@ -164,7 +164,7 @@ it('keeps the selected Taxi replacement after older SQL rejects the inactive dro
 it('uses an Active drop for Active placement and clears it when choosing Taxi instead', async () => {
     expect(isSwitchOn(toggle())).toBe(true)
     const drop = findByLabel(screen.baseElement, 'Select Player A to drop')
-    await act(async () => press(drop))
+    await act(async () => await press(drop))
     expect(isSwitchOn(toggle())).toBe(false)
     await act(async () => setSwitch(toggle(), true))
     await act(async () => fireEvent.click(submit()))
@@ -186,7 +186,7 @@ it('allows a claim whose chosen drop is the only illegal player', async () => {
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 2, career_regular_season_games: 65 }
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    await act(async () => press(findByLabel(screen.baseElement, 'Select Taxi Drop to drop')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Select Taxi Drop to drop')))
     await act(async () => fireEvent.click(submit()))
     await act(async () => { await vi.dynamicImportSettled() })
     expect(findAllMocks(screen.baseElement, 'IRResolutionModal')).toHaveLength(0)
@@ -200,7 +200,7 @@ it('still opens roster resolution when another player is illegal', async () => {
     ir.players = { ...ir.players, id: 'ir-player', display_name: 'Healthy IR', injury_status: null }
     mocks.read.mockResolvedValue([taxi, ir]); mocks.size = 2; mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    await act(async () => press(findByLabel(screen.baseElement, 'Select Taxi Drop to drop')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Select Taxi Drop to drop')))
     await act(async () => fireEvent.click(submit()))
     await act(async () => { await vi.dynamicImportSettled() })
     expect(mocks.claim).not.toHaveBeenCalled()
@@ -212,7 +212,7 @@ it('keeps the active limit problem when the chosen drop is Active', async () => 
     extra.players = { ...extra.players, id: 'extra-player', display_name: 'Extra Active' }
     mocks.read.mockResolvedValue([rosterPlayer(), extra]); mocks.games = 65; mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    await act(async () => press(findByLabel(screen.baseElement, 'Select Extra Active to drop')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Select Extra Active to drop')))
     await act(async () => fireEvent.click(submit()))
     await act(async () => { await vi.dynamicImportSettled() })
     expect(mocks.claim).not.toHaveBeenCalled()

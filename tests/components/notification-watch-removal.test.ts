@@ -13,7 +13,7 @@ it('keeps player alerts without offering watched-player drop alerts', async () =
     let screen!: RenderResult
     await act(async () => { screen = render(React.createElement(NotificationSettings, { preferences: DEFAULT_NOTIFICATION_PREFERENCES, disabled: false, onChange: vi.fn() })) })
     const heading = findByLabel(screen.baseElement, 'Players events')
-    await act(async () => press(heading))
+    await act(async () => await press(heading))
     const labels = pressables(screen.baseElement).map(node => labelOf(node) as string | undefined)
     expect(labels.some(label => label?.startsWith('Players:'))).toBe(true)
     expect(labels.some(label => label?.includes('Watched player dropped'))).toBe(false)
@@ -26,7 +26,7 @@ it('shows the Trades: Needs attention toggle enabled by default and updates even
     await act(async () => { screen = render(React.createElement(NotificationSettings, { preferences: DEFAULT_NOTIFICATION_PREFERENCES, disabled: false, onChange })) })
     const toggle = findByLabel(screen.baseElement, 'Trades: Needs attention')
     expect(toggle.getAttribute('aria-checked')).toBe('true')
-    await act(async () => press(toggle))
+    await act(async () => await press(toggle))
     expect(onChange).toHaveBeenCalledTimes(1)
     const updated = onChange.mock.calls[0][0](DEFAULT_NOTIFICATION_PREFERENCES)
     expect(updated.events?.trade_needs_attention).toBe(false)

@@ -88,7 +88,7 @@ it('shows a two-team trade with players first and picks ordered by year then rou
         '2028 Round 1 (orig. Foxes)', '2029 Round 1 (orig. Foxes)', '2028 Round 1 (orig. Owls)',
     ])
     expect(textHosts(row.baseElement).map(node => React.Children.toArray(node.textContent).join(''))).toContain('R1')
-    await act(async () => press(links[0]))
+    await act(async () => await press(links[0]))
     expect(navigation.push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'high', name: 'High', nbaId: '456', team: 'DEN', positions: ['C'] }))
 })
 

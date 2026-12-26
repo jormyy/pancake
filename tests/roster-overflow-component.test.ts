@@ -47,7 +47,7 @@ describe('roster overflow recovery ownership', () => {
         const ready = pressables(renderer.baseElement)
         expect(ready).toHaveLength(2)
         expect(ready.every(node => (node as HTMLButtonElement).disabled === false)).toBe(true)
-        await act(async () => { press(ready[1]) })
+        await act(async () => { await press(ready[1]) })
         expect(onDrop).toHaveBeenCalledWith(props.players[1])
         await act(async () => { renderer.unmount() })
     })

@@ -44,7 +44,7 @@ it('opens a player with no stats from the name, photo, and row press target', as
     expect(targets).toHaveLength(1)
     expect(labelOf(targets[0])).toBe('View No stats stats')
     expect(findAllByTestId(targets[0], 'player-row-avatar')).toHaveLength(1)
-    await act(async () => press(targets[0]))
+    await act(async () => await press(targets[0]))
     expect(push).toHaveBeenCalledExactlyOnceWith(tradePlayerDetailRoute({ playerId: 'p', name: 'No stats' }))
 })
 
@@ -70,10 +70,10 @@ it.each([false, true])('keeps stats and selection separate when selected is %s',
     expect(testIdOf(select)).toBe(`trade-mine-player-${player.players.id}`)
     // The stats link is one press target with nothing pressable inside it.
     expect(pressables(stats)).toHaveLength(0)
-    await act(async () => press(stats))
+    await act(async () => await press(stats))
     expect(toggle).not.toHaveBeenCalled()
     push.mockClear()
-    await act(async () => press(select))
+    await act(async () => await press(select))
     expect(toggle).toHaveBeenCalledExactlyOnceWith(player.players.id)
     expect(push).not.toHaveBeenCalled()
 })
@@ -86,7 +86,7 @@ it.each(['checking', 'locked', 'routed'])('keeps stats available while selection
     const select = buttons.find(button => (testIdOf(button) as string | undefined)?.startsWith('trade-mine-player-'))!
     expect((select as HTMLButtonElement).disabled).toBe(true)
     expect((stats as HTMLButtonElement).disabled).not.toBe(true)
-    await act(async () => press(stats))
+    await act(async () => await press(stats))
     expect(push).toHaveBeenCalledTimes(1)
 })
 
@@ -100,7 +100,7 @@ it('retains the details control without enclosing any player controls', async ()
     const details = pressables(tree.baseElement).find(button => testIdOf(button) === `trade-details-${offer.id}`)!
     expect(labelOf(details)).toContain('Show details of trade with ')
     expect(pressables(details)).toHaveLength(0)
-    await act(async () => press(details))
+    await act(async () => await press(details))
     expect(open).toHaveBeenCalledTimes(1)
 })
 
@@ -113,7 +113,7 @@ it('keeps a draft pick row opening trade details while players open stats', asyn
     })) })
     const pick = pressables(tree.baseElement).find(button => (labelOf(button) as string | undefined)?.includes('Round 1'))
     expect(pick).toBeDefined()
-    await act(async () => press(pick!))
+    await act(async () => await press(pick!))
     expect(open).toHaveBeenCalledOnce()
     expect(push).not.toHaveBeenCalled()
 })

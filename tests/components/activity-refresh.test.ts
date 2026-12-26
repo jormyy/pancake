@@ -74,7 +74,7 @@ it.each(['trade_completed', 'commissioner_announcement'])('links grouped players
             // A native button; TradePlayerLink.module.css gives it the touch height and focus outline.
             expect(links[0].tagName).toBe('BUTTON')
             expect(links[0].className).toContain('link')
-            await act(async () => press(links[0]))
+            await act(async () => await press(links[0]))
             expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/player/[id]', params: expect.objectContaining({ id: 'high' }) }))
         }
     } finally {
@@ -99,7 +99,7 @@ it.each(['trade_in', 'trade_out', 'fa_add', 'waiver_add', 'waiver_drop', 'fa_dro
         expect(links).toHaveLength(1)
         if (links.length) {
             expect(labelOf(links[0])).toBe('View Player stats')
-            await act(async () => press(links[0]))
+            await act(async () => await press(links[0]))
             expect(push).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/player/[id]', params: expect.objectContaining({ id: 'player' }) }))
         }
     } finally {

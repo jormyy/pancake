@@ -45,7 +45,7 @@ describe('trade roster plan', () => {
         const taxi = findByLabel(renderer!.root, 'Player A: taxi')
         expect(taxi.props.disabled).toBe(true)
         expect(String(taxi.props.className).split(' ')).toContain('unavailable')
-        await act(async () => press(taxi))
+        await act(async () => await press(taxi))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -83,7 +83,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [rosterPlayer()], value: emptyPlan, onChange,
         })) })
-        await act(async () => press(findByLabel(renderer!.root, 'Drop Player A at completion')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Drop Player A at completion')))
         expect(onChange).toHaveBeenCalledWith({ ...emptyPlan, dropPlayerIds: ['player-a'], rosterMoves: [] })
         expect(JSON.stringify(renderer!.toJSON())).not.toContain('requires')
     })
@@ -94,7 +94,7 @@ describe('trade roster plan', () => {
             incoming, roster: [rosterPlayer()], value: { ...emptyPlan, dropPlayerIds: ['player-a'] }, onChange,
         })) })
         expect(a11yState(findByLabel(renderer!.root, 'Drop Player A at completion')).checked).toBe(true)
-        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: ir')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Incoming player: ir')))
         expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: ['incoming'], dropPlayerIds: ['player-a'] })
     })
 
@@ -124,7 +124,7 @@ describe('trade roster plan', () => {
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, {
             incoming, roster: [], value: emptyPlan, onChange,
         })) })
-        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: active')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Incoming player: active')))
         expect(onChange).not.toHaveBeenCalled()
     })
 
@@ -132,11 +132,11 @@ describe('trade roster plan', () => {
         const onChange = vi.fn()
         const props = { incoming: [{ ...incoming[0], yearsExp: 0, nbaDraftNumber: 1 }], roster: [], value: emptyPlan, onChange }
         await act(async () => { renderer = create(React.createElement(TradeRosterPlanEditor, props)) })
-        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: taxi')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Incoming player: taxi')))
         expect(onChange).toHaveBeenLastCalledWith({ ...emptyPlan, taxiPlayerIds: ['incoming'] })
         const taxiPlan = { ...emptyPlan, taxiPlayerIds: ['incoming'] }
         await act(async () => { renderer!.update(React.createElement(TradeRosterPlanEditor, { ...props, value: taxiPlan })) })
-        await act(async () => press(findByLabel(renderer!.root, 'Incoming player: active')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Incoming player: active')))
         expect(onChange).toHaveBeenLastCalledWith(emptyPlan)
     })
 

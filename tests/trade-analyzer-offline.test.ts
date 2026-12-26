@@ -74,7 +74,7 @@ it('wires revalue with a visible loading state', async () => {
     await act(async () => renderer.rerender(React.createElement(TradeAnalyzer, { prefillTrade: history })))
     const revalue = findByLabel(renderer.baseElement, 'Revalue trade analysis')
     expect((revalue as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => press(revalue))
+    await act(async () => await press(revalue))
     expect(state.retry).toHaveBeenCalledOnce()
     await act(async () => renderer.unmount())
     state.online = false

@@ -1,4 +1,5 @@
 import { fireEvent } from '@testing-library/react'
+import { vi } from 'vitest'
 
 // Queries over rendered DOM, for tests that render with Testing Library.
 
@@ -37,7 +38,12 @@ export function linesOf(node: HTMLElement): number | undefined {
 
 export const headingHosts = (root: ParentNode) => all(root, '[role="heading"], h1, h2, h3, h4, h5, h6')
 export const pressables = (root: ParentNode) => all(root, 'button')
-export const press = (node: Element) => { fireEvent.click(node) }
+/** Clicks the way a person does, then lets the click handler's awaited work finish before returning. */
+export async function press(node: Element) {
+    fireEvent.click(node)
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0)
+    else await new Promise(resolve => setTimeout(resolve, 0))
+}
 /** A text field by test ID: its input or textarea. */
 export function fieldOf(root: ParentNode, id: string) {
     const found = findAllByTestId(root, id).filter(node => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)
@@ -95,4 +101,16 @@ export function reactPropsOf(node: Element): Record<string, any> {
     const key = Object.keys(node).find(name => name.startsWith('__reactProps$'))
     if (!key) throw new Error('This element has no React props')
     return (node as unknown as Record<string, Record<string, any>>)[key]
+}
+
+/** An element's inline style as `{ camelCaseName: value }`, with pixel lengths as numbers, as React was given it. */
+export function inlineStyle(node: HTMLElement): Record<string, string | number> {
+    const style: Record<string, string | number> = {}
+    for (let index = 0; index < node.style.length; index++) {
+        const name = node.style.item(index)
+        const value = node.style.getPropertyValue(name)
+        const key = name.startsWith('--') ? name : name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
+        style[key] = /^-?\d+(\.\d+)?px$/.test(value) ? Number.parseFloat(value) : /^-?\d+(\.\d+)?$/.test(value) ? Number(value) : value
+    }
+    return style
 }

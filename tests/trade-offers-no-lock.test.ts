@@ -47,7 +47,7 @@ it.each(['pending', 'accepted', 'claim'])('selects assets according to %s locks'
     expect((playerRow as HTMLButtonElement).disabled).toBe(source !== 'pending')
     expect((pickRow as HTMLButtonElement).disabled).toBe(source !== 'pending')
     if (source === 'pending') {
-        await act(async () => { press(playerRow); press(pickRow) })
+        await act(async () => { await press(playerRow); press(pickRow) })
         expect(togglePlayer).toHaveBeenCalledOnce()
         expect(togglePick).toHaveBeenCalledOnce()
         expect(findAllMocks(view.baseElement, 'LockedAssetNotice').every(node => node.props.locks.length === 0)).toBe(true)

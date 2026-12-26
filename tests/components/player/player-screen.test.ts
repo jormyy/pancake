@@ -98,7 +98,7 @@ it('never removes, relabels or disables Claim during status refresh, failure, or
     expect(button().props.disabled).toBe(false)
     await act(async () => { reject(new Error('unavailable')); await refresh })
     expect(button().props.disabled).toBe(false)
-    await act(async () => press(button()))
+    await act(async () => await press(button()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: null, years_exp: 2 }))
 })
 
@@ -156,7 +156,7 @@ it('keeps Claim visible for an injured player during roster refresh and passes t
     state.roster.mockReturnValueOnce(new Promise(() => {}))
     await act(async () => { void state.refresh!() })
     expect(action().props.disabled).toBe(false)
-    await act(async () => press(action()))
+    await act(async () => await press(action()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
 
@@ -176,7 +176,7 @@ it('pins the header and its action above the scroll and shows the last five game
     const rows = scroll.findAll(node => typeof node.type === 'string' && String(testIdOf(node) ?? '').startsWith('game-log-row-'))
     expect(rows).toHaveLength(5)
     expect(a11yState(findByLabel(screen!.root, 'Game log'))).toEqual({ expanded: false })
-    await act(async () => press(findByLabel(screen!.root, 'Show all games')))
+    await act(async () => await press(findByLabel(screen!.root, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
@@ -185,7 +185,7 @@ it("opens a trade for another team's player from the main action", async () => {
     await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
     const trade = findByLabel(screen!.root, 'Trade Player A')
     expect(trade.props.disabled).toBe(false)
-    await act(async () => press(trade))
+    await act(async () => await press(trade))
     expect(state.push).toHaveBeenCalledWith('/(modals)/propose-trade?requestPlayerId=player')
     expect(state.add).not.toHaveBeenCalled()
 })
@@ -255,7 +255,7 @@ it('shows the injury detail beside the initial profile and keeps sections closed
     }
     expect(findAllByLabel(screen!.root, 'Game log')).toHaveLength(0)
     expect(screen!.root.findByProps({ children: 'No games yet' })).toBeDefined()
-    await act(async () => press(findByLabel(screen!.root, 'News')))
+    await act(async () => await press(findByLabel(screen!.root, 'News')))
     expect(state.data.toggleSection).toHaveBeenCalledExactlyOnceWith('news')
 })
 
@@ -301,7 +301,7 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     expect(hintOf(rankControl)).toContain('Pancake does not compute it.')
     const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
     expect(rankSheet.props.title).toBe('Dynasty rank #12')
-    await act(async () => press(rankControl))
+    await act(async () => await press(rankControl))
     expect(screen!.root.findByType('Sheet' as React.ElementType).props.visible).toBe(true)
     const header = screen!.root.findByType(PlayerHeader)
     expect(findAllByTestId(header, 'player-summary-line')).toHaveLength(0)

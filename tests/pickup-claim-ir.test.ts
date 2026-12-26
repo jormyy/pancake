@@ -47,7 +47,7 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => screen.unmount()) })
 it('defaults eligible claims to IR with no drop despite a full active roster', async () => {
     expect(isSwitchOn(toggle())).toBe(true)
-    await act(async () => press(submit()))
+    await act(async () => await press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
 })
 // Requested: a claim to a full active roster needs no drop up front. The nightly waiver run
@@ -61,16 +61,16 @@ it('claims to a full active roster without a drop when the owner turns off IR, a
     expect(findByTestId(screen.baseElement, 'claim-full-roster-note').textContent)
         .toBe('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.')
     expect((submit() as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => press(submit()))
+    await act(async () => await press(submit()))
     expect(mocks.alert).not.toHaveBeenCalled()
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: false })
 })
 it('sends the chosen drop with an active claim', async () => {
     await act(async () => setSwitch(toggle(), false))
     const drop = findByLabel(screen.baseElement, 'Select Player A to drop')
-    await act(async () => press(drop))
+    await act(async () => await press(drop))
     expect(findAllByTestId(screen.baseElement, 'claim-full-roster-note')).toHaveLength(0)
-    await act(async () => press(submit()))
+    await act(async () => await press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'player-a', { bidAmount: 0, toIr: false })
 })
 it.each(['healthy', 'full IR'])('omits IR placement for %s', async reason => {
@@ -101,10 +101,10 @@ it('offers full IR after selecting its own IR drop and keeps the selection visib
     expect(findAllByLabel(screen.baseElement, 'Place on IR')).toHaveLength(0)
     const drop = findByLabel(screen.baseElement, 'Select IR Drop to drop')
     expect(drop).toBeDefined()
-    await act(async () => press(drop))
+    await act(async () => await press(drop))
     expect(isSwitchOn(toggle())).toBe(true)
     expect(screen.baseElement.textContent).toContain('IR')
-    await act(async () => press(submit()))
+    await act(async () => await press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'ir-player', { bidAmount: 0, toIr: true })
 })
 it('allows a claim whose chosen drop is the healthy IR player', async () => {
@@ -112,7 +112,7 @@ it('allows a claim whose chosen drop is the healthy IR player', async () => {
     healed.players = { ...healed.players, id: 'ir-player', display_name: 'Healthy IR', injury_status: null }
     mocks.read.mockResolvedValue([healed]); mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    await act(async () => press(pressables(screen.baseElement).find(node => labelOf(node) === 'Select Healthy IR to drop')!))
-    await act(async () => press(submit()))
+    await act(async () => await press(pressables(screen.baseElement).find(node => labelOf(node) === 'Select Healthy IR to drop')!))
+    await act(async () => await press(submit()))
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', 'ir-player', expect.any(Object))
 })

@@ -20,10 +20,10 @@ it('activates taxi through the drop workflow and keeps IR and taxi copy distinct
     const drop = vi.fn()
     const props = { visible: true, ineligibleIR: [taxi], activeRoster: [active], rosterSize: 1, pendingPlayerName: 'New player', onActivate: vi.fn(), onDropAndActivate: drop, onCancel: vi.fn() }
     await act(async () => { screen = render(React.createElement(IRResolutionModal, props)) })
-    await act(async () => press(findByLabel(screen.baseElement, `Activate ${taxi.players.display_name}`)))
+    await act(async () => await press(findByLabel(screen.baseElement, `Activate ${taxi.players.display_name}`)))
     expect(screen.baseElement.textContent).toContain('taxi')
     expect(screen.baseElement.textContent).not.toContain('from IR')
-    await act(async () => press(findByLabel(screen.baseElement, `Drop ${active.players.display_name}`)))
+    await act(async () => await press(findByLabel(screen.baseElement, `Drop ${active.players.display_name}`)))
     expect(drop).toHaveBeenCalledWith(active, taxi)
 })
 
@@ -36,9 +36,9 @@ it('offers direct Drop and Move to IR fixes for taxi and active overflow togethe
         onActivate: vi.fn(), onDropAndActivate: vi.fn(), onDrop: drop, onMoveToIR: move, onCancel: vi.fn(),
     })) })
     expect(screen.baseElement.textContent).toContain('over the limit')
-    await act(async () => press(findAllByLabel(screen.baseElement, `Move ${taxi.players.display_name} to IR`)[0]))
+    await act(async () => await press(findAllByLabel(screen.baseElement, `Move ${taxi.players.display_name} to IR`)[0]))
     expect(move).toHaveBeenCalledWith(taxi)
-    await act(async () => press(findAllByLabel(screen.baseElement, `Drop ${active.players.display_name}`)[0]))
+    await act(async () => await press(findAllByLabel(screen.baseElement, `Drop ${active.players.display_name}`)[0]))
     expect(drop).toHaveBeenCalledWith(active)
 })
 
@@ -60,7 +60,7 @@ it.each([true, false])('describes the add destination accurately with active roo
     const text = textHosts(screen.baseElement).map(node => node.textContent)
     expect(text).toContain(canAddActive ? 'Choose where to add this player.' : 'Roster full')
     if (canAddActive) expect(text).not.toContain('Roster full')
-    await act(async () => press(pressables(screen.baseElement).find(node => labelOf(node) === 'Add to taxi')!))
+    await act(async () => await press(pressables(screen.baseElement).find(node => labelOf(node) === 'Add to taxi')!))
     expect(taxi).toHaveBeenCalledOnce()
     expect(add).not.toHaveBeenCalled()
 })
@@ -94,6 +94,6 @@ it('labels Taxi drops and offers replacement when Active cannot accept the picku
     expect(screen.baseElement.textContent).toContain('Taxi')
     const buttons = pressables(screen.baseElement)
     expect((buttons.find(node => labelOf(node) === 'Drop Taxi A')! as HTMLButtonElement).disabled).toBe(true)
-    await act(async () => press(buttons.find(node => labelOf(node) === 'Drop Taxi A and add to Taxi')!))
+    await act(async () => await press(buttons.find(node => labelOf(node) === 'Drop Taxi A and add to Taxi')!))
     expect(drop).toHaveBeenCalledExactlyOnceWith(taxi, 'taxi')
 })

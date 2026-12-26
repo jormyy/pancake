@@ -18,7 +18,7 @@ it('puts the own matchup first and opens it directly', async () => {
     const entries = pressables(screen.baseElement)
     expect(entries).toHaveLength(2)
     expect(entries[0].getAttribute('aria-selected')).toBe('true')
-    await act(async () => press(entries[0]))
+    await act(async () => await press(entries[0]))
     expect(open).toHaveBeenCalledExactlyOnceWith('own')
 })
 it('keeps the own matchup selectable when it is the only matchup', async () => {

@@ -35,7 +35,7 @@ it('retains a failed note edit and closes only after a successful save', async (
     const onSave = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true)
     let renderer!: RenderResult
     await act(async () => { renderer = render(React.createElement(NoteHarness, { onSave })) })
-    await act(async () => press(findByLabel(renderer.baseElement, 'Edit trade block note for 2028 pick')))
+    await act(async () => await press(findByLabel(renderer.baseElement, 'Edit trade block note for 2028 pick')))
     await act(async () => fireEvent.change(renderer.baseElement.querySelector<HTMLElement>('[aria-label="Trade block note for 2028 pick"]')!, { target: { value: 'Young guards' } }))
     expect(isPwaUpdateHeld()).toBe(true)
     await act(async () => { await fireEvent.click(buttonsNamed(renderer.baseElement, 'Save note')[0]) })

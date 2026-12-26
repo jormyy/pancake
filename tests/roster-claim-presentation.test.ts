@@ -28,10 +28,10 @@ it('shows the scheduled run without repeated priority or order and preserves cla
     expect(text).toContain('Bid $10')
     expect(text).not.toContain('Order ')
     expect(text).not.toContain('Waiver priority')
-    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim up')) })
-    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim down')) })
-    await act(async () => { press(findByLabel(renderer!.root, 'Save bid for Player A')) })
-    await act(async () => { press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Move Player A claim up')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Move Player A claim down')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Save bid for Player A')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
     expect(onReorder.mock.calls).toEqual([['claim', 'up'], ['claim', 'down']])
     expect(onEditBid).toHaveBeenCalledWith(claim, 10)
     expect(onCancel).toHaveBeenCalledWith('claim')
@@ -54,10 +54,10 @@ it('keeps exact unfinished bid text after failure and releases a successful unch
         expect(isPwaUpdateHeld()).toBe(false)
         await act(async () => renderer!.root.findAllByType(TextField).find(node => node.props['aria-label'] === 'Bid for Player A')!.props.onChange('0010'))
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => press(findByLabel(renderer!.root, 'Save bid for Player A')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Save bid for Player A')))
         expect(findByLabel(renderer!.root, 'Bid for Player A').props.value).toBe('0010')
         expect(isPwaUpdateHeld()).toBe(true)
-        await act(async () => press(findByLabel(renderer!.root, 'Save bid for Player A')))
+        await act(async () => await press(findByLabel(renderer!.root, 'Save bid for Player A')))
         expect(findByLabel(renderer!.root, 'Bid for Player A').props.value).toBe('10')
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {
@@ -73,7 +73,7 @@ it('opens the history for a finished claim', async () => {
         claim: { ...claim, status: 'failed_priority' }, cancellingId: null, onCancel: vi.fn(),
         onReorder: vi.fn(), onEditBid: vi.fn(), onTimeline,
     })) })
-    await act(async () => { press(findByLabel(renderer!.root, 'What happened?')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'What happened?')) })
     expect(onTimeline).toHaveBeenCalledOnce()
 })
 
@@ -86,15 +86,15 @@ it('opens the claimed and dropped players from their names without touching clai
     await act(async () => { renderer = create(React.createElement(RosterClaimItem, { claim: dropped, cancellingId: null, waiverMode: 'faab', onCancel, onReorder, onEditBid })) })
     const claimed = findByLabel(renderer!.root, 'View Player A stats')
     expect(findAllByTestId(claimed, 'player-row-avatar')).toHaveLength(1)
-    await act(async () => press(claimed))
-    await act(async () => press(findByLabel(renderer!.root, 'View Player B stats')))
+    await act(async () => await press(claimed))
+    await act(async () => await press(findByLabel(renderer!.root, 'View Player B stats')))
     expect(navigation.push.mock.calls).toEqual([
         [tradePlayerDetailRoute({ playerId: 'player', name: 'Player A', nbaId: null, team: 'BOS', positions: ['PG'], injuryStatus: undefined, yearsExp: undefined, careerGames: undefined })],
         [tradePlayerDetailRoute({ playerId: 'drop', name: 'Player B', nbaId: '456' })],
     ])
     navigation.push.mockClear()
-    await act(async () => { press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
-    await act(async () => { press(findByLabel(renderer!.root, 'Move Player A claim up')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Cancel claim for Player A')) })
+    await act(async () => { await press(findByLabel(renderer!.root, 'Move Player A claim up')) })
     expect(navigation.push).not.toHaveBeenCalled()
     expect(onCancel).toHaveBeenCalledWith('claim')
     expect(onReorder).toHaveBeenCalledWith('claim', 'up')

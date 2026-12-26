@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, type RenderResult } from '@testing-library/react'
-import { elements, findAllByTestId, findByLabel, findByTestId, isOneLine, labelOf, textHosts } from '@/tests/helpers/dom-tree'
+import { act, render, type RenderResult, fireEvent } from '@testing-library/react'
+import { elements, findAllByTestId, findByLabel, findByTestId, isOneLine, labelOf, textHosts, inlineStyle } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupRow } from '@/components/MatchupRow'
@@ -41,7 +41,7 @@ it.each([
         }))
     })
     expect(findAllMocks(screen.baseElement, 'Avatar')).toHaveLength(1)
-    expect(findByTestId(screen.baseElement, 'matchup-player-avatar').props.style).toMatchObject({ width: 34, height: 34 })
+    expect(inlineStyle(findByTestId(screen.baseElement, 'matchup-player-avatar'))).toMatchObject({ width: 34, height: 34 })
     expect(findMock(screen.baseElement, 'Avatar').props.size).toBe(32)
     expect(findMock(screen.baseElement, 'Avatar').props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
     expect(texts(screen.baseElement)).toContain(expected)
@@ -55,17 +55,18 @@ it('mirrors headshots to the outer edges with scores beside the slot', async () 
     const props = rowProps()
     await act(async () => { screen = render(React.createElement(MatchupRow, props)) })
     const avatars = findAllMocks(screen.baseElement, 'Avatar')
-    const playerContents = avatars.map(avatar => avatar.parentElement!.parentElement!.parentElement!.parentElement!)
-    expect(playerContents[0].children.filter(child => typeof child !== 'string').map(child => typeof child === 'string' ? child : child.type)).toEqual([expect.any(Function), 'div'])
-    expect(playerContents[1].children.filter(child => typeof child !== 'string').map(child => typeof child === 'string' ? child : child.type)).toEqual(['div', expect.any(Function)])
+    const playerContents = avatars.map(avatar => avatar.closest<HTMLElement>('.playerContent')!)
+    // The headshot sits at the outer edge: first on the left row, last on the right.
+    expect(playerContents[0].firstElementChild!.contains(avatars[0])).toBe(true)
+    expect(playerContents[1].lastElementChild!.contains(avatars[1])).toBe(true)
     expect(playerContents.every(content => classes(content).includes('playerContent'))).toBe(true)
-    const nameRows = findAllByTestId(screen.baseElement, 'matchup-player-name').map(name => name.parentElement!.children.filter(child => typeof child !== 'string').map(child => typeof child === 'string' ? child : child.type))
+    const nameRows = findAllByTestId(screen.baseElement, 'matchup-player-name').map(name => kinds(name.parentElement!))
     expect(nameRows).toEqual([['InjuryBadge', 'span', expect.anything()], ['span', expect.anything(), 'InjuryBadge']])
     const names = findAllByTestId(screen.baseElement, 'matchup-player-name')
     expect(names).toHaveLength(2)
     // sideName clips one line; sideNameCompact sets the micro size.
     expect(names.every(node => isOneLine(node) && classes(node).includes('sideName') && classes(node).includes('sideNameCompact'))).toBe(true)
-    expect(names.every(node => node.props.style === undefined)).toBe(true)
+    expect(names.every(node => node.getAttribute('style') === null)).toBe(true)
     expect(names.map(name => [...name.parentElement!.querySelectorAll<HTMLElement>('img')].map(logo => logo.getAttribute('alt')))).toEqual([['TOR'], ['OKC']])
     const detail = findAllByTestId(screen.baseElement, 'matchup-game-line')
     expect(detail.map(line => [...line.querySelectorAll<HTMLElement>('img')].map(logo => logo.getAttribute('alt')))).toEqual([['OKC'], ['TOR']])
@@ -74,7 +75,8 @@ it('mirrors headshots to the outer edges with scores beside the slot', async () 
     expect(classes(textHosts(detail[0])[0])).not.toContain('sideName')
 })
 
-const flatStyle = (style: unknown) => Object.assign({}, ...[style].flat(Infinity).filter(Boolean))
+// Each child's mocked component name or tag, in order.
+const kinds = (node: Element) => [...node.children].map(child => child.getAttribute('data-mock') ?? child.tagName.toLowerCase())
 it.each([
     [true, 34, 32],
     [false, 34, 32],
@@ -86,13 +88,13 @@ it.each([
     // playerBlock is the matchup row height, 56.
     expect(componentTokens.matchupRow.rowHeight).toBe(56)
     expect(bodies.every(node => classes(node).includes('playerBlock'))).toBe(true)
-    expect(findAllByTestId(screen.baseElement, 'matchup-player-avatar').every(node => flatStyle(node.props.style).width === frame)).toBe(true)
+    expect(findAllByTestId(screen.baseElement, 'matchup-player-avatar').every(node => inlineStyle(node).width === frame)).toBe(true)
     expect(findAllMocks(screen.baseElement, 'Avatar').every(node => node.props.size === size)).toBe(true)
     const textColumns = bodies.map(node => findByTestId(node, 'matchup-player-text'))
     expect(textColumns.map(column => column.children.length)).toEqual([2, 2])
     // nameRowBesideAvatar and detailRow are each 16 tall.
     expect(componentTokens.matchupRow.gameLineHeight).toBe(16)
-    expect(textColumns.map(column => (column.children as HTMLElement[]).map(line => classes(line).includes('nameRowBesideAvatar') ? 'name' : classes(line).includes('detailRow') ? 'detail' : null)))
+    expect(textColumns.map(column => ([...column.children] as HTMLElement[]).map(line => classes(line).includes('nameRowBesideAvatar') ? 'name' : classes(line).includes('detailRow') ? 'detail' : null)))
         .toEqual([['name', 'detail'], ['name', 'detail']])
     const scores = findAllMocks(screen.baseElement, 'PressButton').filter(node => String(node.props['aria-label']).startsWith('Score breakdown'))
     expect(scores.every(node => classes(node).includes('scoreTarget'))).toBe(true)
@@ -191,12 +193,12 @@ it.each([
     const lines = findAllByTestId(screen.baseElement, 'matchup-game-line')
     expect(lines.map(labelOf)).toEqual([`TOR @ OKC${suffix}`, `OKC vs TOR${suffix}`])
     expect(lines.every(line => [...line.querySelectorAll<HTMLElement>('img')].length === 1)).toBe(true)
-    expect(lines.every(line => line.type === 'div' && classes(line).includes('gameLine'))).toBe(true)
+    expect(lines.every(line => line.tagName === 'DIV' && classes(line).includes('gameLine'))).toBe(true)
     const times = lines.flatMap(line => textHosts(line).filter(node => node.textContent === suffix.trim()))
     expect(times).toHaveLength(suffix ? 2 : 0)
     // A compact clock: micro (sideMetaCompact), medium display face at regular weight that clips (compactGameText), tabular (gameSuffix), fixed width (gameSuffixCompact).
     expect(times.every(time => isOneLine(time) && ['sideMetaCompact', 'compactGameText', 'gameSuffix', 'gameSuffixCompact'].every(name => classes(time).includes(name)))).toBe(true)
-    expect(times.every(time => time.props.style === undefined)).toBe(true)
+    expect(times.every(time => time.getAttribute('style') === null)).toBe(true)
     expect(shown.join(' ')).not.toMatch(/Age |Yr /)
 })
 
@@ -238,7 +240,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
     // matchupRowCompact drops the row's gap and vertical padding; the compact sides pad 8 outside and 4 beside the slot.
     expect(classes(row)).toEqual(expect.arrayContaining(['matchupRow', 'matchupRowCompact']))
-    const sides = (row.children as HTMLElement[]).filter(child => typeof child !== 'string')
+    const sides = [...row.children] as HTMLElement[]
     expect(classes(sides[0])).toContain('rowSideLeftCompact')
     expect(classes(sides[2])).toContain('rowSideRightCompact')
     expect([componentTokens.matchupRow.compactPaddingHorizontal, componentTokens.matchupRow.compactScoreGap]).toEqual([8, 4])
@@ -246,7 +248,12 @@ it('lays out compact rows with the shared compact tokens', async () => {
     expect(classes(chip)).toEqual(expect.arrayContaining(['slotChipCenter', 'slotChipCenterCompact']))
     expect(componentTokens.matchupRow.compactSlotWidth).toBe(44)
     const chipText = textHosts(chip).find(node => node.textContent === 'PG')
-    expect(typeof chipText!.props.onClick).toBe('function')
+    // Tapping the slot label stops there instead of opening the row behind it.
+    const escaped: string[] = []
+    const record = (event: Event) => { escaped.push(event.type) }
+    document.body.addEventListener('click', record)
+    try { fireEvent.click(chipText!) } finally { document.body.removeEventListener('click', record) }
+    expect(escaped).toEqual([])
     expect(chipText!.getAttribute('role')).toBeNull()
     const scores = findAllMocks(screen.baseElement, 'PressButton').filter(node => String(node.props['aria-label']).startsWith('Score breakdown'))
     // A 44-wide, full-height target above its neighbors whose hit area reaches 12 toward the slot without moving the score.
@@ -256,21 +263,21 @@ it('lays out compact rows with the shared compact tokens', async () => {
     const avatars = findAllMocks(screen.baseElement, 'Avatar')
     expect(avatars.every(avatar => avatar.props.size === 32)).toBe(true)
     const frames = findAllByTestId(screen.baseElement, 'matchup-player-avatar')
-    expect(frames.every(frame => flatStyle(frame.props.style).width === 34 && flatStyle(frame.props.style).height === 34)).toBe(true)
-    const playerContents = avatars.map(avatar => avatar.parentElement!.parentElement!.parentElement!.parentElement!)
+    expect(frames.every(frame => inlineStyle(frame).width === 34 && inlineStyle(frame).height === 34)).toBe(true)
+    const playerContents = avatars.map(avatar => avatar.closest<HTMLElement>('.playerContent')!)
     expect(playerContents.every(content => classes(content).includes('playerContent') && classes(content).includes('playerContentCompact'))).toBe(true)
-    expect(playerContents.map(content => flatStyle(content.props.style).justifyContent)).toEqual(['flex-start', 'flex-end'])
+    expect(playerContents.map(content => inlineStyle(content).justifyContent)).toEqual(['flex-start', 'flex-end'])
     const textColumns = findAllByTestId(screen.baseElement, 'matchup-player-text')
     expect(textColumns.map(column => column.children.length)).toEqual([2, 2])
     // The name row beside the avatar is one row-title line tall, with the compact gap.
     const nameRows = findAllByTestId(screen.baseElement, 'matchup-player-name').map(name => name.parentElement!)
     expect(nameRows.every(row => ['nameRow', 'nameRowCompact', 'nameRowBesideAvatar'].every(name => classes(row).includes(name)))).toBe(true)
-    expect(nameRows.map(row => flatStyle(row.props.style))).toEqual([{ justifyContent: 'flex-start' }, { justifyContent: 'flex-end' }])
-    const detailRows = textColumns.map(text => (text.children as HTMLElement[])[1])
+    expect(nameRows.map(row => inlineStyle(row))).toEqual([{ justifyContent: 'flex-start' }, { justifyContent: 'flex-end' }])
+    const detailRows = textColumns.map(text => ([...text.children] as HTMLElement[])[1])
     expect(detailRows.every(row => classes(row).includes('detailRow'))).toBe(true)
     const gameLines = findAllByTestId(screen.baseElement, 'matchup-game-line')
     expect(gameLines.every(line => classes(line).includes('gameLineCompact'))).toBe(true)
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('img')].every(logo => flatStyle(logo.props.style).width === 14)).toBe(true)
+    expect([...screen.baseElement.querySelectorAll<HTMLElement>('img')].every(logo => inlineStyle(logo).width === 14)).toBe(true)
 })
 
 it.each([
@@ -278,18 +285,18 @@ it.each([
     [false, 34, 32],
 ])('keeps the full portrait at compact=%s', async (compact, frame, size) => {
     await act(async () => { screen = render(React.createElement(MatchupRow, { ...rowProps(), compact })) })
-    expect(findAllByTestId(screen.baseElement, 'matchup-player-avatar').every(node => flatStyle(node.props.style).width === frame && flatStyle(node.props.style).height === frame)).toBe(true)
+    expect(findAllByTestId(screen.baseElement, 'matchup-player-avatar').every(node => inlineStyle(node).width === frame && inlineStyle(node).height === frame)).toBe(true)
     expect(findAllMocks(screen.baseElement, 'Avatar').every(node => node.props.size === size)).toBe(true)
 })
 
 it('uses eight-pixel outer padding on every compact side', async () => {
     await act(async () => { screen = render(React.createElement(MatchupRow, rowProps())) })
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
-    const sides = (row.children as HTMLElement[]).filter(child => typeof child !== 'string')
+    const sides = [...row.children] as HTMLElement[]
     expect([classes(sides[0]), classes(sides[2])]).toEqual([expect.arrayContaining(['rowSideLeftCompact']), expect.arrayContaining(['rowSideRightCompact'])])
     expect([componentTokens.matchupRow.compactPaddingHorizontal, componentTokens.matchupRow.compactScoreGap]).toEqual([8, 4])
     await act(async () => screen.rerender(React.createElement(MatchupRow, { ...rowProps(), myPlayer: null, oppPlayer: null })))
-    const emptySides = ((findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement).children as HTMLElement[]).filter(child => typeof child !== 'string')
+    const emptySides = [...(findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement).children] as HTMLElement[]
     expect([classes(emptySides[0]), classes(emptySides[2])]).toEqual([expect.arrayContaining(['rowSideLeftCompact']), expect.arrayContaining(['rowSideRightCompact'])])
 })
 
@@ -356,7 +363,7 @@ it('keeps compact live accents flush to the outer edge and the slot chip', async
     await act(async () => { screen = render(React.createElement(MatchupRow, { ...rowProps(), liveTeams: new Set(['TOR', 'OKC']) })) })
     // sideActiveLeftCompact and sideActiveRightCompact come last, so the accent replaces the desktop insets: 8 - 3 outside, 4 inside, no margin.
     const row = findMock(screen.baseElement, 'MotionView').children[0] as HTMLElement
-    const sides = (row.children as HTMLElement[]).filter(child => typeof child !== 'string')
+    const sides = [...row.children] as HTMLElement[]
     expect(classes(sides[0]).filter(name => /^(?:rowSide|side|starter)/.test(name)))
         .toEqual(['rowSideLeft', 'rowSideLeftCompact', 'sideActive', 'sideActiveLeft', 'starterActiveLeft', 'sideActiveLeftCompact'])
     expect(classes(sides[2]).filter(name => /^(?:rowSide|side|starter)/.test(name)))
@@ -392,7 +399,7 @@ it('keeps an unavailable outage clock at the phone size without shrinking', asyn
     expect(lines.map(labelOf)).toEqual(['TOR @ OKC, game time unavailable', 'OKC vs TOR, game time unavailable'])
     const clocks = findAllByTestId(screen.baseElement, 'matchup-game-clock')
     expect(clocks.map(clock => clock.textContent)).toEqual(['Time N/A', 'Time N/A'])
-    expect(clocks.every(clock => clock.props.style === undefined && classes(clock).includes('sideMetaCompact'))).toBe(true)
+    expect(clocks.every(clock => clock.getAttribute('style') === null && classes(clock).includes('sideMetaCompact'))).toBe(true)
 })
 
 it('keeps the compact joiner and the full clock visible on both sides', async () => {
@@ -403,11 +410,11 @@ it('keeps the compact joiner and the full clock visible on both sides', async ()
     expect(lines.map(labelOf)).toEqual(['TOR @ OKC 2OT 5:00', 'OKC vs TOR 2OT 5:00'])
     const joiners = findAllByTestId(screen.baseElement, 'matchup-game-joiner')
     expect(joiners.map(node => node.textContent)).toEqual(['@', 'vs'])
-    expect(joiners.every(node => node.props.style === undefined && classes(node).includes('gameFixed'))).toBe(true)
+    expect(joiners.every(node => node.getAttribute('style') === null && classes(node).includes('gameFixed'))).toBe(true)
     const clocks = findAllByTestId(screen.baseElement, 'matchup-game-clock')
     expect(clocks.map(node => node.textContent)).toEqual(['2OT 5:00', '2OT 5:00'])
     expect(clocks.every(node => classes(node).includes('sideMetaCompact') && classes(node).includes('compactGameText'))).toBe(true)
-    expect(lines.map(line => [flatStyle(line.props.style).justifyContent, ...texts(line)])).toEqual([
+    expect(lines.map(line => [inlineStyle(line).justifyContent, ...texts(line)])).toEqual([
         ['flex-start', '@', '2OT 5:00'],
         ['flex-end', 'vs', '2OT 5:00'],
     ])

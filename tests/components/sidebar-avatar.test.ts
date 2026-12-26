@@ -2,9 +2,10 @@
 import React from 'react'
 import Module from 'node:module'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
-import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { act, render as renderDom, type RenderResult } from '@testing-library/react'
 import { elements, findAllByText, findAllByLabel, findByLabel, hostParent } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock, mockHost } from '@/tests/helpers/mock-host'
+import type { MockElement } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { controlSize, layout } from '@/constants/tokens'
 
@@ -30,7 +31,7 @@ vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('
 } }) })
 
 let screen: RenderResult
-const mount = async () => { await act(async () => { screen = mount(React.createElement(WebAppShell, null, null)) }) }
+const mount = async () => { await act(async () => { screen = renderDom(React.createElement(WebAppShell, null, null)) }) }
 beforeEach(() => {
     vi.clearAllMocks()
     const moduleLoader = Module as typeof Module & { _load: (name: string, ...args: unknown[]) => unknown }
@@ -56,9 +57,10 @@ it.each([
     await mount()
     const link = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)
     expect(link('Profile')).toHaveLength(1)
-    expect(hostParent(link('Profile')[0])!.getAttribute('href')).toBe('/profile')
-    expect(link('Profile')[0].getAttribute('aria-selected')).toBe(profileActive)
-    expect(link('League')[0].getAttribute('aria-selected')).toBe(leagueActive)
+    // Link is a mock here, so read the href the sidebar passed it.
+    expect((hostParent(link('Profile')[0]) as MockElement).props.href).toBe('/profile')
+    expect(link('Profile')[0].getAttribute('aria-selected')).toBe(String(profileActive))
+    expect(link('League')[0].getAttribute('aria-selected')).toBe(String(leagueActive))
 })
 
 it.each([1440, 390])('reserves the league switch geometry before identity resolves at width %s', async width => {
@@ -91,7 +93,7 @@ it.each(['loading', 'available', 'signed-out'])('keeps unresolved league access 
     expect(findAllByText(screen.baseElement, 'League unavailable')).toHaveLength(0)
     expect(findAllByText(screen.baseElement, 'Waiting for league access')).toHaveLength(0)
     expect(findAllByText(screen.baseElement, 'No league')).toHaveLength(0)
-    expect(screen.baseElement.findAllByProps({ 'aria-busy': true })).toHaveLength(1)
+    expect([...screen.baseElement.querySelectorAll('[aria-busy="true"]')]).toHaveLength(1)
 })
 
 it.each([
@@ -102,7 +104,7 @@ it.each([
     await mount()
     expect(findAllByText(screen.baseElement, name)).toHaveLength(1)
     expect(findAllByText(screen.baseElement, detail)).toHaveLength(1)
-    expect(screen.baseElement.findAllByProps({ 'aria-busy': true })).toHaveLength(0)
+    expect([...screen.baseElement.querySelectorAll('[aria-busy="true"]')]).toHaveLength(0)
 })
 it.each(['/profile', '/player/player-a', '/propose-trade'])('keeps the global top bar on the pushed route %s', async pathname => {
     mocks.width = 390
@@ -125,7 +127,7 @@ it.each([1440, 390])('keeps the route subtree mounted when authentication change
         return React.createElement(mockHost('Route'), { value, onChange: setValue })
     }
     const render = (chrome: boolean) => React.createElement(WebAppShell, { chrome }, React.createElement(Route))
-    await act(async () => { screen = mount(render(true)) })
+    await act(async () => { screen = renderDom(render(true)) })
     await act(async () => { findMock(screen.baseElement, 'Route').props.onChange('navigation state') })
     await act(async () => { screen.rerender(render(false)) })
     const paused = findMock(screen.baseElement, 'Route').props.value

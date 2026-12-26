@@ -32,7 +32,7 @@ it.each(['member-a', 'member-b'])('allows only the proposer to cancel during rev
     expect(buttons).toHaveLength(memberId === 'member-a' ? 1 : 0)
     if (buttons.length) {
         expect((buttons[0] as HTMLButtonElement).disabled).toBe(false)
-        await act(async () => press(buttons[0]))
+        await act(async () => await press(buttons[0]))
         expect(mocks.withdraw).toHaveBeenCalledWith(offer.id, memberId)
         expect(view.baseElement.textContent).toContain('Trade cancelled. Saved roster choices did not run.')
     }
@@ -70,7 +70,7 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
         context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
         actions: { acting: false, onAccept: vi.fn(), onRosterPlan, onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    await act(async () => press(findByLabel(view.baseElement, 'Accept trade with Team A')))
+    await act(async () => await press(findByLabel(view.baseElement, 'Accept trade with Team A')))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     const duplicateKeys = errors.mock.calls.some(call => call.map(String).join(' ').includes('same key'))
     errors.mockRestore()
@@ -80,12 +80,12 @@ it('opens a roster preview and saves the repaired plan with acceptance', async (
     const confirm = () => findByTestId(view.baseElement, 'trade-confirm-accept')
     expect((confirm() as HTMLButtonElement).disabled).toBe(true)
     mocks.read.mockResolvedValue([{ ...preview, roster: [], error: null, reasons: [], legal: true }])
-    await act(async () => press(findByLabel(view.baseElement, 'Drop Player A at completion')))
+    await act(async () => await press(findByLabel(view.baseElement, 'Drop Player A at completion')))
     expect(onRosterPlan).not.toHaveBeenCalled()
     expect(mocks.accept).not.toHaveBeenCalled()
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((confirm() as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => press(confirm()))
+    await act(async () => await press(confirm()))
     expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
         taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'], rosterMoves: [],
     })
@@ -113,16 +113,16 @@ it.each(['card', 'details'])('opens valid acceptance from %s and saves an option
         isCommissioner: false, ...actions, onAnalyze: vi.fn(), onOpen: vi.fn(),
     }) : React.createElement(TradeDetailsPanel, { context: { trade: offer, myMemberId: 'member-b', tab: 'offers' },
         actions, onAnalyze: vi.fn() })) })
-    await act(async () => press(findByLabel(view.baseElement, 'Accept trade with Team A')))
+    await act(async () => await press(findByLabel(view.baseElement, 'Accept trade with Team A')))
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     const accept = () => findByTestId(view.baseElement, 'trade-confirm-accept')
     expect((accept() as HTMLButtonElement).disabled).toBe(false)
     expect(mocks.accept).not.toHaveBeenCalled()
-    await act(async () => press(findByLabel(view.baseElement, 'Kentavious Caldwell-Pope: ir')))
+    await act(async () => await press(findByLabel(view.baseElement, 'Kentavious Caldwell-Pope: ir')))
     expect((accept() as HTMLButtonElement).disabled).toBe(true)
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)) })
     expect((accept() as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => press(accept()))
+    await act(async () => await press(accept()))
     expect(mocks.accept).toHaveBeenCalledWith(offer.id, 'member-b', {
         taxiPlayerIds: [], irPlayerIds: ['incoming-ir'], dropPlayerIds: [], rosterMoves: [],
     })
@@ -141,7 +141,7 @@ it.each([false, true])('keeps revaluation independent from snapshot mutation gat
     expect((revalue as HTMLButtonElement).disabled).toBe(busy)
     expect(a11yState(revalue).disabled).toBe(busy)
     if (!busy) {
-        await act(async () => press(revalue))
+        await act(async () => await press(revalue))
         expect(onAnalyze).toHaveBeenCalledOnce()
     }
     await act(async () => view.unmount())

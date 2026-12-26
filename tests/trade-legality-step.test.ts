@@ -35,7 +35,7 @@ it('uses SQL eligibility and preserves drops while choosing an IR move', async (
         preview: team, unavailableDestinations: { 'player-a': { taxi: 'Only incoming players can enter taxi.' } },
     })) })
     expect((findByLabel(view.baseElement, 'Player A: taxi') as HTMLButtonElement).disabled).toBe(true)
-    await act(async () => press(findByLabel(view.baseElement, 'Player A: ir')))
+    await act(async () => await press(findByLabel(view.baseElement, 'Player A: ir')))
     expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [{ playerId: 'player-a', destination: 'ir' }] })
     await act(async () => view.unmount())
 })

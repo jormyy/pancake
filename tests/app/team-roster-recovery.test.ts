@@ -3,7 +3,7 @@ import { clearPersistentCaches, writePersistentCache } from '@/lib/persistent-ca
 import React from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 import { elements, findAllByText } from '@/tests/helpers/dom-tree'
-import { findAllMocks } from '@/tests/helpers/mock-host'
+import { findAllMocks, allMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import TeamRosterScreen from '@/components/screens/modals/team-roster'
 import { storedDraftYear } from '@/lib/picks'
@@ -80,18 +80,18 @@ describe('team roster read recovery', () => {
     })
     afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllMocks() })
     const mount = async () => { await act(async () => { screen = render(React.createElement(TeamRosterScreen)) }) }
-    const empty = () => elements(screen.baseElement).filter((node) => node.props.message === 'No players yet')
-    const retry = () => elements(screen.baseElement).filter((node) => typeof node.props.onRetry === 'function')
+    const empty = () => allMocks(screen.baseElement).filter((node) => node.props.message === 'No players yet')
+    const retry = () => allMocks(screen.baseElement).filter((node) => typeof node.props.onRetry === 'function')
 
     it('distinguishes a roster failure from an empty team and retries the real read', async () => {
         mocks.getRoster.mockRejectedValueOnce(new Error('roster read failed'))
         await mount()
         expect(empty()).toHaveLength(0)
-        expect(elements(screen.baseElement).filter((node) => node.props.label === 'Active roster')).toHaveLength(0)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.label === 'Active roster')).toHaveLength(0)
         expect(retry()).toHaveLength(1)
         await act(async () => retry()[0].props.onRetry())
         expect(mocks.getRoster).toHaveBeenCalledTimes(2)
-        expect(elements(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
         expect(retry()).toHaveLength(0)
     })
 
@@ -99,7 +99,7 @@ describe('team roster read recovery', () => {
         writePersistentCache('pancake:team-roster:v1:own-member:league-a:other-member', { roster, averages: [], stats: [] })
         mocks.getStats.mockRejectedValueOnce(new Error('averages read failed'))
         await mount()
-        expect(elements(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
         expect(empty()).toHaveLength(0)
         expect(retry()).toHaveLength(1)
         await act(async () => retry()[0].props.onRetry())
@@ -120,7 +120,7 @@ describe('team roster read recovery', () => {
         await mount()
         mocks.getRoster.mockRejectedValueOnce(new Error('roster retry failed'))
         await act(async () => retry()[0].props.onRetry())
-        expect(elements(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
         expect(retry()).toHaveLength(1)
         expect(empty()).toHaveLength(0)
     })
@@ -140,7 +140,7 @@ describe('team roster read recovery', () => {
         mocks.context.membershipStatus = 'available'
         await act(async () => { screen.rerender(React.createElement(TeamRosterScreen)) })
         expect(mocks.getRoster).toHaveBeenCalledWith('other-member', 'league-a')
-        expect(elements(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(1)
     })
 
     it('retries missing league access without claiming an empty team', async () => {
@@ -160,7 +160,7 @@ describe('team roster read recovery', () => {
         mocks.params.memberId = 'another-member'
         mocks.getRoster.mockRejectedValueOnce(new Error('new team read failed'))
         await act(async () => { screen.rerender(React.createElement(TeamRosterScreen)) })
-        expect(elements(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(0)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.item?.id === 'roster-one')).toHaveLength(0)
         expect(empty()).toHaveLength(0)
         expect(retry()).toHaveLength(1)
     })
@@ -285,7 +285,7 @@ it('paints a saved team roster throughout a pending remount refresh', async () =
     mocks.getRoster.mockReturnValue(new Promise(() => {}))
     await act(async () => { view = render(React.createElement(TeamRosterScreen)) })
     expect(findAllMocks(view.baseElement, 'LoadingState')).toHaveLength(0)
-    expect(elements(view.baseElement).filter(node => node.props.item?.id === 'roster-one')).toHaveLength(1)
+    expect(allMocks(view.baseElement).filter(node => node.props.item?.id === 'roster-one')).toHaveLength(1)
     expect(elements(view.baseElement).filter(node => node.getAttribute('aria-busy') === 'true')).toHaveLength(1)
     await act(async () => view.unmount())
 })
@@ -367,7 +367,7 @@ describe('team roster draft picks', () => {
         mocks.getRoster.mockReturnValue(new Promise(() => {}))
         await mount()
         expect(findAllByText(screen.baseElement, 'No draft picks')).toHaveLength(0)
-        expect(elements(screen.baseElement).filter((node) => node.props.label === 'Draft picks')).toHaveLength(0)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.label === 'Draft picks')).toHaveLength(0)
     })
 
     it('persists picks across remount and does not leak them after switching to another team whose load fails', async () => {
@@ -389,7 +389,7 @@ describe('team roster draft picks', () => {
         mocks.getRoster.mockRejectedValueOnce(new Error('third team failed'))
         await act(async () => { screen.rerender(React.createElement(TeamRosterScreen)) })
         expect(findAllMocks(screen.baseElement, 'RosterPickItem')).toHaveLength(0)
-        expect(elements(screen.baseElement).filter((node) => node.props.label === 'Draft picks')).toHaveLength(0)
+        expect(allMocks(screen.baseElement).filter((node) => node.props.label === 'Draft picks')).toHaveLength(0)
     })
 
     it('refreshes when pick ownership or draft order changes for the viewed team, and ignores unrelated pick changes', async () => {

@@ -132,7 +132,7 @@ describe('player decision summary', () => {
             expect(buttons[0].props.disabled).toBe(busy)
             expect(text()).toContain('Add to IR')
         }
-        await act(async () => press(pressables(screen.root)[0]))
+        await act(async () => await press(pressables(screen.root)[0]))
         expect(onClick).toHaveBeenCalledOnce()
     })
 
@@ -155,7 +155,7 @@ describe('player decision summary', () => {
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
         if (status.status === 'free_agent') {
-            await act(async () => press(button))
+            await act(async () => await press(button))
             expect(onAdd).toHaveBeenCalledOnce()
         }
     })
@@ -216,7 +216,7 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     expect(text()).toContain('DNP')
     expect(text()).not.toContain('99')
     const more = pressables(screen.root)[0]
-    await act(async () => press(more))
+    await act(async () => await press(more))
     expect(onLoadMore).toHaveBeenCalledOnce()
     await act(async () => screen.update(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
@@ -234,7 +234,7 @@ it('keeps failed recent games recoverable and distinguishes empty and completed 
     await render(React.createElement(GameLogTable, { ...props, error: 'Read failed' }))
     expect(text()).toContain('Recent games unavailable.')
     expect(text()).not.toContain('No games available.')
-    await act(async () => press(findByLabel(screen.root, 'Retry recent games')))
+    await act(async () => await press(findByLabel(screen.root, 'Retry recent games')))
     expect(onRetry).toHaveBeenCalledOnce()
     await act(async () => screen.update(React.createElement(GameLogTable, { ...props, loading: true })))
     expect(text()).toContain('Loading recent games…')
@@ -278,7 +278,7 @@ it('opens the moved rank explanation on press only', async () => {
     expect(labelOf(control)).toBe('Dynasty rank #12')
     expect(hintOf(control)).toContain('Pancake does not compute it.')
     expect(screen.root.findByType(type('Sheet')).props.visible).toBe(false)
-    await act(async () => { press(control) })
+    await act(async () => { await press(control) })
     expect(screen.root.findByType(type('Sheet')).props.visible).toBe(true)
 })
 

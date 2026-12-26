@@ -76,12 +76,12 @@ it('saves and unsaves the player from the profile header', async () => {
     const save = () => findByLabel(screen!.baseElement, 'Save Player A to saved list')
     expect(a11yState(save())).toEqual({ selected: false, disabled: false })
 
-    await act(async () => { press(save()) })
+    await act(async () => { await press(save()) })
     expect(savedApi.setPlayerSaved).toHaveBeenCalledExactlyOnceWith('league', 'player', true)
     expect(a11yState(findByLabel(screen!.baseElement, 'Remove Player A from saved list'))).toEqual({ selected: true, disabled: false })
 
     const unsave = () => findByLabel(screen!.baseElement, 'Remove Player A from saved list')
-    await act(async () => { press(unsave()) })
+    await act(async () => { await press(unsave()) })
     expect(savedApi.setPlayerSaved).toHaveBeenLastCalledWith('league', 'player', false)
     expect(a11yState(save())).toEqual({ selected: false, disabled: false })
 })
@@ -98,7 +98,7 @@ it('keeps the player unsaved and shows the error when saving fails', async () =>
     savedApi.setPlayerSaved.mockRejectedValueOnce(new Error('Network failed'))
     await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
 
-    await act(async () => { press(findByLabel(screen!.baseElement, 'Save Player A to saved list')) })
+    await act(async () => { await press(findByLabel(screen!.baseElement, 'Save Player A to saved list')) })
     expect(a11yState(findByLabel(screen!.baseElement, 'Save Player A to saved list'))).toEqual({ selected: false, disabled: false })
     expect(screen!.baseElement.querySelector('[role="alert"]')!.textContent).toBe('Network failed')
 })
