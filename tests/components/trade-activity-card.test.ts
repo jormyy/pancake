@@ -13,8 +13,6 @@ import { findAllByTestId, labelOf, press, pressables, testIdOf, textHosts } from
 
 const navigation = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => navigation }))
-vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'ios' }, StyleSheet: { create: (styles: unknown) => styles },
-    View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView' }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'Pressable' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))

@@ -1,6 +1,5 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { themeVariablesCss } from '@/constants/tokens'
 import '@/web/fonts.css'
 
@@ -56,4 +55,4 @@ function Gallery() {
     )
 }
 
-createRoot(document.getElementById('root')!).render(<SafeAreaProvider><Gallery /></SafeAreaProvider>)
+createRoot(document.getElementById('root')!).render(<Gallery />)

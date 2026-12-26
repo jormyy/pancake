@@ -5,7 +5,6 @@ import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '@/tests/helpers/fixtures'
 import { headingHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Image: 'Image', View: 'View', Text: 'Text', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/player/PlayerAvatar', () => ({ PlayerAvatar: 'PlayerAvatar' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))

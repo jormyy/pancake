@@ -7,7 +7,6 @@ import type { LiveStatLine } from '@/lib/games'
 import { findAllByTestId, findByLabel, findByTestId, labelOf, textHosts } from '../helpers/host-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 402, height: 874 }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', MotionPressable: 'MotionPressable', MotionView: 'MotionView' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))

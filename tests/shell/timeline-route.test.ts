@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import TimelineRoute from '@/components/screens/modals/timeline'
 
 const state = vi.hoisted(() => ({ failed: false, loads: 0 }))
-vi.mock('react-native', () => ({ Text: 'Text', View: 'View', Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: 'ModalScreen' }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))

@@ -3,7 +3,6 @@ import { act, create } from 'react-test-renderer'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useFittedText } from '@/components/ui/useFittedText'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 afterEach(() => vi.unstubAllGlobals())
 it('shrinks long names to the available web width and restores the font on disposal', async () => {

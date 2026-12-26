@@ -193,7 +193,7 @@ export function MultiTeamTradeBuilder({
                     participants={overviewParticipants}
                     items={overviewItems}
                     columns={useColumns}
-                    style={{ marginHorizontal: spacing.lg }}
+                    style={{ marginInline: spacing.lg }}
                 />
                 {showTerms ? <div className={styles.reviewTerms}>
                     <span className={styles.reviewTermsValue}>

@@ -4,10 +4,6 @@ import { expect, it, vi } from 'vitest'
 import { LeagueMoreCard } from '@/components/league/LeagueMoreCard'
 import { labelOf, press, pressables } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({
-    Pressable: 'Pressable', Text: 'Text', Platform: { OS: 'web' },
-    StyleSheet: { create: (value: unknown) => value, hairlineWidth: 1 },
-}))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/ui/Card', () => ({ Card: 'Card' }))
 vi.mock('@/components/ui/SectionBand', () => ({ SectionBand: 'SectionBand' }))

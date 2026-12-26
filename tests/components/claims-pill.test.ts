@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/Button'
 
 const push = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer

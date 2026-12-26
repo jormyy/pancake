@@ -9,10 +9,6 @@ const auth = vi.hoisted(() => ({
     seasonReads: 0,
 }))
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
-    AppState: { currentState: 'active', addEventListener: vi.fn(() => ({ remove: vi.fn() })) },
-}))
 vi.mock('@/lib/supabase', () => ({
     readStoredAuthState: () => inspectFixtureSession(auth.seeded),
         inspectAuthSession: (value: unknown) => inspectFixtureSession(value),

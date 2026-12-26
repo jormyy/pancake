@@ -9,7 +9,6 @@ import { findAllByLabel, findByLabel } from '../../helpers/host-tree'
 
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: vi.fn((id: string) => `/players/headshot/${id}`) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, View: 'View', Text: 'Text' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer | undefined
 afterEach(async () => { await act(async () => screen?.unmount()); vi.clearAllMocks() })

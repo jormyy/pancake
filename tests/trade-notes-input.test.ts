@@ -9,17 +9,6 @@ import { fieldOf, findByTestId } from './helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1_024, height: 768 }) }))
-vi.mock('react-native', () => ({
-    ActivityIndicator: 'ActivityIndicator',
-    Platform: { OS: 'ios' },
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    StyleSheet: { create: <Value,>(value: Value) => value },
-    Text: 'Text',
-    TextInput: 'TextInput',
-    useWindowDimensions: () => ({ width: 1_024, height: 768 }),
-    View: 'View',
-}))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: 'MultiTeamTradeOverview' }))
 vi.mock('@/components/trades/ParticipantTradePanel', () => ({ ParticipantTradePanel: 'ParticipantTradePanel' }))

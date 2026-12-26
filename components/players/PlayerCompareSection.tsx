@@ -45,7 +45,6 @@ import { useComparePlayerData } from './useComparePlayerData'
 const EMPTY_OWNED_MAP = new Map<string, OwnedEntry>()
 const EMPTY_WAIVER_IDS = new Set<string>()
 const PICKER_LOAD_MORE_DISTANCE = 320
-// MaterialIcons still takes a React Native style.
 const SLOT_ICON = { alignSelf: 'center' as const, marginLeft: spacing.sm }
 const TABLE_CARD = { overflow: 'hidden' as const }
 

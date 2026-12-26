@@ -9,7 +9,6 @@ export function useCompactFormLayout() {
     return viewportWidth > viewportHeight && viewportHeight < 520
 }
 
-/** React Native styles for the converted Input's container, which still takes them. */
 export const modalFormStyles = {
     compactField: { flex: 1, minWidth: 0 },
 }
@@ -24,7 +23,7 @@ export function ModalForm({ compact, rowFields, children, error }: {
     const fields = rowFields.map((field, index) => <Fragment key={index}>{field}</Fragment>)
     return (
         <div className={styles.flex1}>
-            <ScrollArea contentClassName={compact ? styles.compactInner : styles.inner} contentStyle={{ paddingHorizontal: padX }}>
+            <ScrollArea contentClassName={compact ? styles.compactInner : styles.inner} contentStyle={{ paddingInline: padX }}>
                 {compact ? <div className={styles.compactFormRow}>{fields}</div> : fields}
                 {children}
                 {error ? <span className={styles.error}>{error}</span> : null}

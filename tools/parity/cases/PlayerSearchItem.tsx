@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { View } from '../layout'
 import { playerRow } from '@/tests/helpers/fixtures'
 import { loadBefore, type ParitySuite } from '../gallery'
 

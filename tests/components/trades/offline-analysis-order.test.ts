@@ -16,8 +16,6 @@ const composer = vi.hoisted(() => ({
     selectedParticipantIds: new Set(), buildMultiTeamItems: () => [{ kind: 'pick', pickId: 'r2-2030', fromMemberId: 'me', toMemberId: 'them' }], reset: () => {},
     setParticipantIds: () => {}, prefillFromTrade: () => {}, participantName: () => 'My team', retry: () => {}, rosterError: null,
 }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value }, ActivityIndicator: 'ActivityIndicator',
-    Pressable: 'Pressable', Text: 'Text', View: 'View', ScrollView: 'ScrollView' }))
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: { children: React.ReactNode }) => children }))

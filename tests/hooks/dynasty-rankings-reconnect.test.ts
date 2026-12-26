@@ -16,7 +16,6 @@ const mocks = vi.hoisted(() => ({
     writePersistentCache: vi.fn(),
 }))
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', StyleSheet: { create: (styles: unknown) => styles } }))
 vi.mock('@/lib/navigation', async () => {
     const { useEffect } = await import('react')
     return { useFocusEffect: (callback: () => void | (() => void)) => useEffect(callback, [callback]) }

@@ -1,11 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('react-native', () => ({
-    Pressable: 'Pressable',
-    Text: 'Text',
-    View: 'View',
-    StyleSheet: { create: (value: unknown) => value },
-}))
 
 import {
     deferredChangePassword,

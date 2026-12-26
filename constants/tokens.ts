@@ -1,4 +1,3 @@
-import { Platform, type TextStyle, type ViewStyle } from 'react-native'
 
 export const palette = {
     maple50: '#FAEADC',
@@ -144,7 +143,7 @@ const LIGHT_THEME: Record<string, string> = {}
 
 function webColor(name: string, fallback: string) {
     LIGHT_THEME[name] = fallback
-    return Platform.OS === 'web' ? `var(--pancake-${name}, ${fallback})` : fallback
+    return `var(--pancake-${name}, ${fallback})`
 }
 
 export function alpha(color: string, a: number): string {
@@ -294,18 +293,9 @@ const WEB_SANS_FALLBACK =
     "-apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
 
 export const fontFamily = {
-    display:
-        Platform.OS === 'web'
-            ? `Outfit_700Bold, ${WEB_SANS_FALLBACK}`
-            : 'Outfit_700Bold',
-    displayMedium:
-        Platform.OS === 'web'
-            ? `Outfit_600SemiBold, ${WEB_SANS_FALLBACK}`
-            : 'Outfit_600SemiBold',
-    control:
-        Platform.OS === 'web'
-            ? `Outfit_500Medium, ${WEB_SANS_FALLBACK}`
-            : 'Outfit_500Medium',
+    display: `Outfit_700Bold, ${WEB_SANS_FALLBACK}`,
+    displayMedium: `Outfit_600SemiBold, ${WEB_SANS_FALLBACK}`,
+    control: `Outfit_500Medium, ${WEB_SANS_FALLBACK}`,
 } as const
 
 export const lineHeight = {
@@ -337,7 +327,7 @@ export const fontWeight = {
     black: '900' as const,
 }
 
-const tabularNums: TextStyle['fontVariant'] = ['tabular-nums']
+const tabularNums = ['tabular-nums']
 
 const step = (size: number, leading: number) => ({ fontSize: size, lineHeight: leading })
 
@@ -354,7 +344,7 @@ export const typeScale = {
     score: step(fontSize['3xl'], unit(7)),
     display: step(fontSize['4xl'], unit(8)),
     hero: step(fontSize['5xl'], unit(9)),
-} as const satisfies Record<string, TextStyle>
+} as const
 
 export const textStyles = {
     hero: { fontFamily: fontFamily.display, ...typeScale.hero, fontWeight: fontWeight.black, fontVariant: tabularNums },
@@ -367,7 +357,7 @@ export const textStyles = {
     stat: { ...typeScale.small, fontVariant: tabularNums, color: colors.textSecondary },
     tableHeader: { ...typeScale.micro, fontWeight: fontWeight.extrabold, letterSpacing: tracking.table, textTransform: 'uppercase' as const, color: colors.textMuted },
     tableCell: { ...typeScale.small, fontVariant: tabularNums, color: colors.textSecondary },
-} satisfies Record<string, TextStyle>
+}
 
 export const table = {
     headerHeight: unit(7),
@@ -423,31 +413,9 @@ const SHADOW_WEB = {
     brandGlowInset: '0 10px 24px rgba(166, 83, 23, 0.30), inset 0 1px 0 rgba(255, 255, 255, 0.28)',
 } as const
 
-export type ElevationLevel = 'none' | 'sm' | 'md' | 'lg' | 'xl' | 'topNav' | 'brandGlow' | 'brandGlowInset'
-
-const SHADOW_NATIVE: Record<ElevationLevel, object> = {
-    none: {},
-    sm: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.08, shadowRadius: 3, elevation: 1 },
-    md: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.10, shadowRadius: 16, elevation: 3 },
-    lg: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 14 }, shadowOpacity: 0.14, shadowRadius: 34, elevation: 8 },
-    xl: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: 18 }, shadowOpacity: 0.18, shadowRadius: 46, elevation: 12 },
-    topNav: { shadowColor: palette.coffee, shadowOffset: { width: 0, height: -6 }, shadowOpacity: 0.10, shadowRadius: 24, elevation: 8 },
-    brandGlow: { shadowColor: palette.maple500, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.40, shadowRadius: 12, elevation: 6 },
-    brandGlowInset: { shadowColor: palette.maple500, shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.45, shadowRadius: 12, elevation: 6 },
-}
-
-export function elevation(level: ElevationLevel) {
-    return Platform.OS === 'web' ? ({ boxShadow: SHADOW_WEB[level] } as object) : SHADOW_NATIVE[level]
-}
+export type ElevationLevel = keyof typeof SHADOW_WEB
 
 export const shadows = SHADOW_WEB
-
-export type WebOnlyViewStyle = ViewStyle & {
-    backdropFilter?: string
-    WebkitBackdropFilter?: string
-    backgroundImage?: string
-    boxShadow?: string
-}
 
 export const webBackgrounds = {
     authHero: `radial-gradient(circle at 24% 12%, rgba(166, 83, 23, 0.30), transparent 30%), radial-gradient(circle at 80% 30%, rgba(47, 122, 91, 0.22), transparent 34%), linear-gradient(155deg, ${brand.surface} 0%, ${brand.surfaceDeeper} 100%)`,

@@ -199,5 +199,5 @@ function playerStats(item: PlayerRow, statMode: 'season' | 'projection' | 'windo
 
 /** The ownership badge's width: fixed in the stats table, fitted to its label in the compact row. */
 const BADGE_WIDE = { width: componentTokens.badge.ownership.width }
-const BADGE_NARROW = { width: 'auto', paddingHorizontal: spacing.xs, maxWidth: componentTokens.badge.ownership.maxCompactWidth } as const
+const BADGE_NARROW = { width: 'auto', paddingInline: spacing.xs, maxWidth: componentTokens.badge.ownership.maxCompactWidth } as const
 const STATS_GRID = { width: componentTokens.playerRow.statCount * table.statColWidth }

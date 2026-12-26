@@ -47,7 +47,6 @@ import { partitionRoster, rosterLimits, rosterLocation, sameRosterLimits, staleR
 import { EmptyState } from '@/components/EmptyState'
 import { useGoBack } from '@/components/ui/useGoBack'
 
-/** React Native styles for the converted Card and scroller, which still take them. */
 const CLAIM_CARD = { gap: spacing.lg }
 const DROP_GROUP = { overflow: 'hidden' } as const
 const FILL = { flex: 1 }
@@ -550,7 +549,7 @@ export default function ClaimPlayerScreen() {
                         onAction={() => setLoadAttempt(value => value + 1)}
                     />
                 ) : twoColumn ? (
-                    <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContentWide} contentStyle={{ paddingHorizontal: padX }}>
+                    <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContentWide} contentStyle={{ paddingInline: padX }}>
                         <div className={styles.columns}>
                             <div className={styles.sideColumn}>
                                 {renderAddLimitNotice()}
@@ -561,7 +560,7 @@ export default function ClaimPlayerScreen() {
                     </ScrollArea>
                 ) : (
                     <>
-                        <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContent} contentStyle={{ paddingHorizontal: padX }}>
+                        <ScrollArea ref={bodyScrollRef} style={FILL} contentClassName={styles.bodyContent} contentStyle={{ paddingInline: padX }}>
                             {renderAddLimitNotice()}
                             {!compactDropMode ? renderClaimSummary() : <>{renderIRChoice()}{renderHoldWarning()}</>}
                             {renderDropSection()}

@@ -13,7 +13,6 @@ import { Sheet } from '@/components/ui/Sheet'
 
 type ActivationOverflowPending = { rosterPlayerId: string; source: 'ir' | 'taxi'; slotType?: string | null } | null
 
-/** React Native styles for the converted SectionBand and Button, which still take them. */
 const SECTION_GAP = { marginTop: spacing.md }
 const CANCEL = { marginTop: spacing.md }
 

@@ -9,18 +9,6 @@ vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: vi.fn() } }))
 vi.mock('@/lib/shared/api', () => ({ apiPost: vi.fn() }))
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'ios' },
-    NativeModules: { BlobModule: null },
-    StyleSheet: { create: (styles: unknown) => styles },
-    Image: 'Image',
-    Pressable: 'Pressable',
-    Text: 'Text',
-    TextInput: 'TextInput',
-    View: 'View',
-    Modal: 'Modal',
-    ScrollView: 'ScrollView',
-}))
 vi.mock('@/components/Motion', () => ({
     MotionPressable: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) =>
         React.createElement('Pressable', props, children),

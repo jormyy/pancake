@@ -5,7 +5,6 @@ import { DaySelector } from '@/components/DaySelector'
 import { getWeekDays } from '@/lib/lineup/read'
 
 const fixture = vi.hoisted(() => ({ dates: [] as string[] }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/Motion', () => ({ MotionPressable: 'Cell' }))
 vi.mock('@/lib/shared/week', () => ({ getSeasonWeekDates: async () => fixture.dates }))
 vi.mock('@/lib/supabase', () => ({ supabase: { from: () => {

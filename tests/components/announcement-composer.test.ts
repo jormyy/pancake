@@ -6,7 +6,6 @@ import { NotificationAnnouncementComposer } from '@/components/settings/Notifica
 import { textHosts } from '../helpers/host-tree'
 
 const publish = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/components/ui/Input', () => ({ Input: 'Input' }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league' }, membershipValidated: true, isCommissioner: true }) }))

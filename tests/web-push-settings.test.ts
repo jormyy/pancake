@@ -7,12 +7,6 @@ import { setSessionOwner } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { disableWebPush, enableWebPush, getWebPushStatus, getWebPushPublicKey, sendTestWebPush } from '@/lib/web-push'
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' },
-    ActivityIndicator: 'ActivityIndicator',
-    StyleSheet: { create: (styles: unknown) => styles },
-    Text: 'Text', View: 'View',
-}))
 vi.mock('@/components/ui', () => ({ Button: 'Button' }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/web-push', () => ({

@@ -22,11 +22,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/components/screens/player/[id]', () => ({ default: () => null }))
-vi.mock('react-native-reanimated', () => ({}))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, View: 'view', Text: 'text',
-    StyleSheet: { create: (value: unknown) => value },
-}))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, usePathname: () => mocks.route, useGlobalSearchParams: () => ({}),
     onNavigationStart: () => () => {},
     useRouter: () => ({ replace: mocks.replace }),

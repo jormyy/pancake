@@ -13,7 +13,6 @@ const boundary = vi.hoisted(() => ({
 }))
 export { boundary }
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => boundary.focused }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) } }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => boundary.online }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => boundary.owner, sessionGeneration: () => boundary.generation, onSessionCachesCleared: () => {} }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: boundary.owner }, access_token: 'fixture' } } }) }, from: () => ({ select: () => ({ eq: boundary.games }) }) } }))

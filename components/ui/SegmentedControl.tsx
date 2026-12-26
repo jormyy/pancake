@@ -141,7 +141,7 @@ export function SegmentedControl<T extends string>({
                     <Badge size="count" variant="solid" label={opt.badge}
                         color={tabs || active ? colors.primary : colors.bgCard}
                         textColor={tabs || active ? colors.textWhite : colors.textSecondary}
-                        style={[opt.reserveBadge && { minWidth: 20 }, opt.reserveBadge && typeof opt.badge !== 'number' && { opacity: 0 }]}
+                        style={opt.reserveBadge ? { minWidth: 20, ...typeof opt.badge !== 'number' ? { opacity: 0 } : null } : undefined}
                     />
                 ) : null}
             </button>

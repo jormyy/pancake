@@ -11,9 +11,8 @@ import { tradePickLabelParts, tradePickSpokenLabel } from '@/lib/trade-pick-labe
 import { pickSlotText } from '@/components/PickSlotText'
 import styles from './LeagueTradeHistory.module.css'
 
-/** React Native styles for the converted Card and ListHeader, which still take them. */
 const TABLE = { overflow: 'hidden' } as const
-const HEADER_ROW = { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.sm, gap: spacing.xs } as const
+const HEADER_ROW = { flexDirection: 'row', alignItems: 'center', paddingInline: spacing.sm, gap: spacing.xs } as const
 const TRADE = { gap: spacing.sm }
 
 function seasonLabel(year: number) {

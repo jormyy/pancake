@@ -42,7 +42,6 @@ function PlayerLine({ player, message, action }: { player: RosterPlayer; message
     </div>
 }
 
-/** React Native styles for the converted SectionBand, which still takes them. */
 const SECTION_GAP = { marginTop: spacing.md }
 
 export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterSize, pendingPlayerName, irAvailable = false, allowIR = true, irOverLimit = false, serverMessage, onRefresh, onActivate, onDropAndActivate, onSwapWithInjured, onDrop, onMoveToIR, onCancel }: Props) {

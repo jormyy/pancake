@@ -46,7 +46,7 @@ function buildAssets(manifest: Manifest): DocumentAssets {
     }
 }
 
-/** Bundles web/render-document.tsx for Node; react-native-web stays external so Node loads its CommonJS build. */
+/** Bundles web/render-document.tsx for Node. */
 async function loadDocumentRenderer(mode: string): Promise<RenderModule> {
     const outDir = path.join(root, 'node_modules/.cache/pancake-document')
     await build({
@@ -121,22 +121,14 @@ export default defineConfig(({ mode }) => {
         publicDir: 'public',
         define: {
             __DEV__: JSON.stringify(!production),
-            // React Native libraries (FlashList timers) read the `global` object that Metro defined.
-            global: 'globalThis',
             'process.env.NODE_ENV': JSON.stringify(production ? 'production' : 'development'),
             ...Object.fromEntries(Object.entries(env).map(([key, value]) => [`process.env.${key}`, JSON.stringify(value)])),
         },
         resolve: {
             alias: [
-                { find: /^react-native$/, replacement: 'react-native-web' },
                 { find: /^@\//, replacement: `${root}/` },
                 { find: /^@pancake\/core$/, replacement: `${root}/core/src/index.ts` },
             ],
-            extensions: ['.web.tsx', '.web.ts', '.tsx', '.ts', '.web.js', '.js', '.mjs', '.json'],
-        },
-        ssr: { external: ['react-native-web'] },
-        optimizeDeps: {
-            rolldownOptions: { transform: { define: { global: 'globalThis' } }, resolve: { extensions: ['.web.js', '.web.ts', '.web.tsx', '.js', '.mjs', '.ts', '.tsx', '.json'] } },
         },
         plugins: [
             react(),

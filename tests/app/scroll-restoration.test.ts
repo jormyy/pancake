@@ -3,7 +3,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useScrollRestoration } from '@/lib/scroll-restoration'
 import { clearSessionCaches } from '@/lib/session-cache-registry'
-import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native'
 
 const state = vi.hoisted(() => ({ focused: true, scrollTo: vi.fn(), scrollToOffset: vi.fn() }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => state.focused }))
@@ -15,8 +14,8 @@ function List({ scope, flash = false }: { scope: string; flash?: boolean }) {
     handlers = useScrollRestoration(scope, ref)
     return null
 }
-const scroll = (y: number) => handlers.onScroll({ nativeEvent: { contentOffset: { y } } } as NativeSyntheticEvent<NativeScrollEvent>)
-const layout = () => handlers.onLayout({ nativeEvent: { layout: { height: 400 } } } as LayoutChangeEvent)
+const scroll = (y: number) => handlers.onScroll({ nativeEvent: { contentOffset: { y } } })
+const layout = () => handlers.onLayout({ nativeEvent: { layout: { height: 400 } } })
 const render = async (scope = 'home', flash = false) => act(async () => {
     if (screen) screen.update(React.createElement(List, { scope, flash }))
     else screen = create(React.createElement(List, { scope, flash }))

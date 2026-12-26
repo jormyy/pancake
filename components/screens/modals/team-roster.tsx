@@ -224,7 +224,7 @@ export default function TeamRosterScreen() {
                 ) : null}
             />
 
-            <ScrollArea style={FILL} busy={loading} contentClassName={styles.listContent} contentStyle={{ paddingHorizontal: padX }}>
+            <ScrollArea style={FILL} busy={loading} contentClassName={styles.listContent} contentStyle={{ paddingInline: padX }}>
                 {loadError ? <ErrorBanner message={loadError} onRetry={() => setAttempt((value) => value + 1)} /> : null}
                 <DeferredContent className={styles.sections} ready={ownsRoster || Boolean(loadError) || !memberId || !scope}>
                 {!memberId ? (

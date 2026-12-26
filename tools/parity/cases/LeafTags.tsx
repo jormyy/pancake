@@ -1,4 +1,4 @@
-import { Text, View } from 'react-native'
+import { Text, typeStyle, View } from '../layout'
 import { componentTokens, colors, textStyles } from '@/constants/tokens'
 import { loadBefore, type ParitySuite } from '../gallery'
 
@@ -40,23 +40,23 @@ const suite: ParitySuite<Module> = {
         </View> },
         { name: 'badge-native-styles', render: ({ Badge }) => <View style={row}>
             <Badge size="outlined" variant="solid" label="FINAL" color={colors.primaryLight} textColor={colors.primaryDark}
-                style={[componentTokens.badge.outlinedCompact, { borderColor: colors.primary }]}
-                textStyle={[{ letterSpacing: componentTokens.badge.scoreLetterSpacing }, componentTokens.badge.countLabel]} />
-            <Badge size="count" variant="solid" label={0} color={colors.primary} style={[{ minWidth: 20 }]} />
-            <Badge size="count" variant="solid" label={undefined} color={colors.primary} style={[{ minWidth: 20 }, { opacity: 0 }]} />
-            <Badge label="Pad" style={{ paddingHorizontal: 20, paddingLeft: 4 }} />
+                style={{ paddingBlock: componentTokens.badge.outlinedCompact.paddingVertical, borderColor: colors.primary }}
+                textStyle={{ letterSpacing: componentTokens.badge.scoreLetterSpacing, ...typeStyle(componentTokens.badge.countLabel) }} />
+            <Badge size="count" variant="solid" label={0} color={colors.primary} style={{ minWidth: 20 }} />
+            <Badge size="count" variant="solid" label={undefined} color={colors.primary} style={{ minWidth: 20, opacity: 0 }} />
+            <Badge label="Pad" style={{ paddingInline: 20, paddingLeft: 4 }} />
         </View> },
         { name: 'pos-tags', render: ({ PosTag }) => <View style={row}>{['PG', 'SG', 'SF', 'PF', 'C', 'G', 'F', 'UTIL', 'BE', 'IR', 'TX'].map((p) => <PosTag key={p} position={p} />)}</View> },
-        { name: 'injury-tags', render: ({ InjuryTag }) => <View style={[row, { gap: 20, paddingBottom: 12 }]}>
+        { name: 'injury-tags', render: ({ InjuryTag }) => <View style={{ ...row, gap: 20, paddingBottom: 12 }}>
             {(['Out', 'IR', 'Day-To-Day', 'GTD', 'Probable'] as const).map((status) => <View key={status} style={avatar(32)}><InjuryTag status={status} avatarSize={32} /></View>)}
             {(['Out', 'DTD'] as const).map((status) => <View key={status} style={avatar(52)}><InjuryTag status={status} avatarSize={52} /></View>)}
         </View> },
         { name: 'pick-slot', render: ({ pickSlotText }) => <View style={{ gap: 6 }}>
-            <Text style={textStyles.rowTitle}>2026 Round 1{pickSlotText({ round: 1, draftSlot: 4 })}</Text>
-            <Text style={textStyles.body}>2027 Round 2{pickSlotText({ round: 2, projectedSlot: 11 }, ' · ')}</Text>
-            <Text style={textStyles.body}>No slot{pickSlotText({ round: 1 })}</Text>
+            <Text style={typeStyle(textStyles.rowTitle)}>2026 Round 1{pickSlotText({ round: 1, draftSlot: 4 })}</Text>
+            <Text style={typeStyle(textStyles.body)}>2027 Round 2{pickSlotText({ round: 2, projectedSlot: 11 }, ' · ')}</Text>
+            <Text style={typeStyle(textStyles.body)}>No slot{pickSlotText({ round: 1 })}</Text>
         </View> },
-        { name: 'separator', render: ({ ItemSeparator }) => <View style={{ paddingVertical: 8 }}><Text>Above</Text><ItemSeparator /><Text>Below</Text></View> },
+        { name: 'separator', render: ({ ItemSeparator }) => <View style={{ paddingBlock: 8 }}><Text>Above</Text><ItemSeparator /><Text>Below</Text></View> },
     ],
 }
 

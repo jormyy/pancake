@@ -7,7 +7,7 @@ import styles from './Input.module.css'
 type IconName = ComponentProps<typeof MaterialIcons>['name']
 type KeyboardType = 'default' | 'email-address' | 'numeric' | 'number-pad' | 'decimal-pad' | 'phone-pad' | 'web-search' | 'url'
 
-/** Layout callers still set from React Native style objects; numbers are pixels. */
+/** Styles callers set; numbers are pixels. */
 type ContainerStyle = { flex?: number; minWidth?: number; maxWidth?: number }
 type TextStyle = { fontSize?: number; lineHeight?: number; fontWeight?: CSSProperties['fontWeight']; textAlign?: CSSProperties['textAlign'] }
 

@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { ActivationOverflowModal } from '@/components/ActivationOverflowModal'
 import type { LineupPlayer } from '@/lib/lineup'
 
-vi.mock('react-native', () => ({ Image: 'Image', Platform: { OS: 'ios' }, View: 'View', Text: 'Text', StyleSheet: { create: (value: unknown) => value } }))
 vi.mock('@/lib/roster', () => ({ isIREligible: (status?: string | null) => status === 'Out' || status === 'IR' }))
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))

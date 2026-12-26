@@ -11,8 +11,7 @@ import { formatPoints, playerHeadshotUrl, shortName } from '@/lib/format'
 import { scoreBreakdown, type BreakdownRow } from '@/lib/score-breakdown'
 import { computeLiveFantasyPoints } from '@/lib/scoring'
 
-/** The converted ListHeader still takes a React Native style. */
-const TABLE_HEADER = { paddingHorizontal: spacing.md }
+const TABLE_HEADER = { paddingInline: spacing.md }
 
 type Side = {
     player: LineupPlayer | null

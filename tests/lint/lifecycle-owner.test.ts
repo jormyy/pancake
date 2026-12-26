@@ -51,12 +51,6 @@ it('allows capture-phase element focus listeners that keep focus inside a dialog
 `)).toHaveLength(3)
 })
 
-it('rejects native AppState listeners', async () => {
-    expect(await lifecycleMessages(`import { AppState } from 'react-native'
-export const stop = AppState.addEventListener('change', () => {})
-`)).toEqual([expect.stringContaining('Use onLifecycle from lib/lifecycle')])
-})
-
 it('rejects a raw channel like the auction room that stayed closed before 87cd49de', async () => {
     expect(await lifecycleMessages(`import { supabase } from '@/lib/supabase'
 export const channel = supabase.channel('draft:1').subscribe()

@@ -27,7 +27,7 @@ import type { Trade } from '@/lib/trades'
 import type { TradeComposerMember } from '@/lib/trade-ui-model'
 import styles from './TradeAnalyzer.module.css'
 
-/** The React Native scroll view's content box; it converts with ScreenStatusScrollView. */
+/** The scroll view's content box, which ScreenStatusScrollView reads to keep room for the status notice. */
 const CONTENT = { width: '100%', alignSelf: 'center', gap: spacing.md, paddingTop: spacing.md, paddingBottom: spacing['2xl'] } as const
 
 type Snapshot = {
@@ -158,7 +158,7 @@ export default function TradeAnalyzer({ prefillTrade }: { prefillTrade: Trade })
     }, [cachedSnapshot?.participantNames, participantName])
     const failure = composer.rosterError || (networkUnavailable ? 'Could not load league teams.' : null)
     const retry = () => { setMembersRetryToken((value) => value + 1); composer.retry(); retryAnalysis() }
-    const contentStyle = [CONTENT, { paddingHorizontal: padX }]
+    const contentStyle = { ...CONTENT, paddingInline: padX }
 
     if (error != null) return (
         <ScrollView contentContainerStyle={contentStyle}>

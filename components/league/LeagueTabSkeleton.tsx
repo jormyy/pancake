@@ -5,7 +5,6 @@ import { cx } from '@/lib/cx'
 import styles from './LeagueTabSkeleton.module.css'
 
 const ROW_COUNT = 4
-/** The Card's React Native style; Card still takes one. */
 const CARD = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
 
 export function LeagueTabSkeleton({ label }: { label: string }) {

@@ -6,7 +6,6 @@ import type { LineupPlayer } from '@/lib/lineup'
 import type { LiveStatLine } from '@/lib/games'
 import { findAllByLabel, findByTestId, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))

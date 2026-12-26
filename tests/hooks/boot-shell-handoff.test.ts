@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 let authLoading = false
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ loading: authLoading }) }))
 
 const { useBootShellHandoff } = await import('@/hooks/use-boot-shell-handoff')

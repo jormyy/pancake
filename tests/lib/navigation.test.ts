@@ -4,7 +4,6 @@ import { createMemoryRouter, RouterProvider } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { findDismissDelta, resolveHref, RouteBoundary, useLocalSearchParams, useRouter, type Router } from '@/lib/navigation'
 
-vi.mock('react-native', () => ({ Text: 'Text' }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 let screen: ReactTestRenderer | undefined

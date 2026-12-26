@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ owner: 'owner', generation: 1, admitted: true }))
-vi.mock('react-native', () => ({ Platform: { OS: 'ios' } }))
 vi.mock('@/lib/supabase', () => ({ readStoredAuthState: () => ({ session: state.admitted ? {
     user: { id: state.owner }, access_token: `header.${btoa(JSON.stringify({ iss: 'https://own.example/auth/v1' }))}.signature`,
 } : null }) }))

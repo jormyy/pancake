@@ -11,7 +11,6 @@ import { Button, usePageMetrics } from '@/components/ui'
 import { Card } from '@/components/ui/Card'
 import { SectionBand } from '@/components/ui/SectionBand'
 
-/** The Card's React Native style; Card still takes one. */
 const CARD = { overflow: 'hidden' } as const
 
 function settingsWaiverPriorityRowLabel(row: WaiverPriorityRow, index: number, isMe: boolean) {
@@ -88,7 +87,7 @@ export function SettingsPanel({
     }
 
     return (
-        <ScrollView contentContainerStyle={[PANEL_SCROLL, { paddingHorizontal: padX }]}>
+        <ScrollView contentContainerStyle={{ ...PANEL_SCROLL, paddingInline: padX }}>
             <Card padding="none" elevated="none" style={CARD}>
                 <SectionBand label="League" />
                 <SettingsRow

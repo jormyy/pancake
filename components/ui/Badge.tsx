@@ -1,12 +1,12 @@
+import type { CSSProperties } from 'react'
 import { colors, componentTokens, spacing, textStyles } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './Badge.module.css'
 
 export const compactBadgeTokens = {
     minHeight: textStyles.tableHeader.lineHeight,
-    paddingHorizontal: spacing.xxs,
-    paddingVertical: spacing.none,
+    paddingInline: spacing.xxs,
+    paddingBlock: spacing.none,
     fontSize: 9,
     lineHeight: textStyles.tableHeader.lineHeight,
 }
@@ -21,9 +21,8 @@ type Props = {
     variant?: Variant
     inline?: boolean
     size?: 'compact' | 'standard' | 'inline' | 'count' | 'status' | 'ownership' | 'small' | 'outlined'
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
-    textStyle?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
+    textStyle?: CSSProperties
     maxWidth?: number
 }
 
@@ -58,14 +57,14 @@ export function Badge({
                 size === 'outlined' && styles.outlined,
                 size === 'ownership' && styles.ownership,
             )}
-            style={{ ...(variant === 'solid' ? { backgroundColor: color } : null), ...(maxWidth ? { maxWidth } : null), ...domStyle(style) }}
+            style={{ ...(variant === 'solid' ? { backgroundColor: color } : null), ...(maxWidth ? { maxWidth } : null), ...style }}
         >
             {variant === 'soft' ? (
                 <span className={styles.tint} style={{ backgroundColor: color, opacity: componentTokens.badge.tintOpacity }} />
             ) : null}
             <span
                 className={cx(styles.text, inline && styles.inlineText, (size === 'count' || size === 'small') && styles.countText, size === 'ownership' && styles.oneLine)}
-                style={{ ...(size === 'compact' ? compactText : null), color: fg, ...domStyle(textStyle) }}
+                style={{ ...(size === 'compact' ? compactText : null), color: fg, ...textStyle }}
             >
                 {label}
             </span>

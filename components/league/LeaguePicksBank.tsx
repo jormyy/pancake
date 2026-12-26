@@ -21,7 +21,6 @@ import { usePageMetrics } from '@/components/ui/Page'
 
 type PickLedgerFilter = 'mine' | 'all' | 'traded'
 
-/** React Native styles for the converted Card and status scroll view, which still take them. */
 const SCROLL = { flex: 1 }
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md, width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center' } as const
 const TABLE_CARD = { overflow: 'hidden' } as const
@@ -133,7 +132,7 @@ function PicksBankRow({
 
 function PicksBankColumns({ padX, compact }: { padX: number; compact: boolean }) {
     return (
-        <ListHeader style={{ paddingHorizontal: padX }}>
+        <ListHeader style={{ paddingInline: padX }}>
             <span className={compact ? styles.headerRoundCompact : styles.headerRound} aria-label="Draft round">{compact ? 'Pick' : 'Round'}</span>
             <span className={styles.headerFrom} aria-label="Original team">From</span>
             <span className={styles.headerOwner} aria-label="Current owner">Owner</span>
@@ -387,7 +386,7 @@ export function PicksBankList({
     return (
         <ScrollView
             style={SCROLL}
-            contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}
+            contentContainerStyle={{ ...CONTENT, paddingInline: padX }}
         >
             <Card padding="none" elevated="none" style={TABLE_CARD}>
             {ledgerHeader}

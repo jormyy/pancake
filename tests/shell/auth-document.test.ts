@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { AuthDocumentForm } from '@/components/auth/AuthDocumentForm'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/auth/AuthForms', () => ({
     SignInForm: () => React.createElement('input', { placeholder: 'you@example.com' }),
     SignUpForm: () => React.createElement('input', { placeholder: 'Maple Manager' }),

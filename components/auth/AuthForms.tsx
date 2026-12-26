@@ -66,14 +66,14 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
     )
 }
 
-// Button and Link still take React Native styles.
 const formStyles = {
     submit: { marginTop: spacing.sm },
 
     link: {
-        ...componentTokens.textLink,
-        ...typeScale.row,
-        paddingVertical: spacing.lg,
+        minHeight: componentTokens.textLink.minHeight,
+        fontSize: typeScale.row.fontSize,
+        lineHeight: `${typeScale.row.lineHeight}px`,
+        paddingBlock: spacing.lg,
         textAlign: 'center',
         color: colors.primaryDark,
         fontWeight: fontWeight.semibold,

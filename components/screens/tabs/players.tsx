@@ -60,7 +60,6 @@ const STAT_LABELS: Record<string, string> = {
     BLK: 'Blocks', '3PM': 'Three-pointers made', TO: 'Turnovers', GP: 'Games played', MIN: 'Minutes',
 }
 
-/** React Native styles for the converted ListHeader, Card and VirtualList, which still take them. */
 const TABLE_HEADER = { paddingLeft: spacing.sm, paddingRight: spacing.sm, borderTopWidth: 1, borderColor: colors.borderLight }
 const STATS_GROUP = { width: componentTokens.playerRow.statCount * table.statColWidth }
 const LIST_CARD = { flex: 1, minHeight: 0, overflow: 'hidden' } as const

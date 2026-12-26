@@ -7,10 +7,6 @@ vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:54321/functions/
 
 vi.stubEnv('EXPO_PUBLIC_SUPABASE_URL', fixtureProject)
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' },
-    StyleSheet: { create: (styles: unknown) => styles, flatten: (style: unknown) => style },
-}))
 
 const { BOOT_SHELL_ID } = await import('@/constants/boot-shell-ids')
 const {

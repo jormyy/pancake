@@ -32,7 +32,6 @@ import styles from './DynastyHub.module.css'
 import { readPersistentCache, writePersistentCache } from '@/lib/persistent-cache'
 
 type DynastySection = 'rankings' | 'news'
-// Card and Input still take React Native styles.
 const SEARCH_FIELD = { flex: 1, maxWidth: layout.dynasty.searchMaxWidth }
 const RANKING_CARD = { flex: 1, minHeight: 0, overflow: 'hidden' as const }
 const LIST_CARD = { overflow: 'hidden' as const }

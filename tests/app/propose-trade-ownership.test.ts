@@ -53,17 +53,6 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
-vi.mock('react-native', () => ({
-    Modal: 'Modal',
-    Platform: { OS: 'ios', select: <Value,>(options: { default?: Value; ios?: Value }) => options.ios ?? options.default },
-    Pressable: 'Pressable',
-    ScrollView: 'ScrollView',
-    StyleSheet: { create: <Value,>(value: Value) => value },
-    Text: 'Text',
-    View: 'View',
-    useWindowDimensions: () => ({ width: 390, height: 844 }),
-}))
-vi.mock('react-native-safe-area-context', () => ({ SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }))
 // Sheet renders through a DOM portal; this suite checks trade logic, so keep its rows inline as the mocked Modal did.
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children }: { children: unknown }) => children }))
 vi.mock('expo-modules-core', () => ({ uuid: { v4: () => crypto.randomUUID() } }))

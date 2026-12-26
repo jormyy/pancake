@@ -14,12 +14,11 @@ import type { CompletedTradeHistory, HistoryStanding, ManagerTradeCount, SeasonH
 
 type HistoryView = 'winners' | 'trades'
 
-/** React Native styles for the converted Button, Card, ListHeader and status scroll view, which still take them. */
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
 const BACK = { alignSelf: 'flex-start' } as const
 const SUMMARY = { gap: spacing.sm }
 const TABLE = { overflow: 'hidden' } as const
-const HEADER_ROW = { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.sm, gap: spacing.xs } as const
+const HEADER_ROW = { flexDirection: 'row', alignItems: 'center', paddingInline: spacing.sm, gap: spacing.xs } as const
 
 const VIEW_OPTIONS: { label: string; value: HistoryView }[] = [
     { label: 'Winners', value: 'winners' },
@@ -47,7 +46,7 @@ export function LeagueHistory({ seasons, trades, tradeCounts, tradeSeasons }: {
     const selected = ordered.find(season => season.id === selectedId)
 
     return (
-        <ScreenStatusScrollView contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+        <ScreenStatusScrollView contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
             <div className={styles.column}>
                 <SegmentedControl variant="tabs" equalWidth options={VIEW_OPTIONS} value={view} onChange={setView}
                     accessibilityLabel="History views" idBase="history-view" controlledPanelId="history-view-panel" />

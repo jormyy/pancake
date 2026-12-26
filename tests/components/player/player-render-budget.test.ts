@@ -5,11 +5,6 @@ import { GameLogTable } from '@/components/player/GameLogTable'
 import type { GameLogEntry } from '@/lib/players'
 import { textHosts } from '../../helpers/host-tree'
 
-vi.mock('react-native', () => ({
-    View: 'View', Text: 'Text', ScrollView: 'ScrollView', Pressable: 'Pressable',
-    Platform: { OS: 'web' },
-    StyleSheet: { create: (value: unknown) => value },
-}))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
 

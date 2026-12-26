@@ -2,7 +2,7 @@ import { useIsFocused } from '@/lib/navigation'
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 import { onSessionCachesCleared } from '@/lib/session-cache-registry'
 
-// The parts of a scroll or layout event this reads, which React Native and VirtualList events both carry.
+// The parts of a scroll or layout event this reads, which PageScrollView and VirtualList events both carry.
 type ScrollEvent = { nativeEvent: { contentOffset: { y: number } } }
 type LayoutEvent = { nativeEvent: { layout: { height: number } } }
 

@@ -10,10 +10,6 @@ import { textHosts } from '../helpers/host-tree'
 const mocks = vi.hoisted(() => ({ signIn: vi.fn(), signUp: vi.fn(), changePassword: vi.fn(), back: vi.fn(), success: vi.fn() }))
 
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Link: 'Link', Stack: { Screen: () => null } }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles },
-    View: 'View', Text: 'Text', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
-}))
 vi.mock('@/components/ui', () => ({ Input: 'Input', Button: 'Button', usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/components/ui/ModalScreen', () => ({
     ModalScreen: ({ actions, children }: React.PropsWithChildren<{ actions: React.ReactNode }>) => React.createElement('View', null, actions, children),

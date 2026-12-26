@@ -6,7 +6,6 @@ import { FeedbackProvider, feedbackBridge } from '@/components/ui/feedback'
 
 const environment = vi.hoisted(() => ({ reduced: false }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('Modal', props, children) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => environment.reduced }))

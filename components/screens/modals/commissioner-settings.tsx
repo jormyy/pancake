@@ -108,7 +108,7 @@ export default function CommissionerSettingsScreen() {
                 <ScrollArea
                     busy={!authorityReady}
                     contentClassName={cx(styles.scroll, compactLandscape && styles.scrollCompact)}
-                    contentStyle={{ paddingHorizontal: padX }}
+                    contentStyle={{ paddingInline: padX }}
                 >
                     {loadState === 'error' ? <ErrorBanner message={`${loadError ?? 'Could not load league settings.'} Tap to retry.`} onRetry={retryLoad} /> : null}
                     <div className={cx(styles.lifecycleCard, compactLandscape && styles.lifecycleCardCompact)}>

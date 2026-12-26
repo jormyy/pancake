@@ -5,7 +5,6 @@ import { OtherMatchups } from '@/components/OtherMatchups'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
 import { press, pressables, textHosts } from '@/tests/helpers/host-tree'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/lib/format', () => ({ formatPoints: (value: number | null) => String(value ?? 0) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer

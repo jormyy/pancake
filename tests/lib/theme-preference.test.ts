@@ -2,9 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { webChrome } from '@/constants/tokens'
 import { THEME_BOOT_SCRIPT, THEME_STORAGE_KEY, readThemePreference, setThemePreference } from '@/lib/theme-preference'
 
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' },
-}))
 
 function fakePage({ saved, deviceDark = false, storageThrows = false }: { saved?: string; deviceDark?: boolean; storageThrows?: boolean }) {
     const attributes = new Map<string, string>()

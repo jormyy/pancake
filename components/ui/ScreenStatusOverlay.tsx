@@ -1,11 +1,9 @@
-import { createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, forwardRef, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type CSSProperties } from 'react'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { breakpoints, layout, spacing } from '@/constants/tokens'
 import { ScrollArea } from '@/components/ui/ScrollArea'
-import type { domStyle } from '@/lib/dom-style'
 import styles from './ScreenStatusOverlay.module.css'
 
-type NativeStyle = Parameters<typeof domStyle>[0]
 type StatusValue = { inset: number, bottom: number, setVisible: (visible: boolean) => void, setHeight: (height: number) => void }
 
 const StatusContext = createContext<StatusValue>({ inset: spacing.none, bottom: spacing.none, setVisible: () => {}, setHeight: () => {} })
@@ -48,12 +46,6 @@ export function ScreenStatusOverlay({ children }: { children?: ReactNode }) {
 /** A React Native or VirtualList scroll event. */
 type StatusScrollEvent = { nativeEvent: { contentOffset: { y: number }; contentSize: { height: number }; layoutMeasurement: { height: number } } }
 
-function flatten(style: NativeStyle): Record<string, unknown> {
-    if (!style) return {}
-    if (Array.isArray(style)) return Object.assign({}, ...style.map(flatten))
-    return style as Record<string, unknown>
-}
-
 export function useScreenStatusScroll() {
     const { inset } = useContext(StatusContext)
     const [paddingBottom, setPaddingBottom] = useState(inset)
@@ -70,20 +62,18 @@ export function useScreenStatusScroll() {
         metrics.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height }
         setPaddingBottom(previous => inset < previous && canReduce(previous, inset) ? inset : previous)
     }, [inset, canReduce])
-    const contentStyle = useCallback(<S extends NativeStyle>(style?: S): S | [S | undefined, { paddingBottom: number }] | undefined => {
+    const contentStyle = useCallback((style?: CSSProperties): CSSProperties | undefined => {
         if (!paddingBottom) return style
-        const flat = flatten(style)
-        const existing = flat.paddingBottom ?? flat.paddingVertical ?? flat.padding ?? spacing.none
-        return [style, { paddingBottom: (typeof existing === 'number' ? existing : spacing.none) + paddingBottom }]
+        const existing = style?.paddingBottom ?? style?.paddingBlock ?? style?.padding ?? spacing.none
+        return { ...style, paddingBottom: (typeof existing === 'number' ? existing : spacing.none) + paddingBottom }
     }, [paddingBottom])
     return { paddingBottom, onScroll, contentStyle }
 }
 
 type ScrollViewProps = {
     children?: ReactNode
-    /** React Native styles from callers that have not converted yet. */
-    style?: NativeStyle
-    contentContainerStyle?: NativeStyle
+    style?: CSSProperties
+    contentContainerStyle?: CSSProperties
     onScroll?: (event: StatusScrollEvent) => void
     /** react-native-web renders no pull-to-refresh control; the prop stays for callers that still pass one. */
     refreshControl?: ReactNode

@@ -20,12 +20,6 @@ const state = vi.hoisted(() => ({
     back: vi.fn(), replace: vi.fn(),
 }))
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 1200, height: 900 }) }))
-vi.mock('react-native', () => ({ Image: 'Image',
-    View: 'View', Text: 'Text', Pressable: 'Pressable', TextInput: 'TextInput', ScrollView: 'ScrollView',
-    Platform: { OS: 'ios' }, StyleSheet: { create: (styles: unknown) => styles },
-    useWindowDimensions: () => ({ width: 1200, height: 900 }),
-    AppState: { currentState: 'active', addEventListener: () => ({ remove: () => {} }) },
-}))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, Stack: { Screen: () => null }, useLocalSearchParams: () => ({ playerId: 'target' }),
     useRouter: () => ({ replace: state.replace }) }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'Icon' }))

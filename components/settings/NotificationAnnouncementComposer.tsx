@@ -8,7 +8,6 @@ import { publishLeagueAnnouncement } from '@/lib/notification-preferences'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 import styles from './NotificationAnnouncementComposer.module.css'
 
-// Input still takes a React Native container style.
 const FIELD = { flex: 1, minWidth: 0 }
 
 export function NotificationAnnouncementComposer() {

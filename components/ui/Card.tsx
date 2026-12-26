@@ -1,7 +1,6 @@
 import { type CSSProperties, type ReactNode } from 'react'
 import { colors, radii, shadows, spacing, type ElevationLevel } from '@/constants/tokens'
 import { cx } from '@/lib/cx'
-import { domStyle } from '@/lib/dom-style'
 import styles from './Card.module.css'
 
 type CardSurface = 'card' | 'screen' | 'muted' | 'subtle'
@@ -14,8 +13,7 @@ type Props = {
     padding?: keyof typeof spacing | number
     radius?: keyof typeof radii
     onPress?: () => void
-    /** A React Native style from a caller that has not converted yet. */
-    style?: Parameters<typeof domStyle>[0]
+    style?: CSSProperties
     accessibilityLabel?: string
 }
 
@@ -57,7 +55,7 @@ export function Card({
 }: Props) {
     const pad = typeof padding === 'number' ? padding : spacing[padding]
     const cached = cachedCardBase(surface, elevated, bordered, pad, radius)
-    const extra = domStyle(style)
+    const extra = style
     const base = extra ? { ...cached, ...extra } : cached
 
     if (onPress) {

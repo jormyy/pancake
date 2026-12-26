@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { View } from '../layout'
 import { trade } from '@/tests/helpers/fixtures'
 import { storedDraftYear } from '@/lib/picks'
 import type { Trade } from '@/lib/trades'

@@ -214,7 +214,7 @@ export default function ProfileScreen() {
                 />
             ) : null}
             <div className={styles.scroll} aria-busy={!contentVisible}>
-            <ScrollArea aria-hidden={!contentVisible} className={contentVisible ? undefined : styles.pendingContent} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingHorizontal: padX }}>
+            <ScrollArea aria-hidden={!contentVisible} className={contentVisible ? undefined : styles.pendingContent} style={FILL} contentClassName={styles.scrollContent} contentStyle={{ paddingInline: padX }}>
                 <div className={styles.identity}>
                     <button
                         type="button"

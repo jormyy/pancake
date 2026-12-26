@@ -7,6 +7,10 @@ import { cx } from '@/lib/cx'
 import styles from './ScoreCard.module.css'
 import { formatPoints } from '@/lib/format'
 
+const COMPACT_BADGE = { paddingBlock: componentTokens.badge.outlinedCompact.paddingVertical }
+const COUNT_LABEL = componentTokens.badge.countLabel
+const COMPACT_BADGE_LABEL = { fontSize: COUNT_LABEL.fontSize, lineHeight: `${COUNT_LABEL.lineHeight}px`, fontWeight: COUNT_LABEL.fontWeight }
+
 export function ScoreCard({ matchup, compact = false, children, onPreviousMatchup, onNextMatchup }: {
     matchup: Matchup
     compact?: boolean
@@ -49,8 +53,8 @@ export function ScoreCard({ matchup, compact = false, children, onPreviousMatchu
                     {weekLabel.toUpperCase()}
                 </span>
                 <Badge size="outlined" variant="solid" label={statusLabel} color={alpha(statusTint, 0.1)} textColor={statusText}
-                    style={[compact && componentTokens.badge.outlinedCompact, { borderColor: alpha(statusTint, 0.31) }]}
-                    textStyle={[{ letterSpacing: componentTokens.badge.scoreLetterSpacing }, compact && componentTokens.badge.countLabel]}
+                    style={{ ...compact ? COMPACT_BADGE : null, borderColor: alpha(statusTint, 0.31) }}
+                    textStyle={{ letterSpacing: componentTokens.badge.scoreLetterSpacing, ...compact ? COMPACT_BADGE_LABEL : null }}
                 />
             </div>
 

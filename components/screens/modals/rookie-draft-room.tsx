@@ -646,8 +646,7 @@ function SelectionOutcomeBanner({ outcome }: { outcome: RookieSelectionOutcome }
 
 const ItemSeparator = () => <div className={styles.separator} />
 
-/** React Native styles for the converted ListHeader and Button, which still take them. */
-const PICK_HEADER = { paddingHorizontal: spacing.xl, gap: spacing.md }
+const PICK_HEADER = { paddingInline: spacing.xl, gap: spacing.md }
 const SHEET_ACTION = { flex: 1 }
 
 const PickBoardHeader = (

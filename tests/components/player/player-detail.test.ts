@@ -4,7 +4,6 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyRankControl, PlayerHeader, dynastyRankExplanation, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
-import { SeasonSelector as WebSeasonSelector } from '@/components/player/SeasonSelector.web'
 import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
@@ -12,11 +11,7 @@ import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
 import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-vi.mock('react-native', () => ({
-    View: 'View', Text: 'Text', Image: 'Image', Pressable: 'Pressable', ScrollView: 'ScrollView',
-    Platform: { OS: 'web' }, StyleSheet: { create: (styles: unknown) => styles },
-}))
-vi.mock('@/components/ui', () => ({ Card: 'Card', FilterSelect: 'FilterSelect' }))
+vi.mock('@/components/ui', () => ({ Card: 'Card' }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
@@ -49,13 +44,13 @@ const positionLine = () => textHosts(findByTestId(screen.root, 'player-position-
 
 describe('season dropdown', () => {
     it.each([{ seasons: [] }, { seasons: [2027] }])('hides the control when there is no choice: %j', async ({ seasons }) => {
-        await render(React.createElement(WebSeasonSelector, { seasons, selectedSeason: 2027, onSelect: vi.fn() }))
+        await render(React.createElement(SeasonSelector, { seasons, selectedSeason: 2027, onSelect: vi.fn() }))
         expect(screen.toJSON()).toBeNull()
     })
 
     it('exposes one native web select with the selected season and numeric changes', async () => {
         const onSelect = vi.fn()
-        await render(React.createElement(WebSeasonSelector, { seasons: [2027, 2026, 2025], selectedSeason: 2027, onSelect }))
+        await render(React.createElement(SeasonSelector, { seasons: [2027, 2026, 2025], selectedSeason: 2027, onSelect }))
         const select = screen.root.findByType('select')
         expect(select.props['aria-label']).toBe('Season')
         expect(select.props.value).toBe(2027)
@@ -66,18 +61,8 @@ describe('season dropdown', () => {
     })
 
     it('uses at least 16-pixel select text to avoid iPhone focus zoom', async () => {
-        await render(React.createElement(WebSeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }))
+        await render(React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }))
         expect(screen.root.findByType('select').props.style.fontSize).toBeGreaterThanOrEqual(16)
-    })
-
-    it('uses the shared picker on native platforms', async () => {
-        const onSelect = vi.fn()
-        await render(React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect }))
-        const picker = screen.root.findByType(type('FilterSelect'))
-        expect(picker.props.value).toBe('2027')
-        expect(picker.props.options).toEqual([{ key: '2027', label: '2026–27' }, { key: '2026', label: '2025–26' }])
-        await act(async () => picker.props.onChange('2026'))
-        expect(onSelect).toHaveBeenCalledWith(2026)
     })
 })
 
@@ -202,7 +187,7 @@ describe('player decision summary', () => {
     it('keeps ten decision stats, with fantasy points first and one season control', async () => {
         await render(React.createElement(StatsOverview, {
             averages, seasonYear: 2027, avgFantasyPoints: 42.3, columns: 5,
-            seasonControl: React.createElement(WebSeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }),
+            seasonControl: React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }),
         }))
         const cells = screen.root.findAll(node => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('cell'))
         expect(cells).toHaveLength(10)

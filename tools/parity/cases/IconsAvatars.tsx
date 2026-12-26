@@ -1,4 +1,4 @@
-import { View } from 'react-native'
+import { View } from '../layout'
 import icon from '@/assets/images/icon.png'
 import { colors, controlSize } from '@/constants/tokens'
 import { loadBefore, type ParitySuite } from '../gallery'

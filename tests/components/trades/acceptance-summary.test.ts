@@ -7,7 +7,6 @@ import { trade } from '../../helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390 }) }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/ui/ModalLayer', () => ({ ModalLayer: ({ children }: React.PropsWithChildren) => children }))
 vi.mock('@/components/Motion', () => ({ useReducedMotion: () => true }))
 vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))

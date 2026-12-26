@@ -11,7 +11,6 @@ import { getCurrentWeekNumber } from '@/lib/shared/week'
 import { supabase } from '@/lib/supabase'
 
 const emptyCopy = { message: 'No matchup this week' }
-/** The converted Card still takes a React Native style. */
 const CARD = { gap: spacing.md }
 
 type Reason = 'Skipped' | 'Bye' | null

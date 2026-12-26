@@ -8,12 +8,6 @@ vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'Americ
 
 const getPlayerTransactionHistory = vi.hoisted(() => vi.fn())
 
-vi.mock('react-native', () => ({
-    Pressable: 'Pressable',
-    StyleSheet: { create: (styles: unknown) => styles },
-    Text: 'Text',
-    View: 'View',
-}))
 vi.mock('@/lib/players', () => ({ getPlayerTransactionHistory }))
 vi.mock('@/constants/tokens', () => ({
     colors: { textPrimary: '#000', textPlaceholder: '#777', separator: '#ddd', textMuted: '#666', primaryDark: '#111' },

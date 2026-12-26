@@ -1,8 +1,7 @@
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { BOOT_SHELL_CSS } from '@/constants/boot-shell'
 import { bootShellBackdropViolations, designSystemViolations, gradientViolations } from '../../scripts/check-design-system.mjs'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 
 it('rejects gradient backdrops in app and component sources', () => {
     expect(gradientViolations(`const style = { backgroundImage: 'linear-gradient(#fff, #000)' }`, 'components/Fixture.tsx')).toEqual([

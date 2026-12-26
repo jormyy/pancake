@@ -5,7 +5,6 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { colors, controlSize, fontFamily, shadows } from '@/constants/tokens'
 import { holdPwaUpdate } from '@/lib/pwa-update-guard'
 
-vi.mock('react-native', () => ({ Platform: { OS: 'web' } }))
 vi.mock('@/components/auth/AuthDocumentForm', () => ({ AuthDocumentForm: () => null }))
 
 

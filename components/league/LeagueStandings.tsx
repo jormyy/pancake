@@ -20,11 +20,10 @@ type StandingsSortKey = 'wins' | 'pf' | 'maxPf' | 'pa'
 
 const STANDINGS_LIST_ID = 'league-standings-results'
 
-/** React Native styles for the converted Card, ListHeader and status scroll view, which still take them. */
 const SCROLL = { flex: 1 }
 const CONTENT = { paddingTop: spacing.md, paddingBottom: spacing.md }
 const TABLE_COLUMN = { width: '100%', maxWidth: layout.formMaxWidth + 2 * layout.pagePadX.regular, alignSelf: 'center', overflow: 'hidden' } as const
-const HEADER = { gap: spacing.sm, paddingHorizontal: spacing.lg }
+const HEADER = { gap: spacing.sm, paddingInline: spacing.lg }
 
 const STANDINGS_SORT_LABELS: Record<StandingsSortKey, string> = {
     wins: 'wins',
@@ -320,7 +319,7 @@ export function StandingsTable({
     )
 
     return (
-        <ScrollView style={SCROLL} contentContainerStyle={[CONTENT, { paddingHorizontal: padX }]}>
+        <ScrollView style={SCROLL} contentContainerStyle={{ ...CONTENT, paddingInline: padX }}>
             <Card padding="none" elevated="none" style={TABLE_COLUMN}>
                 <SectionBand
                     label="Standings"

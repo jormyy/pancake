@@ -16,11 +16,6 @@ const auth = vi.hoisted(() => ({ user: { id: 'owner-a', email: 'synthetic@exampl
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
 vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true, useRouter: () => ({ push: vi.fn() }), Stack: { Screen: 'Stack.Screen' } }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => auth }))
-vi.mock('react-native', () => ({
-    Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value },
-    View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable',
-    ScrollView: 'ScrollView', ActivityIndicator: 'ActivityIndicator',
-}))
 vi.mock('expo-image-picker', () => ({}))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))

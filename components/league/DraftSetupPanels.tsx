@@ -63,7 +63,7 @@ export function DraftPanel({
         : `Start rookie draft, ${rookieRounds} rounds, ${draftTimerSeconds} second timer, ${ROOKIE_TIMER_EXPIRY_BEHAVIOR_LABELS[rookieTimerExpiryBehavior]} timeout behavior`
 
     return (
-        <ScrollView contentContainerStyle={[PANEL_SCROLL, { paddingHorizontal: padX }]}>
+        <ScrollView contentContainerStyle={{ ...PANEL_SCROLL, paddingInline: padX }}>
             <ActiveDraftErrorNotice activeDraftError={activeDraftError} onRetryActiveDraft={onRetryActiveDraft} />
             <ActiveDraftEntry
                 activeDraft={activeDraft}

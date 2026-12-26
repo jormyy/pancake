@@ -12,8 +12,6 @@ const composer = vi.hoisted(() => ({
     buildMultiTeamItems: () => items, reset: () => {}, retry: () => {}, rosterError: null,
     prefillFromTrade: vi.fn(), participantName: (id: string) => id === 'me' ? 'My team' : 'E2E Team 2',
 }))
-vi.mock('react-native', () => ({ Platform: { OS: 'web' }, StyleSheet: { create: (value: unknown) => value },
-    Pressable: 'Pressable', Text: 'Text', View: 'View', ScrollView: 'ScrollView' }))
 vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'ScrollView' }))
 vi.mock('@/components/ui/DeferredContent', () => ({ DeferredContent: ({ children }: { children: React.ReactNode }) => children }))
