@@ -77,12 +77,12 @@ describe('TradeCard analyze action', () => {
                 onWithdraw: vi.fn(), onAnalyze,
             }))
         })
-        const controls = renderer!.root.findAllByProps({ accessibilityLabel: ANALYZE }, { deep: false })
+        const controls = renderer!.root.findAllByProps({ 'aria-label': ANALYZE }, { deep: false })
         expect(controls).toHaveLength(1)
         const rootJson = renderer!.toJSON()
         expect(Array.isArray(rootJson)).toBe(false)
-        const cardChildren = (rootJson as { children?: { props?: { accessibilityLabel?: string } }[] }).children ?? []
-        expect(cardChildren.some((child) => child?.props?.accessibilityLabel === ANALYZE)).toBe(false)
+        const cardChildren = (rootJson as { children?: { props?: { 'aria-label'?: string } }[] }).children ?? []
+        expect(cardChildren.some((child) => child?.props?.['aria-label'] === ANALYZE)).toBe(false)
         await act(async () => { press(controls[0]) })
         expect(onAnalyze).toHaveBeenCalledWith(completed)
     })

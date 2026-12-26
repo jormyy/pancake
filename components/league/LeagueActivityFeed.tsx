@@ -132,12 +132,12 @@ export function ActivityFeed({
         ? {
               message: '',
               description: '',
-              accessibilityLabel: 'Loading league activity. Fetching adds, drops, trades, and league updates.',
+              'aria-label': 'Loading league activity. Fetching adds, drops, trades, and league updates.',
           }
         : {
               message: 'No transactions yet.',
               description: 'Adds, drops, and trades are listed here.',
-              accessibilityLabel: 'No league activity yet. Adds, drops, and trades are listed here.',
+              'aria-label': 'No league activity yet. Adds, drops, and trades are listed here.',
           }
     const ListEmpty = <StatusEmptyState loading={loading} {...emptyState} />
 

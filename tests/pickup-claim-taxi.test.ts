@@ -35,7 +35,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = 
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: (props: Record<string, unknown>) => React.createElement('IRResolutionModal', props) }))
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let screen: ReactTestRenderer
-const toggle = () => screen.root.findByProps({ accessibilityLabel: 'Place on taxi' })
+const toggle = () => screen.root.findByProps({ 'aria-label': 'Place on taxi' })
 const submit = () => screen.root.findAll(node => node.type === ('button' as React.ElementType) && node.props['aria-label'] === 'Submit waiver claim')[0]
 beforeEach(async () => {
     vi.clearAllMocks(); mocks.injury = null; mocks.epoch = 0; mocks.size = 1; mocks.games = 64; mocks.years = 2; mocks.exits = new Set(); mocks.params = {}
@@ -64,7 +64,7 @@ it('defaults taxi off with active room and preserves the owner choice on refresh
 it('keeps IR and taxi mutually exclusive, with IR first by default', async () => {
     mocks.injury = 'Out'; mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    const ir = () => screen.root.findByProps({ accessibilityLabel: 'Place on IR' })
+    const ir = () => screen.root.findByProps({ 'aria-label': 'Place on IR' })
     expect(ir().props.value).toBe(true)
     expect(toggle().props.value).toBe(false)
     await act(async () => toggle().props.onValueChange(true))
@@ -78,7 +78,7 @@ it.each(['unknown', '65 games', 'exit'])('omits taxi for %s', async reason => {
     if (reason === 'exit') mocks.exits.add('target')
     mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Place on taxi' })).toHaveLength(0)
 })
 
 
@@ -106,7 +106,7 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     taxi.players = { ...taxi.players, id: 'taxi-player', display_name: 'Taxi Drop', years_exp: 0, career_regular_season_games: 0 }
     mocks.read.mockResolvedValue([rosterPlayer(), taxi]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Place on taxi' })).toHaveLength(0)
     const drop = findByLabel(screen.root, 'Select Taxi Drop to drop')
     expect(drop).toBeDefined()
     expect(JSON.stringify(screen.toJSON())).toContain('Taxi')
@@ -127,7 +127,7 @@ it('blocks an ineligible Taxi replacement drop, leaving a claim without a drop',
     await act(async () => press(drop))
     expect(mocks.alert).toHaveBeenCalledWith('No room', 'Dropping Taxi Drop does not make room for IR target.')
     expect(a11yState(findByLabel(screen.root, 'Select Taxi Drop to drop')).selected).toBe(false)
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Place on taxi' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Place on taxi' })).toHaveLength(0)
     await act(async () => submit().props.onClick())
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0 })
 })
@@ -138,7 +138,7 @@ it.each(['taxi', 'ir'] as const)('prefills a quick-add claim with its %s drop an
     mocks.injury = 'Out'; mocks.params = { dropPlayerId: 'prefilled-player', destination }
     mocks.read.mockResolvedValue([rosterPlayer(), drop]); mocks.epoch += 1
     await act(async () => screen.update(React.createElement(ClaimPlayerScreen)))
-    expect(screen.root.findByProps({ accessibilityLabel: destination === 'ir' ? 'Place on IR' : 'Place on taxi' }).props.value).toBe(true)
+    expect(screen.root.findByProps({ 'aria-label': destination === 'ir' ? 'Place on IR' : 'Place on taxi' }).props.value).toBe(true)
     await act(async () => submit().props.onClick())
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', 'prefilled-player', {
         bidAmount: 0, toIr: destination === 'ir', toTaxi: destination === 'taxi',

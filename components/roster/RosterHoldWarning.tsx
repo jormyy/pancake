@@ -8,39 +8,39 @@ export function RosterHoldWarning({
     onUndoAcceptance,
     undoingTradeId = null,
     notice = null,
-    testID = 'roster-hold-warning',
+    'data-testid': testId = 'roster-hold-warning',
 }: {
     conflicts: RosterHoldConflict[]
     onPickDrop?: () => void
     onUndoAcceptance?: (conflict: RosterHoldConflict) => void
     undoingTradeId?: string | null
     notice?: string | null
-    testID?: string
+    'data-testid'?: string
 }) {
     if (conflicts.length === 0 && !notice) return null
     return (
         <div className={styles.stack}>
             {notice ? (
-                <div className={styles.noticeCard} aria-live="polite" role="status" data-testid={`${testID}-notice`}>
+                <div className={styles.noticeCard} aria-live="polite" role="status" data-testid={`${testId}-notice`}>
                     <span className={styles.noticeText}>{notice}</span>
                 </div>
             ) : null}
             {conflicts.length > 0 ? (
-                <div className={styles.card} aria-live="polite" role="status" data-testid={testID}>
+                <div className={styles.card} aria-live="polite" role="status" data-testid={testId}>
                     {conflicts.map((conflict) => (
                         <div key={conflict.tradeId} className={styles.conflict}>
                             <span className={styles.message}>{conflict.message}</span>
                             <div className={styles.actions}>
                                 {onPickDrop ? (
-                                    <Button title="Pick a drop" size="sm" variant="secondary" onPress={onPickDrop}
-                                        accessibilityLabel="Pick a drop for this pickup" />
+                                    <Button title="Pick a drop" size="sm" variant="secondary" onClick={onPickDrop}
+                                        aria-label="Pick a drop for this pickup" />
                                 ) : null}
                                 {conflict.canWithdraw && onUndoAcceptance ? (
                                     <Button title="Undo acceptance" size="sm" variant="secondary"
-                                        onPress={() => onUndoAcceptance(conflict)}
+                                        onClick={() => onUndoAcceptance(conflict)}
                                         loading={undoingTradeId === conflict.tradeId}
                                         disabled={undoingTradeId !== null}
-                                        accessibilityLabel={`Undo acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
+                                        aria-label={`Undo acceptance of the trade with ${conflict.partnerTeamNames.join(', ')}`} />
                                 ) : null}
                             </div>
                         </div>

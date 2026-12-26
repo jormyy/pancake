@@ -232,12 +232,12 @@ export function MultiTeamTradeBuilder({
                         }}
                         multiline
                         numberOfLines={3}
-                        accessibilityLabel={notesError
+                        aria-label={notesError
                             ? `Trade notes. ${notesError}`
                             : `Trade notes. ${notesBytes} of ${MAX_TRADE_NOTES_BYTES} UTF-8 bytes.`
                         }
                         aria-invalid={Boolean(notesError)}
-                        testID="trade-notes-input"
+                        data-testid="trade-notes-input"
                     />
                     <div className={styles.notesMeta}>
                         {notesError ? (
@@ -270,7 +270,7 @@ export function MultiTeamTradeBuilder({
                             }}
                             maxLength={String(MAX_TRADE_EXPIRATION_DAYS).length}
                             keyboardType="numeric"
-                            accessibilityLabel={expirationError
+                            aria-label={expirationError
                                 ? `Trade offer expiration in days. ${expirationError}`
                                 : 'Trade offer expiration in days'
                             }

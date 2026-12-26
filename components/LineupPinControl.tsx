@@ -23,9 +23,9 @@ export function LineupPinControl({ name, pin, disabled, onChange, compact = fals
             className={cx(list ? styles.option : styles.segment, choice.pin === pin && (list ? styles.optionSelected : styles.selected))}
             disabled={disabled} accessibilityRole="radio"
             aria-checked={choice.pin === pin}
-            accessibilityLabel={choice.pin ? `Pin ${name} to ${choice.pin}` : `Set ${name} to Auto`}
+            aria-label={choice.pin ? `Pin ${name} to ${choice.pin}` : `Set ${name} to Auto`}
             accessibilityState={{ checked: choice.pin === pin, disabled }}
-            onPress={event => {
+            onClick={event => {
                 event.stopPropagation()
                 setOpen(false)
                 if (!disabled && choice.pin !== pin) onChange(choice.pin)
@@ -36,9 +36,9 @@ export function LineupPinControl({ name, pin, disabled, onChange, compact = fals
     if (!compact) return radios(false)
     return <>
         <MotionPressable className={cx(styles.trigger, pin != null && styles.triggerPinned)} disabled={disabled}
-            accessibilityRole="button" accessibilityLabel={`Lineup pin for ${name}: ${current.label}`}
+            accessibilityRole="button" aria-label={`Lineup pin for ${name}: ${current.label}`}
             accessibilityState={{ disabled, expanded: open }}
-            onPress={event => { event.stopPropagation(); setOpen(true) }}>
+            onClick={event => { event.stopPropagation(); setOpen(true) }}>
             <span className={cx(styles.label, pin != null && styles.selectedLabel)}>{current.label}</span>
             {disabled ? null : <MaterialIcons name="expand-more" size={controlSize.icon.sm} color={pin != null ? colors.primaryDark : colors.textMuted} aria-hidden />}
         </MotionPressable>

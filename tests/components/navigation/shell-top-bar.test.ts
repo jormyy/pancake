@@ -51,7 +51,7 @@ it.each([
     state.pathname = pathname
     await render()
     expect(pressables('Open menu')).toHaveLength(1)
-    expect(screen.root.findAll(node => (node.props.testID ?? node.props['data-testid']) === 'back-header-inset')).toHaveLength(0)
+    expect(screen.root.findAll(node => (node.props['data-testid'] ?? node.props['data-testid']) === 'back-header-inset')).toHaveLength(0)
     expect(mainClasses()).toContain('contentCompact')
     expect(screen.root.findAll(node => node.props.role === 'link')).toHaveLength(5)
 })

@@ -77,7 +77,7 @@ it.each(['trade', 'claim'] as const)('keeps the drop action disabled with its pe
     const player = { ...rosterPlayer(), assetLocks: [{ assetKind: 'player' as const, assetId: 'player', sourceKind,
         sourceId: 'reservation', reason: `Locked by ${sourceKind}. Cancel it to drop this player.` }] }
     await act(async () => { screen = create(React.createElement(RosterPlayerSheet, {
-        player, actions: [{ key: 'drop', label: 'Drop player', icon: 'delete', onPress: vi.fn() }], onClose: vi.fn(),
+        player, actions: [{ key: 'drop', label: 'Drop player', icon: 'delete', onClick: vi.fn() }], onClose: vi.fn(),
     })) })
     expect(findByLabel(screen.root, 'Drop player').props.disabled).toBe(true)
     expect(findAllByLabel(screen.root, `Locked by a pending ${sourceKind === 'trade' ? 'trade' : 'waiver claim'}`)).toHaveLength(1)

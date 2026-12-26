@@ -36,7 +36,7 @@ function PlayerSearchItemImpl({
     saveDisabled = false,
     onToggleSave,
     onAdd,
-    onPress,
+    onClick,
     onPrepare,
 }: {
     item: PlayerRow
@@ -56,7 +56,7 @@ function PlayerSearchItemImpl({
     saveDisabled?: boolean
     onToggleSave?: (player: PlayerRow) => void
     onAdd: (player: PlayerRow) => void
-    onPress: (player: PlayerRow) => void
+    onClick: (player: PlayerRow) => void
     onPrepare?: (player: PlayerRow) => void
 }) {
     const timezone = useLeagueTimezone()
@@ -85,7 +85,7 @@ function PlayerSearchItemImpl({
     ) : null
 
     const summary = showStats ? <div className={styles.statsGrid} style={STATS_GRID}>
-        {stats.map(stat => <StatCell key={stat.label} testID={`player-stat-${stat.label}`}
+        {stats.map(stat => <StatCell key={stat.label} data-testid={`player-stat-${stat.label}`}
             value={statMode !== 'window' && (stat.label === 'FP' || stat.label === 'MIN') ? stat.value ?? 0 : stat.value}
             highlight={stat.highlight} integer={stat.integer} />)}
     </div> : <div className={styles.playerMetaRow}>
@@ -105,7 +105,7 @@ function PlayerSearchItemImpl({
             <button
                 type="button"
                 className={cx(styles.playerCard, !showStats && styles.playerCardNarrow, denseProjectionRow && styles.playerCardDense)}
-                onClick={() => onPress(item)}
+                onClick={() => onClick(item)}
                 onTouchStart={onPrepare ? () => onPrepare(item) : undefined}
                 aria-label={`Open ${item.display_name}`}
             >
@@ -118,9 +118,9 @@ function PlayerSearchItemImpl({
                 <div className={styles.actionCol}>
                     <MotionPressable
                         className={styles.actionTarget}
-                        onPress={() => onToggleSave(item)}
+                        onClick={() => onToggleSave(item)}
                         disabled={saveDisabled}
-                        accessibilityLabel={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
+                        aria-label={saved ? `Remove ${item.display_name} from saved list` : `Save ${item.display_name} to saved list`}
                         accessibilityState={{ selected: saved, disabled: saveDisabled }}
                     >
                         <div className={cx(styles.saveBtn, saved && styles.saveBtnActive)}>
@@ -137,9 +137,9 @@ function PlayerSearchItemImpl({
                 {canAdd ? (
                     <MotionPressable
                         className={styles.actionTarget}
-                        onPress={() => onAdd(item)}
+                        onClick={() => onAdd(item)}
                         disabled={isAdding || addDisabled}
-                        accessibilityLabel={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
+                        aria-label={`${claimPending ? 'View claim for' : 'Claim'} ${item.display_name}`}
                         {...blockedActionProps(blockedReason, isAdding || addDisabled)}
                     >
                         <div className={cx(styles.addBtn, isWaiver && styles.addBtnWaiver, blockedReason ? styles.addBtnBlocked : null)}>

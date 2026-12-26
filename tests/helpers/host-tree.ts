@@ -6,8 +6,8 @@ import type { ReactTestInstance } from 'react-test-renderer'
 
 const isHost = (node: ReactTestInstance) => typeof node.type === 'string'
 
-export const testIdOf = (node: ReactTestInstance): unknown => node.props.testID ?? node.props['data-testid']
-export const labelOf = (node: ReactTestInstance): unknown => node.props?.accessibilityLabel ?? node.props?.['aria-label']
+export const testIdOf = (node: ReactTestInstance): unknown => node.props['data-testid'] ?? node.props['data-testid']
+export const labelOf = (node: ReactTestInstance): unknown => node.props?.['aria-label'] ?? node.props?.['aria-label']
 
 export const findAllByTestId = (root: ReactTestInstance, id: string) => root.findAll(node => isHost(node) && testIdOf(node) === id)
 export function findByTestId(root: ReactTestInstance, id: string) {
@@ -29,7 +29,7 @@ export const linesOf = (node: ReactTestInstance): number | undefined =>
 
 /** A text field by test ID: the TextField component or a mocked React Native TextInput, whichever owns `onChangeText`. */
 export function fieldOf(root: ReactTestInstance, id: string) {
-    const found = root.findAll(node => node.props.testID === id && typeof node.props.onChangeText === 'function')
+    const found = root.findAll(node => node.props['data-testid'] === id && typeof node.props.onChangeText === 'function')
     if (found.length !== 1) throw new Error(`Expected one text field with test id "${id}", found ${found.length}`)
     return found[0]
 }
@@ -50,7 +50,7 @@ export const headingHosts = (root: ReactTestInstance) =>
 export const pressables = (root: ReactTestInstance) =>
     root.findAll(node => node.type === ('Pressable' as React.ElementType) || node.type === ('button' as React.ElementType))
 /** Presses a target from `pressables`, whichever handler it has. */
-export const press = (node: ReactTestInstance) => (node.props.onPress ?? node.props.onClick)()
+export const press = (node: ReactTestInstance) => (node.props.onClick ?? node.props.onClick)()
 
 /** React Native's accessibilityState, or the same keys read back from a DOM host's aria attributes. */
 export function a11yState(node: ReactTestInstance): Record<string, unknown> {
@@ -66,7 +66,7 @@ export function a11yState(node: ReactTestInstance): Record<string, unknown> {
     return state
 }
 /** React Native's accessibilityHint, or react-native-web's aria-description. */
-export const hintOf = (node: ReactTestInstance): unknown => node.props.accessibilityHint ?? node.props['aria-description']
+export const hintOf = (node: ReactTestInstance): unknown => node.props['aria-description'] ?? node.props['aria-description']
 
 /** The nearest host ancestor, skipping the components in between. */
 export function hostParent(node: ReactTestInstance) {

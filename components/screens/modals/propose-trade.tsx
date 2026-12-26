@@ -693,8 +693,8 @@ export default function ProposeTradeScreen() {
                 onBack={leave}
                 backLabel="Cancel trade proposal"
                 actions={(
-                    <HeaderAction title="Review" disabled={!canSubmit} onPress={() => setReviewing(true)}
-                        accessibilityLabel="Review trade proposal" targetId="trade-submit" />
+                    <HeaderAction title="Review" disabled={!canSubmit} onClick={() => setReviewing(true)}
+                        aria-label="Review trade proposal" targetId="trade-submit" />
                 )}
             />
             <DeferredContent ready={editorReady} key={ownerIdentity} style={SCROLL_REGION}>
@@ -754,14 +754,14 @@ export default function ProposeTradeScreen() {
 }
 
 
-function HeaderAction({ title, onPress, disabled = false, accessibilityLabel, targetId }: { title: string; onPress: () => void; disabled?: boolean; accessibilityLabel?: string; targetId?: string }) {
+function HeaderAction({ title, onClick, disabled = false, 'aria-label': ariaLabel, targetId }: { title: string; onClick: () => void; disabled?: boolean; 'aria-label'?: string; targetId?: string }) {
     return (
         <button
             type="button"
-            onClick={onPress}
+            onClick={onClick}
             className={disabled ? styles.submitButtonDisabled : styles.submitButton}
             disabled={disabled}
-            aria-label={accessibilityLabel ?? title}
+            aria-label={ariaLabel ?? title}
             data-testid={targetId}
             id={targetId}
         >

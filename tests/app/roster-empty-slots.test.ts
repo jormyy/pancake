@@ -145,11 +145,11 @@ describe('roster empty slots', () => {
         if (width === 358) {
             const rows = screen.root.findAllByType('RosterPlayerItem' as React.ElementType)
             expect(rows.find(row => row.props.item.id === 'active')!.props.allowIR).toBe(false)
-            await act(async () => rows.find(row => row.props.item.id === 'active')!.props.onPress(active))
+            await act(async () => rows.find(row => row.props.item.id === 'active')!.props.onClick(active))
         } else {
             expect(findAllByLabel(screen.root, 'Move to IR Active')).toHaveLength(0)
             expect(findAllByLabel(screen.root, 'Activate Reserve')).toHaveLength(1)
-            await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Open Active' })[0].props.onPress())
+            await act(async () => screen.root.findAllByProps({ 'aria-label': 'Open Active' })[0].props.onClick())
         }
         expect(screen.root.findByType('RosterPlayerSheet' as React.ElementType).props.actions.some((action: { label: string }) => action.label === 'Move to IR')).toBe(false)
     })
@@ -166,7 +166,7 @@ describe('roster empty slots', () => {
         expect(pill.props.count).toBe(1)
         let pillScreen!: ReactTestRenderer
         await act(async () => { pillScreen = create(pill) })
-        const target = pillScreen.root.findByProps({ accessibilityLabel: '1 pending claims, open Waivers' })
+        const target = pillScreen.root.findByProps({ 'aria-label': '1 pending claims, open Waivers' })
         expect([target.props.style].flat().some((style: { minHeight?: number }) => (style?.minHeight ?? 0) >= 44)).toBe(true)
         await act(async () => pillScreen.unmount())
     })
@@ -178,9 +178,9 @@ describe('roster empty slots', () => {
     it('opens the lineup editor, where pins are set, from the lineup row', async () => {
         mocks.focusData.data = ownRoster()
         await act(async () => { screen = create(React.createElement(RosterScreen)) })
-        const edit = summaryActions()[0] as React.ReactElement<{ title: string; onPress: () => void }>
-        expect(edit.props).toMatchObject({ title: 'Edit lineup', accessibilityLabel: 'Edit lineup and pins' })
-        await act(async () => edit.props.onPress())
+        const edit = summaryActions()[0] as React.ReactElement<{ title: string; onClick: () => void }>
+        expect(edit.props).toMatchObject({ title: 'Edit lineup', 'aria-label': 'Edit lineup and pins' })
+        await act(async () => edit.props.onClick())
         expect(mocks.push).toHaveBeenCalledWith('/(modals)/lineup')
     })
 
@@ -188,9 +188,9 @@ describe('roster empty slots', () => {
         mocks.focusData.data = ownRoster()
         await act(async () => { screen = create(React.createElement(RosterScreen)) })
         expect(screen.root.findByType('PageHeader' as React.ElementType).props.actions).toBeUndefined()
-        const labels = summaryActions().map(child => React.isValidElement<{ accessibilityLabel?: string; count?: number }>(child) ? child.props.accessibilityLabel ?? `pill:${child.props.count}` : null)
+        const labels = summaryActions().map(child => React.isValidElement<{ 'aria-label'?: string; count?: number }>(child) ? child.props['aria-label'] ?? `pill:${child.props.count}` : null)
         expect(labels).toEqual(['Edit lineup and pins', 'pill:0'])
-        expect(screen.root.findAll(node => node.props.accessibilityLabel === 'Auto-set lineup')).toHaveLength(0)
+        expect(screen.root.findAll(node => node.props['aria-label'] === 'Auto-set lineup')).toHaveLength(0)
     })
 
     it('keeps every active, IR and taxi slot visible when the roster is completely empty', () => {

@@ -82,7 +82,7 @@ beforeEach(() => {
 afterEach(async () => { await act(async () => screen?.unmount()) })
 const mount = async (details = true) => {
     await act(async () => { screen = create(React.createElement(HomeScreen)) })
-    if (details && screen.root.findAllByProps({ accessibilityLabel: 'Toggle matchup details' }).length) await act(async () => screen.root.findByProps({ accessibilityLabel: 'Toggle matchup details' }).props.onPress())
+    if (details && screen.root.findAllByProps({ 'aria-label': 'Toggle matchup details' }).length) await act(async () => screen.root.findByProps({ 'aria-label': 'Toggle matchup details' }).props.onClick())
 }
 const rows = (slot: string) => screen.root.findAllByType('MatchupRow' as React.ElementType).filter((node) => node.props.slotType === slot)
 
@@ -167,7 +167,7 @@ it('shows a recent complete game display during the initial live refresh', async
 it('leaves lineup auto-set to Roster, not the Home matchup', async () => {
     populatedStarters()
     await mount()
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Open auto-set lineup options' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Open auto-set lineup options' })).toHaveLength(0)
     expect(screen.root.findAllByType('AutoSetModal' as React.ElementType)).toHaveLength(0)
 })
 
@@ -208,12 +208,12 @@ it('keeps a warm matchup visible and omits announcements when their read finishe
     mocks.announcementsLoaded = false
     await mount()
     expect(screen.root.findAllByType('ScoreCard' as React.ElementType)).toHaveLength(1)
-    expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'data-testid': 'home-announcement' })).toHaveLength(0)
     mocks.announcements = [{ id: 'newest', body: 'Set your lineup today.', league_id: 'league', published_at: new Date().toISOString(), author_member_id: 'commissioner' }]
     mocks.announcementsLoaded = true
     await act(async () => screen.update(React.createElement(HomeScreen)))
     expect(screen.root.findAllByType('ScoreCard' as React.ElementType)).toHaveLength(1)
-    expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'data-testid': 'home-announcement' })).toHaveLength(0)
 })
 
 // The page scroller's host, which receives the browser's scroll and touch events.
@@ -267,7 +267,7 @@ it('keeps the first Home layout when a later announcement read returns a banner'
     mocks.announcements = [{ id: 'late', body: 'Arrived later.', league_id: 'league', published_at: new Date().toISOString(), author_member_id: 'commissioner' }]
     await act(async () => screen.update(React.createElement(HomeScreen)))
     expect(screen.root.findByType('ScoreCard' as React.ElementType)).toBe(card)
-    expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'data-testid': 'home-announcement' })).toHaveLength(0)
 })
 
 it('keeps announcements off Home after pull refresh without remounting the matchup', async () => {
@@ -277,7 +277,7 @@ it('keeps announcements off Home after pull refresh without remounting the match
         mocks.announcements = [{ id: 'pull', body: 'Returned by pull refresh.', league_id: 'league', published_at: new Date().toISOString(), author_member_id: 'commissioner' }]
     })
     await pullPage(100)
-    expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'data-testid': 'home-announcement' })).toHaveLength(0)
     expect(screen.root.findByType('ScoreCard' as React.ElementType)).toBe(card)
 })
 
@@ -297,7 +297,7 @@ it('keeps announcements off Home when it returns to the foreground', async () =>
         hidden = false
         await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
         expect(mocks.refreshAnnouncements).not.toHaveBeenCalled()
-        expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
+        expect(screen.root.findAllByProps({ 'data-testid': 'home-announcement' })).toHaveLength(0)
         expect(screen.root.findByType('ScoreCard' as React.ElementType)).toBe(card)
     } finally {
         await act(async () => screen.unmount())
@@ -334,7 +334,7 @@ it('shows the matchup and lineup immediately without daily cards or a toggle', a
     expect(types).not.toContain('DailyWaivers')
     expect(types).not.toContain('TimelineEntry')
     expect(types).not.toContain('Scoreboard')
-    expect(screen.root.findAllByProps({ accessibilityLabel: 'Toggle matchup details' })).toHaveLength(0)
+    expect(screen.root.findAllByProps({ 'aria-label': 'Toggle matchup details' })).toHaveLength(0)
     expect(rows('BE')).toHaveLength(3)
 })
 
@@ -350,7 +350,7 @@ it('keeps the score header day strip and rows inside one vertical scroller', asy
 it('places the current week strip below the lineup and opens a read-only matchup', async () => {
     mocks.leagueMatchups = [{ id: 'other-matchup', homeMemberId: 'a', awayMemberId: 'b', homeTeamName: 'Owls', awayTeamName: 'Foxes', homePoints: 12, awayPoints: 10, isMine: false, isFinalized: false }]
     await mount()
-    const scroll = screen.root.findByProps({ testID: 'matchup-page-scroll' })
+    const scroll = screen.root.findByProps({ 'data-testid': 'matchup-page-scroll' })
     const strip = scroll.findByType(OtherMatchups)
     expect(strip.props.matchups).toEqual(mocks.leagueMatchups)
     expect(findAllByLabel(scroll, 'Open Owls versus Foxes')).toHaveLength(1)

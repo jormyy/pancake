@@ -81,7 +81,7 @@ describe('trade notes input', () => {
         const error = findByTestId(renderer.root, 'trade-notes-error')
 
         expect(input.props['aria-invalid']).toBe(true)
-        expect(input.props.accessibilityLabel).toContain('Notes must contain at most 2000 UTF-8 bytes.')
+        expect(input.props['aria-label']).toContain('Notes must contain at most 2000 UTF-8 bytes.')
         expect(count.props.children).toEqual([2_004, ' / ', MAX_TRADE_NOTES_BYTES, ' bytes'])
         expect(error.props.role).toBe('alert')
         await act(async () => { input.props.onChangeText('😀'.repeat(500)) })

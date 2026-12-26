@@ -6,7 +6,7 @@ const player = {
     display_name: 'E2E Player008', nba_team: 'MIA', position: 'PG', eligible_positions: ['PG'], jersey_number: null, injury_status: null,
     dynasty_rank: null, headshot_url: null, nba_id: null, years_exp: 0,
 }
-const action = { label: 'Lineup', onPress: () => {}, disabled: false, busy: false }
+const action = { label: 'Lineup', onClick: () => {}, disabled: false, busy: false }
 
 const suite: ParitySuite<Module> = {
     before: () => loadBefore<Module>('components/player/PlayerHeader'),

@@ -35,7 +35,7 @@ it('shows a retry after a render failure and recovers on retry', async () => {
     const failedLoads = state.loads
     expect(failedLoads).toBeGreaterThan(0)
     state.failed = false
-    await act(async () => screen.root.findByProps({ title: 'Retry timeline' }).props.onPress())
+    await act(async () => screen.root.findByProps({ title: 'Retry timeline' }).props.onClick())
     expect(screen.root.findByType('TimelineScreen' as React.ElementType).props.children).toBe('Season events')
     expect(state.loads).toBeGreaterThan(failedLoads)
 })

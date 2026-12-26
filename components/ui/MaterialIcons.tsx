@@ -11,17 +11,17 @@ type MaterialIconsProps = {
     color?: string
     style?: CSSProperties
     'aria-hidden'?: boolean
-    accessibilityLabel?: string
-    testID?: string
+    'aria-label'?: string
+    'data-testid'?: string
 }
 
 const glyphs: Partial<Record<string, number>> = shippedGlyphs
 
 /** Renders a glyph from the subset MaterialIcons font declared in app/fonts.css. */
-export default function MaterialIcons({ name, size = 12, color, style, accessibilityLabel, testID, ...props }: MaterialIconsProps) {
+export default function MaterialIcons({ name, size = 12, color, style, 'aria-label': ariaLabel, 'data-testid': testId, ...props }: MaterialIconsProps) {
     const glyph = glyphs[name]
     return (
-        <span {...props} aria-label={accessibilityLabel} data-testid={testID} className={styles.icon} style={{ fontSize: size, color, ...style }}>
+        <span {...props} aria-label={ariaLabel} data-testid={testId} className={styles.icon} style={{ fontSize: size, color, ...style }}>
             {glyph === undefined ? '' : String.fromCodePoint(glyph)}
         </span>
     )

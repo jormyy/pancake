@@ -13,10 +13,10 @@ const suite: ParitySuite<Module> = {
     after: () => import('@/components/ui/Sheet'),
     cases: [
         { name: 'phone-titled', portal: phone, render: ({ Sheet }) => <Sheet visible title="Switch league" onClose={() => {}}>{rows(4)}</Sheet> },
-        { name: 'phone-untitled', portal: phone, render: ({ Sheet }) => <Sheet visible accessibilityLabel="Menu" onClose={() => {}}>{rows(3)}</Sheet> },
+        { name: 'phone-untitled', portal: phone, render: ({ Sheet }) => <Sheet visible aria-label="Menu" onClose={() => {}}>{rows(3)}</Sheet> },
         { name: 'phone-overflow', portal: phone, render: ({ Sheet }) => <Sheet visible title="Long list" onClose={() => {}}>{rows(40)}</Sheet> },
         { name: 'desktop-titled', portal: desktop, render: ({ Sheet }) => <Sheet visible title="League settings" onClose={() => {}}>{rows(5)}</Sheet> },
-        { name: 'desktop-untitled', portal: desktop, render: ({ Sheet }) => <Sheet visible accessibilityLabel="Menu" onClose={() => {}}>{rows(30)}</Sheet> },
+        { name: 'desktop-untitled', portal: desktop, render: ({ Sheet }) => <Sheet visible aria-label="Menu" onClose={() => {}}>{rows(30)}</Sheet> },
     ],
 }
 

@@ -39,7 +39,7 @@ vi.mock('@/components/ui', async () => {
             RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
                 key: option.value,
                 accessibilityRole: 'tab',
-                accessibilityLabel: option.label,
+                'aria-label': option.label,
                 accessibilityState: { selected: option.value === value },
             }))),
     }
@@ -105,13 +105,13 @@ describe('dynasty tools UI', () => {
         await act(async () => { renderer = create(React.createElement(DynastyHub, { section: 'rankings' })) })
         const tabs = renderer.root.findAll((node) => node.props.accessibilityRole === 'tab')
         const rankingTabs = tabs.filter((node) => ['5-Year Points', '3-Year Points', 'Rookies & Picks']
-            .includes(node.props.accessibilityLabel))
+            .includes(node.props['aria-label']))
 
-        expect(rankingTabs.map((node) => node.props.accessibilityLabel)).toEqual([
+        expect(rankingTabs.map((node) => node.props['aria-label'])).toEqual([
             '5-Year Points', '3-Year Points', 'Rookies & Picks',
         ])
         expect(rankingTabs.map((node) => a11yState(node)?.selected)).toEqual([true, false, false])
-        expect(tabs.some((node) => ['Overall', 'Contend', 'Rebuild'].includes(node.props.accessibilityLabel))).toBe(false)
+        expect(tabs.some((node) => ['Overall', 'Contend', 'Rebuild'].includes(node.props['aria-label']))).toBe(false)
         await act(async () => { renderer.unmount() })
     })
 

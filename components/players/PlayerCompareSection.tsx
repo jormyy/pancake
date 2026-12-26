@@ -117,7 +117,7 @@ function CompareSlot({
                         onChangeText={onQuery}
                         autoCorrect={false}
                         autoFocus
-                        accessibilityLabel={`Search players to compare as player ${index}`}
+                        aria-label={`Search players to compare as player ${index}`}
                     />
                     {player ? (
                         <button

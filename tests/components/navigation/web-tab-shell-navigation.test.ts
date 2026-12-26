@@ -15,11 +15,11 @@ vi.mock('@/components/ui/MaterialIcons', () => ({ default: 'MaterialIcons' }))
 vi.mock('@/lib/navigation', () => ({
     usePathname: () => state.pathname, useGlobalSearchParams: () => ({}),
     useRouter: () => ({ dismissTo: state.dismissTo, push: vi.fn(), navigate: vi.fn() }),
-    Link: ({ href, onPress, children }: { href: string; onPress?: (event: unknown) => void; children: React.ReactElement<{ onPress?: (event: unknown) => void }> }) =>
+    Link: ({ href, onClick, children }: { href: string; onClick?: (event: unknown) => void; children: React.ReactElement<{ onClick?: (event: unknown) => void }> }) =>
         React.cloneElement(children, {
-            onPress: (event: unknown) => {
+            onClick: (event: unknown) => {
                 const press = event as { defaultPrevented?: boolean; metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean; button?: number } | undefined
-                onPress?.(event)
+                onClick?.(event)
                 if (press?.defaultPrevented || press?.metaKey || press?.ctrlKey || press?.shiftKey || press?.altKey) return
                 if (press?.button !== undefined && press.button !== 0) return
                 state.dismissTo(href)

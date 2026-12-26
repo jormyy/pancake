@@ -61,12 +61,12 @@ export function AuctionIdlePanel({
             {controller.nominating ? <>
                 <TextField className={styles.searchInput} value={controller.searchQuery}
                     onChangeText={controller.setSearchQuery} placeholder="Search player name..."
-                    autoFocus editable={controller.actionsReady && controller.realtimeConnected} accessibilityLabel="Search player name" />
+                    autoFocus editable={controller.actionsReady && controller.realtimeConnected} aria-label="Search player name" />
                 <div className={styles.results}>
                     {controller.searchResults.length > 0 ? controller.searchResults.map(item => (
                         <MotionPressable key={item.id} className={styles.playerResult}
-                            onPress={() => controller.handleNominate(item.id)} disabled={controller.submittingNom || !controller.actionsReady || !controller.realtimeConnected}
-                            accessibilityLabel={`Nominate ${item.display_name ?? 'player'}`}>
+                            onClick={() => controller.handleNominate(item.id)} disabled={controller.submittingNom || !controller.actionsReady || !controller.realtimeConnected}
+                            aria-label={`Nominate ${item.display_name ?? 'player'}`}>
                             <PlayerRowContent name={item.display_name ?? 'Player'} nbaId={item.nba_id} team={item.nba_team}
                                 positions={item.position ? [item.position] : []} age={item.age} yearsExp={item.years_exp} careerGames={item.career_regular_season_games} injuryStatus={item.injury_status}
                                 stats={draftPlayerMeta([item.dynasty_rank != null ? `#${item.dynasty_rank}` : null])} />
@@ -77,11 +77,11 @@ export function AuctionIdlePanel({
                         : controller.searchQuery.length > 0 && !controller.searchLoading
                             ? <span className={styles.emptySearch}>No players found</span> : null}
                 </div>
-                <MotionPressable className={styles.cancelButton} onPress={controller.cancelNominating} accessibilityLabel="Cancel nomination search">
+                <MotionPressable className={styles.cancelButton} onClick={controller.cancelNominating} aria-label="Cancel nomination search">
                     <span className={styles.cancelText}>Cancel</span>
                 </MotionPressable>
-            </> : <MotionPressable className={styles.nominateButton} onPress={() => controller.setNominating(true)}
-                disabled={!controller.actionsReady || !controller.realtimeConnected} accessibilityLabel="Search and nominate a player">
+            </> : <MotionPressable className={styles.nominateButton} onClick={() => controller.setNominating(true)}
+                disabled={!controller.actionsReady || !controller.realtimeConnected} aria-label="Search and nominate a player">
                 <span className={styles.nominateButtonText}>Search & Nominate a Player</span>
             </MotionPressable>}
         </>

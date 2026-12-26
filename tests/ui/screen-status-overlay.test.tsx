@@ -11,7 +11,7 @@ const content = () => screen.getByTestId('scroller').firstElementChild as HTMLEl
 
 it('reserves room under a scroller while a notice shows and lets the pointer through while none does', () => {
     const view = (notice?: string) => <ScreenStatusProvider>
-        <ScreenStatusScrollView testID="scroller" contentContainerStyle={{ paddingBottom: spacing.md }}><span>Rows</span></ScreenStatusScrollView>
+        <ScreenStatusScrollView data-testid="scroller" contentContainerStyle={{ paddingBottom: spacing.md }}><span>Rows</span></ScreenStatusScrollView>
         <ScreenStatusOverlay>{notice}</ScreenStatusOverlay>
     </ScreenStatusProvider>
     const { rerender } = render(view())
@@ -28,7 +28,7 @@ it('reserves room under a scroller while a notice shows and lets the pointer thr
 
 it('reports scrolls in the React Native event shape', () => {
     const onScroll = vi.fn()
-    render(<ScreenStatusProvider><ScreenStatusScrollView testID="scroller" onScroll={onScroll}><span>Rows</span></ScreenStatusScrollView></ScreenStatusProvider>)
+    render(<ScreenStatusProvider><ScreenStatusScrollView data-testid="scroller" onScroll={onScroll}><span>Rows</span></ScreenStatusScrollView></ScreenStatusProvider>)
     const scroller = screen.getByTestId('scroller')
     Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 1600 })
     Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 700 })

@@ -42,7 +42,7 @@ export function TradePartnersCard({
                     <MaterialIcons name="groups" size={controlSize.icon.md} color={colors.textMuted} />
                     <span className={styles.teamName}>{teamName(memberId)}</span>
                     {editable ? (
-                        <TradeRemoveButton label={teamName(memberId)} testID={`trade-remove-participant-${memberId}`} onPress={() => onRemove(memberId)} />
+                        <TradeRemoveButton label={teamName(memberId)} data-testid={`trade-remove-participant-${memberId}`} onClick={() => onRemove(memberId)} />
                     ) : null}
                 </div>
             ))}

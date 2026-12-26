@@ -32,10 +32,10 @@ const mount = async (flow: string) => {
     }
     await act(async () => { screen = create(React.createElement(CreateLeagueScreen)) })
     for (const label of ['League name', 'Your team name']) {
-        await act(async () => { screen.root.findAllByType('Input' as React.ElementType).find((input) => input.props.accessibilityLabel === label)!.props.onChangeText('Test name') })
+        await act(async () => { screen.root.findAllByType('Input' as React.ElementType).find((input) => input.props['aria-label'] === label)!.props.onChangeText('Test name') })
     }
-    await act(async () => { await screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props.accessibilityLabel === 'Create league')!.props.onPress() })
-    share = screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props.accessibilityLabel === 'Share invite code')!.props.onPress
+    await act(async () => { await screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Create league')!.props.onClick() })
+    share = screen.root.findAllByType('Button' as React.ElementType).find((button) => button.props['aria-label'] === 'Share invite code')!.props.onClick
 }
 beforeEach(() => {
     vi.resetAllMocks()

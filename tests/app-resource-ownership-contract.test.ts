@@ -80,7 +80,7 @@ describe('mounted route resource ownership', () => {
         vi.unstubAllGlobals()
     })
 
-    const control = (label: string) => screen!.root.find(node => node.props.accessibilityLabel === label || typeof node.type === 'string' && labelOf(node) === label)
+    const control = (label: string) => screen!.root.find(node => node.props['aria-label'] === label || typeof node.type === 'string' && labelOf(node) === label)
     const rendered = () => JSON.stringify(screen!.toJSON())
 
     it('preserves an unsent waiver bid and drop choice across same-owner membership refreshes', async () => {

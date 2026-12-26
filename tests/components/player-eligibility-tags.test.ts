@@ -43,7 +43,7 @@ const render = async (child: React.ReactNode, slots = 2) => {
 it.each([[0, null, 2], [0, 65, 2], [2, 0, 2], [2, 64, 2], [0, 90, 0], [null, null, 2], [1, 65, 2]] as const)('shows rookie and taxi tags on Players rows for experience %s and games %s with %s slots', async (years, games, slots) => {
     const screen = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ years_exp: years, career_regular_season_games: games }),
-        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
+        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onClick: () => {},
     }), slots)
     const shown = experienceTags(findByTestId(screen.root, 'player-name-line').parent!)
     expect(shown.includes('R')).toBe(years === 0)
@@ -63,7 +63,7 @@ it('shows eligibility badges on roster rows but not on the player page header or
     expect(experienceTags(quiet.root)).toHaveLength(0)
     expect(taxiTags(quiet)).toHaveLength(0)
     await act(async () => quiet.unmount())
-    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: 1, career_regular_season_games: 64 } }), onPress: () => {} }))
+    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: 1, career_regular_season_games: 64 } }), onClick: () => {} }))
     expect(taxiTags(roster, 'player-stats-line')).toEqual(['T:64'])
     await act(async () => roster.unmount())
 })
@@ -75,13 +75,13 @@ it.each([[0, 'R'], [3, 'Yr 4']] as const)('puts the experience tag beside the na
         return findAllByTestId(line, 'player-meta-line').length ? [] : experienceTags(line)
     }
     const metaLine = (screen: ReactTestRenderer) => experienceTags(findByTestId(screen.root, 'player-meta-line'))
-    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: years, career_regular_season_games: 10 } }), onPress: () => {} }))
+    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, years_exp: years, career_regular_season_games: 10 } }), onClick: () => {} }))
     expect(besideName(roster)).toEqual([label])
     expect(metaLine(roster)).not.toContain(label)
     await act(async () => roster.unmount())
     const players = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ years_exp: years, career_regular_season_games: 10 }),
-        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onPress: () => {},
+        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, onAdd: () => {}, onClick: () => {},
     }))
     expect(besideName(players)).toEqual([label])
     expect(metaLine(players)).not.toContain(label)
@@ -93,7 +93,7 @@ it('shows age to one decimal as plain text on the details line, not as a pill', 
     vi.setSystemTime(new Date('2026-12-03T20:00:00Z'))
     try {
         const source = rosterPlayer().players
-        const screen = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, birthdate: '2001-08-01', years_exp: 3 } }), onPress: () => {} }))
+        const screen = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ players: { ...source, birthdate: '2001-08-01', years_exp: 3 } }), onClick: () => {} }))
         expect(details(screen)[0]).toMatch(/ · Age: 25\.3$/)
         expect(labels(screen).some(label => /^\d/.test(String(label)))).toBe(false)
         await act(async () => screen.unmount())
@@ -158,7 +158,7 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
     })
     const screen = await render(React.createElement(PlayerSearchItem, {
         item, currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set([item.id]),
-        showStats, isAdding: false, onAdd: () => {}, onPress: () => {},
+        showStats, isAdding: false, onAdd: () => {}, onClick: () => {},
     }))
     const text = (node: ReactTestInstance | string): string => typeof node === 'string' ? node : node.children.map(text).join('')
     const stats = findByTestId(screen.root, 'player-stats-line')
@@ -172,7 +172,7 @@ it.each([false, true])('waivers Draft Age: keeps FP, minutes and taxi games inst
 it('keeps every desktop statistic inside the third player line', async () => {
     const screen = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ avg_fantasy_points: 51, avg_minutes_played: 32, avg_points: 23, avg_rebounds: 6, avg_assists: 7, avg_steals: 2, avg_blocks: 1, avg_three_pointers_made: 4, avg_turnovers: 5, games_played: 19 }),
-        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, showStats: true, onAdd: () => {}, onPress: () => {},
+        currentMemberId: 'member', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false, showStats: true, onAdd: () => {}, onClick: () => {},
     }))
     const stats = findByTestId(screen.root, 'player-stats-line')
     expect(textHosts(stats)).toHaveLength(10)
@@ -187,7 +187,7 @@ it.each([64, 65, null])('shows taxi career counts on taxi roster rows but not th
     ))
     expect(taxiTags(quiet)).toHaveLength(0)
     await act(async () => quiet.unmount())
-    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ is_on_taxi: true, players: source }), onPress: () => {} }))
+    const roster = await render(React.createElement(ReadOnlyRosterPlayerItem, { item: rosterPlayer({ is_on_taxi: true, players: source }), onClick: () => {} }))
     expect(taxiTags(roster, 'player-stats-line')).toEqual([`T:${games ?? '—'}`])
     await act(async () => roster.unmount())
 })

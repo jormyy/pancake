@@ -27,29 +27,29 @@ export function SettingsRow({
     detail,
     value,
     accessory,
-    onPress,
+    onClick,
     disabled = false,
     tone = 'default',
     chevron,
     role = 'button',
     checked,
-    accessibilityLabel,
+    'aria-label': ariaLabel,
     reserveValue = false,
 }: {
     label: string
     detail?: string
     value?: string | null
     accessory?: ReactNode
-    onPress?: () => void
+    onClick?: () => void
     disabled?: boolean
     tone?: 'default' | 'danger'
     chevron?: boolean
     role?: 'button' | 'switch'
     checked?: boolean
-    accessibilityLabel?: string
+    'aria-label'?: string
     reserveValue?: boolean
 }) {
-    const showChevron = chevron ?? (onPress != null && role === 'button' && accessory == null)
+    const showChevron = chevron ?? (onClick != null && role === 'button' && accessory == null)
     const content = (
         <>
             <div className={styles.labelBlock}>
@@ -61,18 +61,18 @@ export function SettingsRow({
             {showChevron ? <MaterialIcons name="chevron-right" size={20} color={colors.textMuted} /> : null}
         </>
     )
-    if (!onPress) {
-        return <div className={styles.row} aria-label={accessibilityLabel}>{content}</div>
+    if (!onClick) {
+        return <div className={styles.row} aria-label={ariaLabel}>{content}</div>
     }
     // A native button toggles once on Space or Enter, so a switch needs no key handling of its own.
     return (
         <button
             type="button"
-            onClick={onPress}
+            onClick={onClick}
             disabled={disabled}
             role={role === 'switch' ? 'switch' : undefined}
             aria-checked={role === 'switch' ? checked : undefined}
-            aria-label={accessibilityLabel ?? label}
+            aria-label={ariaLabel ?? label}
             className={cx(styles.row, styles.pressable)}
         >
             {content}

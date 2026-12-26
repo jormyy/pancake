@@ -94,10 +94,10 @@ export function ActivationOverflowModal({
                                             title={isIRActivation ? 'Swap to IR' : 'Move to IR'}
                                             size="sm"
                                             variant="outline"
-                                            onPress={() => onMoveToIR(p.rosterPlayerId)}
+                                            onClick={() => onMoveToIR(p.rosterPlayerId)}
                                             disabled={rowDisabled}
-                                            accessibilityLabel={`Move ${p.displayName} to IR`}
-                                            accessibilityHint={assetLockReason(locks)}
+                                            aria-label={`Move ${p.displayName} to IR`}
+                                            aria-description={assetLockReason(locks)}
                                         />
                                     </div>
                                 </div>
@@ -129,17 +129,17 @@ export function ActivationOverflowModal({
                                     title="Drop"
                                     size="sm"
                                     variant="outline"
-                                    onPress={() => onDrop(p.rosterPlayerId)}
+                                    onClick={() => onDrop(p.rosterPlayerId)}
                                     disabled={rowDisabled}
-                                    accessibilityLabel={`Drop ${p.displayName}`}
-                                    accessibilityHint={assetLockReason(locks)}
+                                    aria-label={`Drop ${p.displayName}`}
+                                    aria-description={assetLockReason(locks)}
                                 />
                             </div>
                         </div>
                     )
                 })}
             </div>
-            <Button title="Cancel" variant="ghost" onPress={onCancel} disabled={saving} fullWidth style={CANCEL} />
+            <Button title="Cancel" variant="ghost" onClick={onCancel} disabled={saving} fullWidth style={CANCEL} />
         </Sheet>
     )
 }

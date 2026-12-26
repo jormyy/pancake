@@ -117,7 +117,7 @@ describe('ready backend with the roster-hold endpoints', () => {
         await act(async () => {
             pressables(renderer!.root)
                 .find(node => labelOf(node) === 'Undo your acceptance of the trade with 3-team trade')!
-                .props.onPress()
+                .props.onClick()
         })
         await flush()
         expect(mocks.apiPost).toHaveBeenCalledWith('/trades/trade-1/retract-acceptance', { memberId: 'ready-a', version: 1 })

@@ -46,7 +46,7 @@ it('keeps FAAB bidding visible and blocks claims until the balance retry succeed
     state.waiverMode = 'faab'
     state.balance.mockResolvedValue(null)
     await act(async () => { screen = create(render()) })
-    const bid = () => screen.root.findByProps({ accessibilityLabel: 'FAAB bid amount' })
+    const bid = () => screen.root.findByProps({ 'aria-label': 'FAAB bid amount' })
     expect(bid()).toBeDefined()
     expect(submit().props.disabled).toBe(true)
     await act(async () => submit().props.onClick())

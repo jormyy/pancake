@@ -75,14 +75,14 @@ type ScrollViewProps = {
     style?: CSSProperties
     contentContainerStyle?: CSSProperties
     onScroll?: (event: StatusScrollEvent) => void
-    testID?: string
+    'data-testid'?: string
 }
 
 /** A screen's vertical scroller that leaves room for the status notice, in react-native-web's ScrollView box. */
-export const ScreenStatusScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function ScreenStatusScrollView({ children, style, contentContainerStyle, onScroll, testID }, ref) {
+export const ScreenStatusScrollView = forwardRef<HTMLDivElement, ScrollViewProps>(function ScreenStatusScrollView({ children, style, contentContainerStyle, onScroll, 'data-testid': testId }, ref) {
     const status = useScreenStatusScroll()
     return (
-        <ScrollArea ref={ref} style={style} contentStyle={status.contentStyle(contentContainerStyle)} testID={testID} onScroll={event => {
+        <ScrollArea ref={ref} style={style} contentStyle={status.contentStyle(contentContainerStyle)} data-testid={testId} onScroll={event => {
             const node = event.currentTarget
             const scroll = { nativeEvent: {
                 contentOffset: { x: node.scrollLeft, y: node.scrollTop },

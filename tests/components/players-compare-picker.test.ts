@@ -212,7 +212,7 @@ it('pages from the rows in the Change flow, where the comparison table sits belo
     await act(async () => {
         press(change)
     })
-    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(pickerInput(root).props['aria-label']).toBe('Search players to compare as player 2')
     expect(root.findAll((node) => typeof node.type === 'string' && labelOf(node) === 'Change E2E Player002')).toHaveLength(0)
     expect(
         root.findAll((node) => typeof node.type === 'string' && labelOf(node) === 'Cancel replacing E2E Player002').length,
@@ -272,7 +272,7 @@ it('moves the picker to the second slot after the first match is chosen', async 
     })
 
     expect(state.setParams).toHaveBeenCalledWith({ section: 'compare', a: 'player-26' })
-    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(pickerInput(root).props['aria-label']).toBe('Search players to compare as player 2')
 })
 
 it('shows short names at phone width, keeps full labels and cancels back to the right slot', async () => {
@@ -288,7 +288,7 @@ it('shows short names at phone width, keeps full labels and cancels back to the 
     await act(async () => {
         press(byLabel('Change E2E Player001')[0])
     })
-    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 1')
+    expect(pickerInput(root).props['aria-label']).toBe('Search players to compare as player 1')
     expect(byLabel('Open E2E Player002').length).toBeGreaterThan(0)
     await act(async () => {
         press(byLabel('Cancel replacing E2E Player001')[0])
@@ -301,10 +301,10 @@ it('shows short names at phone width, keeps full labels and cancels back to the 
     await act(async () => {
         press(byLabel('Change E2E Player001')[0])
     })
-    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 1')
+    expect(pickerInput(root).props['aria-label']).toBe('Search players to compare as player 1')
     await act(async () => {
         press(byLabel('Cancel replacing E2E Player001')[0])
     })
-    expect(pickerInput(root).props.accessibilityLabel).toBe('Search players to compare as player 2')
+    expect(pickerInput(root).props['aria-label']).toBe('Search players to compare as player 2')
     expect(byLabel('Change E2E Player001').length).toBeGreaterThan(0)
 })

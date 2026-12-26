@@ -7,7 +7,7 @@ import { textHosts } from '../helpers/host-tree'
 import { TextField } from '@/components/ui/TextField'
 import type { ReactTestInstance } from 'react-test-renderer'
 
-const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props.accessibilityLabel === label)!
+const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props['aria-label'] === label)!
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))
 

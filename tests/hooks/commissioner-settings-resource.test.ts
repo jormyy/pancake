@@ -317,7 +317,7 @@ describe('commissioner admin actions', () => {
         const generateSchedule = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         expect(generateSchedule).toBeDefined()
         let pending: void | Promise<void> = undefined
-        await act(async () => { pending = generateSchedule?.onPress(); await Promise.resolve() })
+        await act(async () => { pending = generateSchedule?.onClick(); await Promise.resolve() })
         expect(latest.busyAction).toBe('generate-schedule')
         expect(mocks.apiPost).toHaveBeenCalledWith('/sync/matchups', { force: false, leagueId: 'league' })
         await act(async () => { request.resolve(); await pending })
@@ -336,7 +336,7 @@ describe('commissioner admin actions', () => {
         await act(async () => { renderer = create(React.createElement(Probe)) })
         const generate = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
 
-        await act(async () => { await generate?.onPress() })
+        await act(async () => { await generate?.onClick() })
 
         expect(mocks.apiPost).toHaveBeenCalledWith('/sync/matchups', {
             force: false,
@@ -362,14 +362,14 @@ describe('commissioner admin actions', () => {
         await act(async () => { renderer = create(React.createElement(Probe, { ownerId: 'user-a', leagueId: 'a' })) })
         const oldAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
         let oldRequest!: Promise<void>
-        await act(async () => { oldRequest = oldAction?.onPress() as Promise<void>; await Promise.resolve() })
+        await act(async () => { oldRequest = oldAction?.onClick() as Promise<void>; await Promise.resolve() })
 
         await act(async () => {
             renderer.update(React.createElement(Probe, { ownerId: 'user-b', leagueId: 'b' }))
         })
         expect(latest.busyAction).toBeNull()
         const newAction = latest.lifecycle.actions.find((action) => action.id === 'generate-schedule')
-        await act(async () => { await newAction?.onPress() })
+        await act(async () => { await newAction?.onClick() })
         expect(mocks.showSuccess).toHaveBeenCalledTimes(1)
 
         await act(async () => { first.resolve(); await oldRequest })

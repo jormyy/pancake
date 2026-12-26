@@ -60,7 +60,7 @@ export function SignInForm({ email, password, loading, error, restorationNotice,
                     onChangeText={setPassword}
                     onSubmitEditing={onSubmit}
                 />
-                <Button title="Sign In" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
+                <Button title="Sign In" size="lg" fullWidth loading={loading} onClick={onSubmit} style={formStyles.submit} />
             </div>
         </AuthScaffold>
     )
@@ -154,7 +154,7 @@ export function SignUpForm({ email, password, username, displayName, loading, er
                     onChangeText={setPassword}
                     onSubmitEditing={onSubmit}
                 />
-                <Button title="Create Account" size="lg" fullWidth loading={loading} onPress={onSubmit} style={formStyles.submit} />
+                <Button title="Create Account" size="lg" fullWidth loading={loading} onClick={onSubmit} style={formStyles.submit} />
             </div>
         </AuthScaffold>
     )

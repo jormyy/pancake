@@ -7,7 +7,7 @@ type Props = {
     className?: string
     contentClassName?: string
     contentStyle?: CSSProperties
-    testID?: string
+    'data-testid'?: string
     onScroll?: (event: ListScrollEvent) => void
     onLayout?: (event: ListLayoutEvent) => void
     onContentSizeChange?: (width: number, height: number) => void
@@ -22,7 +22,7 @@ type Props = {
  * so pull-to-refresh and scroll restoration read it like VirtualList.
  */
 export const PageScrollView = forwardRef<VirtualListRef, Props>(function PageScrollView({
-    children, className, contentClassName, contentStyle, testID, onScroll, onLayout, onContentSizeChange,
+    children, className, contentClassName, contentStyle, 'data-testid': testId, onScroll, onLayout, onContentSizeChange,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
 }, ref) {
     const scroller = useRef<HTMLDivElement>(null)
@@ -47,7 +47,7 @@ export const PageScrollView = forwardRef<VirtualListRef, Props>(function PageScr
     }, [onContentSizeChange, onLayout])
 
     return (
-        <ScrollArea ref={scroller} className={className} contentClassName={contentClassName} contentStyle={contentStyle} testID={testID}
+        <ScrollArea ref={scroller} className={className} contentClassName={contentClassName} contentStyle={contentStyle} data-testid={testId}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}
             onScroll={onScroll ? event => {
                 const node = event.currentTarget

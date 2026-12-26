@@ -23,13 +23,13 @@ const item: RosterPlayer = {
 
 describe('RosterPlayerItem actions', () => {
     it('keeps row navigation and roster actions as named sibling controls', async () => {
-        const onPress = vi.fn()
+        const onClick = vi.fn()
         const onToggleIR = vi.fn()
         let renderer!: ReactTestRenderer
         await act(async () => {
             renderer = create(React.createElement(RosterPlayerItem, {
                 item, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
-                onPress, onLongPress: vi.fn(), onToggleIR,
+                onClick, onLongPress: vi.fn(), onToggleIR,
             }))
         })
         const open = findByLabel(renderer.root, 'Open Test Player')
@@ -39,19 +39,19 @@ describe('RosterPlayerItem actions', () => {
         expect(open.parent).not.toBe(ir.parent)
         await act(async () => { press(ir) })
         expect(onToggleIR).toHaveBeenCalledWith(item)
-        expect(onPress).not.toHaveBeenCalled()
+        expect(onClick).not.toHaveBeenCalled()
         await act(async () => { press(open) })
-        expect(onPress).toHaveBeenCalledOnce()
+        expect(onClick).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
 
     it('keeps taxi navigation and activation as named sibling controls', async () => {
-        const onPress = vi.fn()
+        const onClick = vi.fn()
         const onToggleTaxi = vi.fn()
         let renderer!: ReactTestRenderer
         await act(async () => {
             renderer = create(React.createElement(TaxiPlayerItem, {
-                item: { ...item, is_on_taxi: true }, taxiingId: null, onPress, onToggleTaxi,
+                item: { ...item, is_on_taxi: true }, taxiingId: null, onClick, onToggleTaxi,
             }))
         })
         const open = findByLabel(renderer.root, 'Open Test Player')
@@ -59,9 +59,9 @@ describe('RosterPlayerItem actions', () => {
         expect(hostParent(open)).toBe(hostParent(activate))
         await act(async () => { press(activate) })
         expect(onToggleTaxi).toHaveBeenCalledOnce()
-        expect(onPress).not.toHaveBeenCalled()
+        expect(onClick).not.toHaveBeenCalled()
         await act(async () => { press(open) })
-        expect(onPress).toHaveBeenCalledOnce()
+        expect(onClick).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })
 })
@@ -69,7 +69,7 @@ describe('RosterPlayerItem actions', () => {
 it('hides Move to IR during offseason and preserves Activate from IR', async () => {
     let renderer!: ReactTestRenderer
     const props = { item, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
-        allowIR: false, onPress: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn() }
+        allowIR: false, onClick: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn() }
     await act(async () => { renderer = create(React.createElement(RosterPlayerItem, props)) })
     expect(findAllByLabel(renderer.root, 'Move Test Player to IR')).toHaveLength(0)
     await act(async () => renderer.update(React.createElement(RosterPlayerItem, { ...props, item: { ...item, is_on_ir: true } })))
@@ -83,7 +83,7 @@ it('keeps player navigation and disables changes while a pending trade reserves 
     await act(async () => {
         renderer = create(React.createElement(RosterPlayerItem, {
             item: lockedItem, slotType: 'BE', togglingId: null, taxiingId: null, droppingId: null,
-            onPress: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn(),
+            onClick: vi.fn(), onLongPress: vi.fn(), onToggleIR: vi.fn(),
         }))
     })
     expect(findByLabel(renderer.root, 'Move Test Player to IR').props.disabled).toBe(true)

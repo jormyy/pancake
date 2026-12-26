@@ -33,7 +33,7 @@ vi.mock('@/components/ui', () => ({ Card: 'View', FilterSelect: 'FilterSelect', 
 let screen: ReactTestRenderer | undefined
 const mount = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }) }
 const unmount = async () => { await act(async () => screen?.unmount()); screen = undefined }
-const searchInput = () => screen!.root.findByProps({ accessibilityLabel: 'Search players' })
+const searchInput = () => screen!.root.findByProps({ 'aria-label': 'Search players' })
 const filter = (label: string) => screen!.root.findByProps({ label })
 const shown = () => ({ search: searchInput().props.value, position: filter('Position').props.value, teams: screen!.root.findByProps({ label: 'Team' }).props.selected, health: filter('Health').props.value })
 

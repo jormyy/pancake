@@ -51,10 +51,10 @@ describe('IRSwapModal', () => {
         const rows = screen.root.findAllByType('PlayerRowContent' as React.ElementType)
         expect(rows.map((r) => r.props.name)).toEqual(['Alex Caruso', 'Zach LaVine', 'Aaron Gordon'])
 
-        const swapBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Alex Caruso with Jimmy Butler' })
+        const swapBtn = screen.root.findByProps({ 'aria-label': 'Swap Alex Caruso with Jimmy Butler' })
         expect(swapBtn.props.title).toBe('Swap')
         expect(swapBtn.props.disabled).toBe(false)
-        await act(async () => swapBtn.props.onPress())
+        await act(async () => swapBtn.props.onClick())
         expect(onSwap).toHaveBeenCalledExactlyOnceWith('ir-healthy-a')
     })
 
@@ -78,11 +78,11 @@ describe('IRSwapModal', () => {
         const lockedRow = rows.find((r) => r.props.name === 'Paolo Banchero')!
         expect(lockedRow.props.locks).toHaveLength(1)
 
-        const lockedBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Paolo Banchero with Jimmy Butler' })
+        const lockedBtn = screen.root.findByProps({ 'aria-label': 'Swap Paolo Banchero with Jimmy Butler' })
         expect(lockedBtn.props.disabled).toBe(true)
-        expect(lockedBtn.props.accessibilityHint).toContain('pending trade')
+        expect(lockedBtn.props['aria-description']).toContain('pending trade')
 
-        const openBtn = screen.root.findByProps({ accessibilityLabel: 'Swap Alex Caruso with Jimmy Butler' })
+        const openBtn = screen.root.findByProps({ 'aria-label': 'Swap Alex Caruso with Jimmy Butler' })
         expect(openBtn.props.disabled).toBe(false)
     })
 

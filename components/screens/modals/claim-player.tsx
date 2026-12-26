@@ -355,7 +355,7 @@ export default function ClaimPlayerScreen() {
                 className={submitDisabled || addBlockedReason != null ? styles.submitButtonDisabled : styles.submitButton}
                 onClick={handleSubmit}
                 aria-label={claimId ? "Save waiver claim" : "Submit waiver claim"}
-                aria-description={blocked.accessibilityHint}
+                aria-description={blocked['aria-description']}
                 aria-disabled={blocked.accessibilityState.disabled}
                 disabled={submitDisabled}
             >
@@ -379,7 +379,7 @@ export default function ClaimPlayerScreen() {
     function renderIRChoice() {
         return <>
         {irEligible ? (
-            <SwitchRow accessibilityLabel="Place on IR" value={toIr} disabled={submitting}
+            <SwitchRow aria-label="Place on IR" value={toIr} disabled={submitting}
                 onValueChange={value => { setIRChoice({ owner: ownerKey, value }); if (value) { setTaxiChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
                 <div className={styles.claimPlayerCopy}>
                     <span className={styles.bidLabel}>Place on IR</span>
@@ -387,7 +387,7 @@ export default function ClaimPlayerScreen() {
                 </div>
             </SwitchRow>
         ) : null}
-        {taxiEligible ? <SwitchRow accessibilityLabel="Place on taxi" value={toTaxi} disabled={submitting}
+        {taxiEligible ? <SwitchRow aria-label="Place on taxi" value={toTaxi} disabled={submitting}
             onValueChange={value => { setTaxiChoice({ owner: ownerKey, value }); if (value) { setIRChoice({ owner: ownerKey, value: false }); if (selectedDrop && rosterLocation(selectedDrop) === 'active') setSelectedDrop(null) } }}>
             <div className={styles.claimPlayerCopy}>
                 <span className={styles.bidLabel}>Place on taxi</span>
@@ -425,7 +425,7 @@ export default function ClaimPlayerScreen() {
                                 onChangeText={setBid}
                                 keyboardType="numeric"
                                 selectTextOnFocus
-                                accessibilityLabel="FAAB bid amount"
+                                aria-label="FAAB bid amount"
                             />
                         </div>
                         <span className={styles.bidBalance}>{transactionState ? `of $${transactionState.faabBalance}` : 'Balance unavailable'}</span>
@@ -475,7 +475,7 @@ export default function ClaimPlayerScreen() {
                 <div key={item.id} className={styles.view}><AssetSelectionRow locks={locks}
                     id={`claim-drop-${item.id}`}
                     className={cx(styles.rosterRow, index > 0 && styles.rosterRowDivider, isSelected && styles.rosterRowSelected, noRoom && styles.rosterRowNoRoom)}
-                    onPress={() => {
+                    onClick={() => {
                         if (noRoomReason) {
                             showAlert('No room', noRoomReason)
                             return
@@ -492,7 +492,7 @@ export default function ClaimPlayerScreen() {
                     label={`Select ${item.players.display_name} to drop`}
                     accessibilityState={{ selected: isSelected, disabled: locks.length > 0 }}
                     disabled={locks.length > 0}
-                    accessibilityHint={assetLockReason(locks) ?? noRoomReason}
+                    aria-description={assetLockReason(locks) ?? noRoomReason}
                 >
                     <PlayerRowContent locks={locks} name={item.players.display_name} nbaId={item.players.nba_id} team={item.players.nba_team}
                         positions={item.players.eligible_positions?.length ? item.players.eligible_positions : item.players.position ? [item.players.position] : []}
@@ -515,7 +515,7 @@ export default function ClaimPlayerScreen() {
                     onChangeText={setBid}
                     keyboardType="numeric"
                     selectTextOnFocus
-                    accessibilityLabel="FAAB bid amount"
+                    aria-label="FAAB bid amount"
                 />
             </div>
         </div>

@@ -34,8 +34,8 @@ export function DraftAdminBar({
                     <MotionPressable
                         className={cx(styles.adminBtn, styles.adminBtnPause)}
                         disabled={disabled}
-                        onPress={isPaused ? onResume : onPause}
-                        accessibilityLabel={isPaused ? 'Resume draft' : 'Pause draft'}
+                        onClick={isPaused ? onResume : onPause}
+                        aria-label={isPaused ? 'Resume draft' : 'Pause draft'}
                     >
                         <span className={cx(styles.adminBtnText, styles.adminBtnPauseText)}>{isPaused ? 'Resume' : 'Pause'}</span>
                     </MotionPressable>
@@ -43,16 +43,16 @@ export function DraftAdminBar({
                 <MotionPressable
                     className={cx(styles.adminBtn, styles.adminBtnReset)}
                     disabled={disabled}
-                    onPress={onReset}
-                    accessibilityLabel="Reset draft"
+                    onClick={onReset}
+                    aria-label="Reset draft"
                 >
                     <span className={cx(styles.adminBtnText, styles.adminBtnResetText)}>Reset</span>
                 </MotionPressable>
                 <MotionPressable
                     className={cx(styles.adminBtn, styles.adminBtnStop)}
                     disabled={disabled}
-                    onPress={onStop}
-                    accessibilityLabel="Stop draft"
+                    onClick={onStop}
+                    aria-label="Stop draft"
                 >
                     <span className={cx(styles.adminBtnText, styles.adminBtnStopText)}>Stop</span>
                 </MotionPressable>

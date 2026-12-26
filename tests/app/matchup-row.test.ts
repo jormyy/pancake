@@ -68,7 +68,7 @@ it('reserves the team logo and inline injury badge in the compact name width', a
 it('opens profiles and scores while positions stay plain labels', async () => {
     const props = rowProps(), onOpenPlayer = vi.fn(), onOpenDetails = vi.fn()
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...props, onOpenPlayer, onOpenDetails })) })
-    const press = async (label: string) => act(async () => screen.root.findByProps({ accessibilityLabel: label }).props.onPress())
+    const press = async (label: string) => act(async () => screen.root.findByProps({ 'aria-label': label }).props.onClick())
     await press('Open Mine player profile')
     await press('Open Theirs player profile')
     expect(onOpenPlayer.mock.calls).toEqual([[props.myPlayer], [props.oppPlayer]])
@@ -79,7 +79,7 @@ it('opens profiles and scores while positions stay plain labels', async () => {
     expect(onOpenPlayer).toHaveBeenCalledTimes(2)
     const position = findByLabel(screen.root, 'PG slot, Mine')
     expect(position.type).toBe('div')
-    expect(position.props.onPress).toBeUndefined()
+    expect(position.props.onClick).toBeUndefined()
     expect(position.props.accessibilityRole).toBeUndefined()
     expect(screen.root.findAll(node => String(labelOf(node) ?? '').startsWith('Select '))).toEqual([])
 })
@@ -139,7 +139,7 @@ it('bolds only scores from finished games, not live or upcoming ones', async () 
     ]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
     // fptsFinal is extrabold; every other score keeps fptsNum's medium weight.
-    const weight = (name: string) => String(screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.className)
+    const weight = (name: string) => String(screen.root.findByProps({ 'aria-label': `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.className)
         .split(' ').includes('fptsFinal') ? '800' : '500'
     expect(weight('Mine')).toBe('800')
     expect(weight('Theirs')).toBe('500')
@@ -166,12 +166,12 @@ it.each([
         liveStats: new Map(stats ? [['Mine', stats]] : []),
         teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false, status }]]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props as unknown as React.ComponentProps<typeof MatchupRow>)) })
-    expect(screen.root.findByProps({ accessibilityLabel: 'Score breakdown for Mine' }).findByType('span' as React.ElementType).props.children).toBe(expected)
+    expect(screen.root.findByProps({ 'aria-label': 'Score breakdown for Mine' }).findByType('span' as React.ElementType).props.children).toBe(expected)
 })
 
 it.each([true, false])('centres an empty slot on a single line (compact=%s)', async compact => {
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...rowProps(), oppPlayer: null, compact })) })
-    const body = screen.root.findByProps({ accessibilityLabel: 'No starter' })
+    const body = screen.root.findByProps({ 'aria-label': 'No starter' })
     expect(textHosts(body)).toHaveLength(1)
     // playerBlock centres its content vertically.
     expect(String(body.props.className).split(' ')).toContain('playerBlock')
@@ -180,7 +180,7 @@ it.each([true, false])('centres an empty slot on a single line (compact=%s)', as
 it('shows a dash until the game starts, then the real score, and highlights live players', async () => {
     const props = { ...rowProps(), myPlayer: rowPlayer('Mine', 'TOR'), oppPlayer: rowPlayer('Theirs', 'OKC'), projections: new Map([['Mine', 42.84], ['Theirs', 18]]) }
     await act(async () => { screen = create(React.createElement(MatchupRow, props)) })
-    const scores = () => ['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType))
+    const scores = () => ['Mine', 'Theirs'].map(name => screen.root.findByProps({ 'aria-label': `Score breakdown for ${name}` }).findByType('span' as React.ElementType))
     expect(scores().map(score => score.props.children)).toEqual(['-', '-'])
     await act(async () => screen.update(React.createElement(MatchupRow, { ...props, liveStats: new Map([['Mine', { didNotPlay: false } as LiveStatLine]]), liveTeams: new Set(['TOR']) })))
     expect(scores().map(score => score.props.children)).toEqual(['0', '-'])
@@ -211,7 +211,7 @@ it.each([true, false])('marks both sides when an in-progress game time is unavai
     expect(lines().map(line => line.findAllByType('img' as React.ElementType).map(logo => logo.props.alt))).toEqual([['OKC'], ['TOR']])
     // detailRow keeps the game line height.
     expect(String(lines()[0].parent!.props.className).split(' ')).toContain('detailRow')
-    expect(['Mine', 'Theirs'].map(name => screen.root.findByProps({ accessibilityLabel: `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.children)).toEqual(['0', '0'])
+    expect(['Mine', 'Theirs'].map(name => screen.root.findByProps({ 'aria-label': `Score breakdown for ${name}` }).findByType('span' as React.ElementType).props.children)).toEqual(['0', '0'])
 })
 
 it('restores a verified live clock after the feed recovers', async () => {

@@ -140,8 +140,8 @@ function TradeItemLine({ item, showContext = true, pickContext, onOpen }: { item
     </>
     if (!onOpen) return <div className={styles.assetRow}>{content}</div>
     return (
-        <MotionPressable onPress={onOpen} className={cx(styles.assetRow, styles.assetLink)}
-            accessibilityLabel={`Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}`}>
+        <MotionPressable onClick={onOpen} className={cx(styles.assetRow, styles.assetLink)}
+            aria-label={`Show trade details for ${item.kind === 'pick' ? tradePickSpokenLabel(item, pickContext) : `$${item.amount} FAAB`}`}>
             {content}
         </MotionPressable>
     )
@@ -224,18 +224,18 @@ export function TradeActionButtons({
     withTestIds?: boolean
 }) {
     const { push } = useRouter()
-    const ids = (name: string) => (withTestIds ? { testID: `trade-${name}-${trade.id}`, id: `trade-${name}-${trade.id}` } : {})
+    const ids = (name: string) => (withTestIds ? { 'data-testid': `trade-${name}-${trade.id}`, id: `trade-${name}-${trade.id}` } : {})
     const opponent = model.opponentName
-    const buttons: { key: string; label: string; primary?: boolean; a11y: string; onPress: () => void }[] = []
+    const buttons: { key: string; label: string; primary?: boolean; a11y: string; onClick: () => void }[] = []
     if (model.canRespond) {
-        buttons.push({ key: 'accept', label: 'Accept', primary: true, a11y: `Accept trade with ${opponent}`, onPress: actions.onAccept })
-        if (model.canReject) buttons.push({ key: 'reject', label: 'Reject', a11y: `Reject trade with ${opponent}`, onPress: actions.onReject })
+        buttons.push({ key: 'accept', label: 'Accept', primary: true, a11y: `Accept trade with ${opponent}`, onClick: actions.onAccept })
+        if (model.canReject) buttons.push({ key: 'reject', label: 'Reject', a11y: `Reject trade with ${opponent}`, onClick: actions.onReject })
         if (!model.isProposer) {
             buttons.push({
                 key: 'counter',
                 label: 'Counter',
                 a11y: `Counter trade with ${opponent}`,
-                onPress: () => push({ pathname: '/(modals)/propose-trade', params: { counterTradeId: trade.id } }),
+                onClick: () => push({ pathname: '/(modals)/propose-trade', params: { counterTradeId: trade.id } }),
             })
         }
     }
@@ -245,16 +245,16 @@ export function TradeActionButtons({
             label: 'Edit',
             primary: true,
             a11y: `Edit trade with ${opponent}`,
-            onPress: () => push({ pathname: '/(modals)/propose-trade', params: { editTradeId: trade.id } }),
+            onClick: () => push({ pathname: '/(modals)/propose-trade', params: { editTradeId: trade.id } }),
         })
-        buttons.push({ key: 'withdraw', label: 'Withdraw', a11y: `Withdraw trade with ${opponent}`, onPress: actions.onWithdraw })
+        buttons.push({ key: 'withdraw', label: 'Withdraw', a11y: `Withdraw trade with ${opponent}`, onClick: actions.onWithdraw })
     }
     if (model.canUndoAcceptance) {
         buttons.push({
             key: 'undo-acceptance',
             label: 'Undo acceptance',
             a11y: `Undo your acceptance of the trade with ${opponent}`,
-            onPress: actions.onUndoAcceptance ?? (() => undefined),
+            onClick: actions.onUndoAcceptance ?? (() => undefined),
         })
     }
     if (model.canVeto) {
@@ -262,7 +262,7 @@ export function TradeActionButtons({
             key: 'veto',
             label: 'Veto',
             a11y: `Veto trade between ${trade.proposerTeamName} and ${trade.recipientTeamName}`,
-            onPress: actions.onVeto,
+            onClick: actions.onVeto,
         })
     }
     if (buttons.length === 0) return null
@@ -277,9 +277,9 @@ export function TradeActionButtons({
                         key={button.key}
                         className={cx(styles.actionBtn, shared && styles.actionBtnShared, shared && button.key !== 'undo-acceptance' && styles.actionBtnFixed,
                             button.primary ? styles.actionBtnPrimary : styles.actionBtnSecondary, acceptBlocked && styles.actionBtnDisabled)}
-                        onPress={button.onPress}
+                        onClick={button.onClick}
                         disabled={actions.acting || acceptBlocked}
-                        accessibilityLabel={button.a11y}
+                        aria-label={button.a11y}
                         {...ids(button.key)}
                     >
                         <span className={cx(button.primary ? styles.actionTextPrimary : styles.actionTextSecondary, acceptBlocked && styles.actionTextDisabled,
@@ -358,10 +358,10 @@ export function TradeCard({
             {onOpen ? (
                 <MotionPressable
                     className={cx(styles.linkButton, styles.footerLink)}
-                    onPress={onOpen}
-                    accessibilityLabel={`Show details of trade with ${model.opponentName}`}
+                    onClick={onOpen}
+                    aria-label={`Show details of trade with ${model.opponentName}`}
                     accessibilityState={{ selected }}
-                    testID={`trade-details-${trade.id}`}
+                    data-testid={`trade-details-${trade.id}`}
                     id={`trade-details-${trade.id}`}
                 >
                     <span className={styles.linkButtonText}>Details</span>
@@ -378,10 +378,10 @@ export function TradeCard({
                 <div className={styles.cardHeaderControls}>
                     {!reviewMode ? <MotionPressable
                         className={styles.linkButton}
-                        onPress={onAnalyze}
+                        onClick={onAnalyze}
                         disabled={acting}
-                        accessibilityLabel={`Revalue trade from ${trade.proposerTeamName} with current inputs`}
-                        testID={`trade-analyze-${trade.id}`}
+                        aria-label={`Revalue trade from ${trade.proposerTeamName} with current inputs`}
+                        data-testid={`trade-analyze-${trade.id}`}
                         id={`trade-analyze-${trade.id}`}
                     >
                         <span className={styles.linkButtonText}>Revalue</span>

@@ -44,9 +44,9 @@ export function DaySelector({
                             isSelected && styles.cellSelected,
                             isToday && !isSelected && styles.cellToday,
                         )}
-                        onPress={() => onSelect(day.date)}
+                        onClick={() => onSelect(day.date)}
                         disabled={disabled}
-                        accessibilityLabel={accessibleDayLabel(day)}
+                        aria-label={accessibleDayLabel(day)}
                         accessibilityState={{ selected: isSelected, disabled }}
                         aria-current={isSelected ? 'date' : undefined}
                     >

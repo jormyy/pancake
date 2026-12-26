@@ -90,7 +90,7 @@ export const TradeBlockListingRow = memo(function TradeBlockListingRow({
             </>}
             <div className={styles.blockActions}>
                 {mine ? <>
-                    <TradeBlockNoteButton label={label} disabled={busy} onPress={() => setEditingNote(true)} />
+                    <TradeBlockNoteButton label={label} disabled={busy} onClick={() => setEditingNote(true)} />
                     <button type="button" className={styles.blockAction} onClick={() => onRemove(block)}
                         disabled={busy} aria-label={`Remove ${label} from trade block`}>
                         <span className={styles.blockActionText}>Remove</span>

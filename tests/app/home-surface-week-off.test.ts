@@ -64,7 +64,7 @@ it('opens Players from the notice', async () => {
     const browse = vi.fn()
     mocks.cached.mockReturnValue({ day: '2026-10-24', reason: null, savedAt: Date.now() })
     await act(async () => { screen = create(React.createElement(WeekOffNotice, { leagueId: 'league', onBrowse: browse })) })
-    await act(async () => screen.root.findByType('Button' as React.ElementType).props.onPress())
+    await act(async () => screen.root.findByType('Button' as React.ElementType).props.onClick())
     expect(browse).toHaveBeenCalledOnce()
 })
 

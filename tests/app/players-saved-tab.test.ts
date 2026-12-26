@@ -66,7 +66,7 @@ vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 vi.mock('@/components/dynasty/DynastyHub', () => ({ DynastyHub: () => null }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
 vi.mock('@/components/ui/RetainedPanel', () => ({
-    RetainedPanel: ({ active, children }: React.PropsWithChildren<{ active: boolean }>) => active ? React.createElement('View', { testID: 'active-panel' }, children) : null,
+    RetainedPanel: ({ active, children }: React.PropsWithChildren<{ active: boolean }>) => active ? React.createElement('View', { 'data-testid': 'active-panel' }, children) : null,
 }))
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusProvider: ({ children }: React.PropsWithChildren) => children, ScreenStatusOverlay: ({ children }: React.PropsWithChildren) => children, useScreenStatusScroll: () => ({ contentStyle: (x: unknown) => x }) }))
 vi.mock('@/components/ui', () => ({
@@ -77,14 +77,14 @@ vi.mock('@/components/ui', () => ({
     Page: ({ children }: React.PropsWithChildren) => React.createElement('View', null, children),
     PageHeader: ({ tabs }: { tabs?: React.ReactNode }) => React.createElement('View', null, tabs),
     SegmentedControl: ({ options, value, onChange }: { options: { label: string; value: string; badge?: number }[]; value: string; onChange: (next: string) => void }) =>
-        React.createElement('View', { testID: 'players-tabs' }, options.map((opt) =>
+        React.createElement('View', { 'data-testid': 'players-tabs' }, options.map((opt) =>
             React.createElement('Pressable', {
                 key: opt.value,
-                testID: `tab-${opt.value}`,
+                'data-testid': `tab-${opt.value}`,
                 accessibilityRole: 'tab',
                 accessibilityState: { selected: opt.value === value },
                 badge: opt.badge,
-                onPress: () => onChange(opt.value),
+                onClick: () => onChange(opt.value),
             }, React.createElement('Text', null, opt.label)))),
     usePageMetrics: () => ({ padX: 16, compact: true }),
 }))
@@ -125,29 +125,29 @@ describe('Players Saved tab', () => {
     it('shows the empty state in Saved tab and navigates back to Players on Browse players', async () => {
         await act(async () => { screen = create(React.createElement(PlayersScreen)) })
 
-        const savedTab = screen!.root.findByProps({ testID: 'tab-saved' })
-        await act(async () => { savedTab.props.onPress() })
+        const savedTab = screen!.root.findByProps({ 'data-testid': 'tab-saved' })
+        await act(async () => { savedTab.props.onClick() })
 
         const empty = screen!.root.findByType('EmptyState' as React.ElementType)
         expect(empty.props.message).toBe('No saved players yet.')
         expect(empty.props.actionLabel).toBe('Browse players')
 
         await act(async () => { empty.props.onAction() })
-        expect(screen!.root.findByProps({ testID: 'tab-players' }).props.accessibilityState).toEqual({ selected: true })
+        expect(screen!.root.findByProps({ 'data-testid': 'tab-players' }).props.accessibilityState).toEqual({ selected: true })
     })
 
     it('saves a player from Players tab, displays them in Saved tab, supports add and unsave', async () => {
         await act(async () => { screen = create(React.createElement(PlayersScreen)) })
 
-        const saveAlpha = screen!.root.findByProps({ accessibilityLabel: 'Save Alpha Guard to saved list' })
+        const saveAlpha = screen!.root.findByProps({ 'aria-label': 'Save Alpha Guard to saved list' })
         expect(saveAlpha.props.accessibilityState).toEqual({ selected: false, disabled: false })
 
-        await act(async () => { saveAlpha.props.onPress() })
+        await act(async () => { saveAlpha.props.onClick() })
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', true)
-        expect(screen!.root.findByProps({ testID: 'tab-saved' }).props.badge).toBe(1)
+        expect(screen!.root.findByProps({ 'data-testid': 'tab-saved' }).props.badge).toBe(1)
 
-        const savedTab = screen!.root.findByProps({ testID: 'tab-saved' })
-        await act(async () => { savedTab.props.onPress() })
+        const savedTab = screen!.root.findByProps({ 'data-testid': 'tab-saved' })
+        await act(async () => { savedTab.props.onClick() })
 
         const savedSearchCall = searchCalls.find((call) => call.includePlayerIds !== undefined)
         expect(savedSearchCall).toEqual({ includePlayerIds: ['p-1'], defaultAvailability: 'all', enabled: true })
@@ -155,13 +155,13 @@ describe('Players Saved tab', () => {
         expect(findAllByLabel(screen!.root, 'Open Alpha Guard')).toHaveLength(1)
         expect(findAllByLabel(screen!.root, 'Open Beta Wing')).toHaveLength(0)
 
-        const claimAlpha = screen!.root.findByProps({ accessibilityLabel: 'Claim Alpha Guard' })
-        await act(async () => { claimAlpha.props.onPress() })
+        const claimAlpha = screen!.root.findByProps({ 'aria-label': 'Claim Alpha Guard' })
+        await act(async () => { claimAlpha.props.onClick() })
         expect(quickAdd.handleAdd).toHaveBeenCalledWith(testState.allPlayers[0])
 
-        const unsaveAlpha = screen!.root.findByProps({ accessibilityLabel: 'Remove Alpha Guard from saved list' })
+        const unsaveAlpha = screen!.root.findByProps({ 'aria-label': 'Remove Alpha Guard from saved list' })
         expect(unsaveAlpha.props.accessibilityState).toEqual({ selected: true, disabled: false })
-        await act(async () => { unsaveAlpha.props.onPress() })
+        await act(async () => { unsaveAlpha.props.onClick() })
 
         expect(savedApi.setPlayerSaved).toHaveBeenCalledWith('league-1', 'p-1', false)
         expect(screen!.root.findByType('EmptyState' as React.ElementType).props.message).toBe('No saved players yet.')

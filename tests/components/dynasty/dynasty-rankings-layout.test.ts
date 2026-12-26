@@ -33,7 +33,7 @@ vi.mock('@/components/ui', async () => {
             RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
                 key: option.value,
                 accessibilityRole: 'tab',
-                accessibilityLabel: option.label,
+                'aria-label': option.label,
                 accessibilityState: { selected: option.value === value },
             }))),
     }

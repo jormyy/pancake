@@ -46,7 +46,7 @@ it('shows the SQL cancellation error and retains the trade', async () => {
         context: { trade: trade({ status: 'accepted', vetoWindowExpiresAt: new Date(Date.now() + 3600000).toISOString() }), myMemberId: 'member-a', tab: 'history' },
         actions: { acting: false, onAccept: vi.fn(), onReject: vi.fn(), onVeto: vi.fn(), onWithdraw: vi.fn() }, onAnalyze: vi.fn(),
     })) })
-    await act(async () => view.root.findByProps({ title: 'Cancel trade' }).props.onPress())
+    await act(async () => view.root.findByProps({ title: 'Cancel trade' }).props.onClick())
     expect(JSON.stringify(view.toJSON())).toContain('The review window has ended.')
     expect(view.root.findByProps({ title: 'Cancel trade' }).props.disabled).toBe(false)
     await act(async () => view.unmount())

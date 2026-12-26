@@ -67,10 +67,10 @@ function roomStartBlockedCopy(room: MockDraftRoom) {
     return `Needs ${missing} more joined ${missing === 1 ? 'team' : 'teams'}`
 }
 
-function PanelButton({ label, onPress, disabled, primary = false, singleLine = false, className, children }: {
+function PanelButton({ label, onClick, disabled, primary = false, singleLine = false, className, children }: {
     label: string
     singleLine?: boolean
-    onPress: () => void
+    onClick: () => void
     disabled: boolean
     primary?: boolean
     className?: string
@@ -78,7 +78,7 @@ function PanelButton({ label, onPress, disabled, primary = false, singleLine = f
 }) {
     return (
         <button type="button" className={cx(primary ? panelStyles.draftButton : panelStyles.secondaryDraftButton, className)}
-            onClick={onPress} disabled={disabled} aria-label={label}>
+            onClick={onClick} disabled={disabled} aria-label={label}>
             <span className={cx(primary ? panelStyles.draftButtonText : panelStyles.secondaryDraftButtonText, singleLine && styles.oneLine)}>{children}</span>
         </button>
     )
@@ -103,7 +103,7 @@ function RoomAction({
     if (room.roomStatus === 'live' || room.roomStatus === 'completed') {
         const actionLabel = room.roomStatus === 'live' ? `Enter ${roomName}` : `View ${roomName}`
         return (
-            <PanelButton label={actionLabel} onPress={() => onOpen(room.id, room.draftType)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onOpen(room.id, room.draftType)} disabled={draftLoading}>
                 {room.roomStatus === 'live' ? 'Enter Room' : 'View Room'}
             </PanelButton>
         )
@@ -111,7 +111,7 @@ function RoomAction({
     if (!room.isJoined) {
         const actionLabel = `Join ${roomName}`
         return (
-            <PanelButton label={actionLabel} onPress={() => onJoin(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onJoin(room)} disabled={draftLoading}>
                 Join Room
             </PanelButton>
         )
@@ -131,7 +131,7 @@ function RoomAction({
               ? `Needs ${missing} ${missing === 1 ? 'Team' : 'Teams'}`
               : 'Start Room'
         return (
-            <PanelButton label={actionLabel} onPress={() => onStart(room)} disabled={draftLoading || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || !canStart) && styles.disabled)}>
+            <PanelButton label={actionLabel} onClick={() => onStart(room)} disabled={draftLoading || !canStart} primary={canStart} singleLine className={cx(styles.startButton, (draftLoading || !canStart) && styles.disabled)}>
                 {buttonText}
             </PanelButton>
         )
@@ -139,7 +139,7 @@ function RoomAction({
     if (!room.isCreator) {
         const actionLabel = `Leave ${roomName}`
         return (
-            <PanelButton label={actionLabel} onPress={() => onLeave(room)} disabled={draftLoading}>
+            <PanelButton label={actionLabel} onClick={() => onLeave(room)} disabled={draftLoading}>
                 Leave Room
             </PanelButton>
         )
@@ -180,7 +180,7 @@ function RoomCard({
                 onStart={onStart}
             />
             {deletable ? (
-                <PanelButton label={`Delete ${room.roomName}`} onPress={() => onDelete(room)} disabled={draftLoading}>
+                <PanelButton label={`Delete ${room.roomName}`} onClick={() => onDelete(room)} disabled={draftLoading}>
                     Delete
                 </PanelButton>
             ) : null}
@@ -215,10 +215,10 @@ function RoomCard({
 function MockRoomsEmptyState({ compact }: { compact: boolean }) {
     const title = 'No mock rooms yet.'
     const fullBody = 'Create an auction or rookie room for managers to join before starting a mock draft.'
-    const accessibilityLabel = `${title} ${fullBody}`
+    const ariaLabel = `${title} ${fullBody}`
 
     return (
-        <div className={compact ? styles.emptyStateCompact : styles.emptyState} role="status" aria-label={accessibilityLabel} aria-live="polite">
+        <div className={compact ? styles.emptyStateCompact : styles.emptyState} role="status" aria-label={ariaLabel} aria-live="polite">
             <span className={compact ? styles.emptyTitleCompact : styles.emptyTitle}>{title}</span>
         </div>
     )
@@ -290,7 +290,7 @@ export function MockRoomsPanel({
     const statuses: MockDraftRoomStatus[] = ['live', 'active', 'scheduled', 'completed']
 
     const createButton = (
-        <PanelButton label="Create mock draft room" onPress={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting} primary>
+        <PanelButton label="Create mock draft room" onClick={async () => { if (await onCreateRoom()) setCreating(false) }} disabled={roomSubmitting} primary>
             Create Room
         </PanelButton>
     )
@@ -329,7 +329,7 @@ export function MockRoomsPanel({
                     variant="outline"
                     size="sm"
                     disabled={roomSubmitting}
-                    onPress={() => { setInitialInput(input); setCreating(!creating) }}
+                    onClick={() => { setInitialInput(input); setCreating(!creating) }}
                 />
             </div>
             {creating ? <div className={cx(panelStyles.panelCard, compactComposer && panelStyles.panelCardCompact)}>
@@ -339,7 +339,7 @@ export function MockRoomsPanel({
                     onChangeText={onRoomNameChange}
                     placeholder="Room name"
                     placeholderTextColor={colors.inputPlaceholder}
-                    accessibilityLabel="Mock room name"
+                    aria-label="Mock room name"
                 />
                 <span className={panelStyles.nominationModeLabel}>Room type</span>
                 <DraftChips
@@ -357,7 +357,7 @@ export function MockRoomsPanel({
                     placeholder={`YYYY-MM-DD HH:mm (${leagueTimezoneLabel(timezone)})`}
                     placeholderTextColor={colors.inputPlaceholder}
                     autoCapitalize="none"
-                    accessibilityLabel="Mock room start time"
+                    aria-label="Mock room start time"
                 />
                 <span className={panelStyles.nominationModeLabel}>Timer</span>
                 <DraftTimerControl

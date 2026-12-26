@@ -25,7 +25,7 @@ const suite: ParitySuite<Module> = {
             <Card elevated="md" surface="muted" bordered={false}>{body}</Card>
             <Card elevated="lg" surface="subtle" padding={6} radius="sm">{body}</Card>
             <Card surface="screen" elevated="none" style={{ paddingInline: 24, marginInline: 8, gap: 4 }}>{body}{body}</Card>
-            <Card onPress={() => {}} accessibilityLabel="Open card">{body}</Card>
+            <Card onClick={() => {}} aria-label="Open card">{body}</Card>
             <Card elevated="none" style={{ borderColor: colors.primary, boxShadow: shadows.sm }}>{body}</Card>
         </View> },
         { name: 'section-bands', render: ({ SectionBand }) => <View style={{ gap: 8 }}>

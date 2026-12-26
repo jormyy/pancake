@@ -8,7 +8,7 @@ export function InjuryBadge({ status }: { status: string | null | undefined }) {
     if (!status || injuryTagKind(status)) return null
     const value = status.trim().toLowerCase()
     const label = value === 'ir' ? 'IR' : status
-    const accessibilityLabel = label === 'IR' ? 'Injured reserve' : status
+    const ariaLabel = label === 'IR' ? 'Injured reserve' : status
     const colorKey = label
-    return <Badge size="compact" label={label} accessibilityLabel={accessibilityLabel} color={INJURY_COLORS[colorKey] ?? colors.textMuted} variant="solid" />
+    return <Badge size="compact" label={label} aria-label={ariaLabel} color={INJURY_COLORS[colorKey] ?? colors.textMuted} variant="solid" />
 }

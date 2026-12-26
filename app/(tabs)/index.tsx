@@ -119,7 +119,7 @@ export default function HomeScreen() {
     return (
         <Page title="Matchup" width="full">
             <PageScrollView {...pullRefresh} onLayout={pageScroll.onLayout} onContentSizeChange={pageScroll.onContentSizeChange} ref={pageRef}
-                testID="matchup-page-scroll" className={styles.scroll} contentClassName={styles.content}>
+                data-testid="matchup-page-scroll" className={styles.scroll} contentClassName={styles.content}>
 
             {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
 

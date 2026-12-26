@@ -15,7 +15,7 @@ type Props = {
     editable?: boolean
     selectTextOnFocus?: boolean
     maxLength?: number
-    accessibilityLabel?: string
+    'aria-label'?: string
     autoFocus?: boolean
     /** react-native-web's onEndEditing, which fires on blur. */
     onEndEditing?: () => void
@@ -26,7 +26,7 @@ type Props = {
     /** A multiline field's rows, as react-native-web's numberOfLines set them. */
     numberOfLines?: number
     id?: string
-    testID?: string
+    'data-testid'?: string
     'aria-invalid'?: boolean
     className?: string
     style?: CSSProperties
@@ -47,7 +47,7 @@ function inputKind(keyboardType: KeyboardType | undefined) {
 /** react-native-web's bare TextInput: an unstyled input that callers size and color. */
 export const TextField = forwardRef<HTMLInputElement, Props>(function TextField({
     value, onChangeText, placeholder, placeholderTextColor, keyboardType, autoCapitalize = 'sentences', autoCorrect = true,
-    editable, selectTextOnFocus = false, maxLength, accessibilityLabel, autoFocus, onEndEditing, onSubmitEditing, multiline = false, numberOfLines, id, testID, 'aria-invalid': ariaInvalid, className, style,
+    editable, selectTextOnFocus = false, maxLength, 'aria-label': ariaLabel, autoFocus, onEndEditing, onSubmitEditing, multiline = false, numberOfLines, id, 'data-testid': testId, 'aria-invalid': ariaInvalid, className, style,
 }, ref) {
     const placeholderStyle = placeholderTextColor ? { '--placeholder-color': placeholderTextColor } as CSSProperties : undefined
     const Element = multiline ? 'textarea' : 'input'
@@ -69,10 +69,10 @@ export const TextField = forwardRef<HTMLInputElement, Props>(function TextField(
                 event.currentTarget.blur()
             } : undefined}
             placeholder={placeholder}
-            aria-label={accessibilityLabel}
+            aria-label={ariaLabel}
             aria-invalid={ariaInvalid}
             id={id}
-            data-testid={testID}
+            data-testid={testId}
             autoFocus={autoFocus}
             autoCapitalize={autoCapitalize}
             autoCorrect={autoCorrect ? 'on' : 'off'}

@@ -33,7 +33,7 @@ it('closes from the header button, the backdrop and Escape', () => {
 
 it('keeps a titleless phone menu named and dismissible without a header row', () => {
     const onClose = vi.fn()
-    render(<Sheet visible accessibilityLabel="Menu" onClose={onClose}>Profile</Sheet>)
+    render(<Sheet visible aria-label="Menu" onClose={onClose}>Profile</Sheet>)
     expect(screen.getByRole('dialog', { name: 'Menu' })).toBeTruthy()
     expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(1)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
@@ -42,7 +42,7 @@ it('keeps a titleless phone menu named and dismissible without a header row', ()
 
 it('shows a header with a close control on wide screens even without a title', () => {
     viewport.width = 1440
-    render(<Sheet visible accessibilityLabel="Menu" onClose={() => {}}>Profile</Sheet>)
+    render(<Sheet visible aria-label="Menu" onClose={() => {}}>Profile</Sheet>)
     expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(2)
     expect(document.querySelector('.panelCenter')).toBeTruthy()
 })

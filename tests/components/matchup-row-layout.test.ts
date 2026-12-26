@@ -44,7 +44,7 @@ it.each([
     expect(screen.root.findByType('Avatar' as React.ElementType).props.size).toBe(32)
     expect(screen.root.findByType('Avatar' as React.ElementType).props.uri).toBe(nbaId === '1629018' ? 'http://127.0.0.1:57121/functions/v1/api/players/headshot/1629018' : undefined)
     expect(texts(screen.root)).toContain(expected)
-    expect(screen.root.findByProps({ accessibilityLabel: `Open ${displayName} player profile` })).toBeTruthy()
+    expect(screen.root.findByProps({ 'aria-label': `Open ${displayName} player profile` })).toBeTruthy()
 })
 
 const rowPlayer = (playerId: string, nbaTeam: string, injuryStatus: string | null = null) => ({ rosterPlayerId: playerId, playerId, displayName: playerId, position: 'PG', eligiblePositions: ['PG'], nbaTeam, injuryStatus, nbaId: null })
@@ -80,7 +80,7 @@ it.each([
 ])('reserves two fixed lines for game and no-game players at compact=%s', async (compact, frame, size) => {
     const props = rowProps()
     await act(async () => { screen = create(React.createElement(MatchupRow, { ...props, compact, teamMatchups: new Map([['TOR', { opponent: 'OKC', isHome: false }]]) })) })
-    const bodies = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Open '))
+    const bodies = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props['aria-label']).startsWith('Open '))
     expect(bodies).toHaveLength(2)
     // playerBlock is the matchup row height, 56.
     expect(componentTokens.matchupRow.rowHeight).toBe(56)
@@ -93,7 +93,7 @@ it.each([
     expect(componentTokens.matchupRow.gameLineHeight).toBe(16)
     expect(textColumns.map(column => (column.children as ReactTestInstance[]).map(line => classes(line).includes('nameRowBesideAvatar') ? 'name' : classes(line).includes('detailRow') ? 'detail' : null)))
         .toEqual([['name', 'detail'], ['name', 'detail']])
-    const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
+    const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props['aria-label']).startsWith('Score breakdown'))
     expect(scores.every(node => classes(node).includes('scoreTarget'))).toBe(true)
 })
 
@@ -247,7 +247,7 @@ it('lays out compact rows with the shared compact tokens', async () => {
     const chipText = textHosts(chip).find(node => node.props.children === 'PG')
     expect(typeof chipText!.props.onClick).toBe('function')
     expect(chipText!.props.role).toBeUndefined()
-    const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props.accessibilityLabel).startsWith('Score breakdown'))
+    const scores = screen.root.findAllByType('MotionPressable' as React.ElementType).filter(node => String(node.props['aria-label']).startsWith('Score breakdown'))
     // A 44-wide, full-height target above its neighbors whose hit area reaches 12 toward the slot without moving the score.
     expect(scores.every(node => classes(node).includes('scoreTargetCompact'))).toBe(true)
     expect(classes(scores[0])).toContain('scoreTargetCompactLeft')

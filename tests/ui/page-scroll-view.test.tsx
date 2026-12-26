@@ -10,7 +10,7 @@ afterEach(cleanup)
 it('reports scrolls in react-native-web ScrollView shape and scrolls to an offset', () => {
     const onScroll = vi.fn()
     const ref = createRef<VirtualListRef>()
-    render(<PageScrollView ref={ref} testID="page" onScroll={onScroll}><p>Content</p></PageScrollView>)
+    render(<PageScrollView ref={ref} data-testid="page" onScroll={onScroll}><p>Content</p></PageScrollView>)
     const scroller = screen.getByTestId('page')
     ref.current!.scrollTo({ y: 240, animated: false })
     expect(scroller.scrollTop).toBe(240)
@@ -22,7 +22,7 @@ it('reports scrolls in react-native-web ScrollView shape and scrolls to an offse
 
 it('passes touches through for pull-to-refresh', () => {
     const onTouchStart = vi.fn()
-    render(<PageScrollView testID="page" onTouchStart={onTouchStart}><p>Content</p></PageScrollView>)
+    render(<PageScrollView data-testid="page" onTouchStart={onTouchStart}><p>Content</p></PageScrollView>)
     fireEvent.touchStart(screen.getByTestId('page'), { touches: [{ pageX: 1, pageY: 2 }] })
     expect(onTouchStart).toHaveBeenCalledOnce()
 })

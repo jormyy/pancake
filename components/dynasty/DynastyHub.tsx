@@ -81,10 +81,10 @@ function RankMovement({ value }: { value: number }) {
 
 function RankingRowImpl({
     player,
-    onPress,
+    onClick,
 }: {
     player: DynastyRankPlayer
-    onPress: (player: DynastyRankPlayer) => void
+    onClick: (player: DynastyRankPlayer) => void
 }) {
     const positions = playerPositions(player)
     const canOpen = player.playerId != null
@@ -99,7 +99,7 @@ function RankingRowImpl({
     return (
         <button
             type="button"
-            onClick={() => onPress(player)}
+            onClick={() => onClick(player)}
             disabled={!canOpen}
             className={styles.rankRow}
             aria-label={canOpen ? `Open ${player.displayName}` : player.displayName}
@@ -177,7 +177,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
     const renderRankingRow = useCallback(({ item }: { item: DynastyRankPlayer }) => (
         <RankingRow
             player={item}
-            onPress={handleOpenRankedPlayer}
+            onClick={handleOpenRankedPlayer}
         />
     ), [handleOpenRankedPlayer])
     const rankingListRef = useRef<VirtualListRef>(null)
@@ -252,7 +252,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                     { label: '3-Year Points', value: 'three-year' },
                                     { label: 'Rookies & Picks', value: 'rookies-picks' },
                                 ]}
-                                accessibilityLabel="Dynasty ranking views"
+                                aria-label="Dynasty ranking views"
                                 idBase="dynasty-ranking-view"
                                 scrollable
                             />
@@ -264,7 +264,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 placeholder="Search rankings"
                                 leftIcon="search"
                                 autoCorrect={false}
-                                accessibilityLabel="Search dynasty rankings"
+                                aria-label="Search dynasty rankings"
                                 containerStyle={SEARCH_FIELD}
                             />
                             {decisionMembers?.length ? (
@@ -287,7 +287,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                 <MaterialIcons name="error-outline" size={26} color={colors.danger} />
                                 <span className={styles.errorTitle}>Rankings could not load</span>
                                 <span className={styles.errorText}>{rankings.error.message}</span>
-                                <Button title="Retry" icon="refresh" accessibilityLabel="Retry rankings" onPress={() => void rankings.refresh()} />
+                                <Button title="Retry" icon="refresh" aria-label="Retry rankings" onClick={() => void rankings.refresh()} />
                             </div>
                         ) : (
                             <Card padding="none" elevated="none" style={RANKING_CARD}>
@@ -323,7 +323,7 @@ export function DynastyHub({ section }: { section: DynastySection }) {
                                     { label: 'All news', value: 'news' },
                                     { label: 'My players', value: 'my-news', badge: myNews.length },
                                 ]}
-                                accessibilityLabel="News feed"
+                                aria-label="News feed"
                                 idBase="dynasty-news-feed"
                                 scrollable
                             />

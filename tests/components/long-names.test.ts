@@ -74,12 +74,12 @@ it('keeps a standings team name on one line and its scores whole', async () => {
 it('keeps a player search name on one line beside a fixed Add button', async () => {
     const root = await render(React.createElement(PlayerSearchItem, {
         item: playerRow({ display_name: PLAYER }), currentMemberId: 'me', ownedMap: new Map(), waiverIds: new Set<string>(), isAdding: false,
-        animate: false, onAdd: vi.fn(), onPress: vi.fn(),
+        animate: false, onAdd: vi.fn(), onClick: vi.fn(),
     }))
     const name = findByTestId(root, 'player-name-line')
     expect(name.props.children).toBe(PLAYER)
     expect(isOneLine(name)).toBe(true)
-    const add = root.findAllByProps({ accessibilityLabel: `Claim ${PLAYER}` })[0]
+    const add = root.findAllByProps({ 'aria-label': `Claim ${PLAYER}` })[0]
     // PlayerSearchItem.module.css keeps the action column from shrinking.
     expect(String(hostParent(add)!.props.className).split(' ')).toContain('actionCol')
 })

@@ -52,9 +52,9 @@ export function TradeNeedsCard({
                     icon="swap-horiz"
                     size="lg"
                     fullWidth
-                    onPress={onPropose}
+                    onClick={onPropose}
                     disabled={proposeDisabled}
-                    accessibilityLabel="Propose trade"
+                    aria-label="Propose trade"
                 />
             </div>
         </div>

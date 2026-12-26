@@ -49,7 +49,7 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
         <div className={styles.card}>
             <div className={styles.row}>
                 <span className={styles.rowLabel}>Future Draft Years (1–10)</span>
-                <TextField className={styles.scoreInput} accessibilityLabel="Future Draft Years (1–10)" keyboardType="numeric"
+                <TextField className={styles.scoreInput} aria-label="Future Draft Years (1–10)" keyboardType="numeric"
                     value={value} editable={!disabled && baseline !== null && !saving}
                     onChangeText={text => { setValue(text); setSaved(false); setError(null) }} />
             </div>
@@ -57,8 +57,8 @@ function FuturePickYearsEditor({ leagueId, disabled }: { leagueId: string; disab
             {error ? <ErrorBanner message={error} onRetry={baseline === null ? () => setAttempt(attempt + 1) : save} /> : null}
             {baseline === null && !error ? <span className={styles.settingHint}>Loading future draft years…</span> : null}
             {saved ? <span className={styles.settingHint} aria-live="polite">Future draft years saved.</span> : null}
-            <Button title={saving ? 'Saving…' : 'Save future draft years'} onPress={save}
-                disabled={disabled || saving || baseline === null || value === String(baseline)} accessibilityLabel="Save future draft years" />
+            <Button title={saving ? 'Saving…' : 'Save future draft years'} onClick={save}
+                disabled={disabled || saving || baseline === null || value === String(baseline)} aria-label="Save future draft years" />
         </div>
     </>
 }

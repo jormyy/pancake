@@ -11,7 +11,7 @@ type ButtonSize = 'inline' | 'sm' | 'md' | 'lg'
 type Props = {
     title?: string
     children?: ReactNode
-    onPress?: () => void
+    onClick?: () => void
     variant?: ButtonVariant
     size?: ButtonSize
     icon?: IconName
@@ -21,8 +21,8 @@ type Props = {
     fullWidth?: boolean
     style?: CSSProperties
     labelStyle?: CSSProperties
-    accessibilityLabel?: string
-    accessibilityHint?: string
+    'aria-label'?: string
+    'aria-description'?: string
     accessibilityState?: { disabled?: boolean; busy?: boolean }
 }
 
@@ -37,7 +37,7 @@ const FOREGROUND: Record<ButtonVariant, string> = {
 export function Button({
     title,
     children,
-    onPress,
+    onClick,
     variant = 'primary',
     size = 'md',
     icon,
@@ -47,8 +47,8 @@ export function Button({
     fullWidth = false,
     style,
     labelStyle,
-    accessibilityLabel,
-    accessibilityHint,
+    'aria-label': ariaLabel,
+    'aria-description': ariaDescription,
     accessibilityState,
 }: Props) {
     const iconSize = controlSize.button[size].icon
@@ -72,10 +72,10 @@ export function Button({
     return (
         <button
             type="button"
-            onClick={onPress}
+            onClick={onClick}
             disabled={isDisabled}
-            aria-label={accessibilityLabel ?? title}
-            aria-description={accessibilityHint}
+            aria-label={ariaLabel ?? title}
+            aria-description={ariaDescription}
             aria-disabled={isDisabled || accessibilityState?.disabled === true}
             aria-busy={busy}
             className={cx(styles.button, inline ? styles.inlineTarget : surface, keepsSize && styles.keepSize, fullWidth && styles.fullWidth)}

@@ -37,7 +37,7 @@ export function useCommissionerSettingsController() {
     const authorize = (action: () => void | Promise<unknown>) => async () => {
         if (await settings.revalidateAuthority()) await action()
     }
-    const guardAction = (action: CommissionerAction): CommissionerAction => ({ ...action, onPress: authorize(action.onPress) })
+    const guardAction = (action: CommissionerAction): CommissionerAction => ({ ...action, onClick: authorize(action.onClick) })
 
     return {
         ...settings,

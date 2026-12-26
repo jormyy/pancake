@@ -21,8 +21,8 @@ it('returns to the remaining IR player after the first full-roster activation', 
     let r!: ReactTestRenderer
     await act(async () => { r = create(React.createElement(IRResolutionModal, props)) })
     const press = async (name: string) => {
-        const button = r.root.findByProps({ accessibilityLabel: name })
-        await act(async () => { await button.props.onPress() })
+        const button = r.root.findByProps({ 'aria-label': name })
+        await act(async () => { await button.props.onClick() })
     }
     try {
         await press('Activate IR A')
@@ -30,7 +30,7 @@ it('returns to the remaining IR player after the first full-roster activation', 
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop1, a)
         await act(async () => { r.update(React.createElement(IRResolutionModal, { ...props,
             ineligibleIR: [b], activeRoster: [{ ...a, is_on_ir: false }, drop2] })) })
-        expect(r.root.findAllByProps({ accessibilityLabel: 'Drop Drop Two' })).toHaveLength(0)
+        expect(r.root.findAllByProps({ 'aria-label': 'Drop Drop Two' })).toHaveLength(0)
         await press('Activate IR B')
         await press('Drop Drop Two')
         expect(onDropAndActivate).toHaveBeenLastCalledWith(drop2, b)

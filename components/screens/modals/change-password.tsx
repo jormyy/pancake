@@ -66,7 +66,7 @@ export default function ChangePasswordScreen() {
         <ModalScreen
             title="Change Password"
             onBack={() => back()}
-            actions={<Button title="Save" size="sm" onPress={handleSave} loading={saving} accessibilityLabel="Update password" />}
+            actions={<Button title="Save" size="sm" onClick={handleSave} loading={saving} aria-label="Update password" />}
         >
         <div className={styles.container}>
             <ScrollArea contentClassName={styles.content} contentStyle={{ paddingInline: padX }}>

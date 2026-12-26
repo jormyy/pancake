@@ -42,7 +42,7 @@ type AccessibilityState = { disabled?: boolean; selected?: boolean; checked?: bo
 
 type MotionPressableProps = {
     children: ReactNode
-    onPress?: (event: MouseEvent<HTMLButtonElement>) => void
+    onClick?: (event: MouseEvent<HTMLButtonElement>) => void
     onLongPress?: () => void
     /** react-native-web's default hold before a long press. */
     delayLongPress?: number
@@ -52,19 +52,19 @@ type MotionPressableProps = {
     className?: string
     accessibilityRole?: string
     role?: string
-    accessibilityLabel?: string
-    accessibilityHint?: string
+    'aria-label'?: string
+    'aria-description'?: string
     accessibilityState?: AccessibilityState
     'aria-checked'?: boolean | 'mixed'
     'aria-current'?: 'date' | 'page' | 'step' | boolean
-    testID?: string
+    'data-testid'?: string
     id?: string
 }
 
 /** A pressable surface: a native button that dims while pressed and when disabled, like the Pressable it replaces. */
 export function MotionPressable({
     children,
-    onPress,
+    onClick,
     onLongPress,
     delayLongPress = 500,
     disabled,
@@ -73,12 +73,12 @@ export function MotionPressable({
     className,
     accessibilityRole,
     role,
-    accessibilityLabel,
-    accessibilityHint,
+    'aria-label': ariaLabel,
+    'aria-description': ariaDescription,
     accessibilityState,
     'aria-checked': ariaChecked,
     'aria-current': ariaCurrent,
-    testID,
+    'data-testid': testId,
     id,
 }: MotionPressableProps) {
     const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -93,11 +93,11 @@ export function MotionPressable({
         <button
             type="button"
             id={id}
-            data-testid={testID}
+            data-testid={testId}
             role={elementRole && elementRole !== 'button' ? elementRole : undefined}
             disabled={disabled}
-            aria-label={accessibilityLabel}
-            aria-description={accessibilityHint}
+            aria-label={ariaLabel}
+            aria-description={ariaDescription}
             aria-disabled={accessibilityState?.disabled ?? disabled}
             aria-selected={accessibilityState?.selected}
             aria-checked={ariaChecked ?? accessibilityState?.checked}
@@ -120,7 +120,7 @@ export function MotionPressable({
                     longPressed.current = false
                     return
                 }
-                onPress?.(event)
+                onClick?.(event)
             }}
         >
             {children}

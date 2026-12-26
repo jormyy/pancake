@@ -47,15 +47,15 @@ export function RosterTrimBanner({
                                 positions={player.players.eligible_positions?.length ? player.players.eligible_positions : player.players.position ? [player.players.position] : []}
                                 birthdate={player.players.birthdate} yearsExp={player.players.years_exp} careerGames={player.players.career_regular_season_games} injuryStatus={player.players.injury_status} />
                             <div className={styles.actions}>
-                                {rosterLocation(player) !== 'active' && onActivate ? <Button title="Activate" size="sm" onPress={() => onActivate(player)} disabled={busy || dropDisabled} accessibilityLabel={`Activate ${player.players.display_name}`} /> : null}
+                                {rosterLocation(player) !== 'active' && onActivate ? <Button title="Activate" size="sm" onClick={() => onActivate(player)} disabled={busy || dropDisabled} aria-label={`Activate ${player.players.display_name}`} /> : null}
                                 {irAvailable && rosterLocation(player) !== 'ir' && isIREligible(player.players.injury_status) ? (
                                     <Button
                                         title="IR"
                                         size="sm"
                                         variant="outline"
-                                        onPress={() => onMoveToIR(player)}
+                                        onClick={() => onMoveToIR(player)}
                                         disabled={busy}
-                                        accessibilityLabel={`Move ${player.players.display_name} to IR`}
+                                        aria-label={`Move ${player.players.display_name} to IR`}
                                     />
                                 ) : null}
 
@@ -63,9 +63,9 @@ export function RosterTrimBanner({
                                     title="Drop"
                                     size="sm"
                                     variant="outline"
-                                    onPress={() => onDrop(player)}
+                                    onClick={() => onDrop(player)}
                                     disabled={busy || dropDisabled}
-                                    accessibilityLabel={`Drop ${player.players.display_name}`}
+                                    aria-label={`Drop ${player.players.display_name}`}
                                 />
                             </div>
                         </div>

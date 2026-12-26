@@ -16,7 +16,7 @@ export default class TimelineRoute extends Component<object, { failed: boolean }
     render() {
         if (this.state.failed) return <TimelineFrame><div className={styles.failed}>
             <span className={styles.message} role="alert">The season timeline could not load.</span>
-            <Button title="Retry timeline" onPress={() => this.setState({ failed: false })} />
+            <Button title="Retry timeline" onClick={() => this.setState({ failed: false })} />
         </div></TimelineFrame>
         return <TimelineFrame><TimelineScreen /></TimelineFrame>
     }

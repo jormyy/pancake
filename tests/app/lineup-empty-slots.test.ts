@@ -103,7 +103,7 @@ const pinPlayer = (id: string, pin: LineupPlayer['lineupPin'] = null): LineupPla
     nbaTeam: 'LAL', nbaId: null, injuryStatus: null, lineupPin: pin,
 })
 const pinButton = (label: string) => findByLabel(screen.root, label)
-const tapPin = (label: string) => act(async () => pinButton(label).props.onPress({ stopPropagation: vi.fn() }))
+const tapPin = (label: string) => act(async () => pinButton(label).props.onClick({ stopPropagation: vi.fn() }))
 
 it('shows Start, Auto and Bench for occupied active rows only', async () => {
     mocks.lineup = { starters: [{ slotType: 'PG', player: pinPlayer('Starter', 'start') }, { slotType: 'SG', player: null }],
@@ -179,7 +179,7 @@ it.each(['starter', 'bench'] as const)('replaces the pin control with the lock o
     mocks.startedTeams = new Set(['LAL'])
     await mount()
     expect(findAllByLabel(screen.root, 'Pin Locked to start')).toHaveLength(0)
-    expect(screen.root.findAll(node => typeof node.props.accessibilityLabel === 'string' && node.props.accessibilityLabel.startsWith('Lineup pin for Locked'))).toHaveLength(0)
+    expect(screen.root.findAll(node => typeof node.props['aria-label'] === 'string' && node.props['aria-label'].startsWith('Lineup pin for Locked'))).toHaveLength(0)
     expect(textHosts(screen.root).some(node => node.props.children === 'LOCK')).toBe(true)
     expect(mocks.setPin).not.toHaveBeenCalled()
 })
@@ -208,7 +208,7 @@ it('saves the selected date pin, optimizes it, then reloads without selecting th
     mocks.setPin.mockImplementationOnce(() => new Promise<void>(resolve => { finishPin = resolve }))
     mocks.optimizeDate.mockImplementationOnce(() => new Promise<void>(resolve => { finishOptimize = resolve }))
     const stopPropagation = vi.fn()
-    await act(async () => pinButton('Pin Player to start').props.onPress({ stopPropagation }))
+    await act(async () => pinButton('Pin Player to start').props.onClick({ stopPropagation }))
     expect(stopPropagation).toHaveBeenCalledOnce()
     expect(a11yState(pinButton('Pin Player to start')).checked).toBe(true)
     expect(a11yState(pinButton('Pin Player to bench')).checked).toBe(false)
@@ -251,7 +251,7 @@ it('suppresses dirty refetches between the pin and optimization then reconciles 
     const reads = mocks.readView.mock.calls.length
     let finishPin!: () => void
     mocks.setPin.mockImplementationOnce(() => new Promise<void>(resolve => { finishPin = resolve }))
-    await act(async () => pinButton('Pin Player to start').props.onPress({ stopPropagation: vi.fn() }))
+    await act(async () => pinButton('Pin Player to start').props.onClick({ stopPropagation: vi.fn() }))
     expect(a11yState(pinButton('Pin Player to start')).checked).toBe(true)
     await act(async () => publishViewChange('league-a', {}))
     expect(mocks.readView).toHaveBeenCalledTimes(reads)
@@ -374,7 +374,7 @@ it('shows each configured bench place on an entirely empty team', async () => {
 it('keeps occupied bench rows and every remaining place', async () => {
     mocks.lineup.bench = [{ playerId: 'player', rosterPlayerId: 'roster-player', displayName: 'Bench Player', position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null }]
     await mount()
-    expect(screen.root.findAll((node) => node.props.accessibilityLabel === 'Bench Bench Player')).toHaveLength(1)
+    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(1)
     expect(emptyRows()).toHaveLength(2)
 })
 
@@ -502,13 +502,13 @@ it('omits a bench section when the league has no bench places', async () => {
     mocks.lineup.benchSlots = 0
     await mount()
     expect(emptyRows()).toHaveLength(0)
-    expect(screen.root.findAll((node) => node.props.accessibilityLabel === 'Bench')).toHaveLength(0)
+    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Bench')).toHaveLength(0)
 })
 
 it('omits starters when the league has no starter places', async () => {
     mocks.lineup.starters = []
     await mount()
-    expect(screen.root.findAll((node) => node.props.accessibilityLabel === 'Starters')).toHaveLength(0)
+    expect(screen.root.findAll((node) => node.props['aria-label'] === 'Starters')).toHaveLength(0)
 })
 
 
@@ -516,10 +516,10 @@ it('removes a player after a compact deletion hint and stops the old league obse
     mocks.lineup.bench = [{ playerId: 'player', rosterPlayerId: 'roster-player', displayName: 'Bench Player',
         position: 'PG', eligiblePositions: ['PG'], nbaTeam: null, nbaId: null, injuryStatus: null }]
     await mount()
-    expect(screen.root.findAll(node => node.props.accessibilityLabel === 'Bench Bench Player')).toHaveLength(1)
+    expect(screen.root.findAll(node => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(1)
     mocks.lineup = { starters: [], bench: [], benchSlots: 3 }
     await act(async () => { publishViewChange('league-a', { topic: 'lineup', scopes: [{ season_id: 'season-league-a', member_id: 'member-a', date: '2026-10-11' }] }); await vi.advanceTimersByTimeAsync(200) })
-    expect(screen.root.findAll(node => node.props.accessibilityLabel === 'Bench Bench Player')).toHaveLength(0)
+    expect(screen.root.findAll(node => node.props['aria-label'] === 'Bench Bench Player')).toHaveLength(0)
     expect(mocks.readView).toHaveBeenLastCalledWith(expect.objectContaining({ screen: 'lineup', leagueId: 'league-a', memberId: 'member-a' }))
     mocks.context.current = { id: 'member-b' }
     mocks.context.currentLeague = { id: 'league-b' }

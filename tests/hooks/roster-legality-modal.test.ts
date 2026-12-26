@@ -28,7 +28,7 @@ const Probe = ({ limits }: { limits: RosterLimits | null }) => {
     return React.createElement(IRResolutionModal, latest.modalProps)
 }
 
-const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props.accessibilityLabel)
+const labels = () => screen.root.findAllByType('Button' as React.ElementType).map(node => node.props['aria-label'])
 
 beforeEach(async () => {
     vi.resetAllMocks()
@@ -51,7 +51,7 @@ it('drops once and closes the sheet when limits are unknown', async () => {
     await act(async () => { await latest.check() })
     await act(async () => screen.update(React.createElement(Probe, { limits: null })))
     state.roster.mockResolvedValue([])
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Drop Healthy' })[0].props.onPress())
+    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Drop Healthy' })[0].props.onClick())
     expect(state.drop).toHaveBeenCalledExactlyOnceWith('healthy')
     expect(latest.modalProps.visible).toBe(false)
     expect(state.changed).toHaveBeenCalledOnce()
@@ -71,7 +71,7 @@ it('alerts and closes when Activate is pressed after limits load from an unknown
     expect(labels()).toContain('Drop Healthy')
     await act(async () => screen.update(React.createElement(Probe, { limits: { rosterSize: 20, irSlots: 2, taxiSlots: 2 } })))
     expect(labels()).toContain('Activate Healthy')
-    await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Activate Healthy' })[0].props.onPress())
+    await act(async () => screen.root.findAllByProps({ 'aria-label': 'Activate Healthy' })[0].props.onClick())
     expect(state.activate).not.toHaveBeenCalled()
     expect(state.alert).toHaveBeenCalledWith('Roster settings changed', expect.any(String))
     expect(latest.modalProps.visible).toBe(false)

@@ -63,16 +63,16 @@ export function OfflineMutationNotice() {
                         size="sm"
                         variant="outline"
                         title="Retry"
-                        accessibilityLabel="Retry saved action"
-                        onPress={() => runAction(() => retry(failed.id))}
+                        aria-label="Retry saved action"
+                        onClick={() => runAction(() => retry(failed.id))}
                     />
                 ) : null}
                 <Button
                     size="sm"
                     variant={failed.permanent ? 'danger' : 'secondary'}
                     title="Discard"
-                    accessibilityLabel="Discard saved action"
-                    onPress={() => runAction(() => discard(failed.id))}
+                    aria-label="Discard saved action"
+                    onClick={() => runAction(() => discard(failed.id))}
                 />
             </div>
         </div>

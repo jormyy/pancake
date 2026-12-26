@@ -43,7 +43,7 @@ type Props<T> = {
     contentClassName?: string
     style?: CSSProperties
     contentContainerStyle?: CSSProperties
-    testID?: string
+    'data-testid'?: string
 }
 
 function renderSlot(slot: Slot) {
@@ -76,7 +76,7 @@ function VirtualListInner<T>({
     data, renderItem, keyExtractor, ItemSeparatorComponent, ListHeaderComponent, ListFooterComponent, ListEmptyComponent, numColumns = 1, fullSpan,
     onEndReached, onEndReachedThreshold = 0.5, onScroll, onLayout, onContentSizeChange,
     onTouchStart, onTouchMove, onTouchEnd, onTouchCancel,
-    className, contentClassName, style, contentContainerStyle, testID,
+    className, contentClassName, style, contentContainerStyle, 'data-testid': testId,
 }: Props<T>, ref: React.ForwardedRef<VirtualListRef>) {
     const scroller = useRef<HTMLDivElement>(null)
     const content = useRef<HTMLDivElement>(null)
@@ -146,7 +146,7 @@ function VirtualListInner<T>({
             </Fragment>
         ))
     return (
-        <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testID}
+        <div ref={scroller} className={cx(styles.scroller, className)} style={style} onScroll={handleScroll} data-testid={testId}
             onTouchStart={onTouchStart} onTouchMove={onTouchMove} onTouchEnd={onTouchEnd} onTouchCancel={onTouchCancel}>
             <div ref={content} className={cx(styles.content, contentClassName)} style={contentContainerStyle}>
                 {renderSlot(ListHeaderComponent)}

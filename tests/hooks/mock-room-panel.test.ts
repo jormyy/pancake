@@ -82,15 +82,15 @@ it('retains failed creation input and releases the completed composer', async ()
     const initial = { ...props([]), onCreateRoom }
     try {
         await act(async () => { renderer = create(React.createElement(MockRoomsPanel, initial)) })
-        await act(async () => renderer!.root.findByProps({ title: 'New mock room' }).props.onPress())
+        await act(async () => renderer!.root.findByProps({ title: 'New mock room' }).props.onClick())
         expect(isPwaUpdateHeld()).toBe(false)
         await act(async () => renderer!.update(React.createElement(MockRoomsPanel, { ...initial, roomName: '  exact room  ' })))
         expect(isPwaUpdateHeld()).toBe(true)
         await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
-        expect(renderer!.root.findByProps({ accessibilityLabel: 'Mock room name' }).props.value).toBe('  exact room  ')
+        expect(renderer!.root.findByProps({ 'aria-label': 'Mock room name' }).props.value).toBe('  exact room  ')
         expect(isPwaUpdateHeld()).toBe(true)
         await act(async () => press(findByLabel(renderer!.root, 'Create mock draft room')))
-        expect(renderer!.root.findAllByProps({ accessibilityLabel: 'Mock room name' })).toHaveLength(0)
+        expect(renderer!.root.findAllByProps({ 'aria-label': 'Mock room name' })).toHaveLength(0)
         expect(isPwaUpdateHeld()).toBe(false)
     } finally {
         await act(async () => renderer?.unmount())

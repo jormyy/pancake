@@ -6,7 +6,7 @@ import {
 } from '@/lib/commissioner-settings-policy'
 import type { LeagueStatus } from '@/types/database'
 
-const action = (id: CommissionerAction['id']): CommissionerAction => ({ id, label: id, onPress: vi.fn() })
+const action = (id: CommissionerAction['id']): CommissionerAction => ({ id, label: id, onClick: vi.fn() })
 const groups = {
     playoffActions: [action('generate-playoffs')],
     annualCycleActions: [action('advance-season')],

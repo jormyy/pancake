@@ -34,7 +34,7 @@ it('keeps bid controls mounted while the first live connection arrives', async (
     await act(async () => { screen = create(tree()) })
     const input = screen.root.findByType(TextField)
     const first = screen.toJSON()
-    expect(input.props.accessibilityLabel).toBe('Bid amount')
+    expect(input.props['aria-label']).toBe('Bid amount')
     expect(input.props.editable).toBe(false)
     const button = findByLabel(screen.root, 'Bid $2')
     expect(button.props.disabled).toBe(true)

@@ -61,9 +61,9 @@ it('lists invalid reserve players with Activate and Drop even without active ove
         players: [], excess: 0, irAvailable: false, busyId: null, onDrop: vi.fn(), onMoveToIR: vi.fn(), onActivate,
         problems: [{ kind: 'taxi', player: taxi, message: 'taxi no longer qualifies for taxi.' }],
     })) })
-    const activate = renderer.root.findByProps({ accessibilityLabel: 'Activate taxi' })
-    expect(renderer.root.findAllByProps({ accessibilityLabel: 'Drop taxi' }).length).toBeGreaterThan(0)
-    await act(async () => activate.props.onPress())
+    const activate = renderer.root.findByProps({ 'aria-label': 'Activate taxi' })
+    expect(renderer.root.findAllByProps({ 'aria-label': 'Drop taxi' }).length).toBeGreaterThan(0)
+    await act(async () => activate.props.onClick())
     expect(onActivate).toHaveBeenCalledWith(taxi)
     await act(async () => renderer.unmount())
 })

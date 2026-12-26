@@ -50,7 +50,7 @@ describe('auth form submission', () => {
         await act(async () => { screen = create(React.createElement(Screen)) })
         for (const [label, value] of Object.entries(values)) await fill(label, value)
         let first!: Promise<void>
-        await act(async () => { first = submit(); void button().props.onPress() })
+        await act(async () => { first = submit(); void button().props.onClick() })
         expect(button().props.loading).toBe(true)
         expect(isPwaUpdateHeld()).toBe(true)
         await act(async () => { void submit() })

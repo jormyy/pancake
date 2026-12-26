@@ -14,7 +14,7 @@ vi.mock('@/components/ui/Button', () => ({ Button: 'Button' }))
 let renderer: ReactTestRenderer | undefined
 const modal = () => renderer!.root.findAllByType('Modal' as React.ElementType)[0]
 const press = (title: string) => renderer!.root.findAllByType('Button' as React.ElementType)
-    .find(button => button.props.title === title)!.props.onPress()
+    .find(button => button.props.title === title)!.props.onClick()
 const firstText = () => renderer!.root.findAllByType('span' as React.ElementType)[0].props.children
 const mount = async () => { await act(async () => { renderer = create(jsx(FeedbackProvider, { children: null })) }) }
 const request = async (title = 'First') => {

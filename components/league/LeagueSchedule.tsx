@@ -75,7 +75,7 @@ export function LeagueSchedule({ rows, onOpenMatchup }: { rows: LeagueScheduleRo
                     return (
                         <div key={row.weekNumber} ref={row.isCurrent ? currentRow : undefined} role="listitem" aria-label={label}
                             className={cx(styles.row, row.isCurrent && tableStyles.rowMe)}>
-                            {row.matchupId && onOpenMatchup ? <MotionPressable accessibilityLabel={`Open ${label}`} className={styles.action} onPress={() => onOpenMatchup(row.matchupId!)}>{content}</MotionPressable> : content}
+                            {row.matchupId && onOpenMatchup ? <MotionPressable aria-label={`Open ${label}`} className={styles.action} onClick={() => onOpenMatchup(row.matchupId!)}>{content}</MotionPressable> : content}
                         </div>
                     )
                 })}

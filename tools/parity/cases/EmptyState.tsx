@@ -11,8 +11,8 @@ const suite: ParitySuite<Module> = {
         { name: 'framed', render: ({ EmptyState }) => <EmptyState framed fullScreen={false} message="Nothing to show" description="Framed but not full screen." /> },
         { name: 'inline-action', render: ({ EmptyState }) => <EmptyState fullScreen={false} message="No saved players" description="Save players from their profile to see them here." actionLabel="Browse players" onAction={() => {}} /> },
         { name: 'reserved-copy', render: ({ EmptyState }) => <EmptyState icon="hourglass-empty" message="Loading" description="Short" reserveCopy={{ message: 'A much longer reserved title that wraps', description: 'A longer reserved description that takes more than one line to show.' }} /> },
-        { name: 'status-loaded', render: ({ StatusEmptyState }) => <StatusEmptyState message="No activity" description="League activity shows here." accessibilityLabel="Activity status" /> },
-        { name: 'status-loading', render: ({ StatusEmptyState }) => <StatusEmptyState loading message="No activity" description="League activity shows here." accessibilityLabel="Activity status" /> },
+        { name: 'status-loaded', render: ({ StatusEmptyState }) => <StatusEmptyState message="No activity" description="League activity shows here." aria-label="Activity status" /> },
+        { name: 'status-loading', render: ({ StatusEmptyState }) => <StatusEmptyState loading message="No activity" description="League activity shows here." aria-label="Activity status" /> },
     ],
 }
 

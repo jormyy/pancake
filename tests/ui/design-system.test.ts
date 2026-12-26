@@ -53,7 +53,7 @@ it('keeps action bands and sortable headers at the minimum target size', async (
 })
 
 it('retains badge labels and allows enlarged text to increase its height', async () => {
-    await render(React.createElement(Badge, { label: 'DTD', accessibilityLabel: 'Day-To-Day', inline: true }))
+    await render(React.createElement(Badge, { label: 'DTD', 'aria-label': 'Day-To-Day', inline: true }))
     const badge = screen.root.findByType('div' as React.ElementType)
     expect(badge.props['aria-label']).toBe('Day-To-Day')
     expect(badge.props.className).toContain('inline')

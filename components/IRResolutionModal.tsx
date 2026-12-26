@@ -77,14 +77,14 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
     }
     function fixes(player: RosterPlayer, reserved: boolean) {
         return <>
-            {reserved && rosterSize != null ? <Button title="Activate" size="sm" onPress={() => activate(player)} disabled={loadingId !== null} accessibilityLabel={`Activate ${player.players.display_name}`} /> : null}
+            {reserved && rosterSize != null ? <Button title="Activate" size="sm" onClick={() => activate(player)} disabled={loadingId !== null} aria-label={`Activate ${player.players.display_name}`} /> : null}
             {reserved && rosterLocation(player) === 'ir' && !isIREligible(player.players.injury_status) && canSwapWithInjured ? injuredCandidates.map(injured => <Button key={injured.id}
                 title={`Swap with ${injured.players.display_name}`} size="sm" variant="outline"
-                onPress={() => run(player, () => onSwapWithInjured!(player, injured))} disabled={loadingId !== null}
+                onClick={() => run(player, () => onSwapWithInjured!(player, injured))} disabled={loadingId !== null}
                 loading={loadingId === player.id}
-                accessibilityLabel={`Swap ${player.players.display_name} with ${injured.players.display_name}`} />) : null}
-            {allowIR && irAvailable && rosterLocation(player) !== 'ir' && isIREligible(player.players.injury_status) && onMoveToIR ? <Button title="Move to IR" size="sm" variant="outline" onPress={() => run(player, () => onMoveToIR(player))} disabled={loadingId !== null} accessibilityLabel={`Move ${player.players.display_name} to IR`} /> : null}
-            {onDrop ? <Button title="Drop" size="sm" variant="outline" onPress={() => run(player, () => onDrop(player))} disabled={loadingId !== null} accessibilityLabel={`Drop ${player.players.display_name}`} /> : null}
+                aria-label={`Swap ${player.players.display_name} with ${injured.players.display_name}`} />) : null}
+            {allowIR && irAvailable && rosterLocation(player) !== 'ir' && isIREligible(player.players.injury_status) && onMoveToIR ? <Button title="Move to IR" size="sm" variant="outline" onClick={() => run(player, () => onMoveToIR(player))} disabled={loadingId !== null} aria-label={`Move ${player.players.display_name} to IR`} /> : null}
+            {onDrop ? <Button title="Drop" size="sm" variant="outline" onClick={() => run(player, () => onDrop(player))} disabled={loadingId !== null} aria-label={`Drop ${player.players.display_name}`} /> : null}
         </>
     }
     const sheetTitle = activatingPlayer
@@ -95,10 +95,10 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
             {activatingCanSwap ? <>
                 <span className={styles.sub}>Swap <span className={styles.playerName}>{activatingPlayer.players.display_name}</span> with an injured player, or drop a player to make room.</span>
                 <SectionBand label="Swap with an injured player" tone="starters" />
-                <div className={sheetList.list}>{injuredCandidates.map(injured => <PlayerLine key={`swap-${injured.id}`} player={injured} action={<Button title="Swap to IR" size="sm" variant="outline" onPress={() => run(injured, () => onSwapWithInjured!(activatingPlayer, injured))} disabled={loadingId !== null} loading={loadingId === injured.id} accessibilityLabel={`Swap ${activatingPlayer.players.display_name} with ${injured.players.display_name}`} />} />)}</div>
+                <div className={sheetList.list}>{injuredCandidates.map(injured => <PlayerLine key={`swap-${injured.id}`} player={injured} action={<Button title="Swap to IR" size="sm" variant="outline" onClick={() => run(injured, () => onSwapWithInjured!(activatingPlayer, injured))} disabled={loadingId !== null} loading={loadingId === injured.id} aria-label={`Swap ${activatingPlayer.players.display_name} with ${injured.players.display_name}`} />} />)}</div>
                 <SectionBand label="Or drop a player" style={SECTION_GAP} />
             </> : <span className={styles.sub}>Drop a player to activate <span className={styles.playerName}>{activatingPlayer.players.display_name}</span> from {rosterLocation(activatingPlayer) === 'taxi' ? 'taxi' : 'IR'}.</span>}
-            <div className={sheetList.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onPress={() => run(player, () => onDropAndActivate(player, activatingPlayer))} disabled={loadingId !== null} loading={loadingId === player.id} accessibilityLabel={`Drop ${player.players.display_name}`} />} />)}</div>
+            <div className={sheetList.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={<Button title="Drop" size="sm" variant="outline" onClick={() => run(player, () => onDropAndActivate(player, activatingPlayer))} disabled={loadingId !== null} loading={loadingId === player.id} aria-label={`Drop ${player.players.display_name}`} />} />)}</div>
         </> : <>
             <span className={styles.sub}>Fix your roster before continuing{pendingPlayerName ? ` with ${pendingPlayerName}` : ''}.</span>
             {serverMessage ? <span className={styles.sub}>{serverMessage}</span> : null}
@@ -107,7 +107,7 @@ export function IRResolutionModal({ visible, ineligibleIR, activeRoster, rosterS
                 <span className={styles.sub}>Active roster is {excess} over the limit.</span>
                 <div className={sheetList.list}>{activeOptions.map(player => <PlayerLine key={player.id} player={player} action={fixes(player, false)} />)}</div>
             </> : null}
-            {serverMessage && onRefresh ? <Button title="Refresh roster" variant="outline" onPress={onRefresh} /> : null}
+            {serverMessage && onRefresh ? <Button title="Refresh roster" variant="outline" onClick={onRefresh} /> : null}
         </>}
     </Sheet>
 }

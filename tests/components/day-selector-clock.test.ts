@@ -20,7 +20,7 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: () => {
 
 let screen: ReactTestRenderer
 const cell = (label: string) => screen.root.findAllByType('Cell' as React.ElementType)
-    .find(node => node.props.accessibilityLabel.includes(label))!
+    .find(node => node.props['aria-label'].includes(label))!
 // Today shows the dot (DaySelector.module.css .dot); a past day with games shows the dash.
 const indicator = (label: string, kind: 'dot' | 'dash') => cell(label).findAllByType('div' as React.ElementType)
     .some(node => String(node.props.className).split(' ').includes(kind))

@@ -52,7 +52,7 @@ describe('timeline screen', () => {
         await act(async () => { renderer = create(React.createElement(TeamTimelineScreen, { leagueId: 'league', memberId: 'a', entityId: 'older' })) })
         expect(content(renderer)).toContain('No matching activity on this page.')
         const button = renderer.root.findAllByType('Button' as React.ElementType).find(node => node.props.title === 'Load older activity')!
-        await act(async () => { button.props.onPress() })
+        await act(async () => { button.props.onClick() })
         expect(mocks.state.loadMore).toHaveBeenCalledOnce()
         await act(async () => { renderer.unmount() })
     })

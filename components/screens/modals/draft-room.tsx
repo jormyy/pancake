@@ -73,7 +73,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                         <span className={styles.draftEndedSub}>{loadError}</span>
                         <MotionPressable
                             className={styles.nominateButton}
-                            onPress={refresh}
+                            onClick={refresh}
                         >
                             <span className={styles.nominateButtonText}>Try Again</span>
                         </MotionPressable>
@@ -111,7 +111,7 @@ export default function DraftRoomScreen({ resolvedDraftId }: { resolvedDraftId?:
                         </span>
                         <MotionPressable
                             className={styles.nominateButton}
-                            onPress={() => navigateBackToDraftList()}
+                            onClick={() => navigateBackToDraftList()}
                         >
                             <span className={styles.nominateButtonText}>Back to League</span>
                         </MotionPressable>

@@ -123,12 +123,12 @@ export function WebPushSettings({ onStatusChange }: { onStatusChange?: (status: 
                 </span>
             </div>
             {canEnable ? (
-                <Button title={error ? 'Retry' : 'Turn on'} size="sm" icon="notifications-active" loading={busy} onPress={handleEnable} />
+                <Button title={error ? 'Retry' : 'Turn on'} size="sm" icon="notifications-active" loading={busy} onClick={handleEnable} />
             ) : null}
             {status === 'on' ? (
                 <div className={styles.actions}>
-                    <Button title="Test" size="sm" variant="outline" disabled={busy} onPress={handleTest} />
-                    <Button title="Turn off" size="sm" variant="ghost" disabled={busy} onPress={handleDisable} />
+                    <Button title="Test" size="sm" variant="outline" disabled={busy} onClick={handleTest} />
+                    <Button title="Turn off" size="sm" variant="ghost" disabled={busy} onClick={handleDisable} />
                 </div>
             ) : null}
         </div>

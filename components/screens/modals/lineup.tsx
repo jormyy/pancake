@@ -57,7 +57,7 @@ type LineupRowProps = {
     liveTeams: Set<string>
     startedTeams: Set<string>
     teamMatchups: Map<string, { opponent: string; isHome: boolean }>
-    onPress: () => void
+    onClick: () => void
     disabled: boolean
     readOnly: boolean
     targetState: LineupMoveTargetState
@@ -75,7 +75,7 @@ const StarterRow = memo(function StarterRow({
     liveTeams,
     startedTeams,
     teamMatchups,
-    onPress,
+    onClick,
     disabled,
     readOnly,
     targetState,
@@ -103,11 +103,11 @@ const StarterRow = memo(function StarterRow({
             targetState === 'invalid' && styles.invalidTargetRow,
         )}><AssetSelectionRow locks={locks} component={MotionPressable}
             className={styles.slotRow}
-            onPress={onPress}
+            onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
             label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
-            accessibilityHint={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
+            aria-description={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
             accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
         >
             <span className={cx(styles.slotLabel, styles.oneLine)}>{slot.slotType}</span>
@@ -135,7 +135,7 @@ const BenchRow = memo(function BenchRow({
     liveTeams,
     startedTeams,
     teamMatchups,
-    onPress,
+    onClick,
     disabled,
     readOnly,
     targetState,
@@ -166,11 +166,11 @@ const BenchRow = memo(function BenchRow({
             targetState === 'invalid' && styles.invalidTargetRow,
         )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={MotionPressable}
             className={styles.benchRow}
-            onPress={onPress}
+            onClick={onClick}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
             label={`Bench ${player.displayName}`}
-            accessibilityHint={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
+            aria-description={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
             accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
         >
 <PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
@@ -590,8 +590,8 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                     {lineupError ? (
                         <MotionPressable
                             className={styles.retryButton}
-                            onPress={() => { if (!snapshotScope) void refreshLeague(); else void load() }}
-                            accessibilityLabel="Retry lineup load"
+                            onClick={() => { if (!snapshotScope) void refreshLeague(); else void load() }}
+                            aria-label="Retry lineup load"
                         >
                             <span className={styles.retryButtonText}>Try again</span>
                         </MotionPressable>
@@ -636,8 +636,8 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                     <span className={styles.errorBannerText}>{lineupError}</span>
                     <MotionPressable
                         className={styles.errorRetryButton}
-                        onPress={() => { void load(selectedDate) }}
-                        accessibilityLabel="Retry selected lineup day"
+                        onClick={() => { void load(selectedDate) }}
+                        aria-label="Retry selected lineup day"
                     >
                         <span className={styles.errorRetryButtonText}>Retry</span>
                     </MotionPressable>
@@ -667,7 +667,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             liveTeams={liveTeams}
                             startedTeams={startedTeams}
                             teamMatchups={displayedMatchups}
-                            onPress={() => handleTap({ kind: 'starter', index: i })}
+                            onClick={() => handleTap({ kind: 'starter', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
                             pin={slot.player ? pinFor(slot.player) : null}
@@ -695,7 +695,7 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             liveTeams={liveTeams}
                             startedTeams={startedTeams}
                             teamMatchups={displayedMatchups}
-                            onPress={() => handleTap({ kind: 'bench', index: i })}
+                            onClick={() => handleTap({ kind: 'bench', index: i })}
                             disabled={readOnly || saving || pinSaving || lineupRefreshing || lineupLoading}
                             pinDisabled={pinDisabled}
                             pin={pinFor(player)}
@@ -713,11 +713,11 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                             <MotionPressable
                                 key={`empty-${i}`}
                                 className={cx(styles.benchRow, index > 0 && styles.divider, state === 'valid' && styles.validTargetRow)}
-                                onPress={() => handleTap({ kind: 'bench', index })}
+                                onClick={() => handleTap({ kind: 'bench', index })}
                                 disabled={disabled}
                                 disabledOpacity={readOnly ? 1 : undefined}
-                                accessibilityLabel="Empty bench slot"
-                                accessibilityHint={state === 'valid' ? 'Move the selected player to the bench' : undefined}
+                                aria-label="Empty bench slot"
+                                aria-description={state === 'valid' ? 'Move the selected player to the bench' : undefined}
                                 accessibilityState={{ disabled }}
                             >
                                 <span className={styles.benchEmpty}>Empty bench slot</span>

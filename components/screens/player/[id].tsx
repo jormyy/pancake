@@ -208,16 +208,16 @@ export default function PlayerDetailScreen() {
     const showFantasy = leagueId != null
     const showTransactions = leagueId != null
     const action: PlayerHeaderAction | null = !rosterStatus && rosterStatusError ? {
-        label: 'Retry', onPress: () => { void loadRosterStatus() }, disabled: !membershipValidated || !online, busy: false,
+        label: 'Retry', onClick: () => { void loadRosterStatus() }, disabled: !membershipValidated || !online, busy: false,
     } : rosterStatus?.status === 'free_agent' || rosterStatus?.status === 'on_waivers' ? {
         label: rosterStatusResource.claimPending ? 'View claim' : 'Claim',
-        onPress: () => { if (actionsReady) { if (rosterStatusResource.claimPending) router.dismissTo('/players?section=waivers'); else void quickAdd.handleClaim(player) } },
+        onClick: () => { if (actionsReady) { if (rosterStatusResource.claimPending) router.dismissTo('/players?section=waivers'); else void quickAdd.handleClaim(player) } },
         disabled: !actionsReady, busy: quickAdd.adding === id,
     } : rosterStatus?.status === 'mine' ? {
-        label: 'Lineup', onPress: () => push(`/(modals)/lineup?playerId=${encodeURIComponent(id)}`),
+        label: 'Lineup', onClick: () => push(`/(modals)/lineup?playerId=${encodeURIComponent(id)}`),
         disabled: !actionsReady, busy: false,
     } : rosterStatus?.status === 'taken' ? {
-        label: 'Trade', onPress: () => { if (actionsReady) push(`/(modals)/propose-trade?requestPlayerId=${encodeURIComponent(id)}`) },
+        label: 'Trade', onClick: () => { if (actionsReady) push(`/(modals)/propose-trade?requestPlayerId=${encodeURIComponent(id)}`) },
         disabled: !actionsReady, busy: false,
     } : null
     const dataWarnings = [
@@ -313,7 +313,7 @@ export default function PlayerDetailScreen() {
             <SectionBand label="News" decorative detail={bandToggle('News', 'news')} />
             {opened.news === true ? (
                 <div className={styles.cardBody}>
-                    {newsLoading ? <span className={styles.meta}>Loading news…</span> : newsError ? <Button size="sm" variant="outline" title="Retry news" onPress={() => { void retryNews(true) }} /> : news.length === 0 ? <span className={styles.meta}>No recent news.</span> : news.map(item => {
+                    {newsLoading ? <span className={styles.meta}>Loading news…</span> : newsError ? <Button size="sm" variant="outline" title="Retry news" onClick={() => { void retryNews(true) }} /> : news.length === 0 ? <span className={styles.meta}>No recent news.</span> : news.map(item => {
                         const body = <>
                             <span className={styles.rowTitle}>{item.title}</span>
                             <span className={styles.summary}>{item.summary}</span>
@@ -333,7 +333,7 @@ export default function PlayerDetailScreen() {
             <SectionBand label="League history" decorative detail={bandToggle('League history', 'history')} />
             {opened.history === true ? (
                 <div className={styles.cardBody}>
-                    {historyLoading ? <span className={styles.meta}>Loading history…</span> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onPress={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
+                    {historyLoading ? <span className={styles.meta}>Loading history…</span> : transactionsError ? <Button size="sm" variant="outline" title="Retry history" onClick={() => { void retryHistory(true) }} /> : <TransactionHistory key={ownerIdentity} playerId={id} leagueId={leagueId!} transactions={transactions} showHeading={false} />}
                 </div>
             ) : null}
         </Card>
@@ -356,11 +356,11 @@ export default function PlayerDetailScreen() {
                     saveDisabled={savedPlayers.pendingIds.has(id) || !online}
                     saveError={savedPlayers.error}
                     onToggleSave={leagueId && current?.id ? toggleSavePlayer : undefined}
-                    backControl={<BackButton onPress={goBack} />}
+                    backControl={<BackButton onClick={goBack} />}
                     compact={usableWidth < 600}
                     padX={padX}
                 />
-                <ScrollArea testID="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingInline: padX }}>
+                <ScrollArea data-testid="player-detail-scroll" style={FILL} contentClassName={styles.scroll} contentStyle={{ paddingInline: padX }}>
                     <div className={styles.body}>
                         {twoColumn ? (
                             <div className={styles.columns}>

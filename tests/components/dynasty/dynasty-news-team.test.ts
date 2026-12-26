@@ -19,7 +19,7 @@ vi.mock('@/components/ui', async () => {
         Button: () => null, Card: 'View', ErrorBanner: () => null, Input: 'TextInput',
         SegmentedControl: ({ options, value }: { options: { label: string; value: string }[]; value: string }) =>
             RuntimeReact.createElement('View', {}, options.map((option) => RuntimeReact.createElement('Pressable', {
-                key: option.value, accessibilityRole: 'tab', accessibilityLabel: option.label,
+                key: option.value, accessibilityRole: 'tab', 'aria-label': option.label,
                 accessibilityState: { selected: option.value === value },
             }))),
     }

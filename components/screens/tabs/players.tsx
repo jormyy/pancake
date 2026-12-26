@@ -237,7 +237,7 @@ function PlayerSearchSection({
             animate={false}
             addBlockedReason={addBlockedReason}
             onAdd={handleAddPlayer}
-            onPress={handleOpenPlayer}
+            onClick={handleOpenPlayer}
             onPrepare={handlePreparePlayer}
         />
     ), [search.statsWindow.days, current?.id, online, availabilityUpdating, ownedMap, waiverIds, playerSupportForLeague?.waiverClearsAt, playerSupportForLeague?.pendingClaimIds, quickAdd.adding, savedPlayers.savedIds, savedPlayers.pendingIds, handleToggleSave, showStatTable, addBlockedReason, handleAddPlayer, handleOpenPlayer, handlePreparePlayer])
@@ -366,7 +366,7 @@ function PlayerSearchSection({
                     <span className={styles.summaryText}>{summaryLine}</span>
                     {addBlockedReason ? (
                         <div className={styles.addLimit} data-testid="add-limit-notice" role="status" aria-live="polite">
-                            <Badge size="status" variant="soft" color={colors.dangerLight} textColor={colors.dangerDark} label="Add limit reached" accessibilityLabel={addBlockedReason} />
+                            <Badge size="status" variant="soft" color={colors.dangerLight} textColor={colors.dangerDark} label="Add limit reached" aria-label={addBlockedReason} />
                         </div>
                     ) : null}
                 </div>
@@ -378,7 +378,7 @@ function PlayerSearchSection({
                         value={search.search.query}
                         onChangeText={search.search.setQuery}
                         autoCorrect={false}
-                        accessibilityLabel={isSavedMode ? 'Search saved players' : 'Search players'}
+                        aria-label={isSavedMode ? 'Search saved players' : 'Search players'}
                     />
                     <button
                         type="button"
@@ -551,19 +551,19 @@ function PlayersScreen() {
                         value={section}
                         onChange={openSection}
                         options={[
-                            { label: 'Players', value: 'players', accessibilityLabel: 'Show player search' },
+                            { label: 'Players', value: 'players', 'aria-label': 'Show player search' },
                             {
                                 label: 'Saved',
                                 value: 'saved',
                                 badge: savedPlayers.savedIds.size || undefined,
-                                accessibilityLabel: savedPlayers.savedIds.size > 0 ? `Show saved players, ${savedPlayers.savedIds.size}` : 'Show saved players',
+                                'aria-label': savedPlayers.savedIds.size > 0 ? `Show saved players, ${savedPlayers.savedIds.size}` : 'Show saved players',
                             },
-                            { label: 'Compare', value: 'compare', accessibilityLabel: 'Compare players' },
+                            { label: 'Compare', value: 'compare', 'aria-label': 'Compare players' },
                             { label: 'Waivers', value: 'waivers' },
                             { label: 'Rankings', value: 'rankings' },
                             { label: 'News', value: 'news' },
                         ]}
-                        accessibilityLabel="Players sections"
+                        aria-label="Players sections"
                         idBase="players-section"
                         controlledPanelId="players-section-panel"
                     />

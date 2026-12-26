@@ -291,7 +291,7 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
                 </div>,
                 document.body,
             ) : null}
-            <Sheet visible={joining} accessibilityLabel="Join or create a league" onClose={() => setJoining(false)}>
+            <Sheet visible={joining} aria-label="Join or create a league" onClose={() => setJoining(false)}>
                 <button type="button" className={styles.leagueMenuItem} aria-label="Join with Invite Code"
                     onClick={() => { setJoining(false); router.push('/(modals)/join-league') }}>
                     <span className={styles.leagueMenuNameWrap}>Join with Invite Code</span>
@@ -306,8 +306,8 @@ function LeagueSwitcher({ tone = 'dark' }: { tone?: 'dark' | 'light' }) {
 }
 
 /** The anchor Link clones for a sidebar item, taking its href and press handler. */
-function NavAnchor({ href, onPress, ...props }: { href?: string; onPress?: (event: MouseEvent<HTMLAnchorElement>) => void } & Omit<ComponentProps<'a'>, 'href' | 'onClick'>) {
-    return <a href={href} onClick={onPress} {...props} />
+function NavAnchor({ href, onClick, ...props }: { href?: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void } & Omit<ComponentProps<'a'>, 'href' | 'onClick'>) {
+    return <a href={href} onClick={onClick} {...props} />
 }
 
 function SidebarNavButton({
@@ -316,14 +316,14 @@ function SidebarNavButton({
     active,
     href,
     badge,
-    accessibilityLabel,
+    'aria-label': ariaLabel,
 }: {
     label: string
     icon: IconName
     active?: boolean
     href: ComponentProps<typeof Link>['href']
     badge?: number
-    accessibilityLabel?: string
+    'aria-label'?: string
 }) {
     const router = useRouter()
     const onLinkPress = (event: unknown) => {
@@ -331,10 +331,10 @@ function SidebarNavButton({
         startTransition(() => router.dismissTo(href))
     }
     return (
-        <Link href={href} dismissTo asChild onPress={onLinkPress}>
+        <Link href={href} dismissTo asChild onClick={onLinkPress}>
             <NavAnchor
                 className={active ? styles.sideNavItemActive : styles.sideNavItem}
-                aria-label={accessibilityLabel ?? label}
+                aria-label={ariaLabel ?? label}
                 aria-selected={active}
                 aria-current={active ? 'page' : undefined}
             >
@@ -378,7 +378,7 @@ function WebSidebar() {
                                 active={isRouteActive(pathname, item.href)}
                                 href={item.href as ComponentProps<typeof Link>['href']}
                                 badge={isTrades ? pendingTradeCount : undefined}
-                                accessibilityLabel={isTrades ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
+                                aria-label={isTrades ? tradesNavLabel(item.label, pendingTradeCount) : item.label}
                             />
                         )
                     })}
@@ -483,21 +483,21 @@ function MobileMenuSheet({ visible, onClose }: { visible: boolean; onClose: () =
     const router = useRouter()
     const { currentLeague, isCommissioner } = useLeagueContext()
     const menuItems = [
-        { key: 'settings', label: 'League settings', icon: 'settings' as IconName, onPress: () => router.push('/league?tab=settings') },
-        ...(isCommissioner ? [{ key: 'commissioner', label: 'Commissioner tools', icon: 'admin-panel-settings' as IconName, onPress: () => router.push('/(modals)/commissioner-settings') }] : []),
-        { key: 'invite', label: 'Invite link', icon: 'group-add' as IconName, onPress: () => { void import('@/lib/invite-share').then(({ shareInviteMessage }) => shareInviteMessage(`Join my Pancake league! Use invite code: ${currentLeague?.invite_code}`)) } },
-        { key: 'notifications', label: 'Notification settings', icon: 'notifications-active' as IconName, onPress: () => router.push('/(modals)/notification-settings') },
-        { key: 'profile', label: 'Profile', icon: 'person' as IconName, onPress: () => router.push('/profile') },
+        { key: 'settings', label: 'League settings', icon: 'settings' as IconName, onClick: () => router.push('/league?tab=settings') },
+        ...(isCommissioner ? [{ key: 'commissioner', label: 'Commissioner tools', icon: 'admin-panel-settings' as IconName, onClick: () => router.push('/(modals)/commissioner-settings') }] : []),
+        { key: 'invite', label: 'Invite link', icon: 'group-add' as IconName, onClick: () => { void import('@/lib/invite-share').then(({ shareInviteMessage }) => shareInviteMessage(`Join my Pancake league! Use invite code: ${currentLeague?.invite_code}`)) } },
+        { key: 'notifications', label: 'Notification settings', icon: 'notifications-active' as IconName, onClick: () => router.push('/(modals)/notification-settings') },
+        { key: 'profile', label: 'Profile', icon: 'person' as IconName, onClick: () => router.push('/profile') },
     ]
 
     return (
-        <Sheet visible={visible} accessibilityLabel="Menu" onClose={onClose}>
+        <Sheet visible={visible} aria-label="Menu" onClose={onClose}>
             {menuItems.map((item) => (
                 <button
                     key={item.key}
                     type="button"
                     onClick={() => {
-                        item.onPress()
+                        item.onClick()
                         onClose()
                     }}
                     className={styles.sheetItem}

@@ -31,7 +31,7 @@ async function mount(status: 'on' | 'off' | 'denied' | 'dismissed') {
     const press = (title: string) => {
         const button = renderer.root.findAllByType(Button).find(node => node.props.title === title)
         expect(button).toBeDefined()
-        void button!.props.onPress()
+        void button!.props.onClick()
     }
     return { renderer, onStatusChange, press }
 }
@@ -108,7 +108,7 @@ describe('web notification controls retain their initiating owner', () => {
             expect(getWebPushStatus).toHaveBeenCalledTimes(2)
             const off = renderer.root.findAllByType(Button).find(node => node.props.title === 'Turn off')
             expect(off).toBeDefined()
-            await act(async () => { void off!.props.onPress() })
+            await act(async () => { void off!.props.onClick() })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
             await act(async () => { pending.resolve('on') })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')

@@ -36,8 +36,8 @@ export function MatchupPlayerSheet({ player, leagueId, onOpenPage, onClose }: {
                 key: 'page',
                 label: 'Player page',
                 icon: 'person',
-                accessibilityLabel: `View ${player.displayName} player page`,
-                onPress: () => { onClose(); onOpenPage(player) },
+                'aria-label': `View ${player.displayName} player page`,
+                onClick: () => { onClose(); onOpenPage(player) },
             }] : []}
             onClose={onClose}
         />

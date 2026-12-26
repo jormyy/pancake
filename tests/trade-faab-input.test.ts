@@ -116,7 +116,7 @@ describe('trade FAAB input', () => {
 
         expect(input.props['aria-invalid']).toBe(true)
         expect(input.props.maxLength).toBe(historicalPrefill.length)
-        expect(input.props.accessibilityLabel).toContain('FAAB amount cannot exceed 1,000,000.')
+        expect(input.props['aria-label']).toContain('FAAB amount cannot exceed 1,000,000.')
         expect(error.props.role).toBe('alert')
         expect(fabricReplacement(input.props.maxLength, historicalPrefill, 1, '')).toBe('')
         await act(async () => { input.props.onChangeText('214748364') })

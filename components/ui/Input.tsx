@@ -33,10 +33,9 @@ type Props = {
     autoFocus?: boolean
     editable?: boolean
     maxLength?: number
-    accessibilityLabel?: string
     'aria-label'?: string
     nativeID?: string
-    testID?: string
+    'data-testid'?: string
     containerStyle?: ContainerStyle
     style?: TextStyle
 }
@@ -63,7 +62,7 @@ const px = (style: TextStyle | undefined): CSSProperties | undefined => style &&
 export const Input = forwardRef<HTMLInputElement, Props>(function Input({
     value, onChangeText, onSubmitEditing, onFocus, onBlur, label, error, hint, leftIcon, placeholder,
     secureTextEntry = false, keyboardType, returnKeyType, autoCapitalize = 'sentences', autoCorrect = true, autoComplete,
-    autoFocus, editable, maxLength, accessibilityLabel, 'aria-label': ariaLabel, nativeID, testID, containerStyle, style,
+    autoFocus, editable, maxLength, 'aria-label': ariaLabel, nativeID, 'data-testid': testId, containerStyle, style,
 }, ref) {
     const [focused, setFocused] = useState(false)
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -91,9 +90,9 @@ export const Input = forwardRef<HTMLInputElement, Props>(function Input({
                     onFocus={event => { setFocused(true); onFocus?.(event) }}
                     onBlur={event => { setFocused(false); onBlur?.(event) }}
                     placeholder={placeholder}
-                    aria-label={ariaLabel ?? accessibilityLabel ?? label}
+                    aria-label={ariaLabel ?? label}
                     id={nativeID}
-                    data-testid={testID}
+                    data-testid={testId}
                     autoCapitalize={autoCapitalize}
                     autoCorrect={autoCorrect ? 'on' : 'off'}
                     spellCheck={autoCorrect}

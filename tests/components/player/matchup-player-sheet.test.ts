@@ -27,9 +27,9 @@ it('previews the tapped player with season averages and a player page action', a
     expect(sheet().props.player).toMatchObject({ name: 'Austin Reaves', team: 'LAL', positions: ['PG', 'SG'], yearsExp: 4 })
     expect(sheet().props.avgFpts).toBe(38.4)
     expect(sheet().props.stats).toBe(stats)
-    const actions = sheet().props.actions as { key: string; onPress: () => void }[]
+    const actions = sheet().props.actions as { key: string; onClick: () => void }[]
     expect(actions.map(action => action.key)).toEqual(['page'])
-    await act(async () => actions[0].onPress())
+    await act(async () => actions[0].onClick())
     expect(onClose).toHaveBeenCalledOnce()
     expect(onOpenPage).toHaveBeenCalledWith(player)
 })

@@ -63,8 +63,8 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
             onCancel={id => { if (memberId) void mutate(id, () => cancelWaiverClaim(id, memberId)) }}
             onEditBid={async (item, bidAmount) => { if (memberId) return mutate(item.id, () => editWaiverClaim(item.id, memberId, { dropPlayerId: item.dropPlayerId, bidAmount })) }}
             onReorder={(id, direction) => { if (memberId) void mutate(id, () => reorderWaiverClaim(id, memberId, direction)) }} />
-        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} accessibilityLabel={`Edit claim and drop for ${claim.playerName}`}
-            disabled={Boolean(busyId)} onPress={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
+        {claim.status === 'pending' && scheduledClaimRunAt(claim.processDate, currentLeague?.timezone).getTime() > Date.now() ? <Button title="Edit claim and drop" variant="secondary" style={EDIT_ACTION} aria-label={`Edit claim and drop for ${claim.playerName}`}
+            disabled={Boolean(busyId)} onClick={() => router.push({ pathname: '/(modals)/claim-player', params: { playerId: claim.playerId, claimId: claim.id } })} /> : null}
     </div>
     return <ScrollArea contentClassName={styles.root} contentStyle={{ paddingInline: padX }}>
         <Card style={SUMMARY}>
@@ -82,10 +82,10 @@ export function WaiversSection({ active, onFindPlayer }: { active: boolean; onFi
                 <span className={styles.body}>Next run {claimProcessDateLabel(null, new Date(), currentLeague?.timezone)}</span>
                 {visible?.state ? <span className={styles.meta}>Pickups {visible.state.weeklyAddCount}/{visible.state.weeklyAddLimit ?? '∞'} this week</span> : null}
             </div>
-            <Button title="Find a player to claim" icon="add" onPress={onFindPlayer} fullWidth />
+            <Button title="Find a player to claim" icon="add" onClick={onFindPlayer} fullWidth />
         </Card>
         {!online ? <span className={styles.meta}>Offline. Changes stay pending until you reconnect.</span> : null}
-        {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onPress={() => { void refresh() }} /></Card> : null}
+        {error ? <Card><span role="alert" className={styles.error}>{error}</span><Button title="Retry" variant="secondary" onClick={() => { void refresh() }} /></Card> : null}
         {loading && !visible ? <span className={styles.meta}>Loading claims…</span> : null}
         <Card padding="none" elevated="none" style={SECTION}>
             <SectionBand label={`Pending claims (${pending.length})`} />

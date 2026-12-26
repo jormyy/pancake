@@ -18,7 +18,7 @@ const suite: ParitySuite<Module> = {
         { name: 'icons', render: ({ Button }) => <View style={row}>
             <Button title="Propose trade" icon="swap-horiz" />
             <Button title="Next" iconRight="chevron-right" variant="outline" size="sm" />
-            <Button icon="refresh" variant="ghost" size="sm" accessibilityLabel="Refresh" />
+            <Button icon="refresh" variant="ghost" size="sm" aria-label="Refresh" />
             <Button title="Auto-set" icon="auto-fix-high" size="inline" variant="outline" />
         </View> },
         { name: 'states', render: ({ Button }) => <View style={row}>
