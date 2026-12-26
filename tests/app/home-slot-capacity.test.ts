@@ -7,7 +7,8 @@ import { clearSessionCaches } from '@/lib/session-cache-registry'
 import HomeScreen from '@/app/(tabs)/index'
 import { OtherMatchups } from '@/components/OtherMatchups'
 import type { LeagueWeekMatchup } from '@/lib/scoring'
-import { findAllByLabel, findByLabel, textHosts } from '@/tests/helpers/host-tree'
+import { findAllByLabel, findByLabel, findByTestId, textHosts } from '@/tests/helpers/host-tree'
+import { ScrollArea } from '@/components/ui/ScrollArea'
 vi.mock('@/hooks/use-league-day', () => ({ useLeagueDay: () => '2026-10-11' }))
 
 vi.mock('@/components/MatchupForecastSummary', () => ({ MatchupForecastSummary: 'MatchupForecastSummary' }))
@@ -219,12 +220,20 @@ it('keeps a warm matchup visible and omits announcements when their read finishe
     expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
 })
 
+// The page scroller's host, which receives the browser's scroll and touch events.
+const pageScroller = () => findByTestId(screen.root, 'matchup-page-scroll')
+const scrollPageTo = (y: number) => pageScroller().props.onScroll({ currentTarget: { scrollLeft: 0, scrollTop: y, clientWidth: 390, clientHeight: 700, scrollWidth: 390, scrollHeight: 2000 } })
+const pullPage = async (distance: number) => act(async () => {
+    const scroll = pageScroller()
+    scroll.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 }] } })
+    scroll.props.onTouchMove({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 + distance }] } })
+    scroll.props.onTouchEnd()
+})
+
 it('pulls fresh Home data without remounting the loaded matchup', async () => {
     await mount()
     const card = screen.root.findByType('ScoreCard' as React.ElementType)
-    const pull = screen.root.findAllByType('ScrollView' as React.ElementType).find(node => node.props.refreshControl)?.props.refreshControl
-    expect(pull).toBeDefined()
-    await act(async () => { await pull.props.onRefresh() })
+    await pullPage(100)
     expect(mocks.refreshHome).toHaveBeenCalledOnce()
     expect(mocks.refreshAnnouncements).not.toHaveBeenCalled()
     expect(screen.root.findByType('ScoreCard' as React.ElementType)).toBe(card)
@@ -232,15 +241,19 @@ it('pulls fresh Home data without remounting the loaded matchup', async () => {
 
 it('refreshes Home from the web pull gesture', async () => {
     await mount()
-    const scroll = screen.root.findAllByType('ScrollView' as React.ElementType).find(node => node.props.refreshControl)!
-    expect(scroll.props.onTouchStart).toEqual(expect.any(Function))
-    await act(async () => {
-        scroll.props.onTouchStart({ nativeEvent: { touches: [{ pageX: 100, pageY: 100 }] } })
-        scroll.props.onTouchMove({ nativeEvent: { touches: [{ pageX: 100, pageY: 200 }] } })
-        scroll.props.onTouchEnd()
-    })
+    await pullPage(100)
     expect(mocks.refreshHome).toHaveBeenCalledOnce()
     expect(mocks.refreshAnnouncements).not.toHaveBeenCalled()
+})
+
+it('scrolls instead of refreshing when the pull starts below the top of Home', async () => {
+    await mount()
+    await act(async () => scrollPageTo(300))
+    await pullPage(100)
+    expect(mocks.refreshHome).not.toHaveBeenCalled()
+    await act(async () => scrollPageTo(0))
+    await pullPage(100)
+    expect(mocks.refreshHome).toHaveBeenCalledOnce()
 })
 
 it('renders the cached score card offline without an announcement read', async () => {
@@ -267,8 +280,7 @@ it('keeps announcements off Home after pull refresh without remounting the match
     mocks.refreshAnnouncements.mockImplementationOnce(async () => {
         mocks.announcements = [{ id: 'pull', body: 'Returned by pull refresh.', league_id: 'league', published_at: new Date().toISOString(), author_member_id: 'commissioner' }]
     })
-    const pull = screen.root.findAllByType('ScrollView' as React.ElementType).find(node => node.props.refreshControl)!.props.refreshControl
-    await act(async () => pull.props.onRefresh())
+    await pullPage(100)
     expect(screen.root.findAllByProps({ testID: 'home-announcement' })).toHaveLength(0)
     expect(screen.root.findByType('ScoreCard' as React.ElementType)).toBe(card)
 })
@@ -332,9 +344,8 @@ it('shows the matchup and lineup immediately without daily cards or a toggle', a
 
 it('keeps the score header day strip and rows inside one vertical scroller', async () => {
     await act(async () => { screen = create(React.createElement(HomeScreen)) })
-    const scrollers = screen.root.findAllByType('ScrollView' as React.ElementType).filter(node => !node.props.horizontal)
+    const scrollers = screen.root.findAllByType(ScrollArea)
     expect(scrollers).toHaveLength(1)
-    expect(scrollers[0].props.stickyHeaderIndices).toBeUndefined()
     expect(scrollers[0].findAllByType('ScoreCard' as React.ElementType)).toHaveLength(1)
     expect(scrollers[0].findAllByType('DaySelector' as React.ElementType)).toHaveLength(1)
     expect(scrollers[0].findAllByType('MatchupRow' as React.ElementType).length).toBeGreaterThan(0)

@@ -5,7 +5,8 @@ import { MatchupForecastSummary } from '@/components/MatchupForecastSummary'
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh'
 
 import { DeferredContent } from '@/components/ui/DeferredContent'
-import { View, StyleSheet, ScrollView, RefreshControl } from 'react-native'
+import { PageScrollView } from '@/components/ui/PageScrollView'
+import type { VirtualListRef } from '@/components/ui/VirtualList'
 import { useWindowDimensions } from '@/lib/window-dimensions'
 import { useRouter } from '@/lib/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -15,7 +16,7 @@ import { ErrorBanner, Page, usePageMetrics } from '@/components/ui'
 import { useLeagueContext } from '@/contexts/league-context'
 import { useAuth } from '@/hooks/use-auth'
 import type { LineupPlayer } from '@/lib/lineup'
-import { breakpoints, colors, layout, spacing } from '@/constants/tokens'
+import { breakpoints, layout } from '@/constants/tokens'
 import { DaySelector } from '@/components/DaySelector'
 import { ScoreCard } from '@/components/ScoreCard'
 import { NoLeagueState } from '@/components/NoLeagueState'
@@ -29,6 +30,7 @@ import { getGameDisplayState, readHomeGameDisplay, resolveHomeSurface, saveHomeG
 import { useDraftRoomLauncher } from '@/hooks/use-draft-room-launcher'
 import { adjacentMatchupId } from '@/lib/matchup-navigation'
 import { rosterLimits } from '@/lib/roster-capacity'
+import styles from './index.module.css'
 
 type DetailsRow = { myPlayer: LineupPlayer | null; oppPlayer: LineupPlayer | null; slotType: string }
 
@@ -49,7 +51,6 @@ export default function HomeScreen() {
     const retainedLineups = useRef<{ scope: string; my: typeof myLineup; opp: typeof oppLineup } | null>(null)
     const refreshHome = refresh
     const refreshingHome = Boolean(matchupRefreshing)
-    const railPullRefresh = usePullToRefresh(refreshHome, refreshingHome)
     const homeSurface = resolveHomeSurface({ leagueStatus: league?.status, hasMatchup: Boolean(matchup), loading: matchupLoading, error, emptyConfirmed })
 
     const gameScope = JSON.stringify([user?.id, league?.id, current?.id, matchup?.seasonId, matchup?.id])
@@ -73,8 +74,10 @@ export default function HomeScreen() {
     }, [matchup?.id, freshness, gameScope, selectedDate, gamePlayers, gameSnapshot])
     const { ready: gamesReady, liveTeams } = useMemo(() => getGameDisplayState(todaysGames, freshness), [todaysGames, freshness])
 
-    const pageRef = useRef<ScrollView>(null)
+    const pageRef = useRef<VirtualListRef>(null)
     const pageScroll = useScrollRestoration(JSON.stringify([user?.id, league?.id, current?.id, selectedDate]), pageRef)
+    // Pull-to-refresh reads the scroll offset through restoration's handler, so a drag mid-page only scrolls.
+    const pullRefresh = usePullToRefresh(refreshHome, refreshingHome, pageScroll.onScroll)
 
     const handleDaySelect = useCallback((date: string) => {
         if (!matchupRef.current) return
@@ -108,23 +111,23 @@ export default function HomeScreen() {
     }
 
     if (authLoading || (leagueLoading && memberships.length === 0)) {
-        return <View style={styles.blank} />
+        return <div className={styles.blank} />
     }
     if (!user) return <NoLeagueState />
     if (memberships.length === 0) return <NoLeagueState />
 
     return (
         <Page title="Matchup" width="full">
-            <ScrollView {...railPullRefresh} {...pageScroll} ref={pageRef} testID="matchup-page-scroll" style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: spacing.xl }}
-                refreshControl={<RefreshControl refreshing={refreshingHome} onRefresh={refreshHome} tintColor={colors.primaryDark} />}>
+            <PageScrollView {...pullRefresh} onLayout={pageScroll.onLayout} onContentSizeChange={pageScroll.onContentSizeChange} ref={pageRef}
+                testID="matchup-page-scroll" className={styles.scroll} contentClassName={styles.content}>
 
             {error && homeSurface !== 'error' && <ErrorBanner onRetry={refreshHome} />}
 
             {lineupError && matchup ? <ErrorBanner message="Couldn't load this day. Tap to retry." onRetry={() => { void loadLineups(matchup, selectedDate) }} /> : null}
             <DeferredContent ready={homeSurface !== 'loading' && (homeSurface !== 'matchup' || lineupError || Boolean(shownMyLineup && shownOppLineup && gamesReady))} busy={refreshingHome || lineupLoading}>
             {matchup ? (
-                <View style={[styles.playSurface, { paddingHorizontal: padX }]}>
-                    <View style={[styles.mainColumn, { maxWidth: lineupWidth }]}>
+                <div className={styles.playSurface} style={{ paddingLeft: padX, paddingRight: padX }}>
+                    <div className={styles.mainColumn} style={{ maxWidth: lineupWidth }}>
 
                     <ScoreCard matchup={matchup} compact={compact}
                         onPreviousMatchup={() => openMatchup(adjacentMatchupId(leagueMatchups, matchup.id, -1))}
@@ -161,10 +164,10 @@ export default function HomeScreen() {
                         <DaySelector timezone={league?.timezone} days={weekDays} selectedDate={selectedDate} onSelect={handleDaySelect} compact={compact} />
                     ) : null}
                     <OtherMatchups matchups={leagueMatchups} currentMatchupId={matchup.id} onOpen={openMatchup} />
-                    </View>
-                </View>
+                    </div>
+                </div>
             ) : homeSurface === 'draft' ? (
-                <View style={styles.playSurface}>
+                <div className={styles.playSurface}>
                     <EmptyState
                         fullScreen={false}
                         framed
@@ -174,10 +177,10 @@ export default function HomeScreen() {
                         actionLabel="Go to Draft Room"
                         onAction={() => { void openDraftRoom() }}
                     />
-                </View>
+                </div>
             ) : homeSurface === 'error' ? (
 
-                <View style={styles.playSurface}>
+                <div className={styles.playSurface}>
                     <EmptyState
                         fullScreen={false}
                         framed
@@ -187,17 +190,17 @@ export default function HomeScreen() {
                         actionLabel="Retry"
                         onAction={refreshHome}
                     />
-                </View>
+                </div>
             ) : (
-                <View style={styles.playSurface}>
-                    <View>
+                <div className={styles.playSurface}>
+                    <div className={styles.view}>
                         <WeekOffNotice leagueId={league?.id} onBrowse={() => router.push('/players')} />
-                    </View>
-                </View>
+                    </div>
+                </div>
             )}
 
             </DeferredContent>
-            </ScrollView>
+            </PageScrollView>
 
             <ScoreBreakdownSheet
                 visible={detailsRow != null}
@@ -214,9 +217,3 @@ export default function HomeScreen() {
         </Page>
     )
 }
-
-const styles = StyleSheet.create({
-    blank: { flex: 1, backgroundColor: colors.bgScreen },
-    playSurface: { flex: 1, minHeight: 0 },
-    mainColumn: { flex: 1, minHeight: 0, width: '100%', alignSelf: 'center' },
-})

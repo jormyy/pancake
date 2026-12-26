@@ -1,0 +1,6 @@
+.blank { composes: view from '../../components/ui/base.module.css'; flex: 1; background-color: var(--pancake-bg-screen); }
+.scroll { flex: 1; }
+.content { padding-bottom: var(--pancake-space-xl); }
+.view { composes: view from '../../components/ui/base.module.css'; }
+.playSurface { composes: view from '../../components/ui/base.module.css'; flex: 1; min-height: 0; }
+.mainColumn { composes: view from '../../components/ui/base.module.css'; flex: 1; min-height: 0; width: 100%; align-self: center; }
