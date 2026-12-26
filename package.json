@@ -381,9 +381,6 @@
     "@supabase/supabase-js": "^2.121.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "react-native": "0.81.5",
-    "react-native-safe-area-context": "^5.11.1",
-    "react-native-web": "^0.22.0",
     "react-router": "^8.5.5"
   },
   "devDependencies": {
