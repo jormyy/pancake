@@ -79,3 +79,10 @@ export function findByText(root: ParentNode, text: string) {
 /** Buttons whose visible text or label is `name`, as a person would find them. */
 export const buttonsNamed = (root: ParentNode, name: string) =>
     pressables(root).filter(node => node.textContent?.trim() === name || labelOf(node) === name || node.getAttribute('title') === name)
+
+/** Whether a `role="switch"` control is on. */
+export const isSwitchOn = (node: Element) => node.getAttribute('aria-checked') === 'true'
+/** Turns a switch on or off the way a person does, by clicking it when it is not already in that state. */
+export function setSwitch(node: Element, on: boolean) {
+    if (isSwitchOn(node) !== on) fireEvent.click(node)
+}

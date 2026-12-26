@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
+import { buttonsNamed } from '@/tests/helpers/dom-tree'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -39,7 +40,7 @@ it.each([1, 2])('promotes Out/IR players into a top Swap with an injured player 
     expect(sheet.props.title).toBe('Active roster full')
     const bands = findAllMocks(screen.baseElement, 'SectionBand').map(b => b.props.label)
     expect(bands).toEqual(['Swap with an injured player', 'Or drop a player'])
-    const button = screen.baseElement.querySelector<HTMLElement>('[title="Swap to IR"]')!
+    const button = buttonsNamed(screen.baseElement, 'Swap to IR')[0]
     expect(button.getAttribute('aria-label')).toBe('Move Active to IR')
     await act(async () => fireEvent.click(button))
     expect(onMoveToIR).toHaveBeenCalledExactlyOnceWith('active')
@@ -51,8 +52,8 @@ it('hides IR swaps during offseason even when activation frees an IR place', asy
         myLineup: { starters: [], bench: [player], ir: [player], taxi: [] },
         saving: false, irSlots: 1, allowIR: false, onMoveToIR: vi.fn(), onDrop: vi.fn(), onCancel: vi.fn(),
     })) })
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Swap to IR"]')]).toHaveLength(0)
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Drop"]')]).toHaveLength(1)
+    expect(buttonsNamed(screen.baseElement, 'Swap to IR')).toHaveLength(0)
+    expect(buttonsNamed(screen.baseElement, 'Drop')).toHaveLength(1)
 })
 
 it('hides IR swaps when active roster exceeds rosterSize', async () => {
@@ -61,9 +62,9 @@ it('hides IR swaps when active roster exceeds rosterSize', async () => {
         myLineup: { starters: [], bench: [healthyPlayer, player], ir: [player], taxi: [] },
         saving: false, irSlots: 1, rosterSize: 1, onMoveToIR: vi.fn(), onDrop: vi.fn(), onCancel: vi.fn(),
     })) })
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Swap to IR"]')]).toHaveLength(0)
+    expect(buttonsNamed(screen.baseElement, 'Swap to IR')).toHaveLength(0)
     expect(findAllMocks(screen.baseElement, 'SectionBand')).toHaveLength(0)
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Drop"]')]).toHaveLength(2)
+    expect(buttonsNamed(screen.baseElement, 'Drop')).toHaveLength(2)
 })
 
 it('disables both Swap to IR and Drop on asset-locked rows', async () => {

@@ -52,7 +52,7 @@ vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/te
 }) })
 vi.mock('@/components/settings/SettingsGroup', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     SettingsGroup: mockHost('SettingsGroup'), SettingsToggle: mockHost('SettingsToggle'),
-    SettingsRow: (props: { accessory?: React.ReactNode }) => React.createElement('SettingsRow', props, props.accessory),
+    SettingsRow: (props: { accessory?: React.ReactNode }) => React.createElement(mockHost('SettingsRow'), props, props.accessory),
 }) })
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/components/ui/ModalScreen', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ModalScreen: mockHost('ModalScreen') }) })

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findAllByText } from '@/tests/helpers/dom-tree'
+import { findAllByText, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NoLeagueState } from '@/components/NoLeagueState'
@@ -38,7 +38,7 @@ it('shows a retry only after league access fails', async () => {
     state.loading = false
     await act(async () => screen.rerender(React.createElement(NoLeagueState)))
     expect(findAllByText(screen.baseElement, 'League access is unavailable')).toHaveLength(1)
-    const button = screen.baseElement.querySelector<HTMLElement>('[title="Retry league access"]')!
+    const button = buttonsNamed(screen.baseElement, 'Retry league access')[0]
     expect((button as HTMLButtonElement).disabled).toBe(false)
     await act(async () => fireEvent.click(button))
     expect(state.refresh).toHaveBeenCalledOnce()
@@ -50,7 +50,7 @@ it('offers league creation only after a confirmed empty membership read', async 
     await mount()
     expect(findAllMocks(screen.baseElement, 'LoadingState')).toHaveLength(0)
     expect(findAllByText(screen.baseElement, 'Welcome to Pancake')).toHaveLength(1)
-    await act(async () => fireEvent.click(screen.baseElement.querySelector<HTMLElement>('[title="Create a League"]')!))
+    await act(async () => fireEvent.click(buttonsNamed(screen.baseElement, 'Create a League')[0]))
     expect(state.push).toHaveBeenCalledWith('/(modals)/create-league')
 })
 

@@ -39,7 +39,7 @@ vi.mock('@/hooks/use-draft-room-launcher', () => ({ useDraftRoomLauncher: () => 
 vi.mock('@/lib/auth', () => ({ getProfile: vi.fn(), suspendProfileRead: vi.fn() }))
 vi.mock('@/lib/profile-updates', () => ({ listenForProfileUpdates: vi.fn() }))
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ visible, children, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ visible, children, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 
 let screen: RenderResult
 const render = async () => {

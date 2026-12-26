@@ -2,7 +2,7 @@
 import '@/tests/helpers/native-component-mocks'
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findByLabel, labelOf, press, pressables, textHosts } from '@/tests/helpers/dom-tree'
+import { findByLabel, labelOf, press, pressables, textHosts, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { MockRoomsPanel } from '@/components/league/MockRoomsPanel'
 import type { MockDraftRoom } from '@/lib/mockDraftRooms'
@@ -83,7 +83,7 @@ it('retains failed creation input and releases the completed composer', async ()
     const initial = { ...props([]), onCreateRoom }
     try {
         await act(async () => { renderer = render(React.createElement(MockRoomsPanel, initial)) })
-        await act(async () => fireEvent.click(renderer!.baseElement.querySelector<HTMLElement>('[title="New mock room"]')!))
+        await act(async () => fireEvent.click(buttonsNamed(renderer!.baseElement, 'New mock room')[0]))
         expect(isPwaUpdateHeld()).toBe(false)
         await act(async () => renderer!.rerender(React.createElement(MockRoomsPanel, { ...initial, roomName: '  exact room  ' })))
         expect(isPwaUpdateHeld()).toBe(true)

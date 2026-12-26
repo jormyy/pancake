@@ -8,10 +8,10 @@ import { IRSwapModal } from '@/components/IRSwapModal'
 import { rosterPlayer } from '../helpers/fixtures'
 
 vi.mock('@/components/player/PlayerRowContent', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PlayerRowContent: mockHost('PlayerRowContent') }) })
-vi.mock('@/components/ui/Sheet', () => ({
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) =>
-        visible ? React.createElement('Sheet', props, children) : null,
-}))
+        visible ? React.createElement(mockHost('Sheet'), props, children) : null,
+}) })
 
 let screen: RenderResult
 afterEach(async () => { await act(async () => screen?.unmount()) })

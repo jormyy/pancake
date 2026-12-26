@@ -2,13 +2,13 @@
 import '../helpers/native-component-mocks'
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements } from '@/tests/helpers/dom-tree'
+import { elements, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
 import { IRResolutionModal } from '@/components/IRResolutionModal'
 import { rosterPlayer } from '../helpers/fixtures'
 
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 
 let screen: RenderResult
 afterEach(async () => { await act(async () => screen?.unmount()) })
@@ -90,9 +90,9 @@ it('shows Swap with an injured player above Drop when tapping Activate at exact 
     await act(async () => fireEvent.click(screen.baseElement.querySelector<HTMLElement>('[aria-label="Activate Healthy Vet"]')!))
     const sheet = findMock(screen.baseElement, 'Sheet')
     expect(sheet.props.title).toBe('Swap or drop to activate')
-    const swapBtn = screen.baseElement.querySelector<HTMLElement>('[title="Swap to IR"]')!
+    const swapBtn = buttonsNamed(screen.baseElement, 'Swap to IR')[0]
     expect(swapBtn.getAttribute('aria-label')).toBe('Swap Healthy Vet with Injured Star')
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Drop"]')]).toHaveLength(2)
+    expect(buttonsNamed(screen.baseElement, 'Drop')).toHaveLength(2)
     await act(async () => fireEvent.click(swapBtn))
     expect(swap).toHaveBeenCalledExactlyOnceWith(healthyIr, injured)
 })
@@ -106,5 +106,5 @@ it.each([
     await act(async () => fireEvent.click(screen.baseElement.querySelector<HTMLElement>('[aria-label="Activate Healthy Vet"]')!))
     const sheet = findMock(screen.baseElement, 'Sheet')
     expect(sheet.props.title).toBe('Drop to activate')
-    expect([...screen.baseElement.querySelectorAll<HTMLElement>('[title="Swap to IR"]')]).toHaveLength(0)
+    expect(buttonsNamed(screen.baseElement, 'Swap to IR')).toHaveLength(0)
 })

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import React from 'react'
+import { buttonsNamed } from '@/tests/helpers/dom-tree'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -36,7 +37,7 @@ it('shows a retry after a render failure and recovers on retry', async () => {
     const failedLoads = state.loads
     expect(failedLoads).toBeGreaterThan(0)
     state.failed = false
-    await act(async () => fireEvent.click(screen.baseElement.querySelector<HTMLElement>('[title="Retry timeline"]')!))
+    await act(async () => fireEvent.click(buttonsNamed(screen.baseElement, 'Retry timeline')[0]))
     expect(screen.baseElement.textContent).toContain('Season events')
     expect(state.loads).toBeGreaterThan(failedLoads)
 })

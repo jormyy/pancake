@@ -32,7 +32,7 @@ vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => state.onlin
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => state.back }))
 vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({
     LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 1200 }),
-    PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('Header', null, actions),
+    PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement(mockHost('Header'), null, actions),
 }) })
 vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
 vi.mock('@/components/ui/ModalScreen', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ModalScreen: mockHost('ModalScreen') }) })

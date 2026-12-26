@@ -97,15 +97,15 @@ it.each([0.68, 0.5, 0.95, 0.05])('places projections outside the odds and splits
     value.teams[1].winProbability = 1 - probability
     await render(value)
     const summary = findByTestId(screen.baseElement, 'matchup-forecast')
-    expect(summary.children.map(child => typeof child === 'string' ? child : testIdOf(child))).toEqual([
+    expect([...summary.children].map(child => testIdOf(child))).toEqual([
         'matchup-projection-left', 'matchup-odds-left', 'matchup-probability-bar', 'matchup-odds-right', 'matchup-projection-right',
     ])
     // The bar class fills the row; each portion grows by its share in the success (leading) or danger (trailing) color.
     const bar = findByTestId(screen.baseElement, 'matchup-probability-bar')
     expect(String(bar.className).split(' ')).toContain('bar')
-    expect(bar.children.map(child => typeof child === 'string' ? null : [child.props.style, String(child.className).split(' ')[0]])).toEqual([
-        [{ flex: probability }, probability >= 0.5 ? 'leading' : 'trailing'],
-        [{ flex: 1 - probability }, probability < 0.5 ? 'leading' : 'trailing'],
+    expect([...bar.children].map(child => [Math.round(Number((child as HTMLElement).style.flexGrow) * 1e6) / 1e6, String(child.className).split(' ')[0]])).toEqual([
+        [Math.round(probability * 1e6) / 1e6, probability >= 0.5 ? 'leading' : 'trailing'],
+        [Math.round((1 - probability) * 1e6) / 1e6, probability < 0.5 ? 'leading' : 'trailing'],
     ])
 })
 

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { elements, a11yState, findAllByLabel, findByLabel, hintOf, press } from '@/tests/helpers/dom-tree'
+import { elements, a11yState, findAllByLabel, findByLabel, hintOf, press, isSwitchOn, setSwitch } from '@/tests/helpers/dom-tree'
 import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
@@ -21,7 +21,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', roster_size: mocks.size, ir_slots: 1, taxi_slots: 1, status: 'active' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('Header', null, actions) }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement(mockHost('Header'), null, actions) }) })
 vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
@@ -47,18 +47,18 @@ beforeEach(async () => {
 afterEach(async () => { await act(async () => screen.unmount()) })
 
 it('defaults a full-roster eligible claim to taxi and sends its destination', async () => {
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', undefined, { bidAmount: 0, toTaxi: true })
 })
 it('defaults taxi off with active room and preserves the owner choice on refresh', async () => {
     mocks.size = 2; mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    expect((toggle() as HTMLInputElement).value).toBe(false)
-    await act(async () => toggle().props.onValueChange(true))
+    expect(isSwitchOn(toggle())).toBe(false)
+    await act(async () => setSwitch(toggle(), true))
     mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim.mock.calls[0][4]).toEqual({ bidAmount: 0, toTaxi: true })
 })
@@ -66,10 +66,10 @@ it('keeps IR and taxi mutually exclusive, with IR first by default', async () =>
     mocks.injury = 'Out'; mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
     const ir = () => screen.baseElement.querySelector<HTMLElement>('[aria-label="Place on IR"]')!
-    expect((ir() as HTMLInputElement).value).toBe(true)
-    expect((toggle() as HTMLInputElement).value).toBe(false)
-    await act(async () => toggle().props.onValueChange(true))
-    expect((ir() as HTMLInputElement).value).toBe(false)
+    expect(isSwitchOn(ir())).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(false)
+    await act(async () => setSwitch(toggle(), true))
+    expect(isSwitchOn(ir())).toBe(false)
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim.mock.calls[0][4]).toEqual({ bidAmount: 0, toIr: false, toTaxi: true })
 })
@@ -112,7 +112,7 @@ it('offers a full Taxi slot after selecting its own Taxi drop', async () => {
     expect(drop).toBeDefined()
     expect(screen.baseElement.textContent).toContain('Taxi')
     await act(async () => press(drop))
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     expect(findAllByLabel(screen.baseElement, 'Select Taxi Drop to drop').length).toBeGreaterThan(0)
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'taxi-player', { bidAmount: 0, toTaxi: true })
@@ -139,7 +139,7 @@ it.each(['taxi', 'ir'] as const)('prefills a quick-add claim with its %s drop an
     mocks.injury = 'Out'; mocks.params = { dropPlayerId: 'prefilled-player', destination }
     mocks.read.mockResolvedValue([rosterPlayer(), drop]); mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    expect((findByLabel(screen.baseElement, destination === 'ir' ? 'Place on IR' : 'Place on taxi') as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(findByLabel(screen.baseElement, destination === 'ir' ? 'Place on IR' : 'Place on taxi'))).toBe(true)
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', 'prefilled-player', {
         bidAmount: 0, toIr: destination === 'ir', toTaxi: destination === 'taxi',
@@ -158,15 +158,15 @@ it('keeps the selected Taxi replacement after older SQL rejects the inactive dro
     expect(mocks.claim).toHaveBeenCalledTimes(1)
     expect(mocks.alert).toHaveBeenCalledWith('Error', 'Drop player must be on your active roster.')
     expect(a11yState(drop()).selected).toBe(true)
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
 })
 
 it('uses an Active drop for Active placement and clears it when choosing Taxi instead', async () => {
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     const drop = findByLabel(screen.baseElement, 'Select Player A to drop')
     await act(async () => press(drop))
-    expect((toggle() as HTMLInputElement).value).toBe(false)
-    await act(async () => toggle().props.onValueChange(true))
+    expect(isSwitchOn(toggle())).toBe(false)
+    await act(async () => setSwitch(toggle(), true))
     await act(async () => fireEvent.click(submit()))
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toTaxi: true })
 })

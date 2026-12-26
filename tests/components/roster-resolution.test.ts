@@ -9,7 +9,7 @@ import { DropPlayerPickerModal } from '@/components/DropPlayerPickerModal'
 import { rosterPlayer } from '../helpers/fixtures'
 import { findAllByLabel, findByLabel, labelOf, press, pressables, textHosts } from '../helpers/dom-tree'
 
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement('Sheet', props, children) : null }))
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: ({ children, visible, ...props }: React.PropsWithChildren<{ visible: boolean }>) => visible ? React.createElement(mockHost('Sheet'), props, children) : null }) })
 let screen: RenderResult
 const taxi = rosterPlayer({ id: 'taxi', is_on_taxi: true })
 taxi.players = { ...taxi.players, display_name: 'Taxi A', years_exp: 2, career_regular_season_games: 65, injury_status: 'Out' }

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import React from 'react'
-import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, labelOf, press, pressables, elements } from '@/tests/helpers/dom-tree'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, labelOf, press, pressables, elements, isSwitchOn, setSwitch } from '@/tests/helpers/dom-tree'
 import { findAllMocks } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ClaimPlayerScreen from '@/components/screens/modals/claim-player'
@@ -21,7 +21,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'member' }, currentLeague: { id: 'league', roster_size: 1, ir_slots: 1, taxi_slots: 0, status: 'active' } }) }))
 vi.mock('@/hooks/use-online-status', () => ({ useOnlineStatus: () => true }))
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
-vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement('Header', null, actions) }) })
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ LoadingState: mockHost('LoadingState'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }), PageHeader: ({ actions }: { actions: React.ReactNode }) => React.createElement(mockHost('Header'), null, actions) }) })
 vi.mock('@/components/ui/ScreenFrame', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ScreenFrame: mockHost('ScreenFrame') }) })
 vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
 vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
@@ -37,11 +37,7 @@ vi.mock('@/components/league/draft-room/useDraftActivity', () => { const gate = 
 vi.mock('@/components/IRResolutionModal', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ IRResolutionModal: mockHost('IRResolutionModal') }) })
 let screen: RenderResult
 const type = (value: string) => value as React.ElementType
-const toggle = () => {
-    const row = elements(screen.baseElement).find(node => node.tagName === 'BUTTON' && node.getAttribute('role') === 'switch')
-    const value = row.getAttribute('aria-checked') as boolean
-    return { props: { value, onValueChange: (next: boolean) => { if (next !== value) fireEvent.click(row) } } }
-}
+const toggle = () => elements(screen.baseElement).find(node => node.tagName === 'BUTTON' && node.getAttribute('role') === 'switch')!
 const submit = () => pressables(screen.baseElement).find(node => node.getAttribute('aria-label') === 'Submit waiver claim')!
 beforeEach(async () => {
     vi.clearAllMocks(); mocks.injury = 'Out'; mocks.epoch = 0
@@ -50,17 +46,17 @@ beforeEach(async () => {
 })
 afterEach(async () => { await act(async () => screen.unmount()) })
 it('defaults eligible claims to IR with no drop despite a full active roster', async () => {
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: true })
 })
 // Requested: a claim to a full active roster needs no drop up front. The nightly waiver run
 // moves Out players to IR before claims, and the claim fails then if there is still no room.
 it('claims to a full active roster without a drop when the owner turns off IR, and keeps that choice on refresh', async () => {
-    await act(async () => toggle().props.onValueChange(false))
+    await act(async () => setSwitch(toggle(), false))
     mocks.epoch += 1
     await act(async () => screen.rerender(React.createElement(ClaimPlayerScreen)))
-    expect((toggle() as HTMLInputElement).value).toBe(false)
+    expect(isSwitchOn(toggle())).toBe(false)
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('span')].flatMap(node => node.textContent)).toContain('DROP A PLAYER (optional)')
     expect(findByTestId(screen.baseElement, 'claim-full-roster-note').textContent)
         .toBe('Your active roster is full. Without a drop, this claim goes through only if a spot opens before it processes.')
@@ -70,7 +66,7 @@ it('claims to a full active roster without a drop when the owner turns off IR, a
     expect(mocks.claim).toHaveBeenCalledExactlyOnceWith('member', 'league', 'target', undefined, { bidAmount: 0, toIr: false })
 })
 it('sends the chosen drop with an active claim', async () => {
-    await act(async () => toggle().props.onValueChange(false))
+    await act(async () => setSwitch(toggle(), false))
     const drop = findByLabel(screen.baseElement, 'Select Player A to drop')
     await act(async () => press(drop))
     expect(findAllByTestId(screen.baseElement, 'claim-full-roster-note')).toHaveLength(0)
@@ -106,7 +102,7 @@ it('offers full IR after selecting its own IR drop and keeps the selection visib
     const drop = findByLabel(screen.baseElement, 'Select IR Drop to drop')
     expect(drop).toBeDefined()
     await act(async () => press(drop))
-    expect((toggle() as HTMLInputElement).value).toBe(true)
+    expect(isSwitchOn(toggle())).toBe(true)
     expect(screen.baseElement.textContent).toContain('IR')
     await act(async () => press(submit()))
     expect(mocks.claim).toHaveBeenCalledWith('member', 'league', 'target', 'ir-player', { bidAmount: 0, toIr: true })

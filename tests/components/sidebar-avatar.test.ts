@@ -24,10 +24,10 @@ vi.mock('@/lib/supabase', () => ({ supabase: { from: () => ({ update: () => ({ e
 vi.mock('@/lib/web-push', () => ({}))
 vi.mock('@/lib/auth', async original => ({ ...await original<typeof import('@/lib/auth')>(), getProfile: mocks.read }))
 vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
-vi.mock('@/components/Avatar', () => ({ Avatar: (props: { uri: unknown }) => {
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: (props: { uri: unknown }) => {
     mocks.renders.push({ owner: mocks.userId, uri: props.uri })
-    return React.createElement('Avatar', props)
-} }))
+    return React.createElement(mockHost('Avatar'), props)
+} }) })
 
 let screen: RenderResult
 const mount = async () => { await act(async () => { screen = mount(React.createElement(WebAppShell, null, null)) }) }

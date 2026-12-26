@@ -21,7 +21,7 @@ vi.mock('@/components/Motion', () => ({
     PressButton: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('button', props, children),
     MotionView: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('div', props, children),
 }))
-vi.mock('@/components/Avatar', () => ({ Avatar: (props: Record<string, unknown>) => React.createElement('Avatar', props) }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: (props: Record<string, unknown>) => React.createElement(mockHost('Avatar'), props) }) })
 vi.mock('@/components/trades/MultiTeamTradeOverview', () => ({ MultiTeamTradeOverview: () => null }))
 vi.mock('@/components/trades/SavedTradeEstimate', () => ({ SavedTradeEstimate: () => null }))
 

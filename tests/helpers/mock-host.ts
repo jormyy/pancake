@@ -9,7 +9,16 @@ export type MockElement = HTMLElement & { props: Record<string, any> }
  */
 const BUTTONS = new Set(['Button', 'PressButton'])
 
+const hosts = new Map<string, ReturnType<typeof createMockHost>>()
+
+/** The stand-in for `name`, created once so it can be used inside render without remounting. */
 export function mockHost(name: string) {
+    let host = hosts.get(name)
+    if (!host) hosts.set(name, host = createMockHost(name))
+    return host
+}
+
+function createMockHost(name: string) {
     function MockHost(props: Record<string, unknown> & { children?: React.ReactNode }) {
         const attach = (node: HTMLElement | null) => {
             if (node) Object.defineProperty(node, 'props', { configurable: true, get: () => props })

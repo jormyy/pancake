@@ -30,12 +30,12 @@ it.each(['sign-in', 'sign-up'])('keeps the document form until the lazy %s route
     })
     expect(documentPresent).toBe(true)
     expect(remove).not.toHaveBeenCalled()
-    expect([...screen.baseElement.findByProps({ 'aria-busy': true }).querySelectorAll<HTMLElement>('div')].at(-1)?.props.style.visibility).toBe('hidden')
+    expect([...screen.baseElement.querySelector<HTMLElement>('[aria-busy="true"]')!.querySelectorAll<HTMLElement>('div')].at(-1)?.style.visibility).toBe('hidden')
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('input')]).toHaveLength(0)
     await act(async () => { finish({ default: ReadyForm }) })
     expect(documentPresent).toBe(false)
     expect(remove).toHaveBeenCalledOnce()
-    expect([...screen.baseElement.findByProps({ 'aria-busy': false }).querySelectorAll<HTMLElement>('div')].at(-1)?.props.style.visibility).toBeUndefined()
+    expect([...screen.baseElement.querySelector<HTMLElement>('[aria-busy="false"]')!.querySelectorAll<HTMLElement>('div')].at(-1)?.style.visibility).toBe('')
     expect([...screen.baseElement.querySelectorAll<HTMLElement>('input')]).toHaveLength(1)
 })
 
@@ -44,8 +44,8 @@ it('leaves a non-auth route visible from its first render', async () => {
         screen = renderDetached(React.createElement(AuthHydrationFrame, { route: null }, React.createElement('main')))
     })
     expect(remove).not.toHaveBeenCalled()
-    expect(screen.baseElement.findAllByProps({ inert: true })).toHaveLength(0)
-    expect(screen.baseElement.querySelector<HTMLElement>('main')!.parentElement?.props.style.visibility).toBeUndefined()
+    expect([...screen.baseElement.querySelectorAll('[inert]')]).toHaveLength(0)
+    expect(screen.baseElement.querySelector<HTMLElement>('main')!.parentElement?.style.visibility).toBe('')
 })
 
 it('keeps client-rendered auth routes visible when cached Home has no document form', async () => {
@@ -53,6 +53,6 @@ it('keeps client-rendered auth routes visible when cached Home has no document f
     await act(async () => {
         screen = renderDetached(React.createElement(AuthHydrationFrame, { route: 'sign-in' }, React.createElement('input')))
     })
-    expect(screen.baseElement.findByProps({ 'aria-busy': false })).toBeDefined()
-    expect(screen.baseElement.querySelector<HTMLElement>('input')!.parentElement?.props.style.visibility).toBeUndefined()
+    expect(screen.baseElement.querySelector<HTMLElement>('[aria-busy="false"]')!).toBeDefined()
+    expect(screen.baseElement.querySelector<HTMLElement>('input')!.parentElement?.style.visibility).toBe('')
 })

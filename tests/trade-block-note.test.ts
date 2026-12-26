@@ -2,7 +2,7 @@
 import './helpers/native-component-mocks'
 import React from 'react'
 import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
-import { findAllByLabel, findByLabel, press, textHosts } from '@/tests/helpers/dom-tree'
+import { findAllByLabel, findByLabel, press, textHosts, buttonsNamed } from '@/tests/helpers/dom-tree'
 import { expect, it, vi } from 'vitest'
 import { TradeBlockNoteButton, TradeBlockNoteEditor } from '@/components/trades/TradeBlockNoteEditor'
 import { isPwaUpdateHeld } from '@/lib/pwa-update-guard'
@@ -38,10 +38,10 @@ it('retains a failed note edit and closes only after a successful save', async (
     await act(async () => press(findByLabel(renderer.baseElement, 'Edit trade block note for 2028 pick')))
     await act(async () => fireEvent.change(renderer.baseElement.querySelector<HTMLElement>('[aria-label="Trade block note for 2028 pick"]')!, { target: { value: 'Young guards' } }))
     expect(isPwaUpdateHeld()).toBe(true)
-    await act(async () => { await fireEvent.click(renderer.baseElement.querySelector<HTMLElement>('[title="Save note"]')!) })
+    await act(async () => { await fireEvent.click(buttonsNamed(renderer.baseElement, 'Save note')[0]) })
     expect(onSave).toHaveBeenLastCalledWith(item, 'Young guards')
     expect((renderer.baseElement.querySelector<HTMLElement>('[aria-label="Trade block note for 2028 pick"]')! as HTMLInputElement).value).toBe('Young guards')
-    await act(async () => { await fireEvent.click(renderer.baseElement.querySelector<HTMLElement>('[title="Save note"]')!) })
+    await act(async () => { await fireEvent.click(buttonsNamed(renderer.baseElement, 'Save note')[0]) })
     expect([...renderer.baseElement.querySelectorAll<HTMLElement>('[aria-label="Trade block note for 2028 pick"]')]).toHaveLength(0)
     expect(isPwaUpdateHeld()).toBe(false)
     expect(findAllByLabel(renderer.baseElement, 'Edit trade block note for 2028 pick')).toHaveLength(1)
