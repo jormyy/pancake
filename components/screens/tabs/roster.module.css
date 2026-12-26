@@ -1,0 +1,152 @@
+.view { composes: view from '../../ui/base.module.css'; }
+
+.summary {
+    composes: view from '../../ui/base.module.css';
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: var(--pancake-space-md);
+    row-gap: var(--pancake-space-xs);
+    min-width: 0;
+}
+
+.summaryText {
+    composes: meta from '../../ui/text.module.css';
+    composes: oneLine from '../../ui/base.module.css';
+    flex-shrink: 1;
+    min-width: 0;
+    min-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-semibold);
+    font-variant-numeric: tabular-nums;
+}
+
+.summaryPending { opacity: 0; }
+
+.headerActions {
+    composes: view from '../../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--pancake-space-sm);
+    flex-shrink: 0;
+    margin-left: auto;
+}
+
+.body { composes: view from '../../ui/base.module.css'; flex: 1; min-height: 0; }
+.bodyTwoPane { composes: body; flex-direction: row; gap: var(--pancake-space-2xl); }
+.main { composes: view from '../../ui/base.module.css'; flex: 1; min-width: 0; min-height: 0; }
+/* react-native-web's ScrollView without a scroll indicator. */
+.rail { scrollbar-width: none; }
+.listContent { padding-bottom: var(--pancake-space-2xl); }
+
+.cardSlice {
+    composes: view from '../../ui/base.module.css';
+    background-color: var(--pancake-bg-card);
+    border-left: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-right: var(--pancake-border-thin) solid var(--pancake-border-light);
+}
+
+.cardTop {
+    border-top: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-top-left-radius: var(--pancake-radius-xl);
+    border-top-right-radius: var(--pancake-radius-xl);
+    overflow: hidden;
+}
+
+.cardBottom {
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-border-light);
+    border-bottom-left-radius: var(--pancake-radius-xl);
+    border-bottom-right-radius: var(--pancake-radius-xl);
+    margin-bottom: var(--pancake-space-md);
+    overflow: hidden;
+}
+
+.rowDivider { border-bottom: var(--pancake-border-thin) solid var(--pancake-separator); }
+.bandHint { composes: meta from '../../ui/text.module.css'; composes: oneLine from '../../ui/base.module.css'; color: var(--pancake-info); }
+
+.headerSlot { composes: tableHeader from '../../ui/text.module.css'; width: var(--roster-table-slot-width); flex-shrink: 0; }
+.headerPlayer { composes: tableHeader from '../../ui/text.module.css'; flex: 1; min-width: var(--roster-table-player-min-width); }
+.headerStat { composes: tableHeader from '../../ui/text.module.css'; width: var(--pancake-table-stat-col-width); flex-shrink: 0; text-align: right; }
+
+.rosterTableRow {
+    composes: view from '../../ui/base.module.css';
+    min-height: var(--pancake-table-row-height);
+    flex-direction: row;
+    align-items: center;
+    padding: 0 var(--pancake-space-lg);
+}
+
+.rosterTableOpen { flex: 1; min-width: 0; min-height: var(--pancake-table-row-height); flex-direction: row; align-items: center; }
+.rosterTableSlot { composes: view from '../../ui/base.module.css'; width: var(--roster-table-slot-width); flex-shrink: 0; }
+
+.rosterTablePlayerCell {
+    composes: view from '../../ui/base.module.css';
+    flex: 1;
+    min-width: var(--roster-table-player-min-width);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+}
+
+.rosterTableActions {
+    composes: view from '../../ui/base.module.css';
+    width: var(--roster-table-actions-width);
+    flex-shrink: 0;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--pancake-space-xs);
+}
+
+.tableActionButton {
+    composes: button from '../../ui/base.module.css';
+    flex-shrink: 0;
+    min-width: var(--pancake-layout-roster-action-min-width);
+    min-height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+    border-radius: var(--pancake-radius-md);
+    padding: 0 var(--pancake-space-md);
+    background-color: var(--pancake-primary-light);
+}
+
+.tableActionText {
+    composes: text oneLine from '../../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    font-weight: var(--pancake-weight-bold);
+    color: var(--pancake-primary-dark);
+}
+
+.tableActionTextDisabled { composes: tableActionText; color: var(--pancake-text-disabled); }
+
+.moreButton {
+    composes: button from '../../ui/base.module.css';
+    flex-shrink: 0;
+    width: var(--pancake-touch);
+    height: var(--pancake-touch);
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--pancake-radius-md);
+}
+
+.emptySlot {
+    composes: view from '../../ui/base.module.css';
+    min-height: var(--pancake-touch);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    padding: 0 var(--pancake-space-lg);
+}
+
+.emptySlotPhone { composes: emptySlot; padding: 0 var(--pancake-space-sm); gap: calc(var(--pancake-space-md) + var(--pancake-space-lg) - var(--pancake-space-sm)); }
+
+.emptySlotText {
+    composes: meta from '../../ui/text.module.css';
+    flex-shrink: 1;
+    min-width: 0;
+    color: var(--pancake-text-placeholder);
+    font-style: italic;
+}

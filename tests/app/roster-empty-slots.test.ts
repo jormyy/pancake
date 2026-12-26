@@ -8,6 +8,7 @@ import { setLeagueChangesConnected } from '@/lib/league-changes'
 import { activateRosterPlayerWithOverflow, toggleIR, toggleTaxi } from '@/lib/roster'
 import { getRosterStatusChangeLockMessage } from '@/lib/roster-locks'
 import { confirmAction, showAlert } from '@/lib/alert'
+import { findAllByLabel, textHosts } from '@/tests/helpers/host-tree'
 
 
 const mocks = vi.hoisted(() => ({
@@ -104,7 +105,7 @@ function slotTags(screen: ReactTestRenderer) {
 
 function emptySlotCounts(screen: ReactTestRenderer) {
     const counts: Record<string, number> = {}
-    for (const node of screen.root.findAllByType('Text' as never)) {
+    for (const node of textHosts(screen.root)) {
         const text = node.props.children
         if (typeof text === 'string' && /^Empty \w+ slot$/.test(text)) counts[text] = (counts[text] ?? 0) + 1
     }
@@ -151,8 +152,8 @@ describe('roster empty slots', () => {
             expect(rows.find(row => row.props.item.id === 'active')!.props.allowIR).toBe(false)
             await act(async () => rows.find(row => row.props.item.id === 'active')!.props.onPress(active))
         } else {
-            expect(screen.root.findAllByProps({ accessibilityLabel: 'Move to IR Active' })).toHaveLength(0)
-            expect(screen.root.findAllByProps({ accessibilityLabel: 'Activate Reserve' })).toHaveLength(1)
+            expect(findAllByLabel(screen.root, 'Move to IR Active')).toHaveLength(0)
+            expect(findAllByLabel(screen.root, 'Activate Reserve')).toHaveLength(1)
             await act(async () => screen.root.findAllByProps({ accessibilityLabel: 'Open Active' })[0].props.onPress())
         }
         expect(screen.root.findByType('RosterPlayerSheet' as React.ElementType).props.actions.some((action: { label: string }) => action.label === 'Move to IR')).toBe(false)

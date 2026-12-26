@@ -526,7 +526,7 @@ export const layout = {
     gameCard: { width: unit(24), compactWidth: unit(22), scoreWidth: unit(6) },
     sheet: { maxWidth: unit(140), headerHeight: unit(13), grabberWidth: unit(9), grabberHeight: unit(1) },
     filter: { fieldMinWidth: halfUnit(71), multiChipMinWidth: unit(14) },
-    roster: { tagHeight: halfUnit(11), bidInputWidth: unit(16) },
+    roster: { tagHeight: halfUnit(11), bidInputWidth: unit(16), actionMinWidth: unit(13) },
     gameLog: { compactMinWidth: unit(90) },
     matchup: { otherEntryWidth: unit(55) },
     lineup: { slotLabelWidth: unit(9), emptyMinHeight: unit(80), emptyCopyMaxWidth: unit(80) },
