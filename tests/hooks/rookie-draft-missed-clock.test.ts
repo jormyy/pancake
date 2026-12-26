@@ -1,7 +1,9 @@
+// @vitest-environment happy-dom
 // A missed rookie pick clock acts within seconds of zero under every expiry rule, even when the manager on the clock
 // has no room open. Left to the minute job, a walkthrough of a 12-team draft saw it act 45 to 120 seconds late.
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { setSessionOwner } from '@/lib/session-cache-registry'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
@@ -24,14 +26,13 @@ vi.mock('@/lib/rookieDraft', () => ({
 }))
 vi.mock('@/lib/roster', () => ({ getRoster: async () => [], dropPlayer: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const ON_THE_CLOCK = 'desert-runners'
 const WATCHING = 'harbor-city-foxes'
 const ZERO_IN_MS = 2_000
 let deadline = 0
 let room: ReturnType<typeof useRookieDraftRoomController>
-let renderer: ReactTestRenderer | null = null
+let renderer: RenderResult | null = null
 
 // Round 1 of a one-minute draft: Desert Runners are on the clock with two seconds left, Harbor City Foxes pick next.
 const board = (rule: RookieTimerExpiryBehavior): RookieDraftState => {
@@ -75,7 +76,7 @@ const advance = async (ms: number) => {
 const openRoom = async (rule: RookieTimerExpiryBehavior, memberId: string) => {
     server.board = board(rule)
     server.expire.mockImplementation(async () => { server.reportedAt.push(Date.now()); return settle(rule) })
-    await act(async () => { renderer = create(React.createElement(Probe, { memberId })) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe, { memberId })) })
 }
 
 beforeEach(() => {

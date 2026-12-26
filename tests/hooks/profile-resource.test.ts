@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useProfileResource } from '@/hooks/use-profile-resource'
 import { clearScreenViews, saveScreenView } from '@/lib/cache/screen-cache'
@@ -9,11 +11,10 @@ vi.mock('@/lib/navigation', () => ({ useIsFocused: () => true }))
 vi.mock('@/lib/session-cache-registry', () => ({ sessionOwner: () => state.owner, sessionGeneration: () => state.generation, onSessionCachesCleared: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: state.owner }, access_token: state.owner } } }) } } }))
 vi.mock('@/lib/notification-preferences', () => ({ DEFAULT_NOTIFICATION_PREFERENCES: { tradeEnabled: false, waiverEnabled: false, draftEnabled: false, activityEnabled: false } }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const profile = (id: string) => ({ id, username: id, display_name: id, avatar_url: null, created_at: '' })
 const preferences = { tradeEnabled: false, waiverEnabled: true, draftEnabled: true, activityEnabled: false }
 const payload = (id: string) => ({ profile: profile(id), preferences })
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let latest: ReturnType<typeof useProfileResource>
 const snapshots: { requested: string; profileId?: string; loaded: boolean }[] = []
 const Probe = ({ userId = 'a', type = 'profile' }: { userId?: string; type?: 'profile' | 'preferences' }) => {
@@ -31,7 +32,7 @@ afterEach(async () => { if (renderer) await act(async () => renderer?.unmount())
 
 describe('profile view ownership and readiness', () => {
     it.each(['profile', 'preferences'] as const)('does not restore a stale sibling patch when updating %s after refresh', async field => {
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => {
             if (field === 'profile') latest.setPreferences(previous => ({ ...previous, tradeEnabled: true }))
             else latest.setProfile(previous => previous ? { ...previous, display_name: 'old local name' } : previous)
@@ -53,8 +54,8 @@ describe('profile view ownership and readiness', () => {
         let resolve!: (value: ReturnType<typeof payload>) => void
         const held = new Promise<ReturnType<typeof payload>>(done => { resolve = done })
         state.read.mockImplementation((id: string) => id === 'a' ? held : Promise.resolve(payload(id)))
-        await act(async () => { renderer = create(React.createElement(Probe)) })
-        await act(async () => { renderer!.update(React.createElement(Probe, { userId: 'b' })) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
+        await act(async () => { renderer!.rerender(React.createElement(Probe, { userId: 'b' })) })
         expect(snapshots.find(row => row.requested === 'b')).toEqual({ requested: 'b', profileId: undefined, loaded: false })
         expect(latest.profile?.id).toBe('b')
         await act(async () => { resolve(payload('a')); await held })
@@ -62,7 +63,7 @@ describe('profile view ownership and readiness', () => {
     })
     it.each(['profile', 'preferences'] as const)('keeps %s inactive after a failed view and restores it on retry', async type => {
         state.read.mockRejectedValueOnce(new Error('view offline'))
-        await act(async () => { renderer = create(React.createElement(Probe, { type })) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { type })) })
         expect(latest.profileLoaded).toBe(false)
         expect(latest.profileError).toBe('view offline')
         await act(async () => { await latest.retryProfile() })
@@ -74,7 +75,7 @@ describe('profile view ownership and readiness', () => {
     it('renders saved profile and preferences before the fresh view completes', async () => {
         saveScreenView({ accountId: 'a', screen: 'profile' }, payload('a'), '0')
         state.read.mockReturnValue(new Promise(() => {}))
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(snapshots[0]).toEqual({ requested: 'a', profileId: 'a', loaded: true })
         expect(latest.preferences).toEqual(preferences)
     })
@@ -83,7 +84,7 @@ describe('profile view ownership and readiness', () => {
         let hidden = mode === 'hidden', online = mode !== 'offline'
         Object.defineProperty(page, 'visibilityState', { get: () => hidden ? 'hidden' : 'visible' })
         vi.stubGlobal('window', browser); vi.stubGlobal('document', page); vi.stubGlobal('navigator', { get onLine() { return online } })
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         expect(state.read).not.toHaveBeenCalled()
         hidden = false; online = true
         await act(async () => { page.dispatchEvent(new Event('visibilitychange')); browser.dispatchEvent(new Event('online')) })

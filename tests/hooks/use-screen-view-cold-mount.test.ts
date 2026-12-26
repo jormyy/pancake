@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { clearScreenViews, type ScreenScope } from '@/lib/cache/screen-cache'
 import { readScreenView, revalidateScreenVersion } from '@/lib/cache/screen-cache'
@@ -17,7 +19,6 @@ vi.mock('@/lib/cache/screen-cache', async importOriginal => {
     const actual = await importOriginal<typeof import('@/lib/cache/screen-cache')>()
     return { ...actual, readScreenView: vi.fn(actual.readScreenView), revalidateScreenVersion: vi.fn(actual.revalidateScreenVersion) }
 })
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 const scope: ScreenScope = { accountId: 'account', leagueId: 'league', memberId: 'member', seasonId: 'season', screen: 'league' }
 beforeEach(() => {
     clearScreenViews()
@@ -31,9 +32,9 @@ beforeEach(() => {
 })
 
 it('issues a single cold-mount screen read and no version pre-check', async () => {
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => { useScreenView<{ rows: unknown[] }>(scope); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(readScreenView).toHaveBeenCalledTimes(1)
     expect(revalidateScreenVersion).not.toHaveBeenCalled()
@@ -44,10 +45,10 @@ it('issues a single cold-mount screen read and no version pre-check', async () =
 
 it('surfaces a cold-mount read failure without retrying the read', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ message: 'Server unavailable' }), { status: 500 })))
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const captured: { error: Error | null; loading: boolean } = { error: null, loading: true }
     const Probe = () => { const view = useScreenView<{ rows: unknown[] }>(scope); captured.error = view.error; captured.loading = view.loading; return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
     expect(readScreenView).toHaveBeenCalledTimes(1)
     expect(captured.loading).toBe(false)
@@ -62,14 +63,14 @@ it('re-reads after clearScreenViews instead of replaying the primed result', asy
     }))
     const other: ScreenScope = { ...scope, leagueId: 'league-b' }
     let select!: (value: ScreenScope) => void
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     const Probe = () => {
         const [selected, setSelected] = React.useState(scope)
         select = setSelected
         useScreenView<{ rows: unknown[] }>(selected)
         return null
     }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     await act(async () => { await Promise.resolve(); await Promise.resolve() })
     expect(readScreenView).toHaveBeenCalledTimes(1)
     await act(async () => { select(other) })

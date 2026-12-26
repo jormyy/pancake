@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 import type { DraftState } from '@/lib/draft'
@@ -42,14 +44,13 @@ vi.mock('@/lib/draft', async (original) => ({
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let latest!: ReturnType<typeof useAuctionDraftRoomController>
 const Probe = ({ draftId = 'draft-1' }: { draftId?: string }) => {
     latest = useAuctionDraftRoomController({ draftId, memberId: 'member-1' })
     return null
 }
-const mount = async () => { await act(async () => { renderer = create(React.createElement(Probe)) }) }
+const mount = async () => { await act(async () => { renderer = renderDetached(React.createElement(Probe)) }) }
 const advance = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }) }
 const status = async (next: RealtimeSubscriptionStatus) => {
     await act(async () => { mocks.callbacks.at(-1)?.(next) })
@@ -243,7 +244,7 @@ it('disposes recovery after an owner change, including late status and read call
     await status('CHANNEL_ERROR')
     await status('SUBSCRIBED')
     mocks.getDraftState.mockResolvedValue({ ...draftState(), draft: { ...draftState().draft, id: 'draft-2', currentNominationOrder: 5 } })
-    await act(async () => { renderer?.update(React.createElement(Probe, { draftId: 'draft-2' })) })
+    await act(async () => { renderer?.rerender(React.createElement(Probe, { draftId: 'draft-2' })) })
     expect(latest.state?.draft.id).toBe('draft-2')
     const reads = mocks.getDraftState.mock.calls.length
     await act(async () => { oldStatus('CHANNEL_ERROR'); oldStatus('SUBSCRIBED'); resolve(draftState()) })

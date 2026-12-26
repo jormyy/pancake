@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
 
@@ -14,12 +16,11 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: state.user }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => state.league }))
 vi.mock('@/lib/web-push', () => ({ syncWebPushSubscription: vi.fn() }))
 vi.mock('@/lib/lifecycle', () => ({ onLifecycle: () => () => {}, readsAllowed: () => false }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const Probe = () => { useWebPushNotifications(); return null }
 const mount = async () => {
-    let screen!: ReactTestRenderer
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    let screen!: RenderResult
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     return screen
 }
 
@@ -64,7 +65,7 @@ it('switches to the league a notification link names, then drops the param', asy
     expect(route.setParams).not.toHaveBeenCalled()
 
     state.league.current = other
-    await act(async () => screen.update(React.createElement(Probe)))
+    await act(async () => screen.rerender(React.createElement(Probe)))
     expect(route.setParams).toHaveBeenCalledExactlyOnceWith({ league: undefined })
     await act(async () => screen.unmount())
 })

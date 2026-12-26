@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { RookieDraftState } from '@/lib/rookieDraft'
 
@@ -17,7 +19,6 @@ vi.mock('@/lib/rookieDraft', () => ({
 }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn(), getRoster: vi.fn(async () => []) }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const page = Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => runtime.visibility })
 const room: RookieDraftState = {
@@ -35,7 +36,7 @@ const room: RookieDraftState = {
 let clock: typeof import('@/lib/server-clock')
 let controller: typeof import('@/hooks/useRookieDraftRoomController').useRookieDraftRoomController
 let rookie: ReturnType<typeof controller>
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 const Probe = () => {
     rookie = controller({ draftId: 'draft', memberId: 'member', leagueId: 'league', rosterSize: 20 })
     return null
@@ -71,7 +72,7 @@ afterEach(async () => {
 it('lets a manager whose phone runs 75 seconds fast pick until the server deadline', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     const left = expectServerTimeLeft()
     await act(async () => { await vi.advanceTimersByTimeAsync((left - 2) * 1_000) })
     expect(rookie.secondsLeft).toBe(2)
@@ -84,14 +85,14 @@ it('lets a manager whose phone runs 75 seconds fast pick until the server deadli
 it('shows a phone running 45 seconds slow the time the server has left', async () => {
     vi.setSystemTime(new Date('2026-06-25T18:59:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expectServerTimeLeft()
 })
 
 it('restarts a clock the phone ran out early once the server answers', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     runtime.expired.mockResolvedValue({ processed: false })
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expect(rookie.secondsLeft).toBe(0)
     await act(async () => { serverAnswers() })
     const left = expectServerTimeLeft()
@@ -108,7 +109,7 @@ it('reads a reopened room from the server before counting it down', async () => 
         if (options?.force) serverAnswers()
         return structuredClone(room)
     })
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     const left = expectServerTimeLeft()
     await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
     expect(rookie.secondsLeft).toBe(left - 5)

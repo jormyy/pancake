@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { useRookieDraftRoomController } from '@/hooks/useRookieDraftRoomController'
 import type { RookieDraftState, RookieProspect } from '@/lib/rookieDraft'
@@ -29,7 +31,6 @@ vi.mock('@/lib/roster', () => ({ getRoster: async () => [], dropPlayer: vi.fn() 
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const players: RookieProspect[] = ['a', 'b'].map((id, index) => ({
     id, display_name: `${id === 'a' ? 'Alpha' : 'Beta'} Rookie`, nba_team: 'LAL', position: 'PG', nba_id: null, nba_draft_number: index + 1,
@@ -55,7 +56,7 @@ const pickFirst = () => {
     boundary.version = 'picked-a'
 }
 let latest: ReturnType<typeof useRookieDraftRoomController>
-let renderer: ReactTestRenderer | null
+let renderer: RenderResult | null
 let page: EventTarget
 let visibility: 'visible' | 'hidden'
 let snapshots: { at: number; pickedHidden: boolean; resetVisible: boolean; initialVisible: boolean }[]
@@ -75,7 +76,7 @@ const advance = async (ms: number) => {
     }
 }
 const mount = async (resetCounters = true) => {
-    await act(async () => { renderer = create(tree()) })
+    await act(async () => { renderer = renderDetached(tree()) })
     await advance(500)
     if (resetCounters) {
         boundary.state.mockClear(); boundary.prospects.mockClear(); boundary.revision.mockClear()
@@ -91,7 +92,7 @@ const setAppState = async (state: 'active' | 'background') => {
     visibility = state === 'active' ? 'visible' : 'hidden'
     await act(async () => {
         page.dispatchEvent(new Event('visibilitychange'))
-        renderer?.update(tree())
+        renderer?.rerender(tree())
     })
 }
 const report = (workload: string, signalAt: number, reset = false) => {
@@ -323,7 +324,7 @@ it('preserves search debounce and resets the search on a new draft without a dup
     expect(latest.prospects.map((p) => p.id)).toEqual(['b'])
     expect(boundary.prospects).toHaveBeenLastCalledWith('draft', 'Beta')
     const before = boundary.prospects.mock.calls.length
-    await act(async () => { renderer!.update(React.createElement(Probe, { draftId: 'other' })) })
+    await act(async () => { renderer!.rerender(React.createElement(Probe, { draftId: 'other' })) })
     await advance(500)
     expect(latest.query).toBe('')
     expect(latest.prospects.map((p) => p.id)).toEqual(['a', 'b'])
@@ -353,7 +354,7 @@ it('filters loaded prospects immediately by name, team, and position and restore
 it('rejects old callbacks after a draft switch and cancels queued work on unmount', async () => {
     await mount()
     const old = boundary.callbacks.at(-1)!
-    await act(async () => { renderer!.update(React.createElement(Probe, { draftId: 'other' })) })
+    await act(async () => { renderer!.rerender(React.createElement(Probe, { draftId: 'other' })) })
     await act(async () => { old() })
     await advance(500)
     expect(latest.state?.draft.id).toBe('other')
@@ -416,7 +417,7 @@ it('keeps expiry auto-picks and their mutation arguments', async () => {
 })
 
 it('restores after effect replay and rejects the disposed subscription', async () => {
-    await act(async () => { renderer = create(React.createElement(React.StrictMode, null, tree())) })
+    await act(async () => { renderer = renderDetached(React.createElement(React.StrictMode, null, tree())) })
     await advance(500)
     expect(latest.state?.draft.id).toBe('draft')
     expect(latest.prospects).toHaveLength(2)
@@ -477,7 +478,7 @@ it('caps retry frequency without permanently latching a very fast device clock',
 
 it('loads initial prospects beside the board without another request', async () => {
     boundary.stateDelay = 200
-    await act(async () => { renderer = create(tree()) })
+    await act(async () => { renderer = renderDetached(tree()) })
     await advance(260)
     expect(boundary.prospects).toHaveBeenCalledOnce()
     expect(latest.prospects.map(player => player.id)).toEqual(['a', 'b'])
@@ -490,7 +491,7 @@ it('loads initial prospects beside the board without another request', async () 
 
 it('shows the first board and prospects together when the prospect read finishes last', async () => {
     boundary.prospectDelay = 200
-    await act(async () => { renderer = create(tree()) })
+    await act(async () => { renderer = renderDetached(tree()) })
     await advance(60)
     expect(latest.state).toBeNull()
     expect(latest.loading).toBe(true)

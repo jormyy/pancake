@@ -1,13 +1,14 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useOnlineStatus } from '@/hooks/use-online-status'
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let renderer: ReactTestRenderer | undefined
+let renderer: RenderResult | undefined
 let online: boolean
 async function mount() {
     const Probe = () => { online = useOnlineStatus(); return null }
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
 }
 afterEach(async () => {
     await act(async () => { renderer?.unmount() })

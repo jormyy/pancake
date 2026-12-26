@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 let authLoading = false
@@ -32,7 +34,7 @@ function Handoff() {
 }
 
 async function mount() {
-    await act(async () => { create(React.createElement(Handoff)) })
+    await act(async () => { renderDetached(React.createElement(Handoff)) })
 }
 
 it('removes the boot shell immediately when auth finishes loading', async () => {

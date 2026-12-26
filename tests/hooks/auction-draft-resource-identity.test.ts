@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuctionDraftRoomController } from '@/hooks/useAuctionDraftRoomController'
 import type { DraftState } from '@/lib/draft'
@@ -53,7 +55,6 @@ vi.mock('@/lib/realtime', () => ({
 
 setSessionOwner('draft-test-user')
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function state(draftId: string): DraftState {
     return {
@@ -126,9 +127,9 @@ describe('auction draft resource identity', () => {
             values.push(latest.bidText)
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(Probe)) })
+            await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
             expect(new Set(values)).toEqual(new Set(['21']))
             await act(async () => { latest.setBidText('30') })
             await act(async () => { resolve(cached) })
@@ -143,8 +144,8 @@ describe('auction draft resource identity', () => {
             latest = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)); await Promise.resolve() })
         await act(async () => {
             mocks.statusCallback?.('CHANNEL_ERROR')
         })
@@ -171,10 +172,10 @@ describe('auction draft resource identity', () => {
             snapshots.push({ requested: draftId, visible: latest.state?.draft.id })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'draft-a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'draft-a' })); await Promise.resolve() })
         expect(latest.state?.draft.id).toBe('draft-a')
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })) })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })) })
         expect(snapshots.find((snapshot) => snapshot.requested === 'draft-b')).toEqual({
             requested: 'draft-b',
             visible: undefined,
@@ -196,14 +197,14 @@ describe('auction draft resource identity', () => {
             latest = useAuctionDraftRoomController({ draftId, memberId: 'member' })
             return null
         }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe, { draftId: 'draft-a' })); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe, { draftId: 'draft-a' })); await Promise.resolve() })
         await act(async () => {
             mocks.statusCallback?.('SUBSCRIBED')
         })
         let pending!: Promise<void>
         await act(async () => { pending = latest.handleBid(); await Promise.resolve() })
-        await act(async () => { renderer.update(React.createElement(Probe, { draftId: 'draft-b' })); await Promise.resolve() })
+        await act(async () => { renderer.rerender(React.createElement(Probe, { draftId: 'draft-b' })); await Promise.resolve() })
         const readsAfterSwitch = mocks.getDraftState.mock.calls.length
         await act(async () => { resolveBid(); await pending })
 
@@ -220,8 +221,8 @@ describe('auction draft resource identity', () => {
             return null
         }
         let latest!: ReturnType<typeof useAuctionDraftRoomController>
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)); await Promise.resolve() })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)); await Promise.resolve() })
 
         await act(async () => { await latest.handleBid() })
         expect(mocks.placeBid).not.toHaveBeenCalled()
@@ -248,8 +249,8 @@ describe('auction settlement requests', () => {
         mocks.placeBid.mockResolvedValue(undefined)
         let latest!: ReturnType<typeof useAuctionDraftRoomController>
         const Probe = () => { latest = useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' }); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { mocks.statusCallback?.('SUBSCRIBED'); latest.setBidText('2') })
         hold = true
         const submit = latest.handleBid
@@ -274,8 +275,8 @@ describe('auction settlement requests', () => {
         mocks.getDraftState.mockResolvedValue(live)
         mocks.closeExpiredNominations.mockRejectedValue(new Error('offline'))
         const Probe = () => { useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' }); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
         expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(1)
         vi.stubGlobal('document', Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => mocks.visibility }))
@@ -297,8 +298,8 @@ describe('auction settlement requests', () => {
         mocks.getDraftState.mockResolvedValue(live)
         mocks.closeExpiredNominations.mockResolvedValueOnce({ closed: 0 }).mockResolvedValue({ closed: 1 })
         const Probe = () => { useAuctionDraftRoomController({ draftId: 'draft-a', memberId: 'member' }); return null }
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(Probe)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
         await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
         expect(mocks.closeExpiredNominations).toHaveBeenCalledTimes(1)
         await act(async () => { await vi.advanceTimersByTimeAsync(1500) })
@@ -318,13 +319,13 @@ it('paints a cached auction immediately on remount and keeps it throughout a pen
         frames.push(latest.state?.draft.id)
         return null
     }
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(latest.state?.draft.id).toBe('saved-room')
     await act(async () => renderer.unmount())
     mocks.getDraftState.mockReturnValue(new Promise(() => {}))
     frames.length = 0
-    await act(async () => { renderer = create(React.createElement(Probe)) })
+    await act(async () => { renderer = renderDetached(React.createElement(Probe)) })
     expect(frames.length).toBeGreaterThan(0)
     expect(frames.every(value => value === 'saved-room')).toBe(true)
     expect(latest.loading).toBe(true)

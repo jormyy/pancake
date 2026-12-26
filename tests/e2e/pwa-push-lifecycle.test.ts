@@ -1,4 +1,6 @@
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+// @vitest-environment happy-dom
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { createElement } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { useWebPushNotifications } from '@/hooks/use-web-push-notifications'
@@ -9,7 +11,7 @@ vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'local-owner'
 vi.mock('@/lib/navigation', () => ({ useRouter: () => ({ push: vi.fn(), setParams: vi.fn() }), useGlobalSearchParams: () => ({}) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ memberships: [], current: null, setCurrent: vi.fn(), membershipValidated: true }) }))
 
-let mounted: ReactTestRenderer | undefined
+let mounted: RenderResult | undefined
 afterEach(async () => {
     if (mounted) await act(async () => mounted!.unmount())
     mounted = undefined
@@ -27,7 +29,7 @@ it('reconciles rotated subscriptions on worker messages and reconnect, then remo
     vi.stubGlobal('navigator', navigator)
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     function Probe() { useWebPushNotifications(); return null }
-    await act(async () => { mounted = create(createElement(Probe)) })
+    await act(async () => { mounted = renderDetached(createElement(Probe)) })
     expect(sync).toHaveBeenCalledTimes(1)
     await act(async () => { serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'PANCAKE_PUSH_SUBSCRIPTION_CHANGED' } })) })
     expect(sync).toHaveBeenCalledTimes(2)

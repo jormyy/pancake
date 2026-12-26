@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { DraftState } from '@/lib/draft'
 
@@ -18,7 +20,6 @@ vi.mock('@/lib/draft', () => ({
 }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/realtime', () => ({ reportRealtimeCleanup: vi.fn() }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const page = Object.defineProperty(new EventTarget(), 'visibilityState', { get: () => runtime.visibility })
 const room: DraftState = {
@@ -39,7 +40,7 @@ const room: DraftState = {
 let clock: typeof import('@/lib/server-clock')
 let controller: typeof import('@/hooks/useAuctionDraftRoomController').useAuctionDraftRoomController
 let auction: ReturnType<typeof controller>
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 let drawn: number[] = []
 const Probe = () => {
     auction = controller({ draftId: 'draft', memberId: 'member' })
@@ -79,7 +80,7 @@ afterEach(async () => {
 it('lets a manager whose phone runs 75 seconds fast bid until the server deadline', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     const left = expectServerTimeLeft()
     expect(drawn.filter(shown => shown < 52 || shown > 55)).toEqual([])
     await act(async () => { await vi.advanceTimersByTimeAsync((left - 2) * 1_000) })
@@ -89,7 +90,7 @@ it('lets a manager whose phone runs 75 seconds fast bid until the server deadlin
 it('asks the server to close the nomination only once its deadline has passed', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     // The earliest the server can reach its deadline is 52.9 seconds after the response; the latest is 55.
     await act(async () => { await vi.advanceTimersByTimeAsync(52_000) })
     expect(runtime.close).not.toHaveBeenCalled()
@@ -102,7 +103,7 @@ it('asks the server to close the nomination only once its deadline has passed', 
 it('shows a phone running 45 seconds slow the time the server has left', async () => {
     vi.setSystemTime(new Date('2026-06-25T18:59:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expectServerTimeLeft()
 })
 
@@ -111,7 +112,7 @@ it('moves a room painted from its saved copy to the server time once the server 
     runtime.saved = { state: room }
     let answer!: (value: DraftState) => void
     runtime.state.mockReturnValue(new Promise<DraftState>(resolve => { answer = resolve }))
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expect(auction.timeLeft).toBe(0)
     await act(async () => {
         serverAnswers()
@@ -126,7 +127,7 @@ it('moves a room painted from its saved copy to the server time once the server 
 it('keeps the server time when the phone clock is set right during a nomination', async () => {
     vi.setSystemTime(new Date('2026-06-25T19:01:15.000Z'))
     serverAnswers()
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expectServerTimeLeft()
     // Ten seconds on, the phone's clock jumps back the 75 seconds it ran fast, and the next response, a player
     // search, comes back 100 ms after its request stamped 19:00:10, when at most 45 seconds were left. A second
@@ -149,7 +150,7 @@ it('reads a reopened room from the server before counting it down', async () => 
         if (options?.force) serverAnswers()
         return structuredClone(room)
     })
-    await act(async () => { screen = create(React.createElement(Probe)) })
+    await act(async () => { screen = renderDetached(React.createElement(Probe)) })
     expectServerTimeLeft()
     expect(runtime.close).not.toHaveBeenCalled()
 })

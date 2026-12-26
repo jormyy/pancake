@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import { authSession, inspectFixtureSession } from '../helpers/auth-session'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '../helpers/detached-render'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AuthProvider, useAuth } from '@/hooks/use-auth'
 import { sessionOwner, setSessionOwner } from '@/lib/session-cache-registry'
@@ -21,6 +23,7 @@ vi.mock('@/lib/supabase', () => ({
         : { session: null, status: 'unavailable' },
     inspectAuthSession: (value: unknown) => inspectFixtureSession(value),
     supabaseAuthStorageKey: 'sb-auth-fixture-auth-token',
+    localAuthChangeEvent: 'pancake-local-auth-change',
     supabase: {
         auth: {
             getSession: mocks.getSession,
@@ -76,9 +79,9 @@ describe('AuthProvider bootstrap ownership', () => {
             React.useEffect(() => { admitted.push(sessionOwner() === user?.id) }, [user?.id])
             return null
         }
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(SavedData)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(SavedData)))
         })
         try {
             expect(admitted).toEqual([true])
@@ -90,9 +93,9 @@ describe('AuthProvider bootstrap ownership', () => {
     it('does not let a late bootstrap overwrite a newer auth event', async () => {
         const bootstrap = deferred<{ data: { session: unknown }; error: null }>()
         mocks.getSession.mockReturnValue(bootstrap.promise)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe)))
         })
 
         await act(async () => {
@@ -111,9 +114,9 @@ describe('AuthProvider bootstrap ownership', () => {
         const bootstrap = deferred<{ data: { session: unknown }; error: null }>()
         mocks.getSession.mockReturnValue(bootstrap.promise)
         vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe)))
         })
 
         await act(async () => {
@@ -130,9 +133,9 @@ describe('AuthProvider bootstrap ownership', () => {
         const bootstrap = deferred<{ data: { session: unknown }; error: null }>()
         mocks.getSession.mockReturnValue(bootstrap.promise)
         vi.spyOn(console, 'error').mockImplementation(() => undefined)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe)))
         })
 
         expect(snapshots[0]).toEqual({ userId: 'user-seeded', loading: false })
@@ -152,9 +155,9 @@ describe('AuthProvider bootstrap ownership', () => {
             data: { session: authSession('user-a') },
             error: null,
         })
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe)))
             await Promise.resolve()
         })
 
@@ -170,8 +173,8 @@ describe('AuthProvider bootstrap ownership', () => {
         const stored = authSession('owner-B')
         mocks.readStoredSessionSync.mockReturnValue(stored)
         mocks.getSession.mockReturnValue(new Promise(() => {}))
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe))) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe))) })
         await act(async () => { mocks.authCallback?.('SIGNED_OUT', null) })
         expect(snapshots.at(-1)).toEqual({ userId: 'owner-B', loading: false })
         expect(mocks.clearPersistentCaches).not.toHaveBeenCalled()
@@ -189,9 +192,9 @@ describe('AuthProvider bootstrap ownership', () => {
         mocks.storageAvailable = false
         mocks.readStoredSessionSync.mockReturnValue(authSession('user-a'))
         mocks.getSession.mockResolvedValue({ data: { session: authSession('user-a') }, error: null })
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe)))
+            renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe)))
         })
         expect(snapshots.every((value) => value.userId === null)).toBe(true)
         await act(async () => { mocks.authCallback?.('SIGNED_IN', authSession('user-a')) })
@@ -204,9 +207,9 @@ describe('AuthProvider bootstrap ownership', () => {
         vi.setSystemTime(new Date('2026-10-07T00:00:00Z'))
         const stored = authSession('owner', Math.floor(Date.now() / 1000) + 2)
         mocks.readStoredSessionSync.mockReturnValue(stored)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe))) })
+            await act(async () => { renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe))) })
             expect(snapshots.at(-1)?.userId).toBe('owner')
             await act(async () => { await vi.advanceTimersByTimeAsync(1999) })
             expect(snapshots.at(-1)?.userId).toBe('owner')
@@ -227,8 +230,8 @@ describe('AuthProvider bootstrap ownership', () => {
         const stored = authSession('owner')
         mocks.readStoredSessionSync.mockReturnValue(stored)
         mocks.getSession.mockReturnValue(new Promise(() => {}))
-        let renderer!: ReactTestRenderer
-        await act(async () => { renderer = create(React.createElement(AuthProvider, null, React.createElement(Probe))) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = renderDetached(React.createElement(AuthProvider, null, React.createElement(Probe))) })
         await act(async () => {
             mocks.readStoredSessionSync.mockReturnValue(null)
             mocks.authCallback?.('SIGNED_OUT', null)
