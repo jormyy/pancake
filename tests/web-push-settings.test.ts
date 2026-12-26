@@ -1,5 +1,7 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, fireEvent, type RenderResult } from '@testing-library/react'
+import { renderDetached } from '@/tests/helpers/detached-render'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { WebPushSettings } from '@/components/WebPushSettings'
 import { Button } from '@/components/ui'
@@ -7,14 +9,13 @@ import { setSessionOwner } from '@/lib/session-cache-registry'
 import { showAlert } from '@/lib/alert'
 import { disableWebPush, enableWebPush, getWebPushStatus, getWebPushPublicKey, sendTestWebPush } from '@/lib/web-push'
 
-vi.mock('@/components/ui', () => ({ Button: 'Button' }))
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Button: mockHost('Button') }) })
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 vi.mock('@/lib/web-push', () => ({
     disableWebPush: vi.fn(), enableWebPush: vi.fn(), getWebPushStatus: vi.fn(),
     getWebPushPublicKey: vi.fn(async () => 'synthetic-public-key'), sendTestWebPush: vi.fn(),
     webPushDeniedHint: vi.fn(() => 'Notifications are blocked. Allow them for this site in your browser settings, then reload Pancake.'),
 }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function deferred<T>() {
     let resolve!: (value: T) => void
@@ -26,12 +27,12 @@ function deferred<T>() {
 async function mount(status: 'on' | 'off' | 'denied' | 'dismissed') {
     vi.mocked(getWebPushStatus).mockResolvedValue(status)
     const onStatusChange = vi.fn()
-    let renderer!: ReactTestRenderer
-    await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
     const press = (title: string) => {
-        const button = renderer.root.findAllByType(Button).find(node => node.props.title === title)
+        const button = renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === title)
         expect(button).toBeDefined()
-        void button!.props.onClick()
+        void fireEvent.click(button!)
     }
     return { renderer, onStatusChange, press }
 }
@@ -97,22 +98,22 @@ describe('web notification controls retain their initiating owner', () => {
         vi.mocked(getWebPushStatus).mockResolvedValueOnce('on').mockReturnValueOnce(pending.promise)
         vi.mocked(disableWebPush).mockResolvedValue(undefined)
         const onStatusChange = vi.fn()
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         try {
-            await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+            await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
             expect(getWebPushStatus).toHaveBeenCalledOnce()
             hidden = true
             await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
             hidden = false
             await act(async () => { page.dispatchEvent(new Event('visibilitychange')) })
             expect(getWebPushStatus).toHaveBeenCalledTimes(2)
-            const off = renderer.root.findAllByType(Button).find(node => node.props.title === 'Turn off')
+            const off = renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === 'Turn off')
             expect(off).toBeDefined()
-            await act(async () => { void off!.props.onClick() })
+            await act(async () => { void fireEvent.click(off!) })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
             await act(async () => { pending.resolve('on') })
             expect(onStatusChange).toHaveBeenLastCalledWith('off')
-            expect(JSON.stringify(renderer.toJSON())).not.toContain('Push notifications are on.')
+            expect(renderer.baseElement.textContent).not.toContain('Push notifications are on.')
         } finally {
             await act(async () => { renderer.unmount() })
             vi.unstubAllGlobals()
@@ -126,9 +127,9 @@ describe('web notification controls retain their initiating owner', () => {
         expect(showAlert).not.toHaveBeenCalled()
         const text = JSON.stringify(view.renderer.toJSON())
         expect(text).toContain('Notifications were not turned on. Registration failed')
-        const retry = view.renderer.root.findAllByType(Button).find(node => node.props.title === 'Retry')
+        const retry = view.renderer.baseElement.findAllByType(Button).find(node => node.getAttribute('title') === 'Retry')
         expect(retry).toBeDefined()
-        const button = view.renderer.root.findByType(Button)
+        const button = view.renderer.baseElement.findByType(Button)
         expect(button.props.loading).toBe(false)
         await act(async () => { view.press('Retry') })
         expect(view.onStatusChange.mock.calls).toEqual([['off'], ['on']])
@@ -168,11 +169,11 @@ it.each(['hidden', 'offline'])('does not warm push configuration during %s entry
 it.each(['needs-install', 'unsupported', 'denied'] as const)('does not read push configuration for %s browsers', async status => {
     vi.mocked(getWebPushStatus).mockResolvedValue(status)
     const onStatusChange = vi.fn()
-    let renderer!: ReactTestRenderer
+    let renderer!: RenderResult
     try {
-        await act(async () => { renderer = create(React.createElement(WebPushSettings, { onStatusChange })) })
+        await act(async () => { renderer = renderDetached(React.createElement(WebPushSettings, { onStatusChange })) })
         for (let i = 0; i < 10; i += 1) {
-            await act(async () => { renderer.update(React.createElement(WebPushSettings, { onStatusChange })) })
+            await act(async () => { renderer.rerender(React.createElement(WebPushSettings, { onStatusChange })) })
         }
         expect(getWebPushStatus).toHaveBeenCalledOnce()
         expect(getWebPushPublicKey).not.toHaveBeenCalled()

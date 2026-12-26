@@ -1,16 +1,23 @@
+// @vitest-environment happy-dom
 import '../../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TradeAssetColumn } from '@/components/trades/TradeAssetColumn'
 import { AssetSelectionRow } from '@/components/roster/LockedAssetNotice'
 import { storedDraftYear } from '@/lib/picks'
+import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/roster/LockedAssetNotice', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/roster/LockedAssetNotice')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, AssetSelectionRow: spyComponent('AssetSelectionRow', original.AssetSelectionRow) }
+})
 
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: null }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: null, loaded: false }) }))
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
 const pick = (year: number, round: number, projectedSlot: number, originalTeamName: string) => ({
@@ -27,12 +34,12 @@ it('lists the picker\'s draft picks by year, then round, then projected slot, as
         pick(2029, 3, 1, 'Justin'), pick(2030, 3, 3, "Mike's Minions"), pick(2027, 2, 4, 'jeremy'),
     ]
     await act(async () => {
-        screen = create(React.createElement(TradeAssetColumn, {
+        screen = render(React.createElement(TradeAssetColumn, {
             roster: [], picks, avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(),
             selectedPickIds: new Set(["2030-2-Mike's Minions"]), onTogglePlayer: vi.fn(), onTogglePick: vi.fn(), emptyText: 'None',
         }))
     })
-    expect(screen.root.findAllByType(AssetSelectionRow).map(row => row.props.label)).toEqual([
+    expect(instancesOf('AssetSelectionRow').map(row => row.props.label)).toEqual([
         'Select 2027 Round 2 (projected pick 4 of round 2) pick via jeremy for trade',
         "Select 2027 Round 2 (projected pick 9 of round 2) pick via Mike's Minions for trade",
         "Select 2027 Round 3 (projected pick 9 of round 3) pick via Mike's Minions for trade",

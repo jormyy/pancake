@@ -1,6 +1,9 @@
+// @vitest-environment happy-dom
 import { Badge } from '@/components/Badge'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, fireEvent, type RenderResult } from '@testing-library/react'
+import { elements, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, isOneLine, pressables, press } from '@/tests/helpers/dom-tree'
+import { findAllMocks, findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DynastyRankControl, PlayerHeader, dynastyRankExplanation, playerAvailability, playerBioLine, playerSummaryLine, taxiGamesLabel } from '@/components/player/PlayerHeader'
 import { SeasonSelector } from '@/components/player/SeasonSelector'
@@ -8,24 +11,28 @@ import { StatsOverview } from '@/components/player/StatsOverview'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import { headerPlayer } from '@/tests/helpers/fixtures'
 import type { GameLogEntry, PlayerSeasonAverages } from '@/lib/players'
-import { findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, isOneLine, labelOf, press, pressables, textHosts } from '@/tests/helpers/host-tree'
+import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/Badge', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/Badge')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, Badge: spyComponent('Badge', original.Badge) }
+})
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
-vi.mock('@/components/ui', () => ({ Card: 'Card' }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
-vi.mock('@/components/player/TransactionHistory', () => ({ TransactionHistory: 'TransactionHistory' }))
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Card: mockHost('Card') }) })
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
+vi.mock('@/components/player/TransactionHistory', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ TransactionHistory: mockHost('TransactionHistory') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 vi.mock('@/lib/players', () => ({ getEligiblePositions: (player: { eligible_positions: string[] }) => player.eligible_positions }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 const type = (name: string) => name as React.ElementType
-const text = () => textHosts(screen.root).map(node => node.props.children).flat().join(' ')
+const text = () => textHosts(screen.baseElement).map(node => node.textContent).flat().join(' ')
 afterEach(async () => { await act(async () => screen?.unmount()); vi.useRealTimers() })
-const render = async (element: React.ReactElement) => { await act(async () => { screen = create(element) }) }
+const render = async (element: React.ReactElement) => { await act(async () => { screen = mount(element) }) }
 
 const averages: PlayerSeasonAverages = {
     gamesPlayed: 30, avgPoints: 21.2, avgRebounds: 5.3, avgAssists: 8.4, avgSteals: 1.5, avgBlocks: 0.6,
@@ -40,7 +47,7 @@ const game = (overrides: Partial<GameLogEntry> = {}): GameLogEntry => ({
     ftMade: 5, ftAttempted: 6, plusMinus: 8, doubleDouble: false, tripleDouble: false, ...overrides,
 })
 
-const positionLine = () => textHosts(findByTestId(screen.root, 'player-position-line')).map(node => node.props.children).join('')
+const positionLine = () => textHosts(findByTestId(screen.baseElement, 'player-position-line')).map(node => node.textContent).join('')
 
 describe('season dropdown', () => {
     it.each([{ seasons: [] }, { seasons: [2027] }])('hides the control when there is no choice: %j', async ({ seasons }) => {
@@ -51,18 +58,18 @@ describe('season dropdown', () => {
     it('exposes one native web select with the selected season and numeric changes', async () => {
         const onSelect = vi.fn()
         await render(React.createElement(SeasonSelector, { seasons: [2027, 2026, 2025], selectedSeason: 2027, onSelect }))
-        const select = screen.root.findByType('select')
-        expect(select.props['aria-label']).toBe('Season')
-        expect(select.props.value).toBe(2027)
-        expect(select.findAllByType('option').map(node => node.props.value)).toEqual([2027, 2026, 2025])
-        await act(async () => select.props.onChange({ currentTarget: { value: '2026' } }))
+        const select = screen.baseElement.querySelector<HTMLElement>('select')!
+        expect(select.getAttribute('aria-label')).toBe('Season')
+        expect((select as HTMLInputElement).value).toBe(2027)
+        expect([...select.querySelectorAll<HTMLElement>('option')].map(node => (node as HTMLInputElement).value)).toEqual([2027, 2026, 2025])
+        await act(async () => fireEvent.change(select, { target: { value: { currentTarget: { value: '2026' } } } }))
         expect(onSelect).toHaveBeenCalledWith(2026)
-        expect(pressables(screen.root)).toHaveLength(0)
+        expect(pressables(screen.baseElement)).toHaveLength(0)
     })
 
     it('uses at least 16-pixel select text to avoid iPhone focus zoom', async () => {
         await render(React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }))
-        expect(screen.root.findByType('select').props.style.fontSize).toBeGreaterThanOrEqual(16)
+        expect(screen.baseElement.querySelector<HTMLElement>('select')!.props.style.fontSize).toBeGreaterThanOrEqual(16)
     })
 })
 
@@ -96,9 +103,9 @@ describe('player decision summary', () => {
         expect(text()).toContain('Player A')
         expect(text()).toContain('LAL')
         expect(playerAvailability(rosterStatus).label).toBe(status)
-        expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')
+        expect(findByTestId(screen.baseElement, 'injury-tag').textContent).toBe('IR')
         expect(positionLine()).toBe('LAL · PG · #1')
-        expect(pressables(screen.root).map(labelOf)).toEqual(labels)
+        expect(pressables(screen.baseElement).map(labelOf)).toEqual(labels)
     })
 
     it('keeps full names visible without layout measurements', async () => {
@@ -106,33 +113,33 @@ describe('player decision summary', () => {
             player: headerPlayer({ dynasty_rank: 8, years_exp: 6, injury_status: 'IR' }),
             rosterStatus: { status: 'free_agent' }, leagueActive: true, compact: true,
         }))
-        expect(screen.root.findAllByType(Badge)).toHaveLength(0)
-        expect(findAllByTestId(screen.root, 'player-summary-line')).toHaveLength(0)
-        expect(findAllByTestId(screen.root, 'player-rank-control')).toHaveLength(0)
-        expect(labelOf(findByTestId(screen.root, 'injury-tag'))).toBe('Injured reserve')
-        expect(screen.root.findAllByType(type('div')).filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
-        expect(isOneLine(findByLabel(screen.root, 'Player A'))).toBe(false)
+        expect(instancesOf('Badge')).toHaveLength(0)
+        expect(findAllByTestId(screen.baseElement, 'player-summary-line')).toHaveLength(0)
+        expect(findAllByTestId(screen.baseElement, 'player-rank-control')).toHaveLength(0)
+        expect(labelOf(findByTestId(screen.baseElement, 'injury-tag'))).toBe('Injured reserve')
+        expect([...screen.baseElement.querySelectorAll<HTMLElement>('div')].filter(node => typeof node.props.onLayout === 'function')).toHaveLength(0)
+        expect(isOneLine(findByLabel(screen.baseElement, 'Player A'))).toBe(false)
     })
 
     it('reserves a fixed action slot from the first frame and takes its label from props', async () => {
         const props = { player: headerPlayer(), rosterStatus: null, leagueActive: true, compact: true }
         await render(React.createElement(PlayerHeader, props))
-        const slot = () => findByTestId(screen.root, 'player-action-slot')
+        const slot = () => findByTestId(screen.baseElement, 'player-action-slot')
         const initialStyle = slot().props.style
-        expect(slot().props['aria-busy']).toBe(true)
-        expect(slot().findAllByType(type('div')).length).toBeGreaterThan(0)
+        expect(slot().getAttribute('aria-busy')).toBe('true')
+        expect([...slot().querySelectorAll<HTMLElement>('div')].length).toBeGreaterThan(0)
         const onClick = vi.fn()
         for (const busy of [false, true, false]) {
-            await act(async () => screen.update(React.createElement(PlayerHeader, {
+            await act(async () => screen.rerender(React.createElement(PlayerHeader, {
                 ...props, rosterStatus: { status: 'free_agent' }, action: { label: 'Add to IR', onClick, disabled: false, busy },
             })))
             expect(slot().props.style).toEqual(initialStyle)
-            const buttons = pressables(screen.root)
+            const buttons = pressables(screen.baseElement)
             expect(buttons).toHaveLength(1)
-            expect(buttons[0].props.disabled).toBe(busy)
+            expect((buttons[0] as HTMLButtonElement).disabled).toBe(busy)
             expect(text()).toContain('Add to IR')
         }
-        await act(async () => await press(pressables(screen.root)[0]))
+        await act(async () => await press(pressables(screen.baseElement)[0]))
         expect(onClick).toHaveBeenCalledOnce()
     })
 
@@ -150,7 +157,7 @@ describe('player decision summary', () => {
                 onClick: onAdd, disabled: false, busy: false, blockedReason: status.status === 'free_agent' ? 'Add limit reached' : null },
         }))
         expect(playerAvailability(status).label).toBe(label)
-        const bar = findByTestId(screen.root, 'player-action-slot')
+        const bar = findByTestId(screen.baseElement, 'player-action-slot')
         const buttons = pressables(bar).filter(node => labelOf(node) === action)
         expect(buttons).toHaveLength(1)
         const button = buttons[0]
@@ -165,12 +172,12 @@ describe('player decision summary', () => {
             player: headerPlayer({ nba_team: 'LAC', eligible_positions: ['PG', 'SG', 'SF'], jersey_number: '30', dynasty_rank: 100, injury_status: 'IR' }),
             rosterStatus: { status: 'free_agent' }, leagueActive: true, compact: true,
         }))
-        const core = findByTestId(screen.root, 'player-position-line')
+        const core = findByTestId(screen.baseElement, 'player-position-line')
         expect(positionLine()).toBe('LAC · PG, SG, SF · #30')
         expect(findAllByTestId(core, 'team-logo')).toHaveLength(1)
         expect(core.findAllByType(Badge)).toHaveLength(0)
-        expect(core.findAllByType(type('PosTag'))).toHaveLength(0)
-        expect(findByTestId(screen.root, 'injury-tag').props.children).toBe('IR')
+        expect(findAllMocks(core, 'PosTag')).toHaveLength(0)
+        expect(findByTestId(screen.baseElement, 'injury-tag').textContent).toBe('IR')
     })
 
     it('keeps the lock inline with the team line', async () => {
@@ -180,7 +187,7 @@ describe('player decision summary', () => {
             rosterStatus: { status: 'mine', rosterPlayerId: 'roster' },
             leagueActive: true, locks,
         }))
-        const line = findByTestId(screen.root, 'player-position-line')
+        const line = findByTestId(screen.baseElement, 'player-position-line')
         expect(findAllByLabel(line, 'Locked by a pending trade')).toHaveLength(1)
     })
 
@@ -189,13 +196,13 @@ describe('player decision summary', () => {
             averages, seasonYear: 2027, avgFantasyPoints: 42.3, columns: 5,
             seasonControl: React.createElement(SeasonSelector, { seasons: [2027, 2026], selectedSeason: 2027, onSelect: vi.fn() }),
         }))
-        const cells = screen.root.findAll(node => typeof node.type === 'string' && String(node.props.className ?? '').split(' ').includes('cell'))
+        const cells = elements(screen.baseElement).filter(node => String(node.className ?? '').split(' ').includes('cell'))
         expect(cells).toHaveLength(10)
         expect(labelOf(cells[0])).toBe('42.3 fantasy points per game')
         for (const value of ['FP/G', 'GP', 'MIN', 'PTS', 'REB', 'AST', 'STL', 'BLK', '3PM', 'TO']) expect(text()).toContain(value)
         expect(text()).not.toContain('FG%')
         expect(text()).not.toContain('double-double')
-        expect(screen.root.findAllByType('select')).toHaveLength(1)
+        expect([...screen.baseElement.querySelectorAll<HTMLElement>('select')]).toHaveLength(1)
     })
 
 })
@@ -208,20 +215,20 @@ it.each([false, true])('keeps minutes and game paging with compact=%s', async co
     }))
     expect(text()).toContain('MIN')
     expect(text()).toContain('34.5')
-    expect(findByTestId(screen.root, 'game-minutes-missing').props.children).toBe('—')
-    expect(findByTestId(screen.root, 'game-minutes-zero').props.children).toBe('0.0')
+    expect(findByTestId(screen.baseElement, 'game-minutes-missing').textContent).toBe('—')
+    expect(findByTestId(screen.baseElement, 'game-minutes-zero').textContent).toBe('0.0')
     expect(text()).toContain('0.0')
     expect(text().indexOf('FP')).toBeLessThan(text().indexOf('MIN'))
     expect(text()).toContain('45')
     expect(text()).toContain('DNP')
     expect(text()).not.toContain('99')
-    const more = pressables(screen.root)[0]
+    const more = pressables(screen.baseElement)[0]
     await act(async () => await press(more))
     expect(onLoadMore).toHaveBeenCalledOnce()
-    await act(async () => screen.update(React.createElement(GameLogTable, {
+    await act(async () => screen.rerender(React.createElement(GameLogTable, {
         games: [game()], fantasyPointsMap: null, hasMore: true, loadingMore: true, onLoadMore,
     })))
-    expect(pressables(screen.root)[0].props.disabled).toBe(true)
+    expect((pressables(screen.baseElement)[0] as HTMLButtonElement).disabled).toBe(true)
 })
 
 it('shows the owning team as the availability for your player', async () => {
@@ -234,14 +241,14 @@ it('keeps failed recent games recoverable and distinguishes empty and completed 
     await render(React.createElement(GameLogTable, { ...props, error: 'Read failed' }))
     expect(text()).toContain('Recent games unavailable.')
     expect(text()).not.toContain('No games available.')
-    await act(async () => await press(findByLabel(screen.root, 'Retry recent games')))
+    await act(async () => await press(findByLabel(screen.baseElement, 'Retry recent games')))
     expect(onRetry).toHaveBeenCalledOnce()
-    await act(async () => screen.update(React.createElement(GameLogTable, { ...props, loading: true })))
+    await act(async () => screen.rerender(React.createElement(GameLogTable, { ...props, loading: true })))
     expect(text()).toContain('Loading recent games…')
-    expect(textHosts(screen.root).filter(node => node.props.children === 'Loading recent games…')).toHaveLength(1)
-    await act(async () => screen.update(React.createElement(GameLogTable, props)))
+    expect(textHosts(screen.baseElement).filter(node => node.textContent === 'Loading recent games…')).toHaveLength(1)
+    await act(async () => screen.rerender(React.createElement(GameLogTable, props)))
     expect(text()).toContain('No games available.')
-    await act(async () => screen.update(React.createElement(GameLogTable, { ...props, games: [game()] })))
+    await act(async () => screen.rerender(React.createElement(GameLogTable, { ...props, games: [game()] })))
     expect(text()).toContain('All games shown.')
 })
 
@@ -273,13 +280,13 @@ it('formats the last update in the league timezone', () => {
 
 it('opens the moved rank explanation on press only', async () => {
     await render(React.createElement(DynastyRankControl, { player: headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-10-27T23:00:00Z' }) }))
-    const control = findByTestId(screen.root, 'player-rank-control')
+    const control = findByTestId(screen.baseElement, 'player-rank-control')
     expect(control.props.onFocus).toBeUndefined()
     expect(labelOf(control)).toBe('Dynasty rank #12')
     expect(hintOf(control)).toContain('Pancake does not compute it.')
-    expect(screen.root.findByType(type('Sheet')).props.visible).toBe(false)
+    expect(findMock(screen.baseElement, 'Sheet').props.visible).toBe(false)
     await act(async () => { await press(control) })
-    expect(screen.root.findByType(type('Sheet')).props.visible).toBe(true)
+    expect(findMock(screen.baseElement, 'Sheet').props.visible).toBe(true)
 })
 
 it('labels taxi games as plain text only when taxi applies', () => {

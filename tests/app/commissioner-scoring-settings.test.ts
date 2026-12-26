@@ -1,13 +1,19 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, fireEvent, type RenderResult } from '@testing-library/react'
+import { textHosts } from '@/tests/helpers/dom-tree'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import CommissionerSettingsScreen from '@/components/screens/modals/commissioner-settings'
 import { EMPTY_COMMISSIONER_SETTINGS_DRAFT } from '@/lib/commissioner-settings-draft'
-import { textHosts } from '../helpers/host-tree'
 import { TextField } from '@/components/ui/TextField'
-import type { ReactTestInstance } from 'react-test-renderer'
+import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/ui/TextField', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/ui/TextField')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, TextField: spyComponent('TextField', original.TextField) }
+})
 
-const field = (root: ReactTestInstance, label: string) => root.findAllByType(TextField).find(node => node.props['aria-label'] === label)!
+const field = (root: HTMLElement, label: string) => root.findAllByType(TextField).find(node => node.getAttribute('aria-label') === label)!
 
 const mocks = vi.hoisted(() => ({ controller: vi.fn(), updateScoring: vi.fn() }))
 
@@ -18,13 +24,12 @@ vi.mock('@/lib/navigation', () => ({ Stack: { Screen: () => null } }))
 vi.mock('@/constants/tokens', () => ({ colors: {}, controlSize: { minTouch: 44 }, spacing: { '5xl': 40 } }))
 vi.mock('@/components/EmptyState', () => ({ EmptyState: () => null }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
-vi.mock('@/components/ui/ModalScreen', () => ({ ModalScreen: 'ModalScreen' }))
+vi.mock('@/components/ui/ModalScreen', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ ModalScreen: mockHost('ModalScreen') }) })
 vi.mock('@/components/ui', () => ({ ErrorBanner: () => null, usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-commissioner-settings-controller', () => ({
     useCommissionerSettingsController: mocks.controller,
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 beforeEach(() => {
     vi.clearAllMocks()
@@ -41,12 +46,12 @@ describe('commissioner scoring bonus inputs', () => {
         ['Double-double', 'double_double', '1.5', '2.5'],
         ['Triple-double', 'triple_double', '3', '4'],
     ])('shows and edits the %s weight', async (label, key, value, changed) => {
-        let renderer!: ReturnType<typeof create>
-        await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
+        let renderer!: RenderResult
+        await act(async () => { renderer = render(React.createElement(CommissionerSettingsScreen)) })
         try {
-            const input = field(renderer.root, `${label} weight`)
-            expect(input.props.value).toBe(value)
-            await act(async () => { input.props.onChange(changed) })
+            const input = field(renderer.baseElement, `${label} weight`)
+            expect((input as HTMLInputElement).value).toBe(value)
+            await act(async () => { fireEvent.change(input, { target: { value: changed } }) })
             expect(mocks.updateScoring).toHaveBeenCalledWith(key, changed)
         } finally {
             await act(async () => { renderer.unmount() })
@@ -56,9 +61,9 @@ describe('commissioner scoring bonus inputs', () => {
 
 
 it('keeps Taxi Tenure and removes the league eligibility toggle', async () => {
-    let renderer!: ReturnType<typeof create>
-    await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
-    const text = textHosts(renderer.root).map(node => node.props.children).join(' ')
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(CommissionerSettingsScreen)) })
+    const text = textHosts(renderer.baseElement).map(node => node.textContent).join(' ')
     expect(text).toContain('Taxi Tenure')
     expect(text).not.toContain('Taxi: rookie or fewer than 65 NBA games')
     await act(async () => renderer.unmount())
@@ -70,15 +75,15 @@ it('shows the league timezone and explains its clock boundaries', async () => {
         ...mocks.controller(), updateField,
         draft: { ...EMPTY_COMMISSIONER_SETTINGS_DRAFT, timezone: 'America/Chicago' },
     })
-    let renderer!: ReturnType<typeof create>
-    await act(async () => { renderer = create(React.createElement(CommissionerSettingsScreen)) })
+    let renderer!: RenderResult
+    await act(async () => { renderer = render(React.createElement(CommissionerSettingsScreen)) })
     try {
-        const input = field(renderer.root, 'League timezone')
-        expect(input.props.value).toBe('America/Chicago')
+        const input = field(renderer.baseElement, 'League timezone')
+        expect((input as HTMLInputElement).value).toBe('America/Chicago')
         expect(input.props.readOnly).toBeFalsy()
-        await act(async () => input.props.onChange('Asia/Tokyo'))
+        await act(async () => fireEvent.change(input, { target: { value: 'Asia/Tokyo' } }))
         expect(updateField).toHaveBeenCalledWith('timezone', 'Asia/Tokyo')
-        const text = textHosts(renderer.root).map(node => node.props.children).join(' ')
+        const text = textHosts(renderer.baseElement).map(node => node.textContent).join(' ')
         expect(text).toContain('Waiver runs occur at local midnight. All times and day boundaries follow this timezone.')
     } finally {
         await act(async () => renderer.unmount())

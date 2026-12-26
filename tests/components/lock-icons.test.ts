@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import '../helpers/native-component-mocks'
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
+import { findByTestId, findAllByLabel, findByLabel, textHosts, pressables, press, a11yState } from '@/tests/helpers/dom-tree'
 import { afterEach, expect, it, vi } from 'vitest'
 import { PlayerRow } from '@/components/ui/PlayerRow'
 import { Badge } from '@/components/ui/Badge'
@@ -16,15 +18,25 @@ import { showAlert } from '@/lib/alert'
 import { rosterPlayer, headerPlayer } from '../helpers/fixtures'
 import type { AssetLock } from '@/lib/locked-assets'
 import { storedDraftYear } from '@/lib/picks'
-import { a11yState, findAllByLabel, findByLabel, findByTestId, press, pressables, textHosts } from '../helpers/host-tree'
+import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/ui/Badge', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/ui/Badge')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, Badge: spyComponent('Badge', original.Badge) }
+})
+vi.mock('@/components/roster/LockedAssetNotice', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/roster/LockedAssetNotice')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, LockedAssetNotice: spyComponent('LockedAssetNotice', original.LockedAssetNotice) }
+})
 
 const data = vi.hoisted(() => ({ locks: [] as AssetLock[] }))
 vi.mock('@/hooks/use-auth', () => ({ useAuth: () => ({ user: { id: 'user' } }) }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: { id: 'me' }, currentLeague: { id: 'league' } }) }))
 vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { lockedAssets: data.locks, tradeLockedAssets: data.locks } }) }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/components/ui/ScreenStatusOverlay', () => ({ ScreenStatusScrollView: 'div' }))
-vi.mock('@/components/ui/SegmentedControl', () => ({ SegmentedControl: 'SegmentedControl' }))
+vi.mock('@/components/ui/SegmentedControl', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ SegmentedControl: mockHost('SegmentedControl') }) })
 vi.mock('@/components/ui/Page', () => ({ usePageMetrics: () => ({ padX: 16 }) }))
 vi.mock('@/hooks/use-web-viewport', () => ({ useWebViewport: () => ({ viewportWidth: 390, viewportHeight: 844, compactLandscape: false }) }))
 
@@ -33,22 +45,22 @@ const pickLock: AssetLock = { ...trade, assetKind: 'pick', assetId: 'pick' }
 const locked = rosterPlayer({ assetLocks: [trade, { ...trade, sourceId: 'another-id' }] })
 const pick = { kind: 'pick' as const, pickId: 'pick', seasonYear: storedDraftYear(2028), round: 1, originalTeamName: 'Team', assetLocks: [pickLock] }
 const noop = vi.fn()
-let screen: ReactTestRenderer
-const render = async (node: React.ReactElement) => { await act(async () => { screen = create(node) }) }
+let screen: RenderResult
+const render = async (node: React.ReactElement) => { await act(async () => { screen = mount(node) }) }
 const check = (count = 1) => {
-    expect(findAllByLabel(screen.root, 'Locked by a pending trade')).toHaveLength(count)
-    expect(JSON.stringify(screen.toJSON())).not.toContain('private-id')
-    expect(textHosts(screen.root).some(node => node.props.children === 'Locked')).toBe(false)
+    expect(findAllByLabel(screen.baseElement, 'Locked by a pending trade')).toHaveLength(count)
+    expect(screen.baseElement.textContent).not.toContain('private-id')
+    expect(textHosts(screen.baseElement).some(node => node.textContent === 'Locked')).toBe(false)
 }
 afterEach(async () => { await act(async () => screen?.unmount()); vi.clearAllMocks(); data.locks = [] })
 
 it('keeps one muted lock on the second line after the player details', async () => {
     await render(React.createElement(PlayerRow, { name: 'Player', team: 'LAL', positions: ['PG'], jerseyNumber: '3', yearsExp: 2, locks: locked.assetLocks }))
-    const line = findByTestId(screen.root, 'player-meta-line')
+    const line = findByTestId(screen.baseElement, 'player-meta-line')
     const icon = line.findByType(LockedAssetNotice)
     expect(line.findAllByType(Badge)).toHaveLength(0)
-    expect(textHosts(line)[0].props.children).toBe('LAL · PG · #3')
-    expect(icon.parent).toBe(line)
+    expect(textHosts(line)[0].textContent).toBe('LAL · PG · #3')
+    expect(icon.parentElement).toBe(line)
     check()
 })
 
@@ -70,11 +82,11 @@ it('preserves trade player and pick disabled states with independently pressable
     data.locks = [trade, pickLock]
     await render(React.createElement(TradeAssetColumn, { memberId: 'me', roster: [locked], picks: [pick], avgMap: new Map(), avgStatsMap: new Map(), selectedPlayerIds: new Set<string>(), selectedPickIds: new Set<string>(), onTogglePlayer: noop, onTogglePick: noop, emptyText: '' }))
     check(2)
-    for (const row of pressables(screen.root).filter(row => /(?:for|to) trade$/.test(row.props['aria-label']))) expect(row.props.disabled).toBe(true)
-    const icon = findAllByLabel(screen.root, 'Locked by a pending trade')[0]
+    for (const row of pressables(screen.baseElement).filter(row => /(?:for|to) trade$/.test(row.getAttribute('aria-label')))) expect((row as HTMLButtonElement).disabled).toBe(true)
+    const icon = findAllByLabel(screen.baseElement, 'Locked by a pending trade')[0]
     expect(a11yState(icon)?.disabled).toBe(false)
-    for (let parent = icon.parent; parent; parent = parent.parent) {
-        if (parent.type === 'button' as React.ElementType) expect(parent.props.disabled).not.toBe(true)
+    for (let parent = icon.parentElement; parent; parent = parent.parentElement) {
+        if (parent.type === 'button' as React.ElementType) expect((parent as HTMLButtonElement).disabled).not.toBe(true)
     }
     await act(async () => await icon.props.onClick({ stopPropagation: noop }))
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
@@ -83,20 +95,20 @@ it('preserves trade player and pick disabled states with independently pressable
 it('shows the league pick lock after its label', async () => {
     await render(React.createElement(PicksBankList, { picks: [{ id: 'pick', seasonYear: storedDraftYear(2028), round: 1, isUsed: false, originalOwnerMemberId: 'me', currentOwnerMemberId: 'me', originalTeamName: 'Team', currentTeamName: 'Team' }], myMemberId: 'me', locks: [pickLock] }))
     check()
-    const icon = screen.root.findByType(LockedAssetNotice)
-    const label = icon.parent!.children[0] as import('react-test-renderer').ReactTestInstance
-    expect(React.Children.toArray(label.props.children).join('')).toBe('2028 R1')
+    const icon = instanceOf('LockedAssetNotice')
+    const label = icon.parentElement!.children[0] as import('react-test-renderer').HTMLElement
+    expect(React.Children.toArray(label.textContent).join('')).toBe('2028 R1')
 })
 
 it('explains a disabled drop without invoking the destructive action', async () => {
     await render(React.createElement(RosterPlayerSheet, { player: locked, actions: [{ key: 'drop', label: 'Drop', icon: 'remove', onClick: noop }], onClose: noop }))
-    expect(findByLabel(screen.root, 'Drop').props.disabled).toBe(true)
-    await act(async () => await press(findByLabel(screen.root, 'Explain unavailable Drop')))
+    expect((findByLabel(screen.baseElement, 'Drop') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => await press(findByLabel(screen.baseElement, 'Explain unavailable Drop')))
     expect(noop).not.toHaveBeenCalled()
     expect(showAlert).toHaveBeenLastCalledWith('', 'Locked by a pending trade', 'info')
 })
 
-vi.mock('@/components/EmptyState', () => ({ EmptyState: 'EmptyState', StatusEmptyState: 'StatusEmptyState' }))
+vi.mock('@/components/EmptyState', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ EmptyState: mockHost('EmptyState'), StatusEmptyState: mockHost('StatusEmptyState') }) })
 
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn() }))
 
@@ -105,7 +117,7 @@ it.each(['start', 'bench', null] as const)('shows the today pin on compact Roste
         item: { ...rosterPlayer(), lineupPin: pin }, slotType: 'BE', togglingId: null, taxiingId: null,
         droppingId: null, onClick: noop, onLongPress: noop, onToggleIR: noop,
     }))
-    const labels = screen.root.findAllByType(Badge).map(node => node.props['aria-label'])
+    const labels = instancesOf('Badge').map(node => node.getAttribute('aria-label'))
     expect(labels.includes('Pinned to start')).toBe(pin === 'start')
     expect(labels.includes('Pinned to bench')).toBe(pin === 'bench')
 })

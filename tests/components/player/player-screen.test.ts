@@ -1,5 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
+import { elements, findByText, testIdOf, labelOf, hintOf, findAllByTestId, findByTestId, findAllByLabel, findByLabel, textHosts, press, a11yState } from '@/tests/helpers/dom-tree'
+import { findMock } from '@/tests/helpers/mock-host'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import PlayerDetailScreen from '@/components/screens/player/[id]'
 import { PlayerHeader } from '@/components/player/PlayerHeader'
@@ -8,7 +11,17 @@ import { headerPlayer, memberTransactionState } from '@/tests/helpers/fixtures'
 import { usePlayerScreenData } from '@/hooks/use-player-screen-data'
 import { notifyMemberClaimsChanged } from '@/lib/claim-updates'
 import { setSessionOwner } from '@/lib/session-cache-registry'
-import { a11yState, findAllByLabel, findAllByTestId, findByLabel, findByTestId, hintOf, labelOf, press, testIdOf, textHosts } from '../../helpers/host-tree'
+import { instanceOf, instancesOf } from '@/tests/helpers/component-spy'
+vi.mock('@/components/player/PlayerHeader', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/player/PlayerHeader')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, PlayerHeader: spyComponent('PlayerHeader', original.PlayerHeader) }
+})
+vi.mock('@/components/player/StatsOverview', async importOriginal => {
+    const original = await importOriginal<typeof import('@/components/player/StatsOverview')>()
+    const { spyComponent } = await import('@/tests/helpers/component-spy')
+    return { ...original, StatsOverview: spyComponent('StatsOverview', original.StatsOverview) }
+})
 
 const state = vi.hoisted(() => ({
     params: { id: 'player', playerHeader: undefined as string | undefined },
@@ -28,20 +41,19 @@ vi.mock('@/hooks/use-quick-add', () => ({ useQuickAdd: (options: { onChanged: ()
 vi.mock('@/lib/roster-add-flow', () => ({ loadPickupState: state.roster }))
 vi.mock('@/lib/roster', () => ({ dropPlayer: vi.fn() }))
 vi.mock('@/lib/alert', () => ({ showAlert: vi.fn(), confirmAction: vi.fn() }))
-vi.mock('@/components/ui', () => ({ Page: 'Page', FilterSelect: 'FilterSelect', BackButton: 'BackButton', usePageMetrics: () => ({ padX: 16, usableWidth: 370 }) }))
+vi.mock('@/components/ui', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Page: mockHost('Page'), FilterSelect: mockHost('FilterSelect'), BackButton: mockHost('BackButton'), usePageMetrics: () => ({ padX: 16, usableWidth: 370 }) }) })
 vi.mock('@/components/ui/useGoBack', () => ({ useGoBack: () => vi.fn() }))
-vi.mock('@/components/ui/Sheet', () => ({ Sheet: 'Sheet' }))
+vi.mock('@/components/ui/Sheet', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Sheet: mockHost('Sheet') }) })
 vi.mock('@/components/IRResolutionModal', () => ({ IRResolutionModal: () => null }))
 vi.mock('@/components/DropPlayerPickerModal', () => ({ DropPlayerPickerModal: () => null }))
 vi.mock('@/components/ScreenErrorFallback', () => ({ ScreenErrorFallback: () => null }))
-vi.mock('@/components/Avatar', () => ({ Avatar: 'Avatar' }))
-vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
+vi.mock('@/components/Avatar', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ Avatar: mockHost('Avatar') }) })
+vi.mock('@/components/PosTag', async () => { const { mockHost } = await import('@/tests/helpers/mock-host'); return ({ PosTag: mockHost('PosTag') }) })
 vi.mock('@/lib/format', () => ({ playerHeadshotUrl: () => null }))
 vi.mock('@/lib/players', () => ({ getEligiblePositions: () => ['PG'] }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
-const button = () => findByLabel(screen!.root, 'Claim Player A')
+let screen: RenderResult | undefined
+const button = () => findByLabel(screen!.baseElement, 'Claim Player A')
 beforeEach(() => {
     vi.clearAllMocks()
     state.locks = []
@@ -60,61 +72,61 @@ afterEach(async () => { await act(async () => { screen?.unmount() }); screen = u
 
 it('keeps the persistent player owner stable after a new session for the same member', async () => {
     setSessionOwner('user')
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     const firstOwner = vi.mocked(usePlayerScreenData).mock.calls.at(-1)![2]!.ownerKey
     setSessionOwner(null)
     setSessionOwner('user')
-    await act(async () => screen!.update(React.createElement(PlayerDetailScreen)))
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
     expect(vi.mocked(usePlayerScreenData).mock.calls.at(-1)![2]!.ownerKey).toBe(firstOwner)
 })
 
 it('reveals the header and averages while other resources are still pending', async () => {
     state.data.initialSettled = false
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
-    expect(screen!.root.findAllByType(StatsOverview)).toHaveLength(1)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(instancesOf('PlayerHeader')).toHaveLength(1)
+    expect(instancesOf('StatsOverview')).toHaveLength(1)
     state.data = { ...state.data, initialSettled: true, seasonLoading: false, projectionSettled: true }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
-    const header = screen!.root.findByType(PlayerHeader)
-    expect(button().props.disabled).toBe(false)
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
+    const header = instanceOf('PlayerHeader')
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
     state.data = { ...state.data, initialSettled: false, seasonLoading: true }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findByType(PlayerHeader)).toBe(header)
-    expect(button().props.disabled).toBe(false)
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
+    expect(instanceOf('PlayerHeader')).toBe(header)
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
 })
 
 it('never removes, relabels or disables Claim during status refresh, failure, or unrelated stats updates', async () => {
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(button().props.disabled).toBe(false)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
     let reject!: (error: Error) => void
     state.roster.mockReturnValueOnce(new Promise((_, failure) => { reject = failure }))
     let refresh!: Promise<void>
     await act(async () => { refresh = state.refresh!() })
-    expect(button().props.disabled).toBe(false)
-    expect(button().findByProps({ children: 'Claim' })).toBeDefined()
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
+    expect(findByText(button(), 'Claim')).toBeDefined()
     state.data = { ...state.data, avgFantasyPoints: 45, projectionSettled: true }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
     expect(state.roster).toHaveBeenCalledTimes(2)
-    expect(button().props.disabled).toBe(false)
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => { reject(new Error('unavailable')); await refresh })
-    expect(button().props.disabled).toBe(false)
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(button()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: null, years_exp: 2 }))
 })
 
 it('reads known roster status only for roster signals and exposes retry after a cold failure', async () => {
     state.roster.mockRejectedValueOnce(new Error('unavailable'))
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const retry = findByLabel(screen!.root, 'Retry Player A')
-    expect(retry.props.disabled).toBe(false)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const retry = findByLabel(screen!.baseElement, 'Retry Player A')
+    expect((retry as HTMLButtonElement).disabled).toBe(false)
     await act(async () => { await press(retry) })
-    expect(button().props.disabled).toBe(false)
+    expect((button() as HTMLButtonElement).disabled).toBe(false)
     expect(state.roster).toHaveBeenCalledTimes(2)
     state.data = { ...state.data, readEpoch: 'resumed' }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
     expect(state.roster).toHaveBeenCalledTimes(2)
     state.data = { ...state.data, rosterRevision: 1 }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
     expect(state.roster).toHaveBeenCalledTimes(3)
 })
 
@@ -124,14 +136,14 @@ it('uses the tapped identity when fresh player details are unavailable', async (
     state.data.loading = true
     state.data.initialSettled = false
     state.roster.mockReturnValue(new Promise(() => {}))
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const header = () => screen!.root.findByType(PlayerHeader).props.player
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const header = () => instanceOf('PlayerHeader').props.player
     expect(header().display_name).toBe('Player A')
     expect(header().nba_team).toBe('BOS')
     expect(header().eligible_positions).toEqual(['PG'])
-    expect(screen!.root.findByType(StatsOverview).props.loading).toBe(true)
+    expect(instanceOf('StatsOverview').props.loading).toBe(true)
     state.data = { ...state.data, player: { ...headerPlayer({ display_name: 'Fresh name' }), id: 'player' }, loading: false }
-    await act(async () => { screen!.update(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen!.rerender(React.createElement(PlayerDetailScreen)) })
     expect(header().display_name).toBe('Fresh name')
     expect(header().nba_team).toBe('LAL')
 })
@@ -143,19 +155,19 @@ it.each([
 ])('ignores invalid or mismatched navigation data: %s', async playerHeader => {
     state.params.playerHeader = playerHeader
     state.data.player = null
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findByType(PlayerHeader).props.player.display_name).toBe('Player')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(instanceOf('PlayerHeader').props.player.display_name).toBe('Player')
 })
 
 it('keeps Claim visible for an injured player during roster refresh and passes the injury designation', async () => {
     state.data.player = { ...headerPlayer({ injury_status: 'Out' }), id: 'player' }
     state.roster.mockResolvedValue({ status: { status: 'free_agent' }, transactionState: memberTransactionState(), claimPending: false, roster: [] })
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const action = () => findByLabel(screen!.root, 'Claim Player A')
-    expect(action().props.disabled).toBe(false)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const action = () => findByLabel(screen!.baseElement, 'Claim Player A')
+    expect((action() as HTMLButtonElement).disabled).toBe(false)
     state.roster.mockReturnValueOnce(new Promise(() => {}))
     await act(async () => { void state.refresh!() })
-    expect(action().props.disabled).toBe(false)
+    expect((action() as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(action()))
     expect(state.add).toHaveBeenCalledWith(expect.objectContaining({ id: 'player', display_name: 'Player A', injury_status: 'Out', years_exp: 2 }))
 })
@@ -168,23 +180,23 @@ it('pins the header and its action above the scroll and shows the last five game
         ftMade: 3, ftAttempted: 4, plusMinus: 4, doubleDouble: false, tripleDouble: false,
     }))
     state.data = { ...state.data, gameLog: games }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const scroll = findByTestId(screen!.root, 'player-detail-scroll')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const scroll = findByTestId(screen!.baseElement, 'player-detail-scroll')
     expect(scroll.findAllByType(PlayerHeader)).toHaveLength(0)
     expect(findAllByLabel(scroll, 'Claim Player A')).toHaveLength(0)
-    expect(screen!.root.findAllByType(PlayerHeader)).toHaveLength(1)
-    const rows = scroll.findAll(node => typeof node.type === 'string' && String(testIdOf(node) ?? '').startsWith('game-log-row-'))
+    expect(instancesOf('PlayerHeader')).toHaveLength(1)
+    const rows = elements(scroll).filter(node => String(testIdOf(node) ?? '').startsWith('game-log-row-'))
     expect(rows).toHaveLength(5)
-    expect(a11yState(findByLabel(screen!.root, 'Game log'))).toEqual({ expanded: false })
-    await act(async () => await press(findByLabel(screen!.root, 'Show all games')))
+    expect(a11yState(findByLabel(screen!.baseElement, 'Game log'))).toEqual({ expanded: false })
+    await act(async () => await press(findByLabel(screen!.baseElement, 'Show all games')))
     expect(state.data.toggleSection).toHaveBeenCalledWith('games')
 })
 
 it("opens a trade for another team's player from the main action", async () => {
     state.roster.mockResolvedValue({ status: { status: 'taken', ownerTeamName: 'Other team' }, transactionState: null, claimPending: false })
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const trade = findByLabel(screen!.root, 'Trade Player A')
-    expect(trade.props.disabled).toBe(false)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const trade = findByLabel(screen!.baseElement, 'Trade Player A')
+    expect((trade as HTMLButtonElement).disabled).toBe(false)
     await act(async () => await press(trade))
     expect(state.push).toHaveBeenCalledWith('/(modals)/propose-trade?requestPlayerId=player')
     expect(state.add).not.toHaveBeenCalled()
@@ -192,8 +204,8 @@ it("opens a trade for another team's player from the main action", async () => {
 
 it('dismisses the player page when viewing an existing claim', async () => {
     state.roster.mockResolvedValue({ status: { status: 'on_waivers', logId: 'waiver', clearsAt: '2099-01-01' }, transactionState: null, claimPending: true })
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const action = screen!.root.findByType(PlayerHeader).props.action
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const action = instanceOf('PlayerHeader').props.action
     expect(action.label).toBe('View claim')
     await act(async () => action.onClick())
     expect(state.dismissTo).toHaveBeenCalledExactlyOnceWith('/players?section=waivers')
@@ -202,14 +214,14 @@ it('dismisses the player page when viewing an existing claim', async () => {
 
 it('changes Claim to View claim after this member submits a claim and ignores other members', async () => {
     state.roster.mockResolvedValue({ status: { status: 'on_waivers' }, transactionState: null, claimPending: false })
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findByType(PlayerHeader).props.action.label).toBe('Claim')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(instanceOf('PlayerHeader').props.action.label).toBe('Claim')
     await act(async () => notifyMemberClaimsChanged('other'))
     expect(state.roster).toHaveBeenCalledTimes(1)
     state.roster.mockResolvedValue({ status: { status: 'on_waivers' }, transactionState: null, claimPending: true })
     await act(async () => notifyMemberClaimsChanged('member'))
     expect(state.roster).toHaveBeenCalledTimes(2)
-    expect(screen!.root.findByType(PlayerHeader).props.action.label).toBe('View claim')
+    expect(instanceOf('PlayerHeader').props.action.label).toBe('View claim')
 })
 
 it('reloads the claim after returning from the claim sheet while background reads stay paused', async () => {
@@ -217,45 +229,45 @@ it('reloads the claim after returning from the claim sheet while background read
     state.data.canRead = () => readable
     state.data.isCurrentRead = () => readable
     state.roster.mockResolvedValue({ status: { status: 'on_waivers' }, transactionState: null, claimPending: false })
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
     readable = false
     state.data = { ...state.data, readEpoch: 'claim-sheet' }
-    await act(async () => screen!.update(React.createElement(PlayerDetailScreen)))
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
     state.roster.mockResolvedValue({ status: { status: 'on_waivers' }, transactionState: null, claimPending: true })
     await act(async () => notifyMemberClaimsChanged('member'))
     expect(state.roster).toHaveBeenCalledTimes(1)
     readable = true
     state.data = { ...state.data, readEpoch: 'returned' }
-    await act(async () => screen!.update(React.createElement(PlayerDetailScreen)))
+    await act(async () => screen!.rerender(React.createElement(PlayerDetailScreen)))
     expect(state.roster).toHaveBeenCalledTimes(2)
-    expect(screen!.root.findByType(PlayerHeader).props.action.label).toBe('View claim')
+    expect(instanceOf('PlayerHeader').props.action.label).toBe('View claim')
 })
 
 it('omits player watch controls from the player page', async () => {
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(findAllByLabel(screen!.root, 'Watch player for drops')).toHaveLength(0)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(findAllByLabel(screen!.baseElement, 'Watch player for drops')).toHaveLength(0)
 })
 
 it('paints completed averages without waiting for history, projection, or pickup state', async () => {
     state.roster.mockReturnValue(new Promise(() => {}))
     state.data = { ...state.data, initialSettled: false, seasonLoading: false, seasonAverages: { gamesPlayed: 30, avgPoints: 24, avgRebounds: 5, avgAssists: 8, avgSteals: 1, avgBlocks: 1, avgTurnovers: 2, avgThreePointersMade: 3, avgMinutesPlayed: 30 }, projectionSettled: false }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findByType(PlayerHeader).props.player.display_name).toBe('Player A')
-    expect(screen!.root.findByType(StatsOverview).props.averages.avgPoints).toBe(24)
-    expect(screen!.root.findByType(StatsOverview).props.loading).toBe(false)
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(instanceOf('PlayerHeader').props.player.display_name).toBe('Player A')
+    expect(instanceOf('StatsOverview').props.averages.avgPoints).toBe(24)
+    expect(instanceOf('StatsOverview').props.loading).toBe(false)
 })
 
 it('shows the injury detail beside the initial profile and keeps sections closed', async () => {
     state.data.player = { ...headerPlayer(), id: 'player', injury_status: 'Out', injury_reason: 'Ankle', injury_expected_return: 'Day to day' }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(screen!.root.findByProps({ children: 'Out · Ankle · Day to day' })).toBeDefined()
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(findByText(screen!.baseElement, 'Out · Ankle · Day to day')).toBeDefined()
     for (const label of ['News', 'League history']) {
-        const toggle = findByLabel(screen!.root, label)
+        const toggle = findByLabel(screen!.baseElement, label)
         expect(a11yState(toggle)).toEqual({ expanded: false })
     }
-    expect(findAllByLabel(screen!.root, 'Game log')).toHaveLength(0)
-    expect(screen!.root.findByProps({ children: 'No games yet' })).toBeDefined()
-    await act(async () => await press(findByLabel(screen!.root, 'News')))
+    expect(findAllByLabel(screen!.baseElement, 'Game log')).toHaveLength(0)
+    expect(findByText(screen!.baseElement, 'No games yet')).toBeDefined()
+    await act(async () => await press(findByLabel(screen!.baseElement, 'News')))
     expect(state.data.toggleSection).toHaveBeenCalledExactlyOnceWith('news')
 })
 
@@ -263,9 +275,9 @@ vi.mock('@/hooks/use-screen-view', () => ({ useScreenView: () => ({ data: { rost
 
 it('passes the current player reservation into the header without source text', async () => {
     state.locks = [{ assetKind: 'player', assetId: state.params.id, sourceKind: 'trade', sourceId: 'hidden-id', reason: 'Locked by trade hidden-id.' }]
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    expect(findAllByLabel(screen!.root, 'Locked by a pending trade')).toHaveLength(1)
-    expect(JSON.stringify(screen!.toJSON())).not.toContain('hidden-id')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    expect(findAllByLabel(screen!.baseElement, 'Locked by a pending trade')).toHaveLength(1)
+    expect(screen!.baseElement.textContent).not.toContain('hidden-id')
 })
 
 it('shows the publish date beside each player news item', async () => {
@@ -273,8 +285,8 @@ it('shows the publish date beside each player news item', async () => {
         { id: 'news-1', title: 'First story', summary: 'First', source: 'Wire', url: null, published_at: '2026-12-06T20:00:00Z' },
         { id: 'news-2', title: 'Second story', summary: 'Second', source: 'Blog', url: null, published_at: '2026-12-04T20:00:00Z' },
     ] }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const text = textHosts(screen!.root).map(node => React.Children.toArray(node.props.children).join(''))
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const text = textHosts(screen!.baseElement).map(node => React.Children.toArray(node.textContent).join(''))
     expect(text).toContain('Wire · Dec 6, 2026')
     expect(text).toContain('Blog · Dec 4, 2026')
     expect(text.indexOf('Wire · Dec 6, 2026')).toBeLessThan(text.indexOf('Blog · Dec 4, 2026'))
@@ -284,46 +296,46 @@ it('shows age, experience, and rank as one row inside Player info and absent fro
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-12-07T18:00:00Z'))
     state.data.player = { ...headerPlayer({ dynasty_rank: 12, dynasty_rank_source: 'hashtagbasketball.com', dynasty_rank_fetched_at: '2026-11-28T20:00:00Z', birthdate: '1999-12-07', years_exp: 3, height_inches: 80, weight_lb: 222, draft_status: 'drafted', draft_year: 2026, draft_round: 1, draft_overall_pick: 21 }), id: 'player' }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = findByTestId(screen!.root, 'player-summary-row')
-    expect(row.props.className).toContain('summaryRow')
-    expect(textHosts(row).slice(0, 3).map(node => node.props.children)).toEqual([
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const row = findByTestId(screen!.baseElement, 'player-summary-row')
+    expect(row.className).toContain('summaryRow')
+    expect(textHosts(row).slice(0, 3).map(node => node.textContent)).toEqual([
         'Turns 27 today · Yr 4', ' · ', 'Dynasty rank #12',
     ])
     const summary = findByTestId(row, 'player-summary-line')
-    expect(summary.props.className).toContain('summaryText')
+    expect(summary.className).toContain('summaryText')
     const rankControl = findByTestId(row, 'player-rank-control')
     expect(rankControl.type).toBe('button')
-    expect(rankControl.findByProps({ children: 'Dynasty rank #12' }).props.className).toContain('summaryText')
+    expect(findByText(rankControl, 'Dynasty rank #12').className).toContain('summaryText')
     // The rank control pads itself to a full touch target and pulls its margin back by the same amount.
-    expect(rankControl.props.className).toContain('rankControl')
+    expect(rankControl.className).toContain('rankControl')
     expect(labelOf(rankControl)).toBe('Dynasty rank #12')
     expect(hintOf(rankControl)).toContain('Pancake does not compute it.')
-    const rankSheet = screen!.root.findByType('Sheet' as React.ElementType)
+    const rankSheet = findMock(screen!.baseElement, 'Sheet')
     expect(rankSheet.props.title).toBe('Dynasty rank #12')
     await act(async () => await press(rankControl))
-    expect(screen!.root.findByType('Sheet' as React.ElementType).props.visible).toBe(true)
-    const header = screen!.root.findByType(PlayerHeader)
+    expect(findMock(screen!.baseElement, 'Sheet').props.visible).toBe(true)
+    const header = instanceOf('PlayerHeader')
     expect(findAllByTestId(header, 'player-summary-line')).toHaveLength(0)
-    expect(findByTestId(screen!.root, 'player-availability')).toBeDefined()
-    expect(findByTestId(screen!.root, 'player-bio-line').props.children).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
+    expect(findByTestId(screen!.baseElement, 'player-availability')).toBeDefined()
+    expect(findByTestId(screen!.baseElement, 'player-bio-line').textContent).toBe('6′8″, 222 lb · 2026 draft DET RD 1 #21')
     vi.useRealTimers()
 })
 
 it('leaves no trailing separator when the player has no dynasty rank', async () => {
     state.data.player = { ...headerPlayer({ dynasty_rank: null, years_exp: 2 }), id: 'player' }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = findByTestId(screen!.root, 'player-summary-row')
-    expect(findByTestId(row, 'player-summary-line').props.children).toBe('Yr 3')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const row = findByTestId(screen!.baseElement, 'player-summary-row')
+    expect(findByTestId(row, 'player-summary-line').textContent).toBe('Yr 3')
     expect(findAllByTestId(row, 'player-summary-separator')).toHaveLength(0)
     expect(findAllByTestId(row, 'player-rank-control')).toHaveLength(0)
 })
 
 it('shows a lone dynasty rank without a leading separator when age and experience are unknown', async () => {
     state.data.player = { ...headerPlayer({ dynasty_rank: 12, birthdate: null, years_exp: null }), id: 'player' }
-    await act(async () => { screen = create(React.createElement(PlayerDetailScreen)) })
-    const row = findByTestId(screen!.root, 'player-summary-row')
+    await act(async () => { screen = render(React.createElement(PlayerDetailScreen)) })
+    const row = findByTestId(screen!.baseElement, 'player-summary-row')
     expect(findAllByTestId(row, 'player-summary-line')).toHaveLength(0)
     expect(findAllByTestId(row, 'player-summary-separator')).toHaveLength(0)
-    expect(findByTestId(row, 'player-rank-control').findByProps({ children: 'Dynasty rank #12' })).toBeDefined()
+    expect(findByText(findByTestId(row, 'player-rank-control'), 'Dynasty rank #12')).toBeDefined()
 })
