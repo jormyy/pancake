@@ -1,11 +1,12 @@
+// @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { TradeLegalityScreen } from '@/components/trades/TradeLegalityScreen'
 import { trade } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
-import { findByTestId, textHosts } from './helpers/host-tree'
+import { findByTestId, textHosts } from './helpers/dom-tree'
 
 vi.mock('@/components/ui', () => ({ ErrorBanner: 'ErrorBanner', PageHeader: 'PageHeader' }))
 vi.mock('@/components/trades/TradeCard', () => ({ TradeCard: 'TradeCard' }))
@@ -19,12 +20,12 @@ it.each(['propose', 'accept'] as const)('shows only the viewer status in %s', as
     const props = { trade: trade(), memberId: 'member-a', teams: [own, other], mode, loading: false, saving: false,
         error: null, onRetry: vi.fn(), onClose: vi.fn(), onSubmit: vi.fn(), editor: { incoming: [], roster: [],
             value: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [] }, onChange: vi.fn() } }
-    let view!: ReturnType<typeof create>
-    await act(async () => { view = create(React.createElement(TradeLegalityScreen, props)) })
-    const status = () => textHosts(findByTestId(view.root, 'trade-roster-status'))
-        .map(node => React.Children.toArray(node.props.children).join(''))
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(TradeLegalityScreen, props)) })
+    const status = () => textHosts(findByTestId(view.baseElement, 'trade-roster-status'))
+        .map(node => React.Children.toArray(node.textContent).join(''))
     expect(status()).toEqual(['Invalid roster', '• 1 over roster limit (2/1)'])
-    await act(async () => view.update(React.createElement(TradeLegalityScreen, { ...props, teams: [{ ...own, legal: true, error: null }, other] })))
+    await act(async () => view.rerender(React.createElement(TradeLegalityScreen, { ...props, teams: [{ ...own, legal: true, error: null }, other] })))
     expect(status()).toEqual(['Valid roster'])
     await act(async () => view.unmount())
 })

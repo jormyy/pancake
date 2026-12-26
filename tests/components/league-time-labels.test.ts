@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
 import { TeamTimelineScreen } from '@/components/timeline/TeamTimelineScreen'
 import { tradeCardModel } from '@/components/trades/TradeCard'
 import { draftEventTime } from '@/lib/draft-display'
 import { trade } from '@/tests/helpers/fixtures'
-import { textHosts } from '../helpers/host-tree'
+import { textHosts } from '../helpers/dom-tree'
 
 const fixture = vi.hoisted(() => ({ timezone: 'America/Los_Angeles', instant: '2026-10-28T04:21:00Z' }))
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => fixture.timezone }))
@@ -20,12 +21,11 @@ vi.mock('@/lib/players', () => ({ getPlayerTransactionHistory: vi.fn() }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/timeline/useTeamTimeline', () => ({ useTeamTimeline: () => ({ events: [{ id: 'event', createdAt: fixture.instant, kind: 'claim.failed', summary: 'Claim failed', reason: null, detail: {} }], loading: false, error: null, hasMore: false }) }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer | undefined
+let screen: RenderResult | undefined
 async function render(element: React.ReactElement): Promise<string> {
     if (screen) await act(async () => screen!.unmount())
-    await act(async () => { screen = create(element) })
-    return textHosts(screen!.root).flatMap(node => [node.props.children].flat(8)).filter(value => typeof value === 'string' || typeof value === 'number').join(' ')
+    await act(async () => { screen = mount(element) })
+    return textHosts(screen!.baseElement).flatMap(node => [node.textContent].flat(8)).filter(value => typeof value === 'string' || typeof value === 'number').join(' ')
 }
 afterEach(async () => { if (screen) await act(async () => screen!.unmount()); screen = undefined; vi.useRealTimers() })
 

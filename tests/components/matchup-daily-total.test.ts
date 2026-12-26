@@ -1,12 +1,13 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MatchupLineupView } from '@/components/MatchupLineupView'
 import { matchupDailyTotal } from '@/lib/matchup-daily-total'
 import { layout } from '@/constants/tokens'
 import type { LiveStatLine } from '@/lib/games'
 import type { LineupPlayer, LineupSlot } from '@/lib/lineup'
-import { findAllByTestId, findByTestId, textHosts } from '../helpers/host-tree'
+import { findAllByTestId, findByTestId, textHosts, elements } from '../helpers/dom-tree'
 
 vi.mock('@/lib/window-dimensions', () => ({ useWindowDimensions: () => ({ width: 390, height: 844 }) }))
 vi.mock('@/components/Motion', () => ({ LivePulse: 'LivePulse', PressButton: 'PressButton', MotionView: 'MotionView' }))
@@ -15,7 +16,6 @@ vi.mock('@/components/Badge', () => ({ InjuryBadge: 'InjuryBadge' }))
 vi.mock('@/components/PosTag', () => ({ PosTag: 'PosTag' }))
 vi.mock('@/lib/supabase', () => ({ supabase: {} }))
 vi.mock('@/lib/shared/api', () => ({ API_URL: 'http://127.0.0.1:60521/functions/v1/api' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const player = (id: string): LineupPlayer => ({
     rosterPlayerId: id, playerId: id, displayName: id, position: 'PG', eligiblePositions: ['PG'], nbaTeam: 'TOR', injuryStatus: null, nbaId: null,
@@ -27,7 +27,7 @@ const line = (changes: Partial<LiveStatLine> = {}): LiveStatLine => ({
     tripleDouble: false, minutesPlayed: 0, didNotPlay: false, ...changes,
 })
 const settings = { points: 1, rebounds: 1.5, assists: 2, turnovers: -1, double_double: 3 }
-let screen: ReactTestRenderer
+let screen: RenderResult
 afterEach(async () => { await act(async () => screen?.unmount()) })
 
 it('sums only starter stat lines with the league scoring settings', () => {
@@ -61,15 +61,15 @@ const props = (): React.ComponentProps<typeof MatchupLineupView> => ({
     teamMatchups: new Map(), statColumns: null, onOpenDetails: vi.fn(), onOpenPlayer: vi.fn(),
     capacity: { bench: 1, ir: 0, taxi: 0 }, compact: true, dense: true,
 })
-const totals = () => ['left', 'right'].map(side => findByTestId(screen.root, `matchup-daily-total-${side}`).props.children)
+const totals = () => ['left', 'right'].map(side => findByTestId(screen.baseElement, `matchup-daily-total-${side}`).textContent)
 // lineupSection rounds each card with radii.xl on the card background and sets no horizontal margin.
-const sections = () => screen.root.findAll(node => node.type === 'div' && String(node.props.className).split(' ').includes('lineupSection'))
+const sections = () => elements(screen.baseElement).filter(node => node.tagName === 'DIV' && String(node.className).split(' ').includes('lineupSection'))
 
 it('puts one band after the starters and before the bench, with matching row totals', async () => {
-    await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
-    expect(findAllByTestId(screen.root, 'matchup-daily-total')).toHaveLength(1)
+    await act(async () => { screen = render(React.createElement(MatchupLineupView, props())) })
+    expect(findAllByTestId(screen.baseElement, 'matchup-daily-total')).toHaveLength(1)
     expect(totals()).toEqual(['24', '-2'])
-    const texts = textHosts(screen.root).map(node => node.props.children)
+    const texts = textHosts(screen.baseElement).map(node => node.textContent)
     expect(texts.indexOf('Daily Total')).toBeGreaterThan(texts.indexOf('Out'))
     expect(texts.indexOf('Daily Total')).toBeLessThan(texts.indexOf('Bench'))
     expect(texts).toContain('16')
@@ -79,36 +79,36 @@ it('puts one band after the starters and before the bench, with matching row tot
 
 it('updates both sides with score revisions, selected-day data, and starter moves', async () => {
     const initial = props()
-    await act(async () => { screen = create(React.createElement(MatchupLineupView, initial)) })
+    await act(async () => { screen = render(React.createElement(MatchupLineupView, initial)) })
     const revised = new Map(initial.liveStats).set('Mine', line({ points: 20 })).set('Theirs', line())
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...initial, liveStats: revised })))
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...initial, liveStats: revised })))
     expect(totals()).toEqual(['28', '0'])
     const moved = { ...initial.myLineup, starters: [starter('Bench player'), starter('Other')], bench: [player('Mine')] }
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...initial, liveStats: revised, myLineup: moved })))
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...initial, liveStats: revised, myLineup: moved })))
     expect(totals()).toEqual(['107', '0'])
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...initial, liveStats: new Map(), liveTeams: new Set<string>() })))
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...initial, liveStats: new Map(), liveTeams: new Set<string>() })))
     expect(totals()).toEqual(['0', '0'])
     const past = new Map([['Mine', line({ points: 8 })], ['Theirs', line({ points: 17 })]])
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...initial, liveStats: past, liveTeams: new Set<string>() })))
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...initial, liveStats: past, liveTeams: new Set<string>() })))
     expect(totals()).toEqual(['8', '17'])
 })
 
 it('hides lineup slot counts when viewing another team', async () => {
-    const counts = () => textHosts(screen.root).map(node => node.props.children).filter(text => typeof text === 'string' && /^\d+\/\d+$/.test(text))
-    await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
+    const counts = () => textHosts(screen.baseElement).map(node => node.textContent).filter(text => typeof text === 'string' && /^\d+\/\d+$/.test(text))
+    await act(async () => { screen = render(React.createElement(MatchupLineupView, props())) })
     expect(counts().length).toBeGreaterThan(0)
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), hideSlotCounts: true })))
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...props(), hideSlotCounts: true })))
     expect(counts()).toEqual([])
 })
 
 it('keeps phone lineup sections inset and rounded with the summary card', async () => {
-    await act(async () => { screen = create(React.createElement(MatchupLineupView, props())) })
+    await act(async () => { screen = render(React.createElement(MatchupLineupView, props())) })
     const compactSections = sections()
     expect(compactSections.length).toBeGreaterThan(0)
     expect(layout.pagePadX.compact).toBe(12)
-    expect(compactSections.every(section => section.props.style === undefined)).toBe(true)
-    await act(async () => screen.update(React.createElement(MatchupLineupView, { ...props(), compact: false })))
+    expect(compactSections.every(section => section.getAttribute('style') === null)).toBe(true)
+    await act(async () => screen.rerender(React.createElement(MatchupLineupView, { ...props(), compact: false })))
     const regularSections = sections()
     expect(regularSections.length).toBe(compactSections.length)
-    expect(regularSections.every(section => section.props.style === undefined)).toBe(true)
+    expect(regularSections.every(section => section.getAttribute('style') === null)).toBe(true)
 })

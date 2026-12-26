@@ -1,9 +1,10 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TransactionHistory } from '@/components/player/TransactionHistory'
 import type { TransactionHistoryEntry } from '@/lib/players'
-import { press, pressables, textHosts } from './helpers/host-tree'
+import { press, pressables, textHosts } from './helpers/dom-tree'
 vi.mock('@/hooks/use-league-timezone', () => ({ useLeagueTimezone: () => 'America/Los_Angeles' }))
 
 const getPlayerTransactionHistory = vi.hoisted(() => vi.fn())
@@ -19,7 +20,6 @@ vi.mock('@/constants/tokens', () => ({
     textStyles: { sectionLabel: {}, rowTitle: {}, meta: {}, body: {} },
 }))
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const transaction = (id: string, label: string): TransactionHistoryEntry => ({
     id,
@@ -36,21 +36,21 @@ describe('player transaction history identity', () => {
         let resolvePage!: (value: TransactionHistoryEntry[]) => void
         const pending = new Promise<TransactionHistoryEntry[]>((resolve) => { resolvePage = resolve })
         getPlayerTransactionHistory.mockReturnValue(pending)
-        let renderer!: ReactTestRenderer
+        let renderer!: RenderResult
         await act(async () => {
-            renderer = create(React.createElement(TransactionHistory, {
+            renderer = render(React.createElement(TransactionHistory, {
                 playerId: 'player-a', leagueId: 'league-a', transactions: page('Alpha'),
             }))
         })
-        const loadMore = pressables(renderer.root)[0]
+        const loadMore = pressables(renderer.baseElement)[0]
         await act(async () => { void press(loadMore); await Promise.resolve() })
 
         await act(async () => {
-            renderer.update(React.createElement(TransactionHistory, {
+            renderer.rerender(React.createElement(TransactionHistory, {
                 playerId: 'player-b', leagueId: 'league-b', transactions: [transaction('bravo', 'Bravo')],
             }))
         })
-        const visibleText = () => textHosts(renderer.root).map((node) => node.props.children).flat().join(' ')
+        const visibleText = () => textHosts(renderer.baseElement).map((node) => node.textContent).flat().join(' ')
         expect(visibleText()).toContain('Bravo')
         expect(visibleText()).not.toContain('Alpha')
 

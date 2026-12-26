@@ -1,12 +1,12 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { GameLogTable } from '@/components/player/GameLogTable'
 import type { GameLogEntry } from '@/lib/players'
-import { textHosts } from '../../helpers/host-tree'
+import { textHosts } from '../../helpers/dom-tree'
 
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-let screen: ReactTestRenderer
+let screen: RenderResult
 
 afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllMocks() })
 
@@ -19,14 +19,14 @@ it('keeps unchanged game lines out of unrelated renders and still accepts new st
         ftMade: 3, ftAttempted: 4, plusMinus: 4, doubleDouble: false, tripleDouble: false,
     }
     const props = { games: [game], fantasyPointsMap: null, hasMore: false, loadingMore: false, onLoadMore: vi.fn() }
-    await act(async () => { screen = create(React.createElement(GameLogTable, props)) })
+    await act(async () => { screen = render(React.createElement(GameLogTable, props)) })
     const before = formatDate.mock.calls.length
     expect(before).toBeGreaterThan(0)
-    await act(async () => screen.update(React.createElement(GameLogTable, { ...props })))
+    await act(async () => screen.rerender(React.createElement(GameLogTable, { ...props })))
     expect(formatDate).toHaveBeenCalledTimes(before)
-    await act(async () => screen.update(React.createElement(GameLogTable, { ...props, games: [{ ...game, points: 31 }] })))
+    await act(async () => screen.rerender(React.createElement(GameLogTable, { ...props, games: [{ ...game, points: 31 }] })))
     expect(formatDate.mock.calls.length).toBeGreaterThan(before)
-    expect(textHosts(screen.root).some(node => node.props.children === 31)).toBe(true)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === '31')).toBe(true)
 })
 
 it('retains a recent-game row when a new stat record describes the same NBA game', async () => {
@@ -37,16 +37,16 @@ it('retains a recent-game row when a new stat record describes the same NBA game
         ftMade: 3, ftAttempted: 4, plusMinus: 4, doubleDouble: false, tripleDouble: false,
     }
     const props = { games: [game], fantasyPointsMap: new Map([[game.gameId, 35]]), hasMore: false, loadingMore: false, onLoadMore: vi.fn() }
-    await act(async () => { screen = create(React.createElement(GameLogTable, props)) })
-    const row = () => textHosts(screen.root).find(node => node.props.children === 20)!.parent
+    await act(async () => { screen = render(React.createElement(GameLogTable, props)) })
+    const row = () => textHosts(screen.baseElement).find(node => node.textContent === '20')!.parentElement
     const before = row()
-    await act(async () => screen.update(React.createElement(GameLogTable, {
+    await act(async () => screen.rerender(React.createElement(GameLogTable, {
         ...props, games: [{ ...game, gameId: 'second-stat' }], fantasyPointsMap: new Map([['second-stat', 35]]),
     })))
     expect(row()).toBe(before)
-    await act(async () => screen.update(React.createElement(GameLogTable, {
+    await act(async () => screen.rerender(React.createElement(GameLogTable, {
         ...props, games: [{ ...game, gameId: 'second-stat', points: 21 }], fantasyPointsMap: new Map([['second-stat', 36]]),
     })))
-    expect(textHosts(screen.root).some(node => node.props.children === 21)).toBe(true)
-    expect(textHosts(screen.root).some(node => node.props.children === '36')).toBe(true)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === '21')).toBe(true)
+    expect(textHosts(screen.baseElement).some(node => node.textContent === '36')).toBe(true)
 })

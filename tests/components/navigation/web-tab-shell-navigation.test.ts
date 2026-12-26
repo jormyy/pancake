@@ -1,6 +1,8 @@
+// @vitest-environment happy-dom
 import React from 'react'
 import Module from 'node:module'
-import { act, create, type ReactTestRenderer } from 'react-test-renderer'
+import { act, render as mount, fireEvent, type RenderResult } from '@testing-library/react'
+import { elements } from '@/tests/helpers/dom-tree'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { WebAppShell } from '@/components/navigation/WebTabShell'
 
@@ -33,13 +35,12 @@ vi.mock('@/contexts/league-context', () => ({
 vi.mock('@/hooks/use-pending-trade-count', () => ({ usePendingTradeCount: () => 0 }))
 vi.mock('@/hooks/use-boot-shell-handoff', () => ({ useBootShellHandoff: vi.fn() }))
 vi.mock('@/components/ui/Sheet', () => ({ Sheet: () => null }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
-let screen: ReactTestRenderer
+let screen: RenderResult
 const render = async () => {
-    await act(async () => { screen = create(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
+    await act(async () => { screen = mount(React.createElement(WebAppShell, {}, React.createElement('Content'))) })
 }
-const link = (label: string) => screen.root.findAll(node => (node.type === ('button' as React.ElementType) || node.type === ('a' as React.ElementType)) && node.props['aria-label'] === label)[0]
+const link = (label: string) => elements(screen.baseElement).filter(node => (node.tagName === 'BUTTON' || node.tagName === 'A') && node.getAttribute('aria-label') === label)[0]
 
 beforeEach(() => {
     state.pathname = '/'
@@ -54,9 +55,9 @@ afterEach(async () => { await act(async () => screen?.unmount()); vi.restoreAllM
 
 it('navigates a primary sidebar link on a plain left click', async () => {
     await render()
-    const event: { button: number; defaultPrevented?: boolean; preventDefault: () => void } = { button: 0, preventDefault: () => { event.defaultPrevented = true } }
-    await act(async () => link('Roster').props.onClick(event))
-    expect(event.defaultPrevented).toBe(true)
+    let notPrevented = true
+    await act(async () => { notPrevented = fireEvent.click(link('Roster'), { button: 0 }) })
+    expect(notPrevented).toBe(false)
     expect(state.dismissTo).toHaveBeenCalledOnce()
     expect(state.dismissTo).toHaveBeenCalledWith('/roster')
 })
@@ -69,8 +70,8 @@ it.each([
     [{ button: 1 }],
 ])('leaves a modified or non-primary click to the browser: %j', async (press) => {
     await render()
-    const preventDefault = vi.fn()
-    await act(async () => link('Roster').props.onClick({ ...press, preventDefault }))
-    expect(preventDefault).not.toHaveBeenCalled()
+    let notPrevented = false
+    await act(async () => { notPrevented = fireEvent.click(link('Roster'), press) })
+    expect(notPrevented).toBe(true)
     expect(state.dismissTo).not.toHaveBeenCalled()
 })

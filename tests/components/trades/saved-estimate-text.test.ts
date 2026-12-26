@@ -1,21 +1,21 @@
+// @vitest-environment happy-dom
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { SavedTradeEstimate } from '@/components/trades/SavedTradeEstimate'
 import type { Trade } from '@/lib/trades'
 import { trade } from '../../helpers/fixtures'
-import { textHosts } from '../../helpers/host-tree'
+import { textHosts } from '../../helpers/dom-tree'
 
 vi.mock('@/components/Motion', () => ({ PressButton: 'button' }))
 vi.mock('@/contexts/league-context', () => ({ useLeagueContext: () => ({ current: null, currentLeague: null }) }))
 vi.mock('@/lib/cache/screen-cache', () => ({ readScreenView: vi.fn() }))
 vi.mock('@/components/trades/TradeAnalysisSummary', () => ({ TradeAnalysisSummary: 'Summary' }))
-;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 it('keeps estimate numbers without saved date or source captions', async () => {
     const value = trade({ estimate: { quoteId: 'quote', modelVersion: 'onenumber-trade-curve-v6', inputVersion: '1', createdAt: '2026-10-27T12:00:00Z', teams: [{ memberId: 'member-a', valuesSent: 100, valuesReceived: 120, impact: 20, shortTermPoints: 0, longTermValue: 0, packageEffect: 0, replacementEffect: 0, rosterSlotEffect: 0 }] } })
-    let screen!: ReturnType<typeof create>
-    await act(async () => { screen = create(React.createElement(SavedTradeEstimate, { trade: value, myMemberId: 'member-a' })) })
-    const text = textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join('')).join('\n')
+    let screen!: RenderResult
+    await act(async () => { screen = render(React.createElement(SavedTradeEstimate, { trade: value, myMemberId: 'member-a' })) })
+    const text = textHosts(screen.baseElement).map(node => React.Children.toArray(node.textContent).join('')).join('\n')
     expect(text).toContain('Team A: 120 · Net +20')
     expect(text).toContain('Team A wins · 16.67% gap')
     expect(text).not.toMatch(/Saved |Saved estimate and sources/)
@@ -36,9 +36,9 @@ it('shows an open offer\'s totals from a pick\'s current price and keeps a compl
     const routedItems = [{ kind: 'player', playerId: 'player-1', fromMemberId: 'member-a', toMemberId: 'member-b', tradeValue: 610 },
         { kind: 'pick', pickId: 'pick-1', fromMemberId: 'member-b', toMemberId: 'member-a', tradeValue: 750.1 }] as unknown as Trade['routedItems']
     const shown = async (status: Trade['status']) => {
-        let screen!: ReturnType<typeof create>
-        await act(async () => { screen = create(React.createElement(SavedTradeEstimate, { trade: trade({ status, estimate, routedItems }), myMemberId: 'member-a' })) })
-        const text = textHosts(screen.root).map(node => React.Children.toArray(node.props.children).join(''))
+        let screen!: RenderResult
+        await act(async () => { screen = render(React.createElement(SavedTradeEstimate, { trade: trade({ status, estimate, routedItems }), myMemberId: 'member-a' })) })
+        const text = textHosts(screen.baseElement).map(node => React.Children.toArray(node.textContent).join(''))
         await act(async () => screen.unmount())
         return text
     }

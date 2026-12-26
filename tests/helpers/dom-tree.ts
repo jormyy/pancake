@@ -1,0 +1,66 @@
+import { fireEvent } from '@testing-library/react'
+
+// Queries over rendered DOM, for tests that render with Testing Library.
+
+export const testIdOf = (node: Element): string | null => node.getAttribute('data-testid')
+export const labelOf = (node: Element): string | null => node.getAttribute('aria-label')
+export const hintOf = (node: Element): string | null => node.getAttribute('aria-description')
+
+const all = (root: ParentNode, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)]
+
+export const findAllByTestId = (root: ParentNode, id: string) => all(root, `[data-testid="${CSS.escape(id)}"]`)
+export function findByTestId(root: ParentNode, id: string) {
+    const found = findAllByTestId(root, id)
+    if (found.length !== 1) throw new Error(`Expected one element with test id "${id}", found ${found.length}`)
+    return found[0]
+}
+
+export const findAllByLabel = (root: ParentNode, label: string) => all(root, `[aria-label="${CSS.escape(label)}"]`)
+export function findByLabel(root: ParentNode, label: string) {
+    const found = findAllByLabel(root, label)
+    if (found.length !== 1) throw new Error(`Expected one element labelled "${label}", found ${found.length}`)
+    return found[0]
+}
+
+/** Text elements: spans. */
+export const textHosts = (root: ParentNode) => all(root, 'span')
+/** The text of every span, in document order. */
+export const texts = (root: ParentNode) => textHosts(root).map(node => node.textContent ?? '')
+
+/** A single-line label: the shared `oneLine` class. */
+export const isOneLine = (node: Element) => node.classList.contains('oneLine')
+/** How many lines a text element may show: an inline `-webkit-line-clamp`, or 1 for `oneLine`. */
+export function linesOf(node: HTMLElement): number | undefined {
+    const clamp = Number.parseInt(node.style.getPropertyValue('-webkit-line-clamp') || node.style.webkitLineClamp || '', 10)
+    return Number.isFinite(clamp) ? clamp : isOneLine(node) ? 1 : undefined
+}
+
+export const headingHosts = (root: ParentNode) => all(root, '[role="heading"], h1, h2, h3, h4, h5, h6')
+export const pressables = (root: ParentNode) => all(root, 'button')
+export const press = (node: Element) => { fireEvent.click(node) }
+/** A text field by test ID: its input or textarea. */
+export function fieldOf(root: ParentNode, id: string) {
+    const found = findAllByTestId(root, id).filter(node => node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement)
+    if (found.length !== 1) throw new Error(`Expected one text field with test id "${id}", found ${found.length}`)
+    return found[0] as HTMLInputElement | HTMLTextAreaElement
+}
+/** Types into a text field the way a person does: the value changes and React's onChange runs. */
+export const typeInto = (node: Element, value: string) => { fireEvent.change(node, { target: { value } }) }
+
+/** An element's selected, disabled, expanded, checked and busy state, from its attributes. */
+export function a11yState(node: Element): Record<string, unknown> {
+    const flag = (name: string) => node.hasAttribute(name) ? node.getAttribute(name) !== 'false' : undefined
+    const state: Record<string, unknown> = {
+        selected: flag('aria-selected') ?? flag('aria-pressed'),
+        disabled: node.getAttribute('aria-disabled') === 'true' || ('disabled' in node && node.disabled === true) ? true
+            : 'disabled' in node ? false : flag('aria-disabled'),
+        expanded: flag('aria-expanded'),
+        checked: node.getAttribute('aria-checked') === 'mixed' ? 'mixed' : flag('aria-checked'),
+        busy: flag('aria-busy'),
+    }
+    for (const key of Object.keys(state)) if (state[key] === undefined) delete state[key]
+    return state
+}
+
+/** Every element under `root`, in document order, for predicate queries. */
+export const elements = (root: ParentNode) => [...root.querySelectorAll<HTMLElement>('*')]

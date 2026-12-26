@@ -1,13 +1,14 @@
+// @vitest-environment happy-dom
 import './helpers/native-component-mocks'
 import React from 'react'
-import { act, create } from 'react-test-renderer'
+import { act, render, type RenderResult } from '@testing-library/react'
 import { expect, it, vi } from 'vitest'
 import { TradeRosterPlanEditor } from '@/components/trades/TradeRosterPlanEditor'
 import { tradeRosterReasons } from '@/lib/trade-roster-status'
 import { isTradeRosterLegal } from '@/lib/trade-legality-step'
 import { rosterPlayer } from './helpers/fixtures'
 import type { TradeRosterPreview } from '@/lib/trades'
-import { findByLabel, press } from './helpers/host-tree'
+import { findByLabel, press } from './helpers/dom-tree'
 
 const team: TradeRosterPreview = {
     memberId: 'me', teamName: 'Justin', limits: { active: 0, ir: 0, taxi: 0 },
@@ -28,13 +29,13 @@ it('uses the SQL verdict even when local counts disagree', () => {
 
 it('uses SQL eligibility and preserves drops while choosing an IR move', async () => {
     const onChange = vi.fn()
-    let view!: ReturnType<typeof create>
-    await act(async () => { view = create(React.createElement(TradeRosterPlanEditor, {
+    let view!: RenderResult
+    await act(async () => { view = render(React.createElement(TradeRosterPlanEditor, {
         incoming: [], roster: [rosterPlayer({ players: { ...rosterPlayer().players, injury_status: 'Out' } })], value: { taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: ['player-a'] }, onChange,
         preview: team, unavailableDestinations: { 'player-a': { taxi: 'Only incoming players can enter taxi.' } },
     })) })
-    expect(findByLabel(view.root, 'Player A: taxi').props.disabled).toBe(true)
-    await act(async () => press(findByLabel(view.root, 'Player A: ir')))
+    expect((findByLabel(view.baseElement, 'Player A: taxi') as HTMLButtonElement).disabled).toBe(true)
+    await act(async () => press(findByLabel(view.baseElement, 'Player A: ir')))
     expect(onChange).toHaveBeenCalledWith({ taxiPlayerIds: [], irPlayerIds: [], dropPlayerIds: [], rosterMoves: [{ playerId: 'player-a', destination: 'ir' }] })
     await act(async () => view.unmount())
 })
