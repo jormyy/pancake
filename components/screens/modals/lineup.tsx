@@ -15,7 +15,10 @@ import { DeferredContent } from '@/components/ui/DeferredContent'
 
 import { DaySelector } from '@/components/DaySelector'
 
-import { breakpoints, colors, componentTokens, controlSize, fontWeight, layout, radii, spacing, textStyles, typeScale } from '@/constants/tokens'
+import { breakpoints, layout, spacing } from '@/constants/tokens'
+import { cx } from '@/lib/cx'
+import { domStyle } from '@/lib/dom-style'
+import styles from './lineup.module.css'
 import { useLeagueContext } from '@/contexts/league-context'
 import { onLifecycle, readsAllowed } from '@/lib/lifecycle'
 import { useAuth } from '@/hooks/use-auth'
@@ -38,16 +41,17 @@ import { showAlert } from '@/lib/alert'
 import { rosterLimits } from '@/lib/roster-capacity'
 import { useLocalSearchParams } from '@/lib/navigation'
 import { type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-    StyleSheet,
-    Text,
-    View,
-} from 'react-native'
 import { MotionPressable, MotionView } from '@/components/Motion'
 import { Page, PageHeader, usePageMetrics } from '@/components/ui'
 import { useGoBack } from '@/components/ui/useGoBack'
 
 const TWO_COLUMN_MIN_WIDTH = 940
+
+/** React Native styles for the status scroll view and SectionBand, which still take them. */
+const SCROLL = { paddingTop: spacing.none, paddingBottom: spacing.lg, gap: spacing.md, width: '100%', maxWidth: layout.lineupMaxWidth, alignSelf: 'center' } as const
+const SCROLL_WIDE = { maxWidth: 2 * layout.lineupMaxWidth }
+const SCROLLER = { flex: 1, minHeight: 0 }
+const FIRST_SECTION_LABEL = { marginBottom: spacing.none }
 
 type LineupRowProps = {
     index: number
@@ -93,37 +97,36 @@ const StarterRow = memo(function StarterRow({
         : null
 
     return (
-        <View style={[
+        <div className={cx(
             styles.rowLine,
             index > 0 && styles.divider,
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        ]}><AssetSelectionRow locks={locks} component={MotionPressable}
-            style={styles.slotRow}
+        )}><AssetSelectionRow locks={locks} component={MotionPressable}
+            className={styles.slotRow}
             onPress={onPress}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            accessibilityRole="button"
             label={p ? `${slot.slotType} ${p.displayName}` : `Empty ${slot.slotType} slot`}
             accessibilityHint={targetState === 'valid' ? `Move here to use the ${slot.slotType} slot` : undefined}
             accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
         >
-            <Text style={styles.slotLabel} numberOfLines={1}>{slot.slotType}</Text>
+            <span className={cx(styles.slotLabel, styles.oneLine)}>{slot.slotType}</span>
             {p ? (
                 <>
 <PlayerRowContent locks={locks} name={p.displayName} nbaId={p.nbaId} team={p.nbaTeam} positions={p.eligiblePositions}
                         playerId={p.playerId} yearsExp={p.yearsExp} careerGames={p.careerGames} injuryStatus={p.injuryStatus} stats={starterMatchupLabel ?? undefined} />
-                    {pinCompact ? null : <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>}
+                    {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
                 </>
             ) : (
-                <Text style={styles.emptySlot}>Empty</Text>
+                <span className={styles.emptySlot}>Empty</span>
             )}
         </AssetSelectionRow>
-            {p && pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
+            {p && pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
                 : p ? <LineupPinControl compact={pinCompact} name={p.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(p, pin)} /> : null}
-        </View>
+        </div>
     )
 })
 
@@ -157,41 +160,41 @@ const BenchRow = memo(function BenchRow({
         : null
 
     return (
-        <View style={[
+        <div className={cx(
+            styles.view,
             index > 0 && styles.divider,
             isSelected && styles.selectedRow,
             targetState === 'valid' && styles.validTargetRow,
             targetState === 'invalid' && styles.invalidTargetRow,
-        ]}><View style={styles.rowLine}><AssetSelectionRow locks={locks} component={MotionPressable}
-            style={styles.benchRow}
+        )}><div className={styles.rowLine}><AssetSelectionRow locks={locks} component={MotionPressable}
+            className={styles.benchRow}
             onPress={onPress}
             disabled={disabled || isLocked || targetState === 'invalid'}
             disabledOpacity={readOnly ? 1 : undefined}
-            accessibilityRole="button"
             label={`Bench ${player.displayName}`}
             accessibilityHint={targetState === 'valid' ? 'Move here to place the selected player on the bench' : undefined}
             accessibilityState={{ selected: isSelected, disabled: disabled || isLocked || targetState === 'invalid' }}
         >
 <PlayerRowContent locks={locks} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam} positions={player.eligiblePositions}
                         playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames} injuryStatus={player.injuryStatus} stats={benchMatchupLabel ?? undefined} />
-                    {pinCompact ? null : <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>}
+                    {pinCompact ? null : <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>}
         </AssetSelectionRow>
-            {pinCompact && status ? <Text style={[styles.rowStatus, isLocked ? styles.lockedBadge : styles.moveBadge]} numberOfLines={1}>{status}</Text>
+            {pinCompact && status ? <span className={isLocked ? styles.lockedStatus : styles.moveStatus}>{status}</span>
                 : <LineupPinControl compact={pinCompact} name={player.displayName} pin={pin} disabled={pinDisabled || isLocked}
                 onChange={pin => onPinChange(player, pin)} />}
-        </View>
-            {pin === 'start' && !isLocked ? <Text style={styles.pinNote}>{pinNote}</Text> : null}
-        </View>
+        </div>
+            {pin === 'start' && !isLocked ? <span className={styles.pinNote}>{pinNote}</span> : null}
+        </div>
     )
 })
 
 function LineupFrame({ inline, children }: { inline: boolean; children: ReactNode }) {
-    return inline ? <View accessibilityLabel="Your lineup">{children}</View> : <Page title="Lineup">{children}</Page>
+    return inline ? <div className={styles.view} aria-label="Your lineup">{children}</div> : <Page title="Lineup">{children}</Page>
 }
 
 function LineupBody({ inline, padX, twoColumn, children }: { inline: boolean; padX: number; twoColumn: boolean; children: ReactNode }) {
-    const contentStyle = [styles.scroll, { paddingHorizontal: padX }, twoColumn && styles.scrollWide]
-    return inline ? <View style={contentStyle}>{children}</View> : <ScrollView style={styles.scroller} contentContainerStyle={contentStyle}>{children}</ScrollView>
+    const contentStyle = [SCROLL, { paddingHorizontal: padX }, twoColumn && SCROLL_WIDE]
+    return inline ? <div className={styles.view} style={domStyle(contentStyle)}>{children}</div> : <ScrollView style={SCROLLER} contentContainerStyle={contentStyle}>{children}</ScrollView>
 }
 
 export function LineupEditor({ inline = false }: { inline?: boolean }) {
@@ -583,20 +586,19 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             <DeferredContent ready={!lineupLoading} fallback={<LineupFrame inline={inline}>{!inline ? <PageHeader compact title="Lineup" onBack={() => back()} backLabel="Back to lineup" showTitle /> : null}</LineupFrame>}>
             <LineupFrame inline={inline}>
                 {!inline ? <PageHeader compact title="Lineup" onBack={() => back()} backLabel="Back to lineup" showTitle /> : null}
-                <View style={[styles.empty, { minHeight: 320 }]} aria-busy={lineupLoading} accessibilityState={{ busy: lineupLoading }}>
-                    <Text style={styles.emptyText}>{emptyMessage}</Text>
-                    {lineupError ? <Text style={styles.emptySubtext}>{lineupError}</Text> : null}
+                <div className={styles.empty} aria-busy={lineupLoading}>
+                    <span className={styles.emptyText}>{emptyMessage}</span>
+                    {lineupError ? <span className={styles.emptySubtext}>{lineupError}</span> : null}
                     {lineupError ? (
                         <MotionPressable
-                            style={styles.retryButton}
+                            className={styles.retryButton}
                             onPress={() => { if (!snapshotScope) void refreshLeague(); else void load() }}
-                            accessibilityRole="button"
                             accessibilityLabel="Retry lineup load"
                         >
-                            <Text style={styles.retryButtonText}>Try again</Text>
+                            <span className={styles.retryButtonText}>Try again</span>
                         </MotionPressable>
                     ) : null}
-                </View>
+                </div>
             </LineupFrame>
             </DeferredContent>
         )
@@ -616,9 +618,9 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             /> : null}
 
             {irNotices.length > 0 ? (
-                <View style={{ marginHorizontal: padX, marginTop: spacing.md }}>
+                <div className={styles.notices} style={{ marginLeft: padX, marginRight: padX }}>
                     <IrNotices notices={irNotices} />
-                </View>
+                </div>
             ) : null}
 
             {weekDays.length > 0 && (
@@ -626,38 +628,37 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
             )}
 
             {showingPreviousDay ? (
-                <View style={styles.switchingRow} aria-busy accessibilityState={{ busy: true }}>
-                    <Text style={styles.switchingText}>Loading lineup…</Text>
-                </View>
+                <div className={styles.switchingRow} aria-busy>
+                    <span className={styles.switchingText}>Loading lineup…</span>
+                </div>
             ) : null}
 
             {lineupError && online ? (
-                <View style={styles.errorBanner}>
-                    <Text style={styles.errorBannerText}>{lineupError}</Text>
+                <div className={styles.errorBanner}>
+                    <span className={styles.errorBannerText}>{lineupError}</span>
                     <MotionPressable
-                        style={styles.errorRetryButton}
+                        className={styles.errorRetryButton}
                         onPress={() => { void load(selectedDate) }}
-                        accessibilityRole="button"
                         accessibilityLabel="Retry selected lineup day"
                     >
-                        <Text style={styles.errorRetryButtonText}>Retry</Text>
+                        <span className={styles.errorRetryButtonText}>Retry</span>
                     </MotionPressable>
-                </View>
+                </div>
             ) : null}
 
             <LineupBody inline={inline} padX={padX} twoColumn={twoColumn}>
                 {rosterEmpty && matchingDay ? (
-                    <View style={styles.preDraftHint}>
-                        <Text style={styles.preDraftHintText}>
+                    <div className={styles.preDraftHint}>
+                        <span className={styles.preDraftHintText}>
                             No players yet — your roster fills as you draft. Draft players to set your Week {visibleCtx.weekNumber} lineup.
-                        </Text>
-                    </View>
+                        </span>
+                    </div>
                 ) : null}
-                <View style={[styles.columns, twoColumn && styles.columnsWide]}>
+                <div className={twoColumn ? styles.columnsWide : styles.columns}>
                 {visibleStarters.length > 0 ? (
-                <View style={[styles.column, twoColumn && styles.columnWide]}>
-                <SectionBand variant="plain" label="Starters" style={styles.firstSectionLabel} />
-                <MotionView style={styles.card} preset="rise">
+                <div className={twoColumn ? styles.columnWide : styles.column}>
+                <SectionBand variant="plain" label="Starters" style={FIRST_SECTION_LABEL} />
+                <MotionView className={styles.card} preset="rise">
                     {visibleStarters.map((slot, i) => (
                         <StarterRow
                             key={`starter-${i}`}
@@ -679,13 +680,13 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                         />
                     ))}
                 </MotionView>
-                </View>
+                </div>
 
                 ) : null}
                 {(matchingDay || switchingDay) && Math.max(benchSlots, visibleBench.length) > 0 ? (
-                <View style={[styles.column, twoColumn && styles.columnWide]}>
+                <div className={twoColumn ? styles.columnWide : styles.column}>
                 <SectionBand variant="plain" label="Bench" />
-                <MotionView style={styles.card} preset="rise" delay={90}>
+                <MotionView className={styles.card} preset="rise" delay={90}>
                     {visibleBench.map((player, i) => (
                         <BenchRow
                             key={player.playerId}
@@ -713,52 +714,51 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
                         return (
                             <MotionPressable
                                 key={`empty-${i}`}
-                                style={[styles.benchRow, index > 0 && styles.divider, state === 'valid' && styles.validTargetRow]}
+                                className={cx(styles.benchRow, index > 0 && styles.divider, state === 'valid' && styles.validTargetRow)}
                                 onPress={() => handleTap({ kind: 'bench', index })}
                                 disabled={disabled}
                                 disabledOpacity={readOnly ? 1 : undefined}
-                                accessibilityRole="button"
                                 accessibilityLabel="Empty bench slot"
                                 accessibilityHint={state === 'valid' ? 'Move the selected player to the bench' : undefined}
                                 accessibilityState={{ disabled }}
                             >
-                                <Text style={styles.benchEmpty}>Empty bench slot</Text>
+                                <span className={styles.benchEmpty}>Empty bench slot</span>
                             </MotionPressable>
                         )
                     })}
                 </MotionView>
-                </View>
+                </div>
                 ) : null}
-                </View>
+                </div>
                 {(matchingDay || switchingDay) && ownsLineup ? ([
                     { label: 'IR', players: reserves.ir, count: limits?.irSlots ?? 0 },
                     { label: 'Taxi', players: reserves.taxi, count: limits?.taxiSlots ?? 0 },
                 ].map(({ label, players, count }) => Math.max(count, players.length) > 0 ? (
-                    <View key={label}>
+                    <div key={label} className={styles.view}>
                         <SectionBand variant="plain" label={label} />
-                        <View style={styles.card}>
+                        <div className={styles.card}>
                             {Array.from({ length: Math.max(count, players.length) }, (_, index) => {
                                 const player = players[index]
                                 return (
-                                    <View key={player?.playerId ?? `empty-${index}`}><View
-                                        style={[styles.slotRow, index > 0 && styles.divider]}
-                                        accessibilityLabel={player ? `${label} ${player.displayName}` : `Empty ${label.toLowerCase()} slot`}>
-                                        <Text style={styles.slotLabel}>{label}</Text>
+                                    <div key={player?.playerId ?? `empty-${index}`} className={styles.view}><div
+                                        className={cx(styles.slotRow, index > 0 && styles.divider)}
+                                        aria-label={player ? `${label} ${player.displayName}` : `Empty ${label.toLowerCase()} slot`}>
+                                        <span className={styles.slotLabel}>{label}</span>
                                         {player ? <PlayerRowContent locks={locksFor(player)} name={player.displayName} nbaId={player.nbaId} team={player.nbaTeam}
                                             positions={player.eligiblePositions} playerId={player.playerId} yearsExp={player.yearsExp} careerGames={player.careerGames}
-                                            injuryStatus={player.injuryStatus} /> : <Text style={styles.emptySlot}>Empty {label.toLowerCase()} slot</Text>}
-                                    </View></View>
+                                            injuryStatus={player.injuryStatus} /> : <span className={styles.emptySlot}>Empty {label.toLowerCase()} slot</span>}
+                                    </div></div>
                                 )
                             })}
-                        </View>
-                    </View>
+                        </div>
+                    </div>
                 ) : null)) : null}
             </LineupBody>
             <ScreenStatusOverlay>
                 {readOnly && ((!matchingDay && !lineupLoading) || !online || lineupError) ? (
-                    <View style={styles.statusBanner}>
-                        <Text style={styles.statusBannerText}>{!matchingDay ? 'Lineup unavailable for this day' : !online ? 'Saved lineup · Offline · Changes stay pending' : 'Saved lineup · Refresh failed · Read only'}</Text>
-                    </View>
+                    <div className={styles.statusBanner}>
+                        <span className={styles.statusBannerText}>{!matchingDay ? 'Lineup unavailable for this day' : !online ? 'Saved lineup · Offline · Changes stay pending' : 'Saved lineup · Refresh failed · Read only'}</span>
+                    </div>
                 ) : null}
             </ScreenStatusOverlay>
 
@@ -767,145 +767,6 @@ export function LineupEditor({ inline = false }: { inline?: boolean }) {
     )
 }
 
-
-const styles = StyleSheet.create({
-    preDraftHint: {
-        padding: spacing.lg,
-        borderRadius: radii.lg,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.primaryLight,
-        borderWidth: 1,
-        borderColor: colors.primaryBorder,
-    },
-    preDraftHintText: { ...textStyles.body, color: colors.primaryDark, fontWeight: fontWeight.medium },
-
-    statusBanner: {
-        backgroundColor: colors.primaryLight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.primaryBorder,
-        paddingHorizontal: spacing.xl,
-        paddingVertical: spacing.md,
-    },
-    statusBannerText: { ...typeScale.small, color: colors.primaryDark, fontWeight: fontWeight.medium },
-    switchingRow: {
-        paddingHorizontal: spacing.xl,
-        paddingVertical: spacing.xs,
-    },
-    switchingText: { ...typeScale.small, color: colors.textMuted, fontWeight: fontWeight.medium },
-    errorBanner: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: spacing.md,
-        backgroundColor: colors.dangerLight,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.dangerLight,
-        paddingHorizontal: spacing.xl,
-        paddingVertical: spacing.md,
-    },
-    errorBannerText: { ...typeScale.small, flex: 1, minWidth: 0, color: colors.dangerDark, fontWeight: fontWeight.medium },
-    errorRetryButton: {
-        minHeight: controlSize.minTouch,
-        flexShrink: 0,
-        paddingHorizontal: spacing.lg,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.bgScreen,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    errorRetryButtonText: { ...typeScale.small, color: colors.dangerDark, fontWeight: fontWeight.bold },
-
-    scroller: { flex: 1, minHeight: 0 },
-    scroll: { paddingTop: spacing.none, paddingBottom: spacing.lg, gap: spacing.md, width: '100%', maxWidth: layout.lineupMaxWidth, alignSelf: 'center' },
-    scrollWide: { maxWidth: 2 * layout.lineupMaxWidth },
-    columns: { gap: spacing.md },
-    columnsWide: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing['2xl'] },
-
-    column: { minWidth: 0 },
-    columnWide: { flex: 1 },
-
-    firstSectionLabel: { marginBottom: spacing.none },
-
-    card: {
-        backgroundColor: colors.bgCard,
-        borderRadius: radii.xl,
-        borderCurve: 'continuous' as const,
-        borderWidth: 1,
-        borderColor: colors.borderLight,
-        marginBottom: spacing.lg,
-        overflow: 'hidden',
-    },
-
-    rowLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingRight: spacing.lg },
-    slotRow: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: componentTokens.playerRow.standard.paddingVertical,
-        paddingLeft: spacing.lg,
-        gap: componentTokens.playerRow.standard.gap,
-        minHeight: componentTokens.playerRow.lineupHeight,
-    },
-    benchRow: {
-        flex: 1,
-        minWidth: 0,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingVertical: componentTokens.playerRow.standard.paddingVertical,
-        paddingLeft: spacing.lg,
-        gap: componentTokens.playerRow.standard.gap,
-        minHeight: componentTokens.playerRow.lineupHeight,
-    },
-    divider: { borderTopWidth: 1, borderTopColor: colors.separator },
-    selectedRow: { backgroundColor: colors.primaryLight },
-    validTargetRow: { backgroundColor: colors.successLight },
-    invalidTargetRow: { opacity: 0.38 },
-
-    slotLabel: {
-        ...typeScale.caption,
-        width: 36,
-        flexShrink: 0,
-        fontWeight: fontWeight.extrabold,
-        color: colors.primaryDark,
-    },
-
-    pinNote: { ...textStyles.meta, color: colors.primaryDark, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
-    rowStatus: { width: controlSize.minTouch, flexShrink: 0, textAlign: 'right' },
-
-    emptySlot: { ...textStyles.body, color: colors.textMuted, fontStyle: 'italic' },
-    lockedBadge: {
-        ...typeScale.micro,
-        fontWeight: fontWeight.bold,
-        color: colors.successLive,
-    },
-    moveBadge: {
-        ...typeScale.micro,
-        fontWeight: fontWeight.extrabold,
-        color: colors.successDark,
-    },
-    benchEmpty: { ...typeScale.small, color: colors.textPlaceholder, fontStyle: 'italic' },
-
-    empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
-    emptyText: { ...typeScale.body, color: colors.textPlaceholder },
-    emptySubtext: {
-        maxWidth: 320,
-        marginTop: spacing.sm,
-        ...textStyles.meta,
-        textAlign: 'center',
-    },
-    retryButton: {
-        minHeight: controlSize.minTouch,
-        marginTop: spacing.lg,
-        paddingHorizontal: spacing.xl,
-        borderRadius: radii.md,
-        borderCurve: 'continuous' as const,
-        backgroundColor: colors.primary,
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    retryButtonText: { ...typeScale.small, color: colors.textWhite, fontWeight: fontWeight.bold },
-})
 
 export default function LineupScreenWithStatus() {
     return <ScreenStatusProvider><LineupEditor /></ScreenStatusProvider>

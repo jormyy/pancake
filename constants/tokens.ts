@@ -529,6 +529,7 @@ export const layout = {
     roster: { tagHeight: halfUnit(11), bidInputWidth: unit(16) },
     gameLog: { compactMinWidth: unit(90) },
     matchup: { otherEntryWidth: unit(55) },
+    lineup: { slotLabelWidth: unit(9), emptyMinHeight: unit(80), emptyCopyMaxWidth: unit(80) },
     dynasty: { searchMaxWidth: unit(105), errorMaxWidth: unit(130), footerHeight: halfUnit(27) },
     players: { resultsMinHeight: unit(80), sortDirBasis: unit(35), filterCountSize: unit(5) },
     draft: { pickNumberWidth: unit(7), pickTeamMaxWidth: unit(35), compactBarHeight: halfUnit(27), adminBarCompactWidth: unit(63), compactTitleMinWidth: halfUnit(35), compactTitleMaxWidth: unit(24),

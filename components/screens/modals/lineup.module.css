@@ -1,0 +1,159 @@
+.view { composes: view from '../../ui/base.module.css'; }
+.oneLine { composes: oneLine from '../../ui/base.module.css'; }
+.notices { composes: view from '../../ui/base.module.css'; margin-top: var(--pancake-space-md); }
+
+.preDraftHint {
+    composes: view from '../../ui/base.module.css';
+    padding: var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-lg);
+    background-color: var(--pancake-primary-light);
+    border: var(--pancake-border-thin) solid var(--pancake-primary-border);
+}
+
+.preDraftHintText { composes: body from '../../ui/text.module.css'; color: var(--pancake-primary-dark); font-weight: var(--pancake-weight-medium); }
+
+.statusBanner {
+    composes: view from '../../ui/base.module.css';
+    background-color: var(--pancake-primary-light);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-primary-border);
+    padding: var(--pancake-space-md) var(--pancake-space-xl);
+}
+
+.smallMedium {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-medium);
+}
+
+.statusBannerText { composes: smallMedium; color: var(--pancake-primary-dark); }
+.switchingRow { composes: view from '../../ui/base.module.css'; padding: var(--pancake-space-xs) var(--pancake-space-xl); }
+.switchingText { composes: smallMedium; color: var(--pancake-text-muted); }
+
+.errorBanner {
+    composes: view from '../../ui/base.module.css';
+    flex-direction: row;
+    align-items: center;
+    gap: var(--pancake-space-md);
+    background-color: var(--pancake-danger-light);
+    border-bottom: var(--pancake-border-thin) solid var(--pancake-danger-light);
+    padding: var(--pancake-space-md) var(--pancake-space-xl);
+}
+
+.errorBannerText { composes: smallMedium; flex: 1; min-width: 0; color: var(--pancake-danger-dark); }
+
+.errorRetryButton {
+    min-height: var(--pancake-touch);
+    flex-shrink: 0;
+    padding: 0 var(--pancake-space-lg);
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-bg-screen);
+    align-items: center;
+    justify-content: center;
+}
+
+.smallBold {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    font-weight: var(--pancake-weight-bold);
+}
+
+.errorRetryButtonText { composes: smallBold; color: var(--pancake-danger-dark); }
+
+.columns { composes: view from '../../ui/base.module.css'; gap: var(--pancake-space-md); }
+.columnsWide { composes: columns; flex-direction: row; align-items: flex-start; gap: var(--pancake-space-2xl); }
+.column { composes: view from '../../ui/base.module.css'; min-width: 0; }
+.columnWide { composes: column; flex: 1; }
+
+.card {
+    background-color: var(--pancake-bg-card);
+    border-radius: var(--pancake-radius-xl);
+    border: var(--pancake-border-thin) solid var(--pancake-border-light);
+    margin-bottom: var(--pancake-space-lg);
+    overflow: hidden;
+}
+
+.rowLine { composes: view from '../../ui/base.module.css'; flex-direction: row; align-items: center; gap: var(--pancake-space-sm); padding-right: var(--pancake-space-lg); }
+
+.slotRow {
+    composes: view from '../../ui/base.module.css';
+    flex: 1;
+    min-width: 0;
+    flex-direction: row;
+    align-items: center;
+    padding-top: var(--pancake-player-row-standard-padding-vertical);
+    padding-bottom: var(--pancake-player-row-standard-padding-vertical);
+    padding-left: var(--pancake-space-lg);
+    gap: var(--pancake-player-row-standard-gap);
+    min-height: var(--pancake-player-row-lineup-height);
+}
+
+.benchRow { composes: slotRow; }
+.divider { border-top: var(--pancake-border-thin) solid var(--pancake-separator); }
+.selectedRow { background-color: var(--pancake-primary-light); }
+.validTargetRow { background-color: var(--pancake-success-light); }
+.invalidTargetRow { opacity: 0.38; }
+
+.slotLabel {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-caption-size);
+    line-height: var(--pancake-type-caption-line);
+    width: var(--pancake-layout-lineup-slot-label-width);
+    flex-shrink: 0;
+    font-weight: var(--pancake-weight-extrabold);
+    color: var(--pancake-primary-dark);
+}
+
+.pinNote { composes: meta from '../../ui/text.module.css'; color: var(--pancake-primary-dark); padding: 0 var(--pancake-space-lg) var(--pancake-space-xs); }
+
+.rowStatus {
+    composes: text oneLine from '../../ui/base.module.css';
+    width: var(--pancake-touch);
+    flex-shrink: 0;
+    text-align: right;
+    font-size: var(--pancake-type-micro-size);
+    line-height: var(--pancake-type-micro-line);
+}
+
+.lockedStatus { composes: rowStatus; font-weight: var(--pancake-weight-bold); color: var(--pancake-success-live); }
+.moveStatus { composes: rowStatus; font-weight: var(--pancake-weight-extrabold); color: var(--pancake-success-dark); }
+.emptySlot { composes: body from '../../ui/text.module.css'; color: var(--pancake-text-muted); font-style: italic; }
+
+.benchEmpty {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-small-size);
+    line-height: var(--pancake-type-small-line);
+    color: var(--pancake-text-placeholder);
+    font-style: italic;
+}
+
+.empty {
+    composes: view from '../../ui/base.module.css';
+    flex: 1;
+    justify-content: center;
+    align-items: center;
+    padding: var(--pancake-space-xl);
+    min-height: var(--pancake-layout-lineup-empty-min-height);
+}
+
+.emptyText {
+    composes: text from '../../ui/base.module.css';
+    font-size: var(--pancake-type-body-size);
+    line-height: var(--pancake-type-body-line);
+    color: var(--pancake-text-placeholder);
+}
+
+.emptySubtext { composes: meta from '../../ui/text.module.css'; max-width: var(--pancake-layout-lineup-empty-copy-max-width); margin-top: var(--pancake-space-sm); text-align: center; }
+
+.retryButton {
+    min-height: var(--pancake-touch);
+    margin-top: var(--pancake-space-lg);
+    padding: 0 var(--pancake-space-xl);
+    border-radius: var(--pancake-radius-md);
+    background-color: var(--pancake-primary);
+    align-items: center;
+    justify-content: center;
+}
+
+.retryButtonText { composes: smallBold; color: var(--pancake-text-white); }
